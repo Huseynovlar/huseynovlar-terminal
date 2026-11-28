@@ -1,4 +1,8 @@
-# Huseynovlar Terminal (`terminal.huseynovlar.org`)
+<p align="center">
+  <img src="frontend/public/huseynovlar-logo.svg" alt="Huseynovlar Terminal" width="96" />
+</p>
+
+<h1 align="center">Huseynovlar Terminal (<code>terminal.huseynovlar.org</code>)</h1>
 
 Personal institutional-grade trading, analytics, and operations terminal for **Exness (MetaTrader 5)** accounts and robots — combining **Bloomberg Terminal** depth with **Apple**-level clarity.
 
