@@ -1324,7 +1324,15 @@ async def get_infrastructure_overview(
             "symbol": r.symbol,
             "magic": r.magic_number,
             "status": getattr(r, "live_status", None) or "UNKNOWN",
-            "updated_at_utc": r.updated_at.isoformat() if r.updated_at else now.isoformat(),
+            "updated_at_utc": (
+                ts.isoformat()
+                if (
+                    ts := getattr(r, "last_heartbeat_at", None)
+                    or getattr(r, "updated_at", None)
+                    or getattr(r, "created_at", None)
+                )
+                else now.isoformat()
+            ),
         }
         for r in robots[:20]
     ]
