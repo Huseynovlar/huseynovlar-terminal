@@ -1,0 +1,20 @@
+SON İSTİFADƏÇİ LİSENZİYA MÜQAVİLƏSİ (EULA)
+Huseynovlar Terminal (Masaüstü Tətbiq)
+
+Bu Lisenziya Müqaviləsi Huseynovlar tərəfindən hazırlanmış Huseynovlar Terminal masaüstü proqramının istifadəsini tənzimləyir.
+
+1. LİSENZİYANIN VERİLMƏSİ
+Sizə Huseynovlar Terminal tətbiqini yalnız qorunan şəbəkə (NetBird VPN) daxilində səlahiyyətli Huseynovlar Terminal infrastrukturuna qoşulmaq üçün quraşdırmaq və istifadə etmək hüququ verilir.
+
+2. TƏHLÜKƏSİZLİK VƏ GİRİŞ
+- Cihazın kriptoqrafik açarları (Ed25519) yalnız əməliyyat sisteminin təhlükəsiz anbarında (macOS Keychain / Windows Credential Manager) biometriya (Touch ID / Windows Hello) qorunması altında saxlanılır.
+- İstifadəçi giriş məlumatlarını, 2FA kodlarını və cihaz açarlarını üçüncü şəxslərə ötürməməyi öhdəsinə götürür.
+
+3. MƏSULİYYƏTDƏN İMTİNA
+Proqram təminatı «olduğu kimi» (AS IS) təqdim olunur. Bütün ticarət qərarları, risk limitləri və avtomatlaşdırılmış robot parametrləri istifadəçinin öz məsuliyyətindədir.
+
+4. YENİLƏNMƏLƏR
+Tətbiq kriptoqrafik imzalanmış (Ed25519) yenilənmələri birbaşa terminalın öz serverindən yoxlayır və quraşdırır.
+
+Proqramı quraşdırmaqla siz bu müqavilənin bütün şərtləri ilə razılaşdığınızı təsdiqləyirsiniz.
+© 2026 Haji Huseynov. Bütün hüquqlar qorunur.

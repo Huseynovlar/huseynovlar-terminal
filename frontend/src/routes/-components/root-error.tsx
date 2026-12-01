@@ -1,91 +1,91 @@
+import { useEffect, useMemo, useState } from "react";
+
 import { type ErrorComponentProps, Link } from "@tanstack/react-router";
+import { AlertTriangle, Check, Copy, RotateCcw } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-
-function redactDiagnosticText(value: string): string {
-  return value
-    .replace(
-      /((?:[?&]|\b)(?:access_token|refresh_token|token|authorization|cookie|api[_-]?key)\s*[=:]\s*)[^&#\s)"']+/gi,
-      "$1[REDACTED]",
-    )
-    .replace(/((?:authorization|cookie)\s*:\s*)[^\r\n]+/gi, "$1[REDACTED]");
-}
-
-function buildDiagnosticReport(error: unknown): string {
-  const isError = error instanceof Error;
-  const name = isError ? error.name : typeof error;
-  const message = isError ? error.message : String(error ?? "Unknown error");
-  const stack = isError && error.stack ? error.stack : "(stack trace unavailable)";
-  const cause =
-    isError && error.cause instanceof Error
-      ? "\n" + error.cause.name + ": " + error.cause.message + "\n" + (error.cause.stack ?? "")
-      : "";
-
-  const isTauri =
-    typeof window !== "undefined" &&
-    "__TAURI_INTERNALS__" in window;
-
-  const runtime = typeof window === "undefined" ? "server-render" : isTauri ? "tauri-webview" : "browser";
-  const location =
-    typeof window === "undefined"
-      ? "(window unavailable)"
-      : window.location.origin + window.location.pathname;
-  const userAgent = typeof navigator === "undefined" ? "(unavailable)" : navigator.userAgent;
-
-  return [
-    "HUSEYNOVLAR TERMINAL — CLIENT ERROR DIAGNOSTIC",
-    "time_utc: " + new Date().toISOString(),
-    "runtime: " + runtime,
-    "build_mode: " + import.meta.env.MODE,
-    "location: " + location,
-    "user_agent: " + userAgent,
-    "error_name: " + name,
-    "error_message: " + message,
-    "stack:",
-    stack,
-    cause ? "cause:" + cause : "",
-  ]
-    .filter(Boolean)
-    .map((line) => redactDiagnosticText(line))
-    .join("\n");
-}
+import {
+  copyFullErrorReport,
+  formatFullErrorReport,
+  logTerminalError,
+  type ErrorLogEntry,
+} from "@/lib/error-logger";
 
 export function RootError({ error, reset }: ErrorComponentProps) {
-  const message = error instanceof Error ? error.message : String(error ?? "Unknown error");
-  const isTauri =
-    typeof window !== "undefined" &&
-    "__TAURI_INTERNALS__" in window;
-  const diagnosticReport = isTauri ? buildDiagnosticReport(error) : "";
+  const [copied, setCopied] = useState(false);
+
+  const entry = useMemo<ErrorLogEntry>(() => {
+    const isErr = error instanceof Error;
+    return logTerminalError({
+      category: "UI Crash",
+      message: isErr ? `${error.name}: ${error.message}` : String(error ?? "Неизвестная ошибка интерфейса"),
+      stack: isErr ? error.stack : undefined,
+      context: "RootErrorBoundary",
+    });
+  }, [error]);
+
+  const report = useMemo(() => formatFullErrorReport(entry), [entry]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1200);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+
+  const handleCopy = async () => {
+    const ok = await copyFullErrorReport(entry);
+    if (ok) setCopied(true);
+  };
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 px-4 py-6 text-center">
-      <div className="flex max-w-md flex-col gap-2">
-        <h1 className="text-2xl font-semibold">Something went wrong</h1>
-        <p className="text-muted-foreground">
-          An unexpected error occurred while loading this page. Try again or return to the terminal.
-        </p>
-        {import.meta.env.DEV && !isTauri ? (
-          <p className="text-destructive text-sm">{message}</p>
-        ) : null}
-      </div>
-
-      {isTauri ? (
-        <section className="w-full max-w-4xl rounded-md border border-destructive/40 bg-card p-3 text-left">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-destructive">Tauri diagnostic report</h2>
-            <span className="text-xs text-muted-foreground">Copy the complete report and send it for analysis</span>
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-[var(--bg-canvas)] px-4 py-6 text-[var(--text-primary)]">
+      <div className="w-full max-w-2xl space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="size-5 shrink-0 text-[var(--bear)]" />
+            <div>
+              <h1 className="text-[15px] font-semibold text-[var(--text-primary)]">Ошибка отрисовки экрана</h1>
+              <p className="text-[12px] text-[var(--text-secondary)]">
+                Произошёл сбой компонента. Вы можете скопировать полный отчёт диагностики или вернуться в терминал.
+              </p>
+            </div>
           </div>
-          <pre className="max-h-[55dvh] overflow-auto whitespace-pre-wrap break-words rounded bg-background p-3 text-left font-mono text-xs leading-relaxed select-text">
-            {diagnosticReport}
-          </pre>
-        </section>
-      ) : null}
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className="ht-pressable inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+          >
+            {copied ? <Check className="size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
+            <span>{copied ? "Copied ✓" : "Копировать полную ошибку"}</span>
+          </button>
+        </div>
 
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button onClick={reset}>Try again</Button>
-        <Button nativeButton={false} variant="outline" render={<Link to="/dashboard/default" replace />}>
-          Go to terminal
-        </Button>
+        <pre className="max-h-[45dvh] overflow-auto whitespace-pre-wrap break-words rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] select-text">
+          {report}
+        </pre>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <Link
+            to="/settings/errors"
+            className="ht-pressable inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            Журнал ошибок
+          </Link>
+          <Link
+            to="/dashboard"
+            replace
+            className="ht-pressable inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+          >
+            На главную
+          </Link>
+          <button
+            type="button"
+            onClick={reset}
+            className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white hover:opacity-90"
+          >
+            <RotateCcw className="size-3.5" />
+            <span>Повторить</span>
+          </button>
+        </div>
       </div>
     </main>
   );

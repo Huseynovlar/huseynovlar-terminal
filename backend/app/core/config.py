@@ -127,6 +127,17 @@ class Settings(BaseSettings):
     backup_s3_endpoint: str = Field(default="", alias="BACKUP_S3_ENDPOINT")
     backup_s3_bucket: str = Field(default="", alias="BACKUP_S3_BUCKET")
 
+    # Desktop app signature & direct release hosting (Chunk 6 Sections 2–3)
+    require_desktop_app_signature: bool = Field(default=False, alias="REQUIRE_DESKTOP_APP_SIGNATURE")
+    desktop_app_signature_secret: str = Field(
+        default="huseynovlar-terminal-tauri-v2-desktop-client",
+        alias="DESKTOP_APP_SIGNATURE_SECRET",
+    )
+    desktop_releases_dir: str = Field(
+        default="/var/lib/huseynovlar/downloads",
+        alias="DESKTOP_RELEASES_DIR",
+    )
+
     def model_post_init(self, __context: Any) -> None:
         # Support alternative env names if primary aliases are empty
         if not self.google_ai_api_key:
@@ -197,10 +208,16 @@ class Settings(BaseSettings):
                 ("BACKUP_AGE_RECIPIENT", "backup_age_recipient"),
                 ("BACKUP_S3_ENDPOINT", "backup_s3_endpoint"),
                 ("BACKUP_S3_BUCKET", "backup_s3_bucket"),
+                ("DESKTOP_APP_SIGNATURE_SECRET", "desktop_app_signature_secret"),
+                ("DESKTOP_RELEASES_DIR", "desktop_releases_dir"),
             ):
                 val = etc_values.get(env_key)
                 if val:
                     setattr(self, attr_name, val.strip())
+
+            req_sig = etc_values.get("REQUIRE_DESKTOP_APP_SIGNATURE")
+            if req_sig is not None:
+                self.require_desktop_app_signature = req_sig.strip().lower() in ("1", "true", "yes", "on")
 
     def load_yaml_config(self, filename: str) -> dict[str, Any]:
         path = self.config_dir / filename

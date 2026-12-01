@@ -1,3 +1,5 @@
+import { logTerminalError } from "@/lib/error-logger";
+
 export interface VpnStatusResult {
   connected: boolean;
   latency_ms?: number | null;
@@ -11,22 +13,109 @@ export interface DesktopUpdateInfo {
   pubDate?: string;
 }
 
+export interface BiometricDeviceRegistration {
+  device_id: string;
+  public_key_b64: string;
+  platform: string;
+  device_name: string;
+}
+
+export interface DesktopSignatureHeaders {
+  x_client_platform: string;
+  x_app_version: string;
+  x_app_timestamp: string;
+  x_app_signature: string;
+}
+
+export interface TraySyncState {
+  keep_awake: boolean;
+  sound_enabled: boolean;
+  privacy_mode: boolean;
+  theme_mode: "system" | "dark" | "light";
+  env_mode: "real" | "demo" | "all";
+  pip_open: boolean;
+}
+
+export interface TouchBarPayload {
+  symbol: string;
+  price: string;
+  change_pct: number;
+  timeframe: string;
+  muted: boolean;
+  locked: boolean;
+}
+
+export type HapticPattern = "alignment" | "level_change" | "generic";
+export type TickerSyncGroup = "none" | "blue" | "green" | "amber" | "purple";
+
 type TauriInvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
 interface TauriInternals {
   invoke?: TauriInvokeFn;
+  transformCallback?: (callback: (payload: unknown) => void, once?: boolean) => number;
 }
 
 const DEFAULT_HEALTH_URL = "https://terminal.huseynovlar.org/healthz";
 
-function getTauriInvoke(): TauriInvokeFn | null {
+function getTauriInternals(): TauriInternals | null {
   if (typeof window === "undefined") return null;
   const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
-  return typeof internals?.invoke === "function" ? internals.invoke : null;
+  return internals && typeof internals.invoke === "function" ? internals : null;
+}
+
+function getTauriInvoke(): TauriInvokeFn | null {
+  return getTauriInternals()?.invoke ?? null;
 }
 
 export function isTauriDesktop(): boolean {
   return getTauriInvoke() !== null;
+}
+
+async function invokeLogged<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const invoke = getTauriInvoke();
+  if (!invoke) {
+    throw new Error(`Tauri command "${cmd}" is only available in Desktop App`);
+  }
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logTerminalError({
+      category: "Tauri Rust",
+      message: `Rust command ${cmd} failed: ${msg}`,
+      context: `invoke(${cmd})`,
+    });
+    throw err;
+  }
+}
+
+/**
+ * Subscribe to a Tauri v2 backend event safely without requiring `withGlobalTauri: true`.
+ */
+export async function listenTauriEvent<T = unknown>(
+  event: string,
+  handler: (payload: T) => void,
+): Promise<() => void> {
+  const internals = getTauriInternals();
+  if (!internals?.invoke || !internals.transformCallback) {
+    return () => {};
+  }
+  try {
+    const callbackId = internals.transformCallback((raw: unknown) => {
+      const evt = raw as { payload?: T };
+      handler(evt?.payload as T);
+    });
+    const eventId = await internals.invoke<number>("plugin:event|listen", {
+      event,
+      target: { kind: "Any" },
+      handler: callbackId,
+    });
+    return () => {
+      void internals.invoke?.("plugin:event|unlisten", { event, eventId }).catch(() => {});
+    };
+  } catch {
+    return () => {};
+  }
 }
 
 async function checkHealthOverHttp(endpoint: string, invokeError?: unknown): Promise<VpnStatusResult> {
@@ -54,9 +143,12 @@ async function checkHealthOverHttp(endpoint: string, invokeError?: unknown): Pro
       message: `Сервер ответил HTTP ${resp.status} на ${endpoint}`,
     };
   } catch (error) {
-    const reason = error instanceof Error
-      ? (error.name === "AbortError" ? "превышено время ожидания 5 секунд" : error.message)
-      : String(error);
+    const reason =
+      error instanceof Error
+        ? error.name === "AbortError"
+          ? "превышено время ожидания 5 секунд"
+          : error.message
+        : String(error);
     const nativeReason = invokeError
       ? ` Не удалось выполнить нативную проверку: ${invokeError instanceof Error ? invokeError.message : String(invokeError)}.`
       : "";
@@ -78,9 +170,6 @@ export async function checkVpnStatus(endpoint?: string): Promise<VpnStatusResult
     try {
       const nativeResult = await invoke<VpnStatusResult>("check_vpn_status", { endpoint: target });
       if (nativeResult.connected) return nativeResult;
-
-      // Retry through the WebView as well: the native HTTP client and WebView
-      // can have different DNS, proxy, and TLS paths on the user's Mac.
       const webResult = await checkHealthOverHttp(target);
       if (webResult.connected) return webResult;
       return {
@@ -88,8 +177,6 @@ export async function checkVpnStatus(endpoint?: string): Promise<VpnStatusResult
         message: `Нативная проверка: ${nativeResult.message}. Проверка WebView: ${webResult.message}`,
       };
     } catch (err) {
-      // Keep the app usable if the native command is unavailable in an older
-      // desktop build; perform the same /healthz check from the WebView instead.
       return checkHealthOverHttp(target, err);
     }
   }
@@ -100,11 +187,9 @@ export async function checkVpnStatus(endpoint?: string): Promise<VpnStatusResult
 export async function setNativeKeepAwake(enabled: boolean): Promise<boolean> {
   const invoke = getTauriInvoke();
   if (!invoke) return false;
-
   try {
     return await invoke<boolean>("set_keep_awake", { enabled });
   } catch {
-    // Never report success when the native power assertion was not acquired.
     try {
       return await invoke<boolean>("get_keep_awake");
     } catch {
@@ -113,13 +198,20 @@ export async function setNativeKeepAwake(enabled: boolean): Promise<boolean> {
   }
 }
 
-export async function syncNativeWindowTheme(mode: "dark" | "light"): Promise<void> {
+export async function syncNativeWindowTheme(mode: "dark" | "light" | "system"): Promise<void> {
   const invoke = getTauriInvoke();
   if (!invoke) return;
   try {
-    await invoke("plugin:window|set_theme", { label: "main", value: mode });
+    await invoke("set_all_windows_theme", { mode: mode === "system" ? null : mode });
   } catch {
-    // ignore if window plugin command differs
+    try {
+      await invoke("plugin:window|set_theme", {
+        label: "main",
+        value: mode === "system" ? null : mode,
+      });
+    } catch {
+      // ignore
+    }
   }
 }
 
@@ -131,7 +223,7 @@ export async function toggleNativeFullscreen(): Promise<boolean> {
       await invoke("plugin:window|set_fullscreen", { label: "main", value: !current });
       return !current;
     } catch {
-      // fall through to browser Fullscreen API
+      // fall through
     }
   }
   if (typeof document === "undefined") return false;
@@ -147,32 +239,210 @@ export async function toggleNativeFullscreen(): Promise<boolean> {
   }
 }
 
+// --- Secure Keychain & Biometrics (Section 1) ---
+
 export async function secureStoreSet(key: string, value: string): Promise<void> {
-  const invoke = getTauriInvoke();
-  if (invoke) {
-    await invoke("secure_store_set", { key, value });
-  }
+  if (!isTauriDesktop()) return;
+  await invokeLogged("secure_store_set", { key, value });
 }
 
 export async function secureStoreGet(key: string): Promise<string | null> {
-  const invoke = getTauriInvoke();
-  if (invoke) {
-    return await invoke<string | null>("secure_store_get", { key });
-  }
-  return null;
+  if (!isTauriDesktop()) return null;
+  return await invokeLogged<string | null>("secure_store_get", { key });
 }
 
 export async function secureStoreDelete(key: string): Promise<void> {
+  if (!isTauriDesktop()) return;
+  await invokeLogged("secure_store_delete", { key });
+}
+
+export async function biometricHasKey(): Promise<boolean> {
   const invoke = getTauriInvoke();
-  if (invoke) {
-    await invoke("secure_store_delete", { key });
+  if (!invoke) return false;
+  try {
+    return await invoke<boolean>("biometric_has_key");
+  } catch {
+    return false;
   }
 }
 
-/**
- * Open an external HTTP(S) URL in a separate native Tauri webview window.
- * In a regular browser, fall back to the browser's normal new-tab behavior.
- */
+export async function biometricRegisterDevice(deviceName?: string): Promise<BiometricDeviceRegistration> {
+  return await invokeLogged<BiometricDeviceRegistration>("biometric_register_device", {
+    deviceName: deviceName ?? null,
+  });
+}
+
+export async function biometricSignChallenge(challenge: string, reason?: string): Promise<string> {
+  return await invokeLogged<string>("biometric_sign_challenge", {
+    challenge,
+    reason: reason ?? null,
+  });
+}
+
+export async function biometricGetDeviceId(): Promise<string | null> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return null;
+  try {
+    return await invoke<string | null>("biometric_get_device_id");
+  } catch {
+    return null;
+  }
+}
+
+export async function biometricDeleteKey(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  await invokeLogged("biometric_delete_key");
+}
+
+// --- Desktop Signature Headers (Section 2) ---
+
+let cachedSigHeaders: { headers: DesktopSignatureHeaders; expiresAt: number } | null = null;
+
+export async function getDesktopSignatureHeaders(path?: string): Promise<DesktopSignatureHeaders | null> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return null;
+  const now = Date.now();
+  if (!path && cachedSigHeaders && now < cachedSigHeaders.expiresAt) {
+    return cachedSigHeaders.headers;
+  }
+  try {
+    const headers = await invoke<DesktopSignatureHeaders>("get_desktop_signature_headers", {
+      path: path ?? "/api/v1",
+    });
+    if (!path) {
+      cachedSigHeaders = { headers, expiresAt: now + 60_000 };
+    }
+    return headers;
+  } catch {
+    return null;
+  }
+}
+
+// --- Apple Touch Bar & Force Touch Haptics (Section 4) ---
+
+export async function updateTouchBar(payload: TouchBarPayload): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke("update_touchbar", { payload });
+  } catch {
+    // safe no-op
+  }
+}
+
+export async function triggerHaptic(pattern: HapticPattern = "alignment"): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke("trigger_haptic", { pattern });
+  } catch {
+    // safe no-op
+  }
+}
+
+export async function setHapticsEnabled(enabled: boolean): Promise<boolean> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return false;
+  try {
+    return await invoke<boolean>("set_haptics_enabled", { enabled });
+  } catch {
+    return enabled;
+  }
+}
+
+// --- System Tray, Menu Bar Popover, PiP, Multi-Window & Dock (Section 5) ---
+
+export async function syncTrayState(state: TraySyncState): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke("sync_tray_state", { state });
+  } catch {
+    // ignore
+  }
+}
+
+export async function updateMenubarTicker(title: string): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke("update_menubar_ticker", { title });
+  } catch {
+    // ignore
+  }
+}
+
+export async function openMonitorWindow(route?: string): Promise<string | null> {
+  if (!isTauriDesktop()) return null;
+  return await invokeLogged<string>("open_monitor_window", { route: route ?? null });
+}
+
+export async function gatherWindowsToPrimary(): Promise<number> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return 0;
+  try {
+    return await invoke<number>("gather_windows_to_primary");
+  } catch {
+    return 0;
+  }
+}
+
+export async function setPipWindowVisible(visible: boolean, symbol?: string): Promise<boolean> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return false;
+  try {
+    return await invoke<boolean>("set_pip_window_visible", { visible, symbol: symbol ?? null });
+  } catch {
+    return false;
+  }
+}
+
+export async function broadcastTickerGroup(
+  group: TickerSyncGroup,
+  symbol: string,
+  sourceWindow = "main",
+): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke || group === "none") return;
+  try {
+    await invoke("broadcast_ticker_group", { group, symbol, sourceWindow });
+  } catch {
+    // ignore
+  }
+}
+
+export async function relaySharedWsEvent(channel: string, payload: unknown): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke("relay_ws_event", { channel, payload });
+  } catch {
+    // ignore
+  }
+}
+
+export async function setDockBadge(count: number | null): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke("set_dock_badge", { count });
+  } catch {
+    // ignore
+  }
+}
+
+export async function requestCriticalAttention(): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke("request_critical_attention");
+  } catch {
+    // ignore
+  }
+}
+
+// --- External Links, Native File Save & Updater (Sections 3, 7) ---
+
 export async function openExternalWindow(url: string): Promise<boolean> {
   let parsed: URL;
   try {
@@ -189,12 +459,30 @@ export async function openExternalWindow(url: string): Promise<boolean> {
   }
 
   try {
-    await invoke<void>("open_external_window", { url: parsed.href });
+    // Prefer plugin-opener so external links never exit native macOS Fullscreen (Section 7.1)
+    await invoke<void>("open_external_url", { url: parsed.href });
     return true;
-  } catch (error) {
-    console.error("Failed to open external window:", error);
-    return false;
+  } catch {
+    try {
+      await invoke<void>("open_external_window", { url: parsed.href });
+      return true;
+    } catch (error) {
+      logTerminalError({
+        category: "Tauri Rust",
+        message: `Failed to open external URL ${parsed.href}: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      return false;
+    }
   }
+}
+
+export async function saveExportedFileNative(filename: string, bytes: Uint8Array): Promise<string | null> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return null;
+  return await invokeLogged<string>("save_exported_file", {
+    filename,
+    bytes: Array.from(bytes),
+  });
 }
 
 export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo | null> {
@@ -210,4 +498,3 @@ export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo | null> {
     return null;
   }
 }
-

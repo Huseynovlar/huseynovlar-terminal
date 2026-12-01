@@ -146,17 +146,25 @@ export function TwoFactorChallenge({
     setBiometricPending(true);
     setLocalError(null);
     try {
-      const internals = (
-        window as unknown as {
-          __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
-        }
-      ).__TAURI_INTERNALS__;
-      if (!internals?.invoke) {
-        throw new Error("Биометрическая проверка доступна только в десктоп-приложении.");
+      const { biometricGetDeviceId, biometricSignChallenge, triggerHaptic } = await import(
+        "@/services/tauriBridge"
+      );
+      const { authApi } = await import("@/framework/api-client");
+      const challenge = challengeToken ?? `2fa:${Date.now()}`;
+      const signature = await biometricSignChallenge(
+        challenge,
+        title || "Подтверждение 2FA (Touch ID / Windows Hello)",
+      );
+      const deviceId = await biometricGetDeviceId();
+      if (deviceId) {
+        await authApi.biometric2faVerify({
+          device_id: deviceId,
+          challenge,
+          signature_b64: signature,
+          action: "2fa.biometric_confirm",
+        });
       }
-      const signature = await internals.invoke<string>("biometric_sign_challenge", {
-        challenge: challengeToken ?? `2fa:${Date.now()}`,
-      });
+      void triggerHaptic("alignment");
       await onVerify({ method: "biometric", biometricSignature: signature });
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "Не удалось пройти проверку Touch ID / Windows Hello");

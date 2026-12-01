@@ -398,5 +398,54 @@ th {
   transform: none !important;
 }
 
+/* Native Desktop Polish (fix-chunk-6 §6.2 & §6.8) */
+html,
+body {
+  overscroll-behavior: none;
+}
+
+img,
+svg,
+a {
+  -webkit-user-drag: none;
+}
+
+header,
+nav,
+aside,
+button,
+[role="button"] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 1px solid var(--accent-blue);
+  outline-offset: 1px;
+}
+
+.pro-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.pro-scroll::-webkit-scrollbar-track {
+  background: var(--scrollbar-track, transparent);
+}
+
+.pro-scroll::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb, rgba(148, 163, 184, 0.35));
+  border-radius: 3px;
+}
+
+[data-battery-saver="true"] .ht-shimmer-bar::after {
+  animation-duration: 3s;
+}
+
+
 
 

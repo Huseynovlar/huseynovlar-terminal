@@ -160,6 +160,13 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
         };
 
         socket.onerror = () => {
+          void import("@/lib/error-logger").then(({ logTerminalError }) => {
+            logTerminalError({
+              category: "WebSocket",
+              message: "Live WebSocket (/ws/account) connection error",
+              context: `readyState=${socket.readyState}`,
+            });
+          });
           if (socket.readyState === WebSocket.OPEN) {
             socket.close();
           }
@@ -297,12 +304,23 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
     const onAuthReady = () => {
       connect();
     };
+    const onForceReconnect = () => {
+      attempt = 0;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        ws.close();
+      } else {
+        connect();
+      }
+    };
     window.addEventListener("ht:auth-ready", onAuthReady);
+    window.addEventListener("ht:ws-force-reconnect", onForceReconnect);
     connect();
 
     return () => {
       disposed = true;
       window.removeEventListener("ht:auth-ready", onAuthReady);
+      window.removeEventListener("ht:ws-force-reconnect", onForceReconnect);
       registerWsRpcSocket(null);
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       if (pingTimer !== undefined) window.clearInterval(pingTimer);

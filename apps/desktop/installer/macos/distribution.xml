@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Huseynovlar Terminal</title>
+    <organization>com.huseynovlar.terminal</organization>
+    <domains enable_localSystem="true" enable_currentUserHome="false"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <license file="eula.rtf" mime-type="text/rtf"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <background file="logo.png" mime-type="image/png" alignment="bottomleft" scaling="none"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="com.huseynovlar.terminal.app"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="com.huseynovlar.terminal.app" visible="false">
+        <pkg-ref id="com.huseynovlar.terminal.app"/>
+    </choice>
+    <pkg-ref id="com.huseynovlar.terminal.app" version="__VERSION__" onConclusion="none">HuseynovlarTerminalComponent.pkg</pkg-ref>
+</installer-gui-script>

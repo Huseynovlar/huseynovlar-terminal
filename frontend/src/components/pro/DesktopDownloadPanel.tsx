@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { CheckCircle2, Download, ExternalLink, Laptop, Monitor, ShieldCheck } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { CheckCircle2, Download, Laptop, Monitor, RefreshCw, ShieldCheck } from "lucide-react";
 
-import { apiRequest } from "@/framework/api-client";
-import { isTauriDesktop } from "@/services/tauriBridge";
+import { ChangelogViewer } from "@/components/pro/ChangelogViewer";
+import { notify } from "@/components/ui/toast";
+import { APP_CONFIG } from "@/config/app-config";
+import { checkDesktopUpdate, isTauriDesktop } from "@/services/tauriBridge";
 
 interface ReleaseManifest {
   version: string;
-  notes?: string;
-  pub_date?: string;
+  downloads?: {
+    macos_pkg?: string;
+    macos_dmg?: string;
+    windows_nsis?: string;
+    linux_deb?: string;
+  };
 }
-
-const RELEASES_URL = "https://github.com/Huseynovlar/huseynovlar-terminal/releases";
 
 function detectUserOs(): "macos" | "windows" | "linux" {
   if (typeof navigator === "undefined") return "macos";
@@ -22,40 +27,68 @@ function detectUserOs(): "macos" | "windows" | "linux" {
 }
 
 export function DesktopDownloadPanel() {
-  const [manifest, setManifest] = useState<ReleaseManifest | null>(null);
+  const [manifest, setManifest] = useState<ReleaseManifest>({ version: APP_CONFIG.version });
+  const [checking, setChecking] = useState(false);
   const userOs = useMemo(() => detectUserOs(), []);
   const inDesktop = isTauriDesktop();
 
   useEffect(() => {
-    apiRequest<ReleaseManifest>("/pro/releases/latest.json")
-      .then((res) => setManifest(res))
+    fetch("/downloads/latest.json", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : fetch("/api/v1/pro/releases/latest.json").then((r) => (r.ok ? r.json() : null))))
+      .then((res) => {
+        if (res?.version) setManifest(res as ReleaseManifest);
+      })
       .catch(() => {
-        setManifest({ version: "2.0.0", notes: "Huseynovlar Terminal Desktop (Tauri v2)" });
+        // fallback to APP_CONFIG.version
       });
   }, []);
 
-  const version = manifest?.version || "2.0.0";
+  const version = manifest.version || APP_CONFIG.version;
+  const dl = manifest.downloads ?? {
+    macos_pkg: `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`,
+    windows_nsis: `/downloads/Huseynovlar.Terminal_${version}_x64-setup.exe`,
+    linux_deb: `/downloads/Huseynovlar.Terminal_${version}_amd64.deb`,
+  };
+
+  const handleCheckUpdate = async () => {
+    setChecking(true);
+    try {
+      const info = await checkDesktopUpdate();
+      if (info && info.version.replace(/^v/, "") !== APP_CONFIG.version.replace(/^v/, "")) {
+        window.dispatchEvent(new CustomEvent("ht:check-updates"));
+      } else {
+        notify.success("Обновлений нет", `Установлена актуальная версия v${APP_CONFIG.version}`);
+      }
+    } catch (err) {
+      notify.error("Ошибка проверки", err instanceof Error ? err.message : String(err));
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const platforms = [
     {
       id: "macos" as const,
-      title: "macOS (Apple Silicon & Intel)",
-      files: "Huseynovlar Terminal .dmg (aarch64 / x64)",
+      title: "macOS (Apple Silicon M1–M4)",
+      files: "Фирменный мастер-установщик .pkg (EULA)",
       badge: "macOS 12+",
+      url: dl.macos_pkg ?? `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`,
       recommended: userOs === "macos",
     },
     {
       id: "windows" as const,
       title: "Windows 10 / 11 (64-bit)",
-      files: "NSIS Установщик (.exe) и MSI (.msi)",
+      files: "NSIS Мастер-установщик (.exe, RU/EN/AZ)",
       badge: "x64",
+      url: dl.windows_nsis ?? `/downloads/Huseynovlar.Terminal_${version}_x64-setup.exe`,
       recommended: userOs === "windows",
     },
     {
       id: "linux" as const,
       title: "Linux (Ubuntu / Debian)",
-      files: "Универсальный .AppImage и пакет .deb",
+      files: "Пакет .deb и .AppImage",
       badge: "x86_64",
+      url: dl.linux_deb ?? `/downloads/Huseynovlar.Terminal_${version}_amd64.deb`,
       recommended: userOs === "linux",
     },
   ];
@@ -70,88 +103,88 @@ export function DesktopDownloadPanel() {
               Десктоп-клиент Huseynovlar Terminal (Tauri v2)
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">
-              Нативное приложение с VPN Pre-Flight проверкой, OS Keychain, Keep-Awake и автообновлением (Ed25519)
+              Touch ID / Windows Hello, Apple Touch Bar, 4 монитора, PiP, автообновления (Ed25519)
             </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className="rounded-[3px] border border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--accent-blue)]">
+          <span className="rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--accent-blue)]">
             v{version}
           </span>
-          {inDesktop && (
-            <span className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--bull)]/40 bg-[var(--bull)]/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--bull)]">
-              <CheckCircle2 className="size-3" /> Установлено
+          {inDesktop ? (
+            <span className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--bull)]">
+              <CheckCircle2 className="size-3" /> Установлена версия v{APP_CONFIG.version}
             </span>
-          )}
+          ) : null}
         </div>
       </div>
 
-      {manifest?.notes && (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[11.5px] text-[var(--text-secondary)]">
-          <span className="mr-1.5 font-mono text-[10px] font-semibold uppercase text-[var(--accent-amber)]">
-            Changelog:
-          </span>
-          {manifest.notes}
+      {inDesktop ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+          <div className="text-[12px] text-[var(--text-secondary)]">
+            Вы используете нативный клиент Huseynovlar Terminal v{APP_CONFIG.version}.
+          </div>
+          <button
+            type="button"
+            disabled={checking}
+            onClick={() => void handleCheckUpdate()}
+            className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-medium text-white disabled:opacity-55"
+          >
+            <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
+            <span>{checking ? "Проверка…" : "Проверить обновления"}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {platforms.map((p) => (
+            <div
+              key={p.id}
+              className={`flex flex-col justify-between rounded-[4px] border p-3.5 ${
+                p.recommended
+                  ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
+                    <Laptop className="size-3.5 text-[var(--accent-blue)]" />
+                    {p.title}
+                  </div>
+                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--text-muted)]">
+                    {p.badge}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">{p.files}</p>
+              </div>
+
+              <a
+                href={p.url}
+                download
+                className={`ht-pressable mt-3 inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] px-3 text-[11.5px] font-semibold ${
+                  p.recommended
+                    ? "bg-[var(--accent-blue)] text-white hover:opacity-90"
+                    : "border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                }`}
+              >
+                <Download className="size-3.5" />
+                <span>{p.recommended ? "Скачать для вашей ОС" : "Скачать установщик"}</span>
+              </a>
+            </div>
+          ))}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {platforms.map((p) => (
-          <div
-            key={p.id}
-            className={`flex flex-col justify-between rounded-[4px] border p-3.5 ${
-              p.recommended
-                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/8"
-                : "border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
-            }`}
-          >
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
-                  <Laptop className="size-3.5 text-[var(--accent-blue)]" />
-                  {p.title}
-                </div>
-                <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--text-muted)]">
-                  {p.badge}
-                </span>
-              </div>
-              <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">{p.files}</p>
-            </div>
-
-            <a
-              href={RELEASES_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`mt-3 inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] px-3 text-[11.5px] font-semibold transition-colors ${
-                p.recommended
-                  ? "bg-[var(--accent-blue)] text-white hover:opacity-90"
-                  : "border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
-              }`}
-            >
-              <Download className="size-3.5" />
-              <span>{p.recommended ? "Скачать для вашей ОС" : "Скачать релиз"}</span>
-              <ExternalLink className="size-3 opacity-75" />
-            </a>
-          </div>
-        ))}
-      </div>
+      <ChangelogViewer compact />
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
         <div className="flex items-center gap-2">
           <ShieldCheck className="size-4 shrink-0 text-[var(--bull)]" />
-          <span>
-            Обновления подписаны Ed25519. Перед запуском убедитесь, что подключён корпоративный VPN.
-          </span>
+          <span>Прямая раздача релизов с сервера терминала (/downloads/) с подписью Ed25519.</span>
         </div>
-        <a
-          href={RELEASES_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-semibold text-[var(--accent-blue)] hover:underline"
-        >
-          Все релизы на GitHub
-          <ExternalLink className="size-3" />
-        </a>
+        <Link to="/download" className="font-semibold text-[var(--accent-blue)] hover:underline">
+          Открыть страницу /download
+        </Link>
       </div>
     </div>
   );

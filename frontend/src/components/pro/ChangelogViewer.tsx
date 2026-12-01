@@ -1,0 +1,262 @@
+import { useEffect, useState } from "react";
+
+import { ChevronDown, ChevronRight, Shield, Sparkles, Wrench, Zap } from "lucide-react";
+
+import { useI18n } from "@/framework/i18n";
+
+export type ChangelogLang = "ru" | "en" | "az";
+
+export interface ChangelogLocaleBlock {
+  features: string[];
+  improvements: string[];
+  fixes: string[];
+  security: string[];
+}
+
+export interface ChangelogRelease {
+  version: string;
+  build?: number;
+  date: string;
+  locales: Record<ChangelogLang, ChangelogLocaleBlock>;
+}
+
+export interface ChangelogPayload {
+  current_version: string;
+  releases: ChangelogRelease[];
+}
+
+const SECTION_LABELS: Record<
+  ChangelogLang,
+  { features: string; improvements: string; fixes: string; security: string; previous: string }
+> = {
+  ru: {
+    features: "Новые возможности",
+    improvements: "Улучшения",
+    fixes: "Исправления",
+    security: "Безопасность",
+    previous: "История прошлых версий",
+  },
+  en: {
+    features: "New Features",
+    improvements: "Improvements",
+    fixes: "Fixes",
+    security: "Security",
+    previous: "Previous Releases",
+  },
+  az: {
+    features: "Yeni imkanlar",
+    improvements: "Təkmilləşdirmələr",
+    fixes: "Düzəlişlər",
+    security: "Təhlükəsizlik",
+    previous: "Əvvəlki versiyalar",
+  },
+};
+
+const FALLBACK_CHANGELOG: ChangelogPayload = {
+  current_version: "2.1.0",
+  releases: [
+    {
+      version: "2.1.0",
+      build: 210,
+      date: "2026-12-01",
+      locales: {
+        ru: {
+          features: [
+            "Нативный вход и подтверждение 2FA по Touch ID / Windows Hello (Ed25519 в OS Keychain) + Lock Screen (⌘⇧L).",
+            "Apple Touch Bar (живая котировка, ТФ M1–D1, быстрые действия) и Force Touch Haptic Feedback.",
+            "Живой Menu Bar Popover (320×380), синхронизированный трей (tray:state-sync), Always-on-Top PiP и 8-раздельное меню macOS.",
+            "Мультиоконный режим (до 4 мониторов), цветовая линковка тикеров и авто-смена темы вслед за ОС.",
+            "Глобальный журнал ошибок и диагностика (Настройки → Журнал ошибок, ERRORS/LOGS, «Копировать полную ошибку»).",
+          ],
+          improvements: [
+            "Instant Cold Boot (~50 мс из локального кэша без стартового скелетона).",
+            "Zero-Reload и полное отключение стандартного контекстного меню WebView.",
+          ],
+          fixes: [
+            "Нативное сохранение файлов (UTF-16LE .set, PDF, CSV, JSON) и Wake-from-Sleep переподключение 6 WSS.",
+          ],
+          security: [
+            "Подпись клиента X-App-Signature + X-Client-Platform: tauri-desktop и санитизация токенов в логах.",
+          ],
+        },
+        en: {
+          features: [
+            "Native Touch ID / Windows Hello login & 2FA confirmation (Ed25519 in OS Keychain) + Lock Screen (⌘⇧L).",
+            "Apple Touch Bar (live quote, M1–D1 timeframes, quick actions) and Force Touch Haptic Feedback.",
+            "Live Menu Bar Popover (320×380), synced System Tray (tray:state-sync), Always-on-Top PiP, and 8-section macOS menu.",
+            "Multi-window mode (up to 4 monitors), color ticker linking, and live OS theme sync.",
+            "Global Error & Diagnostics Logger (Settings → Error Log, ERRORS/LOGS, Copy Full Error button).",
+          ],
+          improvements: [
+            "Instant Cold Boot (~50ms from local cache without startup skeleton).",
+            "Zero-Reload architecture with default WebView context menu completely disabled.",
+          ],
+          fixes: [
+            "Native file export dialog (UTF-16LE .set, PDF, CSV, JSON) and Wake-from-Sleep 6-WSS reconnect.",
+          ],
+          security: [
+            "Client request signing (X-App-Signature + X-Client-Platform: tauri-desktop) and automatic secret redaction in logs.",
+          ],
+        },
+        az: {
+          features: [
+            "Touch ID / Windows Hello ilə nativ giriş və 2FA təsdiqi (OS Keychain-də Ed25519) + Lock Screen (⌘⇧L).",
+            "Apple Touch Bar (canlı kotirovka, M1–D1 taymfreym, sürətli düymələr) və Force Touch Haptic Feedback.",
+            "Canlı Menu Bar Popover (320×380), sinxronlaşdırılmış trey (tray:state-sync), Always-on-Top PiP və 8 bölməli macOS menyusu.",
+            "Çoxpəncərəli rejim (4 monitor), rəngli tiker bağlantısı və OS teması sinxronizasiyası.",
+            "Qlobal Xəta Jurnalı və Diaqnostika (Ayarlar → Xəta jurnalı, ERRORS/LOGS, «Tam xətanı kopyala»).",
+          ],
+          improvements: [
+            "Instant Cold Boot (başlanğıc skeleti olmadan ~50ms render).",
+            "Zero-Reload arxitekturası və standart WebView kontekst menyusunun söndürülməsi.",
+          ],
+          fixes: [
+            "Nativ fayl saxlanması (UTF-16LE .set, PDF, CSV, JSON) və Wake-from-Sleep 6 WSS bərpası.",
+          ],
+          security: [
+            "X-App-Signature + X-Client-Platform: tauri-desktop imzası və loqlarda tokenlərin maskalanması.",
+          ],
+        },
+      },
+    },
+  ],
+};
+
+function normalizeLang(lang: string | undefined): ChangelogLang {
+  if (lang === "en" || lang === "az") return lang;
+  return "ru";
+}
+
+function ReleaseBlock({
+  release,
+  lang,
+}: {
+  release: ChangelogRelease;
+  lang: ChangelogLang;
+}) {
+  const labels = SECTION_LABELS[lang];
+  const loc = release.locales[lang] ?? release.locales.ru;
+  const sections: Array<{ key: keyof ChangelogLocaleBlock; title: string; items: string[]; icon: typeof Sparkles; tone: string }> = [
+    { key: "features", title: labels.features, items: loc.features, icon: Sparkles, tone: "text-[var(--accent-blue)]" },
+    { key: "improvements", title: labels.improvements, items: loc.improvements, icon: Zap, tone: "text-[var(--bull)]" },
+    { key: "fixes", title: labels.fixes, items: loc.fixes, icon: Wrench, tone: "text-[var(--accent-amber)]" },
+    { key: "security", title: labels.security, items: loc.security, icon: Shield, tone: "text-[var(--bear)]" },
+  ];
+
+  return (
+    <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[13px] font-semibold text-[var(--accent-blue)]">v{release.version}</span>
+          {release.build ? (
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+              build {release.build}
+            </span>
+          ) : null}
+        </div>
+        <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">{release.date}</span>
+      </div>
+
+      <div className="space-y-2.5">
+        {sections.map((sec) => {
+          if (!sec.items?.length) return null;
+          const Icon = sec.icon;
+          return (
+            <div key={sec.key} className="space-y-1">
+              <div className={`flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider ${sec.tone}`}>
+                <Icon className="size-3.5" />
+                <span>{sec.title}</span>
+              </div>
+              <ul className="list-disc space-y-1 pl-5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                {sec.items.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function ChangelogViewer({ compact = false }: { compact?: boolean }) {
+  const { language } = useI18n();
+  const [lang, setLang] = useState<ChangelogLang>(() => normalizeLang(language));
+  const [data, setData] = useState<ChangelogPayload>(FALLBACK_CHANGELOG);
+  const [showHistory, setShowHistory] = useState(false);
+
+  useEffect(() => {
+    setLang(normalizeLang(language));
+  }, [language]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/downloads/changelog.json", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : fetch("/api/v1/pro/releases/changelog.json").then((r) => (r.ok ? r.json() : null))))
+      .then((payload) => {
+        if (!cancelled && payload && Array.isArray(payload.releases) && payload.releases.length > 0) {
+          setData(payload as ChangelogPayload);
+        }
+      })
+      .catch(() => {
+        // use built-in fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const latest = data.releases[0];
+  const previous = data.releases.slice(1);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          Changelog (RU / EN / AZ)
+        </span>
+        <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)]">
+          {(["ru", "en", "az"] as const).map((l) => (
+            <button
+              key={l}
+              type="button"
+              onClick={() => setLang(l)}
+              className={`px-2.5 py-1 font-mono text-[10px] font-semibold uppercase ${
+                lang === l
+                  ? "bg-[var(--accent-blue)] text-white"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {latest ? <ReleaseBlock release={latest} lang={lang} /> : null}
+
+      {!compact && previous.length > 0 ? (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowHistory((s) => !s)}
+            className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            {showHistory ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            <span>
+              {SECTION_LABELS[lang].previous} ({previous.length})
+            </span>
+          </button>
+          {showHistory ? (
+            <div className="space-y-2">
+              {previous.map((rel) => (
+                <ReleaseBlock key={rel.version} release={rel} lang={lang} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

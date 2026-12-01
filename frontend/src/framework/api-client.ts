@@ -1,3 +1,7 @@
+import { logTerminalError } from "@/lib/error-logger";
+import { exportFile } from "@/lib/export-file";
+import { getDesktopSignatureHeaders, isTauriDesktop } from "@/services/tauriBridge";
+
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
 const AUTH_NO_REFRESH_PATHS = [
@@ -7,6 +11,8 @@ const AUTH_NO_REFRESH_PATHS = [
   "/auth/status",
   "/auth/webauthn/login/options",
   "/auth/webauthn/login/verify",
+  "/auth/biometric/challenge",
+  "/auth/biometric/verify",
 ];
 
 let accessToken: string | null =
@@ -239,20 +245,34 @@ function sendWsRpc(path: string, init: RequestInit = {}): Promise<WsRpcEnvelope>
   });
 }
 
+async function attachDesktopHeaders(headers: Headers, path: string): Promise<Headers> {
+  if (!isTauriDesktop()) return headers;
+  const sig = await getDesktopSignatureHeaders(`${API_BASE}${path.split("?")[0] ?? path}`);
+  if (sig) {
+    headers.set("X-Client-Platform", sig.x_client_platform);
+    headers.set("X-App-Version", sig.x_app_version);
+    headers.set("X-App-Timestamp", sig.x_app_timestamp);
+    headers.set("X-App-Signature", sig.x_app_signature);
+  }
+  return headers;
+}
+
 export async function apiRequestRaw(path: string, init: RequestInit = {}): Promise<Response> {
   const token = getAccessToken();
+  const headers = await attachDesktopHeaders(buildHeaders(init, token), path);
   let res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: buildHeaders(init, token),
+    headers,
     credentials: "include",
   });
 
   if (res.status === 401 && !isAuthNoRefreshPath(path)) {
     const nextToken = await performSingleFlightRefresh();
     if (nextToken) {
+      const retryHeaders = await attachDesktopHeaders(buildHeaders(init, nextToken), path);
       res = await fetch(`${API_BASE}${path}`, {
         ...init,
-        headers: buildHeaders(init, nextToken),
+        headers: retryHeaders,
         credentials: "include",
       });
     }
@@ -275,6 +295,7 @@ function extractRpcError(status: number, data: unknown): string {
 }
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || "GET").toUpperCase();
   if (await ensureWsRpcReady(path, init)) {
     try {
       let rpcRes = await sendWsRpc(path, init);
@@ -288,7 +309,15 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
         }
       }
       if (!rpcRes.ok) {
-        throw new Error(extractRpcError(rpcRes.status, rpcRes.data));
+        const detail = extractRpcError(rpcRes.status, rpcRes.data);
+        if (rpcRes.status >= 400) {
+          logTerminalError({
+            category: "API",
+            message: `${method} ${path} → HTTP ${rpcRes.status}: ${detail}`,
+            context: `WS-RPC ${method} ${path} (${rpcRes.status})`,
+          });
+        }
+        throw new Error(detail);
       }
       if (rpcRes.status === 204) return undefined as T;
       return rpcRes.data as T;
@@ -314,6 +343,13 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       }
     } catch {
       // ignore non-JSON error body
+    }
+    if (res.status >= 400) {
+      logTerminalError({
+        category: "API",
+        message: `${method} ${path} → HTTP ${res.status}: ${detail}`,
+        context: `HTTP ${method} ${API_BASE}${path} (${res.status})`,
+      });
     }
     throw new Error(detail);
   }
@@ -347,22 +383,16 @@ export async function apiDownload(path: string, fallbackFilename: string): Promi
     } catch {
       // ignore non-JSON
     }
+    logTerminalError({
+      category: "API",
+      message: `GET ${path} (download) → HTTP ${res.status}: ${detail}`,
+      context: `HTTP GET ${API_BASE}${path} (${res.status})`,
+    });
     throw new Error(detail);
   }
   const blob = await res.blob();
   const filename = extractFilename(res.headers.get("Content-Disposition"), fallbackFilename);
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const a = document.createElement("a");
-    a.href = objectUrl;
-    a.download = filename;
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  } finally {
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-  }
+  await exportFile(blob, filename, blob.type || "application/octet-stream");
   return filename;
 }
 
@@ -408,6 +438,31 @@ export const authApi = {
     apiRequest<AuthTokenResponse>("/auth/webauthn/login/verify", {
       method: "POST",
       body: JSON.stringify({ challenge_key, credential }),
+    }),
+  biometricRegister: (payload: {
+    device_id: string;
+    public_key_b64: string;
+    platform: string;
+    device_name: string;
+  }) =>
+    apiRequest<{ ok: boolean; device_id: string }>("/auth/biometric/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  biometricChallenge: (device_id: string) =>
+    apiRequest<{ challenge_key: string; challenge: string }>("/auth/biometric/challenge", {
+      method: "POST",
+      body: JSON.stringify({ device_id }),
+    }),
+  biometricVerify: (payload: { device_id: string; challenge_key: string; signature_b64: string }) =>
+    apiRequest<AuthTokenResponse>("/auth/biometric/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  biometric2faVerify: (payload: { device_id: string; challenge: string; signature_b64: string; action?: string }) =>
+    apiRequest<{ ok: boolean; verification_method: string }>("/auth/biometric/2fa-verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 };
 

@@ -179,11 +179,43 @@ function ToastIcon({ type }: { type: string | undefined }) {
   )
 }
 
+import { CheckIcon, CopyIcon, RotateCcwIcon } from "lucide-react"
+import { copyFullErrorReport, logTerminalError, type ErrorLogEntry } from "@/lib/error-logger"
+
+function ToastErrorCopyButton({ entry }: { entry: ErrorLogEntry }) {
+  const [copied, setCopied] = React.useState(false)
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        void copyFullErrorReport(entry).then((ok) => {
+          if (ok) {
+            setCopied(true)
+            window.setTimeout(() => setCopied(false), 1200)
+          }
+        })
+      }}
+      className="ht-pressable mt-1 inline-flex h-6 w-fit items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+    >
+      {copied ? <CheckIcon className="size-3 text-[var(--bull)]" /> : <CopyIcon className="size-3" />}
+      <span>{copied ? "Copied ✓" : "Копировать полную ошибку"}</span>
+    </button>
+  )
+}
+
 function ToastList() {
   const { toasts } = ToastPrimitive.useToastManager()
 
   return toasts.map((toastItem) => {
-    const meta = toastItem.data as { onClick?: () => void; highImpact?: boolean } | undefined
+    const meta = toastItem.data as
+      | {
+          onClick?: () => void
+          highImpact?: boolean
+          errorEntry?: ErrorLogEntry
+          onUndo?: () => void
+        }
+      | undefined
     const isClickable = typeof meta?.onClick === "function"
     return (
       <Toast
@@ -191,6 +223,7 @@ function ToastList() {
         toast={toastItem}
         className={cn(
           meta?.highImpact && "border-l-2 border-l-[var(--bear)]",
+          toastItem.type === "error" && "border-l-2 border-l-[var(--bear)]",
           isClickable && "cursor-pointer hover:border-[var(--accent-blue)]"
         )}
         onClick={
@@ -207,6 +240,23 @@ function ToastList() {
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <ToastTitle />
             <ToastDescription />
+            {toastItem.type === "error" && meta?.errorEntry ? (
+              <ToastErrorCopyButton entry={meta.errorEntry} />
+            ) : null}
+            {typeof meta?.onUndo === "function" ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  meta.onUndo?.()
+                  toast.close(toastItem.id)
+                }}
+                className="ht-pressable mt-1 inline-flex h-6 w-fit items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--accent-blue)]"
+              >
+                <RotateCcwIcon className="size-3" />
+                <span>Отменить (⌘Z)</span>
+              </button>
+            ) : null}
           </div>
           <ToastAction />
           <ToastClose onClick={(e) => e.stopPropagation()} />
@@ -239,12 +289,34 @@ const useToastManager = ToastPrimitive.useToastManager
 const notify = {
   success: (title: string, description?: string) =>
     toast.add({ title, description, type: "success" }),
-  error: (title: string, description?: string) =>
-    toast.add({ title, description, type: "error" }),
+  error: (title: string, description?: string, errorEntry?: ErrorLogEntry) => {
+    const entry =
+      errorEntry ??
+      logTerminalError({
+        category: "UI Crash",
+        message: description ? `${title}: ${description}` : title,
+        context: "toast.error",
+      })
+    return toast.add({
+      title,
+      description,
+      type: "error",
+      timeout: 7000,
+      data: { errorEntry: entry },
+    })
+  },
   info: (title: string, description?: string) =>
     toast.add({ title, description, type: "info" }),
   warning: (title: string, description?: string) =>
     toast.add({ title, description, type: "warning" }),
+  undo: (title: string, description: string, onUndo: () => void) =>
+    toast.add({
+      title,
+      description,
+      type: "info",
+      timeout: 5000,
+      data: { onUndo },
+    }),
   highImpactNews: (title: string, description: string, onClick: () => void) =>
     toast.add({
       title,

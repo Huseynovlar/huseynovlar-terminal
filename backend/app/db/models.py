@@ -86,6 +86,21 @@ class WebAuthnCredential(Base):
     user: Mapped[User] = relationship(back_populates="webauthn_credentials")
 
 
+class DesktopDeviceKey(Base):
+    """Ed25519 device public key bound to OS Keychain (Touch ID / Windows Hello) for Tauri v2 Desktop."""
+
+    __tablename__ = "desktop_device_keys"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    public_key_b64: Mapped[str] = mapped_column(String(128), nullable=False)
+    platform: Mapped[str] = mapped_column(String(32), nullable=False, default="macos")
+    device_name: Mapped[str] = mapped_column(String(120), nullable=False, default="Huseynovlar Desktop")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class UserSession(Base):
     __tablename__ = "user_sessions"
 

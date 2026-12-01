@@ -1,16 +1,57 @@
+mod biometric;
+mod diagnostics;
 mod keep_awake;
+mod macos;
+mod menu;
 mod secure_store;
 mod vpn_check;
 
 use keep_awake::KeepAwakeState;
+use macos::{haptics::HapticsState, touchbar::TouchBarState};
+use menu::TrayMenuHandles;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem},
-    tray::TrayIconBuilder,
-    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, UserAttentionType, WebviewUrl,
+    WebviewWindowBuilder, WindowEvent,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
+use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_opener::OpenerExt;
 
 static NEXT_EXTERNAL_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
+static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
+
+const MAX_MONITOR_WINDOWS: usize = 4;
+const DEFAULT_TERMINAL_ORIGIN: &str = "https://terminal.huseynovlar.org";
+
+fn resolve_terminal_url(app: &AppHandle, path: &str) -> WebviewUrl {
+    if let Some(main) = app.get_webview_window("main") {
+        if let Ok(mut current) = main.url() {
+            if current.scheme() == "http" || current.scheme() == "https" {
+                current.set_path(path);
+                current.set_query(None);
+                return WebviewUrl::External(current);
+            }
+        }
+    }
+    let full = format!("{DEFAULT_TERMINAL_ORIGIN}{path}");
+    if let Ok(parsed) = url::Url::parse(&full) {
+        return WebviewUrl::External(parsed);
+    }
+    WebviewUrl::App("index.html".into())
+}
+
+#[tauri::command]
+fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
+    let parsed = url::Url::parse(&url).map_err(|error| format!("Invalid URL: {error}"))?;
+    if parsed.scheme() != "https" && parsed.scheme() != "http" {
+        return Err("Only HTTP and HTTPS links can be opened".to_string());
+    }
+    app.opener()
+        .open_url(parsed.as_str(), None::<&str>)
+        .map_err(|error| format!("Could not open external URL: {error}"))
+}
 
 #[tauri::command]
 fn open_external_window(app: AppHandle, url: String) -> Result<(), String> {
@@ -27,9 +68,6 @@ fn open_external_window(app: AppHandle, url: String) -> Result<(), String> {
 
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed));
 
-    // On macOS, attach the external window to the main window so it stays in
-    // the same Space. FullScreenAuxiliary lets it appear above a native
-    // fullscreen main window without forcing that window out of fullscreen.
     #[cfg(target_os = "macos")]
     let builder = {
         let main_window = app
@@ -61,7 +99,6 @@ fn open_external_window(app: AppHandle, url: String) -> Result<(), String> {
                     if !native_ptr.is_null() {
                         let native_window = unsafe { &*(native_ptr as *mut NSWindow) };
                         let mut behavior = native_window.collectionBehavior();
-                        // These three fullscreen modes are mutually exclusive.
                         behavior.remove(NSWindowCollectionBehavior::FullScreenPrimary);
                         behavior.remove(NSWindowCollectionBehavior::FullScreenNone);
                         behavior.insert(NSWindowCollectionBehavior::FullScreenAuxiliary);
@@ -69,13 +106,8 @@ fn open_external_window(app: AppHandle, url: String) -> Result<(), String> {
                     }
                 }
 
-                if let Err(error) = window_on_main_thread.show() {
-                    eprintln!("Could not show external window: {error}");
-                    return;
-                }
-                if let Err(error) = window_on_main_thread.set_focus() {
-                    eprintln!("Could not focus external window: {error}");
-                }
+                let _ = window_on_main_thread.show();
+                let _ = window_on_main_thread.set_focus();
             })
             .map_err(|error| format!("Could not configure external window: {error}"))?;
     }
@@ -93,63 +125,335 @@ fn open_external_window(app: AppHandle, url: String) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn open_monitor_window_impl(app: AppHandle, route: Option<String>) -> Result<String, String> {
+    let existing: Vec<String> = app
+        .webview_windows()
+        .keys()
+        .filter(|k| *k == "main" || k.starts_with("monitor-"))
+        .cloned()
+        .collect();
+
+    if existing.len() >= MAX_MONITOR_WINDOWS {
+        return Err(format!(
+            "Достигнут лимит окон ({MAX_MONITOR_WINDOWS} монитора)."
+        ));
+    }
+
+    let mut slot = 2usize;
+    while app.get_webview_window(&format!("monitor-{slot}")).is_some() {
+        slot += 1;
+    }
+    let label = format!("monitor-{slot}");
+    let target_path = route
+        .filter(|r| r.starts_with('/'))
+        .unwrap_or_else(|| "/multichart".to_string());
+
+    let url = resolve_terminal_url(&app, &target_path);
+    let win = WebviewWindowBuilder::new(&app, &label, url)
+        .title(format!("Huseynovlar Terminal — Окно {slot}"))
+        .inner_size(1360.0, 860.0)
+        .min_inner_size(960.0, 640.0)
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed to open monitor window: {e}"))?;
+
+    let _ = win.show();
+    let _ = win.set_focus();
+    Ok(label)
+}
+
+#[tauri::command]
+fn open_monitor_window(app: AppHandle, route: Option<String>) -> Result<String, String> {
+    open_monitor_window_impl(app, route)
+}
+
+pub(crate) fn gather_windows_to_primary_impl(app: AppHandle) -> Result<usize, String> {
+    let mut moved = 0usize;
+    let mut offset = 40i32;
+    for (label, win) in app.webview_windows() {
+        if label == "menubar-popover" {
+            continue;
+        }
+        let _ = win.set_position(PhysicalPosition::new(offset, offset));
+        let _ = win.unminimize();
+        let _ = win.show();
+        offset += 36;
+        moved += 1;
+    }
+    Ok(moved)
+}
+
+#[tauri::command]
+fn gather_windows_to_primary(app: AppHandle) -> Result<usize, String> {
+    gather_windows_to_primary_impl(app)
+}
+
+pub(crate) fn set_pip_window_visible_impl(
+    app: AppHandle,
+    visible: bool,
+    symbol: Option<String>,
+) -> Result<bool, String> {
+    if !visible {
+        if let Some(win) = app.get_webview_window("pip") {
+            let _ = win.close();
+        }
+        return Ok(false);
+    }
+
+    if let Some(win) = app.get_webview_window("pip") {
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(true);
+    }
+
+    let path = match symbol {
+        Some(sym) if !sym.trim().is_empty() => format!("/pip?symbol={}", sym.trim()),
+        _ => "/pip".to_string(),
+    };
+    let url = resolve_terminal_url(&app, &path);
+    let win = WebviewWindowBuilder::new(&app, "pip", url)
+        .title("Huseynovlar PiP")
+        .inner_size(340.0, 200.0)
+        .min_inner_size(280.0, 160.0)
+        .always_on_top(true)
+        .decorations(false)
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed to open PiP window: {e}"))?;
+
+    let _ = win.show();
+    Ok(true)
+}
+
+#[tauri::command]
+fn set_pip_window_visible(
+    app: AppHandle,
+    visible: bool,
+    symbol: Option<String>,
+) -> Result<bool, String> {
+    set_pip_window_visible_impl(app, visible, symbol)
+}
+
+pub(crate) fn toggle_menubar_popover_impl(app: AppHandle) -> Result<bool, String> {
+    if let Some(win) = app.get_webview_window("menubar-popover") {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+            return Ok(false);
+        }
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(true);
+    }
+
+    let url = resolve_terminal_url(&app, "/popover");
+    let win = WebviewWindowBuilder::new(&app, "menubar-popover", url)
+        .title("Huseynovlar Quick Bar")
+        .inner_size(320.0, 380.0)
+        .resizable(false)
+        .always_on_top(true)
+        .decorations(false)
+        .skip_taskbar(true)
+        .build()
+        .map_err(|e| format!("Failed to open Menu Bar Popover: {e}"))?;
+
+    let _ = win.show();
+    let _ = win.set_focus();
+    Ok(true)
+}
+
+#[tauri::command]
+fn toggle_menubar_popover(app: AppHandle) -> Result<bool, String> {
+    toggle_menubar_popover_impl(app)
+}
+
+/// Broadcasts a ticker selection across all windows participating in the same color sync group.
+#[tauri::command]
+fn broadcast_ticker_group(app: AppHandle, group: String, symbol: String, source_window: String) -> Result<(), String> {
+    app.emit(
+        "desktop:ticker-group-sync",
+        serde_json::json!({ "group": group, "symbol": symbol, "source": source_window }),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Shared 6-WSS transport relay: main window relays incoming frames to monitor/PiP/popover windows.
+#[tauri::command]
+fn relay_ws_event(app: AppHandle, channel: String, payload: serde_json::Value) -> Result<(), String> {
+    app.emit(
+        "desktop:shared-ws-frame",
+        serde_json::json!({ "channel": channel, "payload": payload }),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Sets Dock / Taskbar badge count for unread alerts and High-Impact news.
+#[tauri::command]
+fn set_dock_badge(app: AppHandle, count: Option<i64>) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        let normalized = count.filter(|c| *c > 0);
+        let _ = win.set_badge_count(normalized);
+    }
+    Ok(())
+}
+
+/// Requests critical OS user attention (Dock bounce on macOS / taskbar flash on Windows).
+#[tauri::command]
+fn request_critical_attention(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.request_user_attention(Some(UserAttentionType::Critical));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_close_to_tray(enabled: bool) -> bool {
+    CLOSE_TO_TRAY.store(enabled, Ordering::Relaxed);
+    enabled
+}
+
+#[tauri::command]
+fn get_close_to_tray() -> bool {
+    CLOSE_TO_TRAY.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn set_all_windows_theme(app: AppHandle, mode: Option<String>) -> Result<(), String> {
+    let theme = match mode.as_deref() {
+        Some("light") => Some(tauri::Theme::Light),
+        Some("dark") => Some(tauri::Theme::Dark),
+        _ => None, // System auto-follow (macOS / Windows OS theme)
+    };
+    for (_label, win) in app.webview_windows() {
+        let _ = win.set_theme(theme);
+    }
+    Ok(())
+}
+
+/// Lightweight wall-clock jump detector to detect OS Wake-from-Sleep and force 6-WSS reconnect.
+fn spawn_wake_monitor(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut last_wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let mut interval = tokio::time::interval(Duration::from_secs(5));
+        loop {
+            interval.tick().await;
+            let now_wall = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            // If wall clock jumped > 18s during a 5s tick, the machine resumed from sleep.
+            if now_wall.saturating_sub(last_wall) > 18 {
+                let _ = app.emit(
+                    "desktop:wake-from-sleep",
+                    serde_json::json!({ "slept_secs": now_wall.saturating_sub(last_wall) }),
+                );
+            }
+            last_wall = now_wall;
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default()
         .manage(KeepAwakeState::default())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .manage(HapticsState::default())
+        .manage(TouchBarState::default())
+        .manage(TrayMenuHandles::default())
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.show();
                 let _ = win.unminimize();
                 let _ = win.set_focus();
             }
+            for arg in argv {
+                if arg.starts_with("huseynovlar://") {
+                    let _ = app.emit("desktop:deep-link", serde_json::json!({ "url": arg }));
+                }
+            }
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
-            // System Tray with quick controls (Show, Toggle Keep-Awake, Quit)
-            let show_item = MenuItem::with_id(app, "show", "Открыть Huseynovlar Terminal", true, None::<&str>)?;
-            let awake_item = CheckMenuItem::with_id(app, "toggle_awake", "Не гасить экран (Keep Awake)", true, false, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &awake_item, &quit_item])?;
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--autostart"]),
+        ))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build());
 
-            let awake_item_for_events = awake_item.clone();
-            let mut tray_builder = TrayIconBuilder::new()
-                .menu(&menu)
-                .tooltip("Huseynovlar Terminal")
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(win) = app.get_webview_window("main") {
+    // Zero-Reload & Native Context Menu Guard in production builds:
+    // Blocks default WKWebView / WebView2 Context Menu (Back / Reload / Inspect), Reload, Print, Find, DevTools.
+    #[cfg(not(debug_assertions))]
+    {
+        use tauri_plugin_prevent_default::Flags;
+        builder = builder.plugin(
+            tauri_plugin_prevent_default::Builder::new()
+                .with_flags(
+                    Flags::CONTEXT_MENU
+                        | Flags::RELOAD
+                        | Flags::PRINT
+                        | Flags::FIND
+                        | Flags::DEV_TOOLS,
+                )
+                .build(),
+        );
+    }
+
+    let app = builder
+        .setup(|app| {
+            // 1. Native 8-section macOS / desktop menu bar (Zero-Reload)
+            let app_menu = menu::build_app_menu(app)?;
+            app.set_menu(app_menu)?;
+            app.on_menu_event(|app_handle, event| {
+                menu::handle_menu_event(app_handle, event.id.as_ref());
+            });
+
+            // 2. Synchronized System Tray + Menu Bar Popover trigger
+            menu::build_system_tray(app)?;
+
+            // 3. Global shortcut: Cmd/Ctrl + Shift + Space to toggle main terminal window
+            let shortcut = Shortcut::new(
+                Some(Modifiers::SUPER | Modifiers::SHIFT),
+                Code::Space,
+            );
+            let _ = app.global_shortcut().on_shortcut(shortcut, |app_handle, _sc, ev| {
+                if ev.state == ShortcutState::Pressed {
+                    if let Some(win) = app_handle.get_webview_window("main") {
+                        if win.is_visible().unwrap_or(false) && win.is_focused().unwrap_or(false) {
+                            let _ = win.hide();
+                        } else {
                             let _ = win.show();
                             let _ = win.unminimize();
                             let _ = win.set_focus();
                         }
                     }
-                    "toggle_awake" => {
-                        let st = app.state::<KeepAwakeState>();
-                        let next = !st.is_enabled();
-                        match st.set(next) {
-                            Ok(enabled) => {
-                                let _ = awake_item_for_events.set_checked(enabled);
-                            }
-                            Err(error) => {
-                                let _ = awake_item_for_events.set_checked(st.is_enabled());
-                                eprintln!("Keep Awake toggle failed: {error}");
-                            }
+                }
+            });
+
+            // 4. Close-to-Tray behavior on main window close button
+            if let Some(main_win) = app.get_webview_window("main") {
+                let win_clone = main_win.clone();
+                main_win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        if CLOSE_TO_TRAY.load(Ordering::Relaxed) {
+                            api.prevent_close();
+                            let _ = win_clone.hide();
                         }
                     }
-                    "quit" => {
-                        app.state::<KeepAwakeState>().release_all();
-                        app.exit(0);
-                    }
-                    _ => {}
                 });
-
-            if let Some(icon) = app.default_window_icon() {
-                tray_builder = tray_builder.icon(icon.clone());
             }
-            let _ = tray_builder.build(app)?;
+
+            // 5. Wake-from-Sleep monitor for 6-WSS auto-reconnect
+            spawn_wake_monitor(app.handle().clone());
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -159,7 +463,37 @@ pub fn run() {
             secure_store::secure_store_set,
             secure_store::secure_store_get,
             secure_store::secure_store_delete,
+            biometric::biometric_has_key,
+            biometric::biometric_register_device,
+            biometric::biometric_sign_challenge,
+            biometric::biometric_get_device_id,
+            biometric::biometric_delete_key,
+            biometric::get_desktop_signature_headers,
+            macos::haptics::set_haptics_enabled,
+            macos::haptics::get_haptics_enabled,
+            macos::haptics::trigger_haptic,
+            macos::touchbar::update_touchbar,
+            macos::touchbar::trigger_touchbar_action,
+            menu::sync_tray_state,
+            menu::get_tray_state,
+            menu::update_menubar_ticker,
+            diagnostics::append_error_log,
+            diagnostics::read_error_log,
+            diagnostics::clear_error_log,
+            diagnostics::save_exported_file,
+            open_external_url,
             open_external_window,
+            open_monitor_window,
+            gather_windows_to_primary,
+            set_pip_window_visible,
+            toggle_menubar_popover,
+            broadcast_ticker_group,
+            relay_ws_event,
+            set_dock_badge,
+            request_critical_attention,
+            set_close_to_tray,
+            get_close_to_tray,
+            set_all_windows_theme,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Huseynovlar Terminal desktop");

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
+  AlertTriangle,
   Bell,
   Bot,
   ChevronRight,
@@ -25,6 +26,7 @@ import { AsyncButton } from "@/components/ui/async-button";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { type SoundCategory, type SoundConfig, soundEngine } from "@/framework/sound-engine";
+import { setHapticsEnabled, triggerHaptic } from "@/services/tauriBridge";
 
 export const Route = createFileRoute("/(main)/_terminal/settings/")({
   component: SettingsHubPage,
@@ -115,17 +117,18 @@ interface TelegramSettingsDto {
 }
 
 const HUB_CARDS: Array<{
-  id: SettingsSection | "about";
+  id: SettingsSection | "about" | "errors";
   title: string;
   meta: string;
   icon: typeof ShieldCheck;
 }> = [
   { id: "profile", title: "Профиль и безопасность", meta: "Пароль, 2FA (TOTP), активные сессии, RBAC, аудит", icon: ShieldCheck },
-  { id: "ui_sound", title: "Интерфейс и звук", meta: "Бегущая строка (Ticker Tape), SoundEngine, минимум анимаций, часовой пояс", icon: Sliders },
+  { id: "ui_sound", title: "Интерфейс и звук", meta: "Бегущая строка (Ticker Tape), SoundEngine, Haptics, минимум анимаций", icon: Sliders },
   { id: "ai", title: "AI-провайдеры (LLM Adapter)", meta: "OpenAI, Anthropic, Gemini, Custom OpenAI-Compatible", icon: Bot },
   { id: "market_keys", title: "Источники рыночных данных", meta: "Статус провайдеров котировок, макро и новостей (/etc)", icon: Database },
   { id: "telegram", title: "Уведомления и Telegram Bot", meta: "Внутренний webhook и подписки на события", icon: Bell },
-  { id: "desktop", title: "Десктоп-клиент (Скачать)", meta: "Установщики macOS (.dmg) и Tauri v2", icon: Download },
+  { id: "desktop", title: "Десктоп-клиент (Скачать)", meta: "Фирменный мастер-установщик (.pkg / NSIS) и Tauri v2", icon: Download },
+  { id: "errors", title: "Журнал ошибок и диагностика", meta: "UI Crash, API 4xx/5xx, 6 WSS, Tauri Rust, экспорт .json/.txt", icon: AlertTriangle },
   { id: "about", title: "О приложении", meta: "Huseynovlar Terminal, версия, Changelog (RU/EN/AZ), обновления", icon: Info },
 ];
 
@@ -156,6 +159,10 @@ function SettingsHubPage() {
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem("ht_reduced_motion") === "1";
+  });
+  const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    return window.localStorage.getItem("ht_macos_haptics_v1") !== "0";
   });
 
   // Backend Settings
@@ -292,6 +299,8 @@ function SettingsHubPage() {
                 onClick={() => {
                   if (card.id === "about") {
                     void navigate({ to: "/settings/about" as never });
+                  } else if (card.id === "errors") {
+                    void navigate({ to: "/settings/errors" as never });
                   } else {
                     setSection(card.id);
                   }
@@ -300,6 +309,7 @@ function SettingsHubPage() {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     if (card.id === "about") void navigate({ to: "/settings/about" as never });
+                    else if (card.id === "errors") void navigate({ to: "/settings/errors" as never });
                     else setSection(card.id);
                   }
                 }}
@@ -460,6 +470,33 @@ function SettingsHubPage() {
                   type="checkbox"
                   checked={reducedMotion}
                   onChange={(e) => toggleReducedMotion(e.target.checked)}
+                  className="size-4 cursor-pointer accent-[var(--accent-blue)]"
+                />
+              </div>
+
+              <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                <div>
+                  <div className="text-[12px] font-medium text-[var(--text-primary)]">
+                    Тактильная отдача трекпада (macOS)
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Force Touch микро-щелчок при привязке алертов, Snapshot, CALC, смене ТФ и Bar Replay
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={hapticsEnabled}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setHapticsEnabledState(next);
+                    try {
+                      window.localStorage.setItem("ht_macos_haptics_v1", next ? "1" : "0");
+                    } catch {
+                      // ignore
+                    }
+                    void setHapticsEnabled(next);
+                    if (next) void triggerHaptic("alignment");
+                  }}
                   className="size-4 cursor-pointer accent-[var(--accent-blue)]"
                 />
               </div>

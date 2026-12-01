@@ -122,6 +122,9 @@ export const SECTION_ROUTES: Record<string, { path: string; label: string; searc
   SET: { path: "/settings", label: "Настройки" },
   SETTINGS: { path: "/settings", label: "Настройки" },
   ABOUT: { path: "/settings/about", label: "О приложении" },
+  ERRORS: { path: "/settings/errors", label: "Журнал ошибок и диагностика" },
+  LOGS: { path: "/settings/errors", label: "Журнал ошибок и диагностика" },
+  DOWNLOAD: { path: "/download", label: "Скачать десктоп-приложение" },
 };
 
 /** Commands that support both direct (`DCF AAPL`) and reversed (`AAPL DCF`) argument order. */

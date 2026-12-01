@@ -1,0 +1,264 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { createFileRoute } from "@tanstack/react-router";
+import { Check, Copy, Download, Search, Trash2 } from "lucide-react";
+
+import { DataTable, type DataTableColumn, PageHeader } from "@/components/core";
+import { notify } from "@/components/ui/toast";
+import {
+  clearErrorLogEntries,
+  copyFullErrorReport,
+  type ErrorLogCategory,
+  type ErrorLogEntry,
+  formatFullErrorReport,
+  getErrorLogEntries,
+  subscribeErrorLog,
+} from "@/lib/error-logger";
+import { exportFile } from "@/lib/export-file";
+
+export const Route = createFileRoute("/(main)/_terminal/settings/errors")({
+  component: SettingsErrorsPage,
+});
+
+const CATEGORIES: Array<{ id: "ALL" | ErrorLogCategory; label: string }> = [
+  { id: "ALL", label: "Все" },
+  { id: "UI Crash", label: "UI Crash" },
+  { id: "API", label: "API" },
+  { id: "WebSocket", label: "WebSocket" },
+  { id: "Tauri Rust", label: "Tauri Rust" },
+];
+
+function SettingsErrorsPage() {
+  const [entries, setEntries] = useState<ErrorLogEntry[]>(() => getErrorLogEntries());
+  const [category, setCategory] = useState<"ALL" | ErrorLogCategory>("ALL");
+  const [query, setQuery] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEntries(getErrorLogEntries());
+    return subscribeErrorLog(() => setEntries(getErrorLogEntries()));
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return entries.filter((e) => {
+      if (category !== "ALL" && e.category !== category) return false;
+      if (!q) return true;
+      return (
+        e.message.toLowerCase().includes(q) ||
+        e.route.toLowerCase().includes(q) ||
+        (e.context ?? "").toLowerCase().includes(q) ||
+        e.category.toLowerCase().includes(q)
+      );
+    });
+  }, [entries, category, query]);
+
+  const expandedEntry = useMemo(
+    () => filtered.find((e) => e.id === expandedId) ?? null,
+    [filtered, expandedId],
+  );
+
+  const handleCopy = async (entry: ErrorLogEntry) => {
+    const ok = await copyFullErrorReport(entry);
+    if (ok) {
+      setCopiedId(entry.id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === entry.id ? null : prev)), 1200);
+    }
+  };
+
+  const handleExportJson = async () => {
+    const payload = JSON.stringify(filtered, null, 2);
+    await exportFile(payload, `huseynovlar-errors-${new Date().toISOString().slice(0, 10)}.json`, "application/json");
+    notify.success("Логи экспортированы (.json)", `Записей: ${filtered.length}`);
+  };
+
+  const handleExportTxt = async () => {
+    const payload = filtered.map((e) => formatFullErrorReport(e)).join("\n\n");
+    await exportFile(payload, `huseynovlar-errors-${new Date().toISOString().slice(0, 10)}.txt`, "text/plain");
+    notify.success("Логи экспортированы (.txt)", `Записей: ${filtered.length}`);
+  };
+
+  const handleClear = () => {
+    clearErrorLogEntries();
+    setExpandedId(null);
+    notify.info("Журнал ошибок очищен");
+  };
+
+  const columns = useMemo<DataTableColumn<ErrorLogEntry>[]>(
+    () => [
+      {
+        id: "timestamp_utc",
+        header: "Время (UTC)",
+        accessor: (row) => row.timestamp_utc,
+        sortable: true,
+        render: (row) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {row.timestamp_utc.replace("T", " ").slice(0, 19)}
+          </span>
+        ),
+      },
+      {
+        id: "category",
+        header: "Тип",
+        accessor: (row) => row.category,
+        sortable: true,
+        render: (row) => {
+          const cat = row.category;
+          const cls =
+            cat === "UI Crash" || cat === "Tauri Rust"
+              ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+              : cat === "API"
+                ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
+                : "border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] text-[var(--accent-blue)]";
+          return (
+            <span className={`inline-flex rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${cls}`}>
+              {cat}
+            </span>
+          );
+        },
+      },
+      {
+        id: "route",
+        header: "Маршрут",
+        accessor: (row) => row.route,
+        render: (row) => <span className="font-mono text-[11px] text-[var(--text-secondary)]">{row.route}</span>,
+      },
+      {
+        id: "message",
+        header: "Ошибка",
+        accessor: (row) => row.message,
+        render: (row) => (
+          <div className="max-w-[440px] truncate text-[12px] text-[var(--text-primary)]" title={row.message}>
+            {row.message}
+          </div>
+        ),
+      },
+      {
+        id: "actions",
+        header: "Действия",
+        align: "right",
+        render: (item) => {
+          const isCopied = copiedId === item.id;
+          return (
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCopy(item);
+                }}
+                className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              >
+                {isCopied ? <Check className="size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
+                <span>{isCopied ? "Copied ✓" : "Копировать полную ошибку"}</span>
+              </button>
+            </div>
+          );
+        },
+      },
+    ],
+    [copiedId],
+  );
+
+  return (
+    <div className="space-y-3">
+      <PageHeader
+        showBack
+        backTo="/settings"
+        title="Журнал ошибок и диагностика"
+        badge={`${entries.length} / 200`}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleExportJson()}
+              disabled={filtered.length === 0}
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-45"
+            >
+              <Download className="size-3.5" />
+              <span>Экспорт .json</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportTxt()}
+              disabled={filtered.length === 0}
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-45"
+            >
+              <Download className="size-3.5" />
+              <span>Экспорт .txt</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={entries.length === 0}
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)] disabled:opacity-45"
+            >
+              <Trash2 className="size-3.5" />
+              <span>Очистить журнал</span>
+            </button>
+          </div>
+        }
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {CATEGORIES.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setCategory(c.id)}
+              className={`ht-pressable h-7 rounded-[4px] border px-2.5 text-[11px] font-medium ${
+                category === c.id
+                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Поиск по тексту ошибки, маршруту..."
+            className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2.5 pl-8 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+          />
+        </div>
+      </div>
+
+      <DataTable<ErrorLogEntry>
+        tableId="settings-errors-table"
+        data={filtered}
+        columns={columns}
+        getRowId={(row) => row.id}
+        emptyText="Ошибок не зафиксировано — система работает стабильно."
+        onRowClick={(row) => setExpandedId((prev) => (prev === row.id ? null : row.id))}
+      />
+
+      {expandedEntry ? (
+        <div className="space-y-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+            <div className="font-mono text-[11px] font-semibold text-[var(--text-primary)]">
+              Полный отчёт диагностики · {expandedEntry.id}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopy(expandedEntry)}
+              className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+            >
+              {copiedId === expandedEntry.id ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              <span>{copiedId === expandedEntry.id ? "Copied ✓" : "Копировать полную ошибку"}</span>
+            </button>
+          </div>
+          <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] select-text">
+            {formatFullErrorReport(expandedEntry)}
+          </pre>
+        </div>
+      ) : null}
+    </div>
+  );
+}

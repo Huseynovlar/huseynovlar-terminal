@@ -1,0 +1,459 @@
+import { useEffect, useRef, useState } from "react";
+
+import { useNavigate } from "@tanstack/react-router";
+import { Upload } from "lucide-react";
+
+import { notify } from "@/components/ui/toast";
+import { soundEngine } from "@/framework/sound-engine";
+import { useTerminalStore } from "@/framework/terminal-store";
+import { installGlobalErrorHandlers, recordSystemBreadcrumb } from "@/lib/error-logger";
+import {
+  isTauriDesktop,
+  listenTauriEvent,
+  openMonitorWindow,
+  setPipWindowVisible,
+  syncNativeWindowTheme,
+  syncTrayState,
+  toggleNativeFullscreen,
+  triggerHaptic,
+  updateTouchBar,
+  type TickerSyncGroup,
+  type TraySyncState,
+} from "@/services/tauriBridge";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
+
+const ZOOM_STORAGE_KEY = "ht_ui_zoom_pct_v1";
+const LOCK_ON_COLD_LAUNCH_KEY = "ht_session_unlocked_v1";
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable;
+}
+
+/**
+ * Unified Tauri v2 Desktop Runtime Bridge (fix-chunk-6 Sections 1, 4, 5, 6, 7, 8):
+ * - Zero-Reload guard (disables Cmd/Ctrl+R, F5, and default WebView context menu outside inputs)
+ * - Bidirectional System Tray & Native macOS Menu synchronization (`tray:state-sync`)
+ * - Wake-from-Sleep 6-WSS reconnect trigger (`open_003.ogg`)
+ * - UI Zoom (`⌘+` / `⌘-` / `⌘0`, 85%–125%)
+ * - Drag-and-Drop `.csv` / `.set` import overlay
+ * - Battery Saver Guard (reduces BMAP/background animation FPS when running on battery)
+ * - Global Error Logger installation (`window.onerror`, `unhandledrejection`)
+ * - Cold-launch Lock Screen rule (only on fresh desktop launch after exit, never on minimize/blur)
+ */
+export function DesktopRuntimeBridge({
+  keepAwake,
+  onToggleKeepAwake,
+  onOpenCalc,
+  onOpenHelp,
+  onTickerGroupChange,
+}: {
+  keepAwake: boolean;
+  onToggleKeepAwake: (next: boolean) => void;
+  onOpenCalc: () => void;
+  onOpenHelp: () => void;
+  onTickerGroupChange?: (group: TickerSyncGroup) => void;
+}) {
+  const navigate = useNavigate();
+  const soundEnabled = useTerminalStore((s) => s.soundEnabled);
+  const toggleSound = useTerminalStore((s) => s.toggleSound);
+  const privacyMode = useTerminalStore((s) => s.privacyMode);
+  const togglePrivacyMode = useTerminalStore((s) => s.togglePrivacyMode);
+  const setScreenLocked = useTerminalStore((s) => s.setScreenLocked);
+  const screenLocked = useTerminalStore((s) => s.screenLocked);
+  const envMode = useTerminalStore((s) => s.envMode);
+  const setEnvMode = useTerminalStore((s) => s.setEnvMode);
+  const setFocusMode = useTerminalStore((s) => s.setFocusMode);
+  const focusMode = useTerminalStore((s) => s.focusMode);
+  const dockOpen = useTerminalStore((s) => s.dockOpen);
+  const setDockOpen = useTerminalStore((s) => s.setDockOpen);
+
+  const themeMode = usePreferencesStore((s) => s.values.theme_mode);
+  const setThemeMode = usePreferencesStore((s) => s.setPreference);
+
+  const [dragOverlay, setDragOverlay] = useState(false);
+  const [pipOpen, setPipOpen] = useState(false);
+  const zoomRef = useRef<number>(100);
+
+  // 1. Install global JS error handlers + record route breadcrumb
+  useEffect(() => {
+    installGlobalErrorHandlers();
+    recordSystemBreadcrumb(`Mounted terminal runtime (${isTauriDesktop() ? "Tauri" : "Web"})`);
+  }, []);
+
+  // 2. Cold launch Lock Screen rule (Section 1.3):
+  // Show Lock Screen strictly on fresh desktop startup after quit/exit (sessionStorage empty),
+  // NEVER on minimize-to-tray or window blur.
+  useEffect(() => {
+    if (!isTauriDesktop() || typeof window === "undefined") return;
+    if (!window.sessionStorage.getItem(LOCK_ON_COLD_LAUNCH_KEY)) {
+      window.sessionStorage.setItem(LOCK_ON_COLD_LAUNCH_KEY, "1");
+      // Only lock if user has already logged in previously on this device
+      if (window.localStorage.getItem("ht_last_user_id_v1")) {
+        setScreenLocked(true);
+      }
+    }
+  }, [setScreenLocked]);
+
+  // 3. Apply persisted UI Zoom (85% - 125%)
+  const applyZoom = (nextPct: number) => {
+    const clamped = Math.max(85, Math.min(125, nextPct));
+    zoomRef.current = clamped;
+    if (typeof document !== "undefined") {
+      document.documentElement.style.zoom = `${clamped}%`;
+    }
+    try {
+      window.localStorage.setItem(ZOOM_STORAGE_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = Number(window.localStorage.getItem(ZOOM_STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= 85 && saved <= 125) {
+      applyZoom(saved);
+    }
+  }, []);
+
+  // 4. Zero-Reload Guard + Global ContextMenu capture block + UI Zoom hotkeys
+  useEffect(() => {
+    const onContextMenu = (e: MouseEvent) => {
+      if (!isEditableElement(e.target)) {
+        e.preventDefault();
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Block WebView reload shortcuts in Tauri Desktop (Zero-Reload architecture)
+      if (isTauriDesktop()) {
+        if (e.key === "F5" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "r")) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
+
+      // UI Zoom: Cmd/Ctrl + '+', '-', '0'
+      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        if (e.key === "=" || e.key === "+") {
+          e.preventDefault();
+          applyZoom(zoomRef.current + 5);
+          void triggerHaptic("level_change");
+        } else if (e.key === "-") {
+          e.preventDefault();
+          applyZoom(zoomRef.current - 5);
+          void triggerHaptic("level_change");
+        } else if (e.key === "0") {
+          e.preventDefault();
+          applyZoom(100);
+          void triggerHaptic("alignment");
+        }
+      }
+    };
+
+    window.addEventListener("contextmenu", onContextMenu, { capture: true });
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener("contextmenu", onContextMenu, { capture: true });
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+    };
+  }, []);
+
+  // 5. Battery Saver Guard (Section 6.8)
+  useEffect(() => {
+    if (typeof navigator === "undefined") return;
+    const nav = navigator as Navigator & {
+      getBattery?: () => Promise<{
+        charging: boolean;
+        level: number;
+        addEventListener: (ev: string, cb: () => void) => void;
+        removeEventListener: (ev: string, cb: () => void) => void;
+      }>;
+    };
+    if (!nav.getBattery) return;
+    let cleanup: (() => void) | undefined;
+    void nav
+      .getBattery()
+      .then((bat) => {
+        const update = () => {
+          const saver = !bat.charging && bat.level <= 0.4;
+          document.documentElement.setAttribute("data-battery-saver", saver ? "true" : "false");
+        };
+        update();
+        bat.addEventListener("chargingchange", update);
+        bat.addEventListener("levelchange", update);
+        cleanup = () => {
+          bat.removeEventListener("chargingchange", update);
+          bat.removeEventListener("levelchange", update);
+        };
+      })
+      .catch(() => {});
+    return () => cleanup?.();
+  }, []);
+
+  // 6. Drag-and-Drop .csv / .set files directly into the terminal window (Section 6.6)
+  useEffect(() => {
+    let dragCounter = 0;
+    const onDragEnter = (e: DragEvent) => {
+      if (!e.dataTransfer?.types?.includes("Files")) return;
+      dragCounter += 1;
+      setDragOverlay(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!e.dataTransfer?.types?.includes("Files")) return;
+      e.preventDefault();
+    };
+    const onDragLeave = () => {
+      dragCounter = Math.max(0, dragCounter - 1);
+      if (dragCounter === 0) setDragOverlay(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      dragCounter = 0;
+      setDragOverlay(false);
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const valid = files.filter((f) => /\.(csv|set|htm|html)$/i.test(f.name));
+      if (valid.length === 0) return;
+      const first = valid[0];
+      void triggerHaptic("alignment");
+      soundEngine.play("snapshotCopy");
+      window.dispatchEvent(new CustomEvent("ht:file-dropped", { detail: { file: first } }));
+      if (first.name.toLowerCase().endsWith(".set")) {
+        notify.info("Обнаружен .set файл MT5", `${first.name} — перейдите в «Торговые роботы» для импорта`);
+        void navigate({ to: "/robots" });
+      } else {
+        notify.info("Обнаружен отчёт CSV/MT5", `${first.name} — готов к импорту в Журнал / Диверсификацию`);
+      }
+    };
+
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [navigate]);
+
+  // 7. Push UI state -> System Tray & macOS Menu Bar (`tray:state-sync`) + Touch Bar Lock state
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    void syncTrayState({
+      keep_awake: keepAwake,
+      sound_enabled: soundEnabled,
+      privacy_mode: privacyMode,
+      theme_mode: themeMode === "light" || themeMode === "dark" ? themeMode : "system",
+      env_mode: envMode === "demo" || envMode === "all" ? envMode : "real",
+      pip_open: pipOpen,
+    });
+  }, [keepAwake, soundEnabled, privacyMode, themeMode, envMode, pipOpen]);
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    void syncNativeWindowTheme(themeMode === "light" || themeMode === "dark" ? themeMode : "system");
+  }, [themeMode]);
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    void updateTouchBar({
+      symbol: "XAUUSD",
+      price: "—",
+      change_pct: 0,
+      timeframe: "H1",
+      muted: !soundEnabled,
+      locked: screenLocked,
+    });
+  }, [screenLocked, soundEnabled]);
+
+  // 8. Subscribe to Tauri Backend Events (Tray sync, Native macOS Menu, Wake-from-Sleep, Deep Links, Touch Bar)
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    const unlisteners: Array<() => void> = [];
+
+    const setup = async () => {
+      unlisteners.push(
+        await listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
+          if (!st) return;
+          if (st.keep_awake !== keepAwake) onToggleKeepAwake(st.keep_awake);
+          if (st.sound_enabled !== soundEnabled) toggleSound();
+          if (st.privacy_mode !== privacyMode) togglePrivacyMode();
+          if (st.theme_mode && st.theme_mode !== themeMode) {
+            setThemeMode("theme_mode", st.theme_mode);
+          }
+          if (st.env_mode) {
+            const mappedEnv = st.env_mode === "real" ? "live" : st.env_mode;
+            if (mappedEnv !== envMode) setEnvMode(mappedEnv);
+          }
+          setPipOpen(Boolean(st.pip_open));
+        }),
+      );
+
+      unlisteners.push(
+        await listenTauriEvent<{ route: string }>("desktop:menu-nav", (evt) => {
+          if (evt?.route) {
+            recordSystemBreadcrumb(`Menu nav -> ${evt.route}`);
+            void navigate({ to: evt.route as never });
+          }
+        }),
+      );
+
+      unlisteners.push(
+        await listenTauriEvent<{ group: TickerSyncGroup }>("desktop:set-sync-group", (evt) => {
+          if (evt?.group) {
+            onTickerGroupChange?.(evt.group);
+          }
+        }),
+      );
+
+      unlisteners.push(
+        await listenTauriEvent<{ action: string }>("desktop:menu-action", (evt) => {
+          const action = evt?.action;
+          if (!action) return;
+          recordSystemBreadcrumb(`Menu action -> ${action}`);
+          switch (action) {
+            case "lock_screen":
+              setScreenLocked(true);
+              break;
+            case "check_updates":
+              window.dispatchEvent(new CustomEvent("ht:check-updates"));
+              break;
+            case "open_hotkeys":
+              onOpenHelp();
+              break;
+            case "open_calc":
+              onOpenCalc();
+              break;
+            case "toggle_focus":
+              setFocusMode(!focusMode);
+              break;
+            case "toggle_dock":
+              setDockOpen(!dockOpen);
+              break;
+            case "zoom_in":
+              applyZoom(zoomRef.current + 5);
+              break;
+            case "zoom_out":
+              applyZoom(zoomRef.current - 5);
+              break;
+            case "zoom_reset":
+              applyZoom(100);
+              break;
+            case "toggle_fullscreen":
+              void toggleNativeFullscreen();
+              break;
+            case "nav_back":
+              window.history.back();
+              break;
+            case "nav_forward":
+              window.history.forward();
+              break;
+            case "ai_summary":
+            case "ai_history":
+              useTerminalStore
+                .getState()
+                .openAiDrawer({ pageRoute: window.location.pathname, autoRun: action === "ai_summary" }, action === "ai_history" ? "history" : "chat");
+              break;
+            case "command_bar":
+              window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
+              break;
+            case "kill_switch":
+              void navigate({ to: "/robots" });
+              window.dispatchEvent(new CustomEvent("ht:open-kill-switch"));
+              break;
+            case "export_pdf":
+              window.print();
+              break;
+            default:
+              window.dispatchEvent(new CustomEvent("ht:desktop-action", { detail: { action } }));
+              break;
+          }
+        }),
+      );
+
+      unlisteners.push(
+        await listenTauriEvent<{ slept_secs: number }>("desktop:wake-from-sleep", (evt) => {
+          recordSystemBreadcrumb(`Wake-from-Sleep (${evt?.slept_secs ?? 0}s) -> reconnecting 6 WSS`);
+          soundEngine.play("wsReconnect");
+          window.dispatchEvent(new CustomEvent("ht:ws-force-reconnect"));
+          notify.info("Пробуждение системы", "Восстанавливаем 6 WSS-каналов и подписки…");
+        }),
+      );
+
+      unlisteners.push(
+        await listenTauriEvent<{ url: string }>("desktop:deep-link", (evt) => {
+          if (!evt?.url) return;
+          recordSystemBreadcrumb(`Deep link -> ${evt.url}`);
+          const cleaned = evt.url.replace(/^huseynovlar:\/\//i, "/");
+          void navigate({ to: (cleaned.startsWith("/") ? cleaned : `/${cleaned}`) as never });
+        }),
+      );
+
+      unlisteners.push(
+        await listenTauriEvent<{ action: string; value?: string }>("desktop:touchbar-action", (evt) => {
+          if (!evt?.action) return;
+          void triggerHaptic("alignment");
+          if (evt.action === "lock") setScreenLocked(true);
+          else if (evt.action === "mute") toggleSound();
+          else if (evt.action === "calc") onOpenCalc();
+          else if (evt.action === "pip") {
+            const next = !pipOpen;
+            setPipOpen(next);
+            void setPipWindowVisible(next);
+          } else if (evt.action === "new_window") {
+            void openMonitorWindow();
+          } else {
+            window.dispatchEvent(new CustomEvent("ht:touchbar-action", { detail: evt }));
+          }
+        }),
+      );
+    };
+
+    void setup();
+    return () => {
+      for (const un of unlisteners) un();
+    };
+  }, [
+    keepAwake,
+    soundEnabled,
+    privacyMode,
+    themeMode,
+    envMode,
+    focusMode,
+    dockOpen,
+    pipOpen,
+    navigate,
+    onToggleKeepAwake,
+    toggleSound,
+    togglePrivacyMode,
+    setThemeMode,
+    setEnvMode,
+    setScreenLocked,
+    setFocusMode,
+    setDockOpen,
+    onOpenCalc,
+    onOpenHelp,
+    onTickerGroupChange,
+  ]);
+
+  if (!dragOverlay) return null;
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-[9995] flex items-center justify-center bg-[var(--bg-canvas)]/90 p-6">
+      <div className="flex flex-col items-center gap-2 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] px-8 py-6 text-center">
+        <Upload className="size-7 text-[var(--accent-blue)]" />
+        <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+          Отпустите файл для импорта (.csv / .set)
+        </div>
+        <div className="text-[12px] text-[var(--text-secondary)]">
+          Поддерживаются отчёты MetaTrader 5 (.csv) и пресеты торговых роботов (.set)
+        </div>
+      </div>
+    </div>
+  );
+}

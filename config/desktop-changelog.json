@@ -1,0 +1,139 @@
+{
+  "current_version": "2.1.0",
+  "releases": [
+    {
+      "version": "2.1.0",
+      "build": 210,
+      "date": "2026-12-01",
+      "locales": {
+        "ru": {
+          "features": [
+            "Нативный вход и подтверждение 2FA по Touch ID / Windows Hello (Ed25519 в системном Keychain) + Lock Screen (⌘⇧L).",
+            "Apple Touch Bar (живая котировка, переключатель ТФ M1–D1, быстрые действия) и Force Touch Haptic Feedback.",
+            "Живой Menu Bar Popover (320×380), синхронизированный системный трей (tray:state-sync), Always-on-Top PiP и 8-раздельное верхнее меню macOS.",
+            "Мультиоконный режим (до 4 окон / 4 мониторов) с единым пулом 6 WSS, цветовой линковкой тикеров и авто-сменой темы вслед за ОС.",
+            "Глобальный журнал ошибок и диагностика (Настройки → Журнал ошибок, команды ERRORS/LOGS, кнопка «Копировать полную ошибку» в ErrorBoundary и Toast).",
+            "Фирменный мастер-установщик с EULA (.pkg macOS / NSIS Windows) и прямой хостинг релизов /downloads/."
+          ],
+          "improvements": [
+            "Instant Cold Boot (~50 мс из локального кэша без стартового скелетона с индикатором «Синхронизация...»).",
+            "Zero-Reload и полное отключение стандартного контекстного меню WebView (Back / Reload / Inspect).",
+            "Улучшенный экран отсутствия связи / VPN (строгая карточка 360px, системная тема, скрытые технические детали).",
+            "Жесты трекпада, масштабирование UI (⌘+/⌘-/⌘0), Drag-and-Drop .csv/.set, Undo (⌘Z) и Battery Saver Guard."
+          ],
+          "fixes": [
+            "Исправлено сохранение бинарных файлов (UTF-16LE .set, PDF, CSV, JSON) через нативный диалог Tauri v2.",
+            "Автоматическое переподключение 6 WSS-каналов после пробуждения ноутбука (Wake-from-Sleep)."
+          ],
+          "security": [
+            "Подпись клиентского приложения (X-App-Signature + X-Client-Platform: tauri-desktop) и опциональная блокировка браузеров (REQUIRE_DESKTOP_APP_SIGNATURE).",
+            "Автоматическая санитизация токенов (Authorization, Bearer, htk_*, htd_*, htro_*) в журнале ошибок."
+          ]
+        },
+        "en": {
+          "features": [
+            "Native Touch ID / Windows Hello sign-in and 2FA confirmation (Ed25519 in OS Keychain) + Lock Screen (⌘⇧L).",
+            "Apple Touch Bar (live ticker quote, M1–D1 timeframe bar, quick actions) and Force Touch Haptic Feedback.",
+            "Live Menu Bar Popover (320×380), bidirectional System Tray sync (tray:state-sync), Always-on-Top PiP, and 8-section macOS menu bar.",
+            "Multi-window mode (up to 4 windows / 4 monitors) with shared 6-WSS transport, color ticker linking, and live OS theme sync.",
+            "Global Error & Diagnostics Logger (Settings → Error Log, ERRORS/LOGS commands, Copy Full Error button in ErrorBoundary & error Toasts).",
+            "Branded EULA wizard installers (macOS .pkg / Windows NSIS) and direct /downloads/ release hosting."
+          ],
+          "improvements": [
+            "Instant Cold Boot (~50ms from local cache without startup skeleton, seamless 6-WSS hydration).",
+            "Zero-Reload architecture with native WKWebView/WebView2 context menu (Back / Reload / Inspect) completely disabled.",
+            "Redesigned VPN / offline screen (strict 360px card, system theme, collapsible technical details).",
+            "Trackpad gestures, UI zoom (⌘+/⌘-/⌘0), Drag-and-Drop .csv/.set import, ⌘Z Undo toasts, and Battery Saver Guard."
+          ],
+          "fixes": [
+            "Native file export dialog (UTF-16LE .set, PDF, CSV, JSON) via Tauri v2 plugin-dialog and plugin-fs.",
+            "Automatic 6-WSS reconnection after OS Wake-from-Sleep."
+          ],
+          "security": [
+            "Desktop client request signing (X-App-Signature + X-Client-Platform: tauri-desktop) with optional browser lockout (REQUIRE_DESKTOP_APP_SIGNATURE).",
+            "Automatic redaction of secrets (Authorization, Bearer, htk_*, htd_*, htro_*) before storing or copying diagnostics."
+          ]
+        },
+        "az": {
+          "features": [
+            "Touch ID / Windows Hello ilə nativ giriş və 2FA təsdiqi (OS Keychain-də Ed25519) + Lock Screen (⌘⇧L).",
+            "Apple Touch Bar (canlı kotirovka, M1–D1 taymfreym seçimi, sürətli düymələr) və Force Touch Haptic Feedback.",
+            "Canlı Menu Bar Popover (320×380), sinxronlaşdırılmış sistem treyi (tray:state-sync), Always-on-Top PiP və 8 bölməli macOS menyusu.",
+            "Çoxpəncərəli rejim (4 pəncərə / 4 monitor) — vahid 6 WSS hovuzu, rəngli tiker bağlantısı və OS temasına uyğun avtomatik dəyişmə.",
+            "Qlobal Xəta Jurnalı və Diaqnostika (Ayarlar → Xəta jurnalı, ERRORS/LOGS əmrləri, ErrorBoundary və Toast-larda «Tam xətanı kopyala» düyməsi).",
+            "EULA ilə firma quraşdırıcısı (macOS .pkg / Windows NSIS) və birbaşa /downloads/ reliz hostinqi."
+          ],
+          "improvements": [
+            "Instant Cold Boot (başlanğıc skeleti olmadan lokal keşdən ~50ms render və 6 WSS ilə hamar yenilənmə).",
+            "Zero-Reload arxitekturası və standart WebView kontekst menyusunun (Back / Reload / Inspect) tam söndürülməsi.",
+            "Yenilənmiş VPN / bağlantı xətası ekranı (360px kart, sistem teması, gizli texniki detallar).",
+            "Trekpad jestləri, UI miqyaslama (⌘+/⌘-/⌘0), .csv/.set Drag-and-Drop, ⌘Z Undo və Battery Saver Guard."
+          ],
+          "fixes": [
+            "Tauri v2 nativ dialoqu vasitəsilə faylların (UTF-16LE .set, PDF, CSV, JSON) etibarlı saxlanması.",
+            "Noutbuk yuxudan oyandıqdan (Wake-from-Sleep) sonra 6 WSS kanalının avtomatik bərpası."
+          ],
+          "security": [
+            "Masaüstü tətbiq imzası (X-App-Signature + X-Client-Platform: tauri-desktop) və brauzer məhdudiyyəti (REQUIRE_DESKTOP_APP_SIGNATURE).",
+            "Xəta jurnalında tokenlərin (Authorization, Bearer, htk_*, htd_*, htro_*) avtomatik maskalanması."
+          ]
+        }
+      }
+    },
+    {
+      "version": "2.0.9",
+      "build": 209,
+      "date": "2026-11-15",
+      "locales": {
+        "ru": {
+          "features": [
+            "KLineChart v10 с Smart Auto-Follow, зонами MT5, Bar Replay и Snapshot.",
+            "Apache ECharts v6 (Treemap, Эквити, Просадка, RRG) и MapLibre GL JS (BMAP).",
+            "Единая библиотека DRY Core (TerminalModal, DropSelect, TwoFactorChallenge, DataTable)."
+          ],
+          "improvements": [
+            "Шрифты IBM Plex Sans + IBM Plex Mono (tabular-nums) и полная светлая тема."
+          ],
+          "fixes": [
+            "Финальные 15 исправлений стабильности графиков и WebSocket-потоков."
+          ],
+          "security": [
+            "Обновлена подпись Ed25519 для автообновлений Tauri v2."
+          ]
+        },
+        "en": {
+          "features": [
+            "KLineChart v10 with Smart Auto-Follow, MT5 Zones, Bar Replay, and Snapshot.",
+            "Apache ECharts v6 (Treemap, Equity, Drawdown, RRG) and MapLibre GL JS (BMAP).",
+            "Unified DRY Core library (TerminalModal, DropSelect, TwoFactorChallenge, DataTable)."
+          ],
+          "improvements": [
+            "IBM Plex Sans + IBM Plex Mono (tabular-nums) typography and full Light theme."
+          ],
+          "fixes": [
+            "15 final polish stability fixes for charts and WebSocket streams."
+          ],
+          "security": [
+            "Updated Ed25519 updater signing."
+          ]
+        },
+        "az": {
+          "features": [
+            "Smart Auto-Follow, MT5 zonaları, Bar Replay və Snapshot ilə KLineChart v10.",
+            "Apache ECharts v6 və MapLibre GL JS (BMAP).",
+            "Vahid DRY Core komponent kitabxanası."
+          ],
+          "improvements": [
+            "IBM Plex Sans + IBM Plex Mono şriftləri və tam İşıqlı tema."
+          ],
+          "fixes": [
+            "Qrafiklər və WebSocket axınları üzrə 15 sabitlik düzəlişi."
+          ],
+          "security": [
+            "Tauri v2 yenilənmələri üçün Ed25519 imzası yeniləndi."
+          ]
+        }
+      }
+    }
+  ]
+}

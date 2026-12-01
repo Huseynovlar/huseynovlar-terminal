@@ -94,6 +94,20 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           codesign --display --verbose=4 "$APP_PATH" 2>&1
 
+      - name: Build & Upload macOS .pkg Wizard Installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./apps/desktop/tauri.conf.json').version")"
+          APP_PATH="$(find apps/desktop/target -type d -path '*/bundle/macos/*.app' -print -quit)"
+          PKG_NAME="Huseynovlar.Terminal_${VERSION}_aarch64.pkg"
+          PKG_OUT="$RUNNER_TEMP/${PKG_NAME}"
+          chmod +x apps/desktop/installer/macos/build-pkg.sh
+          ./apps/desktop/installer/macos/build-pkg.sh "$APP_PATH" "$VERSION" "$PKG_OUT"
+          gh release upload "v${VERSION}" "$PKG_OUT" --clobber
+
       - name: Keep only the current macOS M1 release
         uses: actions/github-script@v7
         with:
@@ -114,6 +128,7 @@ jobs:
             }
 
             const expectedAssets = new Set([
+              `Huseynovlar.Terminal_${version}_aarch64.pkg`,
               `Huseynovlar.Terminal_${version}_aarch64.dmg`,
               `Huseynovlar.Terminal_${version}_aarch64.app.tar.gz`,
               `Huseynovlar.Terminal_${version}_aarch64.app.tar.gz.sig`,

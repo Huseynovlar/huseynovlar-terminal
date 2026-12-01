@@ -1,10 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop-main-capability",
-  "description": "Strict least-privilege ACL for Huseynovlar Terminal Desktop. No shell execution and no arbitrary filesystem access.",
-  "windows": ["main", "popout-*"],
+  "description": "Strict least-privilege ACL for Huseynovlar Terminal Desktop across main, monitor, popover, and PiP windows.",
+  "windows": ["main", "monitor-*", "popout-*", "pip", "menubar-popover"],
   "permissions": [
     "core:default",
+    "core:event:default",
     "core:window:allow-set-theme",
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
@@ -13,9 +14,24 @@
     "core:window:allow-minimize",
     "core:window:allow-close",
     "core:window:allow-show",
+    "core:window:allow-hide",
     "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-badge-count",
+    "core:window:allow-request-user-attention",
     "notification:default",
     "window-state:default",
-    "updater:default"
+    "updater:default",
+    "opener:default",
+    "dialog:allow-save",
+    "dialog:allow-open",
+    "fs:allow-write-file",
+    "fs:allow-download-write-recursive",
+    "autostart:default",
+    "global-shortcut:default",
+    "deep-link:default",
+    "clipboard-manager:allow-write-text",
+    "clipboard-manager:allow-read-text"
   ]
 }

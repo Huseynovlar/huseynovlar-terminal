@@ -38,3 +38,8 @@ backups/
 Thumbs.db
 .idea/
 .vscode/
+
+# Rust / Tauri build artifacts
+apps/desktop/target/
+apps/desktop/gen/
+

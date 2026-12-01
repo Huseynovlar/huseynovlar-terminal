@@ -1,6 +1,8 @@
 import * as React from "react";
 
-import { AlertTriangle, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Copy, RotateCcw, Trash2 } from "lucide-react";
+
+import { copyFullErrorReport, logTerminalError, type ErrorLogEntry } from "@/lib/error-logger";
 
 interface WidgetErrorBoundaryProps {
   widgetTitle: string;
@@ -11,21 +13,42 @@ interface WidgetErrorBoundaryProps {
 interface WidgetErrorBoundaryState {
   hasError: boolean;
   errorMessage: string;
+  errorEntry: ErrorLogEntry | null;
+  copied: boolean;
 }
 
 /**
- * Per-widget ErrorBoundary (fix-chunk-1 §6.3.5).
- * Ensures a data/render fault in one widget never crashes the rest of Dashboard.
+ * Per-widget ErrorBoundary (fix-chunk-1 §6.3.5 + fix-chunk-6 §8.2).
+ * Logs faults to the global Error Logger and exposes a one-click Copy Full Error button.
  */
 export class WidgetErrorBoundary extends React.Component<WidgetErrorBoundaryProps, WidgetErrorBoundaryState> {
   constructor(props: WidgetErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, errorMessage: "" };
+    this.state = { hasError: false, errorMessage: "", errorEntry: null, copied: false };
   }
 
-  static getDerivedStateFromError(error: Error): WidgetErrorBoundaryState {
+  static getDerivedStateFromError(error: Error): Partial<WidgetErrorBoundaryState> {
     return { hasError: true, errorMessage: error?.message || "Ошибка отрисовки виджета" };
   }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    const entry = logTerminalError({
+      category: "UI Crash",
+      message: `[Widget: ${this.props.widgetTitle}] ${error?.message || "Render error"}`,
+      stack: [error?.stack, info?.componentStack].filter(Boolean).join("\n"),
+      context: `WidgetErrorBoundary(${this.props.widgetTitle})`,
+    });
+    this.setState({ errorEntry: entry });
+  }
+
+  private handleCopy = async () => {
+    if (!this.state.errorEntry) return;
+    const ok = await copyFullErrorReport(this.state.errorEntry);
+    if (ok) {
+      this.setState({ copied: true });
+      window.setTimeout(() => this.setState({ copied: false }), 1200);
+    }
+  };
 
   render() {
     if (this.state.hasError) {
@@ -34,11 +57,21 @@ export class WidgetErrorBoundary extends React.Component<WidgetErrorBoundaryProp
           <AlertTriangle className="size-4 text-[var(--bear)]" />
           <div className="text-[11px] font-semibold text-[var(--text-primary)]">{this.props.widgetTitle}</div>
           <div className="max-w-[260px] truncate text-[10px] text-[var(--text-muted)]">{this.state.errorMessage}</div>
-          <div className="flex items-center gap-1.5 pt-1">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+            {this.state.errorEntry ? (
+              <button
+                type="button"
+                onClick={() => void this.handleCopy()}
+                className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              >
+                {this.state.copied ? <Check className="size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
+                <span>{this.state.copied ? "Copied ✓" : "Копировать полную ошибку"}</span>
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={() => this.setState({ hasError: false, errorMessage: "" })}
-              className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)]"
+              onClick={() => this.setState({ hasError: false, errorMessage: "", errorEntry: null })}
+              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)]"
             >
               <RotateCcw className="size-3" />
               Повторить
@@ -47,7 +80,7 @@ export class WidgetErrorBoundary extends React.Component<WidgetErrorBoundaryProp
               <button
                 type="button"
                 onClick={this.props.onRemove}
-                className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2 text-[10px] font-medium text-[var(--bear)]"
+                className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2 text-[10px] font-medium text-[var(--bear)]"
               >
                 <Trash2 className="size-3" />
                 Удалить виджет

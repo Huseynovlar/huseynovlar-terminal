@@ -100,10 +100,88 @@ def create_app() -> FastAPI:
         ],
     )
 
+    @app.middleware("http")
+    async def desktop_signature_guard(request, call_next):
+        """Enforce Tauri Desktop client signature when REQUIRE_DESKTOP_APP_SIGNATURE=true (Chunk 6 §2)."""
+        if settings.require_desktop_app_signature:
+            path = request.url.path or "/"
+            exempt_prefixes = (
+                "/downloads/",
+                "/healthz",
+                "/api/v1/pro/releases/",
+                "/api/v1/ingest/",
+            )
+            if not any(path.startswith(prefix) for prefix in exempt_prefixes):
+                import hashlib
+                import hmac
+                import time
+
+                from fastapi.responses import JSONResponse
+
+                platform = request.headers.get("X-Client-Platform", "").strip()
+                app_ver = request.headers.get("X-App-Version", "").strip()
+                ts_raw = request.headers.get("X-App-Timestamp", "").strip()
+                sig = request.headers.get("X-App-Signature", "").strip()
+
+                valid = False
+                if platform == "tauri-desktop" and app_ver and ts_raw and sig:
+                    try:
+                        ts_val = int(ts_raw)
+                        if abs(int(time.time()) - ts_val) <= 300:
+                            secret = settings.desktop_app_signature_secret.encode("utf-8")
+                            for candidate_path in (path, "/api/v1"):
+                                payload = f"tauri-desktop:{app_ver}:{ts_raw}:{candidate_path}".encode()
+                                expected = hmac.new(secret, payload, hashlib.sha256).hexdigest()
+                                if hmac.compare_digest(expected, sig):
+                                    valid = True
+                                    break
+                    except ValueError:
+                        valid = False
+
+                if not valid:
+                    return JSONResponse(
+                        status_code=403,
+                        content={
+                            "detail": "Доступ разрешён только из десктопного приложения Huseynovlar Terminal.",
+                            "code": "desktop_app_required",
+                        },
+                    )
+        return await call_next(request)
+
     @app.get("/downloads/tools/{filename}", tags=["tools"])
     async def public_tools_download(filename: str):
         """Serve standalone mt5-watchdog & docker-drop installers inside NetBird VPN."""
         return serve_tool_download(filename)
+
+    @app.get("/downloads/{filename}", tags=["releases"])
+    async def public_release_download(filename: str):
+        """Direct hosting of desktop installers (.pkg/.dmg/.exe/.AppImage/.deb), latest.json, .sig, changelog.json."""
+        from pathlib import Path
+
+        from fastapi import HTTPException
+        from fastapi.responses import FileResponse, JSONResponse
+
+        safe_name = Path(filename).name
+        if safe_name != filename or ".." in filename or "/" in filename:
+            raise HTTPException(status_code=400, detail="Invalid filename")
+
+        base_dir = Path(settings.desktop_releases_dir)
+        target = base_dir / safe_name
+        if target.is_file():
+            is_json = safe_name.endswith(".json")
+            headers = {} if is_json else {"Content-Disposition": f'attachment; filename="{safe_name}"'}
+            return FileResponse(path=str(target), filename=safe_name, headers=headers)
+
+        if safe_name == "latest.json":
+            from app.modules.pro_tools.router import get_desktop_latest_release
+
+            return JSONResponse(content=await get_desktop_latest_release())
+        if safe_name == "changelog.json":
+            from app.modules.pro_tools.router import get_desktop_changelog
+
+            return JSONResponse(content=await get_desktop_changelog())
+
+        raise HTTPException(status_code=404, detail="Release artifact not found")
 
     @app.get("/healthz", tags=["system"])
     async def healthz() -> dict[str, str]:

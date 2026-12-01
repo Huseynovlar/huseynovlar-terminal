@@ -1,115 +1,258 @@
 <!doctype html>
-<html lang="ru" data-theme="dark">
+<html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Huseynovlar Terminal</title>
     <style>
+      :root {
+        --bg-canvas: #0B0E14;
+        --bg-panel: #11161F;
+        --bg-elevated: #171E2B;
+        --bg-input: #0B0E14;
+        --border-subtle: #1E2634;
+        --border-strong: #2C3649;
+        --text-primary: #F1F5F9;
+        --text-secondary: #94A3B8;
+        --text-muted: #64748B;
+        --accent-blue: #3B82F6;
+        --bull: #10B981;
+        --bear: #F43F5E;
+      }
+
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg-canvas: #E2E8F0;
+          --bg-panel: #FFFFFF;
+          --bg-elevated: #F1F5F9;
+          --bg-input: #F8FAFC;
+          --border-subtle: #CBD5E1;
+          --border-strong: #94A3B8;
+          --text-primary: #0F172A;
+          --text-secondary: #334155;
+          --text-muted: #64748B;
+          --accent-blue: #2563EB;
+          --bull: #059669;
+          --bear: #E11D48;
+        }
+      }
+
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body {
         width: 100%;
         height: 100%;
-        background: #0B0E14;
-        color: #E2E8F0;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg-canvas);
+        color: var(--text-primary);
+        font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         display: flex;
         align-items: center;
         justify-content: center;
         overflow: hidden;
+        overscroll-behavior: none;
+        user-select: none;
+        -webkit-user-select: none;
       }
+
       .card {
-        width: 100%;
-        max-width: 440px;
-        background: #11161F;
-        border: 1px solid #263042;
+        width: 360px;
+        max-width: calc(100vw - 32px);
+        background: var(--bg-panel);
+        border: 1px solid var(--border-subtle);
         border-radius: 4px;
-        padding: 24px;
+        padding: 20px;
       }
-      .head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-      .logo { width: 36px; height: 36px; border-radius: 4px; }
-      .title { font-size: 14px; font-weight: 700; letter-spacing: 0.04em; color: #FFFFFF; }
-      .sub { font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, monospace; color: #94A3B8; margin-top: 2px; }
-      .status-box {
-        border: 1px solid rgba(59, 130, 246, 0.35);
-        background: rgba(59, 130, 246, 0.1);
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 16px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .logo {
+        width: 28px;
+        height: 28px;
         border-radius: 4px;
-        padding: 12px;
+        -webkit-user-drag: none;
+      }
+
+      .brand-name {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--text-primary);
+      }
+
+      .heading {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--text-primary);
+        margin-bottom: 6px;
+      }
+
+      .desc {
         font-size: 12px;
-        line-height: 1.45;
+        line-height: 1.5;
+        color: var(--text-secondary);
         margin-bottom: 14px;
       }
-      .status-box.warn {
-        border-color: rgba(245, 158, 11, 0.45);
-        background: rgba(245, 158, 11, 0.1);
-        color: #F59E0B;
-      }
-      .status-box.ok {
-        border-color: rgba(16, 185, 129, 0.45);
-        background: rgba(16, 185, 129, 0.1);
-        color: #10B981;
-      }
-      .row {
+
+      .status-line {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        background: #0B0E14;
-        border: 1px solid #1E2634;
+        padding: 8px 10px;
+        background: var(--bg-elevated);
+        border: 1px solid var(--border-subtle);
         border-radius: 4px;
-        padding: 8px 12px;
-        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+        font-variant-numeric: tabular-nums;
         font-size: 11px;
+        color: var(--text-secondary);
         margin-bottom: 12px;
       }
-      label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #94A3B8; margin-bottom: 5px; }
-      input {
-        width: 100%;
-        height: 32px;
-        background: #0B0E14;
-        border: 1px solid #263042;
-        border-radius: 4px;
-        color: #E2E8F0;
-        padding: 0 10px;
-        font-family: ui-monospace, SFMono-Regular, monospace;
-        font-size: 11.5px;
-        margin-bottom: 14px;
+
+      .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent-blue);
+        margin-right: 6px;
       }
-      .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-      .hint { font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, monospace; color: #64748B; }
-      button {
+      .dot.ok { background: var(--bull); }
+      .dot.err { background: var(--bear); }
+
+      .actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      button.primary {
         height: 32px;
         padding: 0 14px;
         border-radius: 4px;
-        border: none;
-        background: #3B82F6;
+        border: 1px solid var(--accent-blue);
+        background: var(--accent-blue);
         color: #FFFFFF;
+        font-family: inherit;
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 500;
         cursor: pointer;
+        flex: 1;
       }
-      button:hover { background: #2563EB; }
+      button.primary:disabled { opacity: 0.55; cursor: default; }
+
+      .links {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 12px;
+        font-size: 11px;
+      }
+
+      .link-btn {
+        background: none;
+        border: none;
+        padding: 0;
+        color: var(--text-muted);
+        font-family: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .link-btn:hover { color: var(--text-primary); }
+
+      details {
+        margin-top: 10px;
+        border: 1px solid var(--border-subtle);
+        border-radius: 4px;
+        background: var(--bg-elevated);
+        padding: 8px 10px;
+        font-size: 11px;
+      }
+      details summary {
+        cursor: pointer;
+        color: var(--text-secondary);
+        font-weight: 500;
+      }
+      .raw-err {
+        margin-top: 6px;
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 10.5px;
+        color: var(--text-muted);
+        word-break: break-word;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+
+      .server-panel {
+        display: none;
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border-subtle);
+      }
+      .server-panel.open { display: block; }
+      .server-panel label {
+        display: block;
+        font-size: 11px;
+        color: var(--text-secondary);
+        margin-bottom: 5px;
+      }
+      .server-panel input {
+        width: 100%;
+        height: 30px;
+        background: var(--bg-input);
+        border: 1px solid var(--border-strong);
+        border-radius: 4px;
+        color: var(--text-primary);
+        padding: 0 8px;
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 11px;
+        user-select: text;
+        -webkit-user-select: text;
+      }
     </style>
   </head>
   <body>
     <div class="card">
-      <div class="head">
+      <div class="brand">
         <img class="logo" src="./icon.png" alt="Huseynovlar Terminal" />
-        <div>
-          <div class="title">HUSEYNOVLAR TERMINAL</div>
-          <div class="sub">TAURI V2 · SERVER PRE-FLIGHT CHECK</div>
-        </div>
+        <span class="brand-name">Huseynovlar Terminal</span>
       </div>
 
-      <div id="statusBox" class="status-box">
-        Проверка доступности сервера терминала...
+      <h1 id="heading" class="heading">Подключение к серверу…</h1>
+      <p id="desc" class="desc">
+        Убедитесь, что активен NetBird VPN и сервер терминала доступен.
+      </p>
+
+      <div class="status-line">
+        <span><span id="statusDot" class="dot"></span><span id="statusLabel">Проверка связи</span></span>
+        <span id="countdown">5 сек</span>
       </div>
-
-
-      <label for="serverUrl">Адрес сервера терминала</label>
-      <input id="serverUrl" type="url" placeholder="https://terminal.huseynovlar.org" />
 
       <div class="actions">
-        <span class="hint">Автоповтор каждые 5 сек</span>
-        <button id="retryBtn" type="button">Проверить снова</button>
+        <button id="retryBtn" class="primary" type="button">Повторить сейчас</button>
+      </div>
+
+      <div class="links">
+        <button id="toggleServerBtn" class="link-btn" type="button">Изменить сервер</button>
+        <span id="hostBadge" style="font-family: 'IBM Plex Mono', monospace; color: var(--text-muted);"></span>
+      </div>
+
+      <details id="errorDetails" style="display: none;">
+        <summary>Подробности</summary>
+        <div id="rawError" class="raw-err"></div>
+      </details>
+
+      <div id="serverPanel" class="server-panel">
+        <label for="serverUrl">Адрес сервера терминала</label>
+        <input id="serverUrl" type="url" placeholder="https://terminal.huseynovlar.org" />
       </div>
     </div>
 
@@ -128,42 +271,70 @@
           return DEFAULT_URL;
         }
       }
+
       const input = document.getElementById("serverUrl");
-      const statusBox = document.getElementById("statusBox");
+      const heading = document.getElementById("heading");
+      const statusDot = document.getElementById("statusDot");
+      const statusLabel = document.getElementById("statusLabel");
+      const countdownEl = document.getElementById("countdown");
       const retryBtn = document.getElementById("retryBtn");
+      const errorDetails = document.getElementById("errorDetails");
+      const rawError = document.getElementById("rawError");
+      const serverPanel = document.getElementById("serverPanel");
+      const toggleServerBtn = document.getElementById("toggleServerBtn");
+      const hostBadge = document.getElementById("hostBadge");
 
       const savedUrl = normalizeServerUrl(localStorage.getItem(STORAGE_KEY));
       input.value = savedUrl;
       localStorage.setItem(STORAGE_KEY, savedUrl);
 
       function getBaseUrl() {
-        const val = (input.value || DEFAULT_URL).trim().replace(/\/+$/, "");
+        const val = normalizeServerUrl(input.value);
         localStorage.setItem(STORAGE_KEY, val);
+        try {
+          hostBadge.textContent = new URL(val).host;
+        } catch {
+          hostBadge.textContent = val;
+        }
         return val;
       }
 
+      toggleServerBtn.addEventListener("click", () => {
+        serverPanel.classList.toggle("open");
+        if (serverPanel.classList.contains("open")) input.focus();
+      });
+
+      // Disable native context menu on non-input elements
+      window.addEventListener("contextmenu", (e) => {
+        if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+        e.preventDefault();
+      }, { capture: true });
+
       let checking = false;
+      let secondsLeft = 5;
 
       async function checkVpn() {
         if (checking) return;
         checking = true;
+        secondsLeft = 5;
         const base = getBaseUrl();
         const healthUrl = base + "/healthz";
         retryBtn.disabled = true;
+        statusDot.className = "dot";
+        statusLabel.textContent = "Проверка…";
+
         try {
           let res;
           if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === "function") {
             res = await window.__TAURI_INTERNALS__.invoke("check_vpn_status", { endpoint: healthUrl });
           } else {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 5000);
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 5000);
             try {
-              const response = await fetch(healthUrl, { method: "GET", cache: "no-store", signal: controller.signal });
+              const response = await fetch(healthUrl, { method: "GET", cache: "no-store", signal: ctrl.signal });
               res = {
                 connected: response.ok,
-                message: response.ok
-                  ? "Сервер доступен — /healthz вернул успешный ответ"
-                  : "Сервер ответил HTTP " + response.status + " на " + healthUrl
+                message: response.ok ? "OK" : "HTTP " + response.status
               };
             } finally {
               clearTimeout(timer);
@@ -171,16 +342,25 @@
           }
 
           if (res.connected) {
-            statusBox.className = "status-box ok";
-            statusBox.textContent = "Сервер доступен — подключение к терминалу...";
-            window.location.replace(base + "/dashboard/home");
+            heading.textContent = "Соединение установлено";
+            statusDot.className = "dot ok";
+            statusLabel.textContent = "Открытие терминала…";
+            errorDetails.style.display = "none";
+            window.location.replace(base + "/dashboard");
             return;
           }
-          statusBox.className = "status-box warn";
-          statusBox.textContent = res.message || "Сервер не прошёл проверку доступности. Подробности ответа указаны ниже.";
+
+          heading.textContent = "Нет подключения к серверу";
+          statusDot.className = "dot err";
+          statusLabel.textContent = "Сервер недоступен";
+          rawError.textContent = res.message || "Сервер не ответил на /healthz";
+          errorDetails.style.display = "block";
         } catch (err) {
-          statusBox.className = "status-box warn";
-          statusBox.textContent = "Ошибка проверки " + healthUrl + ": " + (err instanceof Error ? err.message : String(err));
+          heading.textContent = "Нет подключения к серверу";
+          statusDot.className = "dot err";
+          statusLabel.textContent = "Ошибка соединения";
+          rawError.textContent = err instanceof Error ? err.message : String(err);
+          errorDetails.style.display = "block";
         } finally {
           checking = false;
           retryBtn.disabled = false;
@@ -188,8 +368,17 @@
       }
 
       retryBtn.addEventListener("click", checkVpn);
+      getBaseUrl();
       checkVpn();
-      setInterval(checkVpn, 5000);
+      setInterval(() => {
+        if (checking) return;
+        secondsLeft -= 1;
+        if (secondsLeft <= 0) {
+          checkVpn();
+        } else {
+          countdownEl.textContent = secondsLeft + " сек";
+        }
+      }, 1000);
     </script>
   </body>
 </html>

@@ -1468,10 +1468,33 @@ async def get_desktop_latest_release() -> dict[str, Any]:
                 return parsed
 
     return {
-        "version": "2.0.0",
+        "version": "2.1.0",
         "notes": (
-            "Huseynovlar Terminal v2.0.0 — Terminal Command Bar, Multi-Chart + Bar Replay, Native Keep-Awake, VPN Gate."
+            "Huseynovlar Terminal v2.1.0 — Touch ID / Windows Hello (Ed25519), Apple Touch Bar, "
+            "Force Touch Haptics, Menu Bar Popover, Always-on-Top PiP, 4-monitor workspaces, "
+            "Instant Cold Boot, Error & Diagnostics Logger."
         ),
         "pub_date": datetime.now(UTC).isoformat(),
+        "downloads": {
+            "macos_pkg": "/downloads/Huseynovlar.Terminal_2.1.0_aarch64.pkg",
+            "macos_dmg": "/downloads/Huseynovlar.Terminal_2.1.0_aarch64.dmg",
+            "windows_nsis": "/downloads/Huseynovlar.Terminal_2.1.0_x64-setup.exe",
+            "linux_appimage": "/downloads/Huseynovlar.Terminal_2.1.0_amd64.AppImage",
+            "linux_deb": "/downloads/Huseynovlar.Terminal_2.1.0_amd64.deb",
+        },
         "platforms": {},
     }
+
+
+@router.get("/releases/changelog.json")
+async def get_desktop_changelog() -> dict[str, Any]:
+    """Structured 3-language (RU / EN / AZ) release changelog for /download, /settings/about, and Updater Modal."""
+    settings = get_settings()
+    changelog_path = settings.config_dir / "desktop-changelog.json"
+    if changelog_path.is_file():
+        with contextlib.suppress(Exception):
+            data = json.loads(changelog_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("releases"):
+                return data
+    return {"current_version": "2.1.0", "releases": []}
+

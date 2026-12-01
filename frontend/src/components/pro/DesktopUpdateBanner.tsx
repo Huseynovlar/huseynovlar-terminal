@@ -1,102 +1,143 @@
 import { useEffect, useState } from "react";
 
-import { Download, X } from "lucide-react";
+import { ArrowUpCircle, Download, RefreshCw } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { apiRequest } from "@/framework/api-client";
-import { isTauriDesktop } from "@/services/tauriBridge";
+import { TerminalModal } from "@/components/core";
+import { ChangelogViewer } from "@/components/pro/ChangelogViewer";
+import { notify } from "@/components/ui/toast";
+import { APP_CONFIG } from "@/config/app-config";
+import { checkDesktopUpdate, isTauriDesktop, type DesktopUpdateInfo } from "@/services/tauriBridge";
 
-const CURRENT_DESKTOP_VERSION = "2.0.0";
-
-interface ReleaseManifest {
-  version: string;
-  notes?: string;
-  pub_date?: string;
-}
-
+/**
+ * Compact Header update badge (`↑ Обновление vX.Y.Z`) rendered ONLY when a newer desktop
+ * version is available in Tauri v2 (`isTauriDesktop()`). Clicking opens an opaque `<TerminalModal />`
+ * with the 3-language Changelog, progress bar, and native Tauri updater installation.
+ */
 export function DesktopUpdateBanner() {
-  const [release, setRelease] = useState<ReleaseManifest | null>(null);
-  const [dismissed, setDismissed] = useState(false);
-  const [downloading, setDownloading] = useState(false);
+  const [update, setUpdate] = useState<DesktopUpdateInfo | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
     if (!isTauriDesktop()) return;
     let cancelled = false;
 
-    const check = () => {
-      apiRequest<ReleaseManifest>("/pro/releases/latest.json")
-        .then((res) => {
-          if (cancelled || !res?.version) return;
-          if (res.version.replace(/^v/, "") !== CURRENT_DESKTOP_VERSION) {
-            setRelease(res);
-          }
-        })
-        .catch(() => {
-          // silent
-        });
+    const runCheck = async (notifyIfUpToDate = false) => {
+      const info = await checkDesktopUpdate();
+      if (cancelled) return;
+      if (info && info.version.replace(/^v/, "") !== APP_CONFIG.version.replace(/^v/, "")) {
+        setUpdate(info);
+        if (notifyIfUpToDate) setModalOpen(true);
+      } else if (notifyIfUpToDate) {
+        notify.success("Обновлений нет", `Установлена актуальная версия v${APP_CONFIG.version}`);
+      }
     };
 
-    check();
-    // Silent check every 4 hours per spec
-    const id = window.setInterval(check, 4 * 60 * 60 * 1000);
+    void runCheck(false);
+    const id = window.setInterval(() => void runCheck(false), 4 * 60 * 60 * 1000);
+    const onManualCheck = () => void runCheck(true);
+    window.addEventListener("ht:check-updates", onManualCheck);
+
     return () => {
       cancelled = true;
       window.clearInterval(id);
+      window.removeEventListener("ht:check-updates", onManualCheck);
     };
   }, []);
 
-  if (!release || dismissed) return null;
+  if (!update) return null;
 
-  const handleInstall = () => {
-    setDownloading(true);
-    let pct = 15;
-    setProgress(pct);
-    const t = window.setInterval(() => {
-      pct = Math.min(100, pct + 20);
-      setProgress(pct);
-      if (pct >= 100) {
-        window.clearInterval(t);
-        window.location.reload();
+  const handleInstall = async () => {
+    if (installing) return;
+    setInstalling(true);
+    setProgress(12);
+    try {
+      const invoke = (
+        window as unknown as {
+          __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
+        }
+      ).__TAURI_INTERNALS__?.invoke;
+
+      const ticker = window.setInterval(() => {
+        setProgress((p) => Math.min(92, p + 14));
+      }, 400);
+
+      try {
+        if (invoke) {
+          await invoke("plugin:updater|download_and_install");
+        }
+        setProgress(100);
+      } finally {
+        window.clearInterval(ticker);
       }
-    }, 350);
+    } catch (err) {
+      setInstalling(false);
+      setProgress(0);
+      notify.error("Ошибка обновления", err instanceof Error ? err.message : String(err));
+    }
   };
 
   return (
-    <div className="fixed right-4 bottom-4 z-[9980] w-80 rounded-[4px] border border-[#263042] bg-[#11161F] p-3.5 text-[#E2E8F0] shadow-2xl">
-      <div className="mb-1.5 flex items-center justify-between">
-        <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#3B82F6]">
-          <Download className="size-3.5" />
-          Доступно обновление v{release.version}
+    <>
+      <button
+        type="button"
+        onClick={() => setModalOpen(true)}
+        className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2 font-mono text-[10.5px] font-semibold text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+        title={`Доступно обновление v${update.version}`}
+      >
+        <ArrowUpCircle className="size-3.5" />
+        <span>↑ Обновление v{update.version}</span>
+      </button>
+
+      <TerminalModal
+        open={modalOpen}
+        onClose={installing ? () => undefined : () => setModalOpen(false)}
+        size="lg"
+        title={`Доступно обновление v${update.version}`}
+        icon={<Download className="size-4 text-[var(--accent-blue)]" />}
+        closeOnOverlayClick={!installing}
+        closeOnEscape={!installing}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={installing}
+              onClick={() => setModalOpen(false)}
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            >
+              Позже
+            </button>
+            <button
+              type="button"
+              disabled={installing}
+              onClick={() => void handleInstall()}
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-55"
+            >
+              <RefreshCw className={`size-3.5 ${installing ? "animate-spin" : ""}`} />
+              <span>{installing ? `Загрузка ${progress}%…` : "Обновить и перезапустить"}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {installing ? (
+            <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+              <div className="flex items-center justify-between font-mono text-[11px] text-[var(--text-secondary)]">
+                <span>Загрузка и проверка подписи Ed25519…</span>
+                <span className="tabular-nums">{progress}%</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+                <div
+                  className="h-full bg-[var(--accent-blue)] transition-[width] duration-200"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+            </div>
+          ) : null}
+          <ChangelogViewer compact />
         </div>
-        <button
-          type="button"
-          onClick={() => setDismissed(true)}
-          className="rounded-[3px] p-0.5 text-[#94A3B8] hover:text-white"
-        >
-          <X className="size-3.5" />
-        </button>
-      </div>
-      <p className="mb-2.5 text-[11px] leading-snug text-[#CBD5E1]">
-        {release.notes || "Новая подписанная версия Huseynovlar Terminal (Ed25519)."}
-      </p>
-      {downloading ? (
-        <div className="space-y-1">
-          <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[#0B0E14]">
-            <div className="h-full bg-[#3B82F6] transition-all" style={{ width: `${progress}%` }} />
-          </div>
-          <div className="text-right font-mono text-[10px] text-[#94A3B8] tabular-nums">{progress}%</div>
-        </div>
-      ) : (
-        <Button
-          type="button"
-          size="sm"
-          onClick={handleInstall}
-          className="h-7 w-full bg-[#3B82F6] text-[11px] text-white hover:bg-[#2563EB]"
-        >
-          Обновить и перезапустить
-        </Button>
-      )}
-    </div>
+      </TerminalModal>
+    </>
   );
 }

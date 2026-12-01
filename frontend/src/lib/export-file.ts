@@ -1,7 +1,8 @@
-import { isTauriDesktop } from "@/services/tauriBridge";
+import { soundEngine } from "@/framework/sound-engine";
+import { isTauriDesktop, saveExportedFileNative, triggerHaptic } from "@/services/tauriBridge";
 
 /**
- * Unified file export helper (Web Blob download + Tauri v2 native save fallback).
+ * Unified file export helper (Web Blob download + Tauri v2 native save dialog via plugin-dialog/fs).
  * Preserves binary encodings such as UTF-16LE for MetaTrader 5 `.set` files.
  */
 export async function exportFile(
@@ -17,18 +18,18 @@ export async function exportFile(
         : new Blob([content], { type: mimeType });
 
   if (isTauriDesktop() && typeof window !== "undefined") {
-    const tauri = (window as unknown as { __TAURI__?: { core?: { invoke?: (cmd: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__;
-    if (tauri?.core?.invoke) {
-      try {
-        const buf = new Uint8Array(await blob.arrayBuffer());
-        await tauri.core.invoke("save_exported_file", {
-          filename,
-          bytes: Array.from(buf),
-        });
+    try {
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      await saveExportedFileNative(filename, buf);
+      soundEngine.play("snapshotCopy");
+      void triggerHaptic("alignment");
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes("cancel")) {
         return;
-      } catch {
-        // Fallback to standard browser download inside WebView
       }
+      // Fallback to standard download inside WebView if native dialog failed
     }
   }
 
@@ -41,6 +42,7 @@ export async function exportFile(
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+    soundEngine.play("snapshotCopy");
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }

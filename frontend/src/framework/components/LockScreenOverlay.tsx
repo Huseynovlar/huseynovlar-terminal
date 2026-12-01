@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 import { Fingerprint, KeyRound, Lock, LogOut, ShieldAlert } from "lucide-react";
 
@@ -10,19 +10,29 @@ import { notify } from "@/components/ui/toast";
 import { authApi, setAccessToken } from "@/framework/api-client";
 import { AuthShowcasePanel } from "@/framework/components/AuthShowcasePanel";
 import { useI18n } from "@/framework/i18n";
+import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { formatTerminalClock, useUtcClock } from "@/framework/use-utc-clock";
 import { prepareRequestOptions, serializeCredential } from "@/framework/webauthn";
+import {
+  biometricGetDeviceId,
+  biometricHasKey,
+  biometricSignChallenge,
+  isTauriDesktop,
+  triggerHaptic,
+} from "@/services/tauriBridge";
 
 export interface LockScreenUser {
   id: string;
   username?: string;
   name: string;
   email: string;
+  avatar?: string;
 }
 
 /**
- * Full-screen split-layout Lock Screen matching `/auth/v2/login` (#46).
+ * Full-screen split-layout Lock Screen matching `/auth/v2/login` (fix-chunk-6 §1.3).
+ * Primary unlock in Tauri Desktop: Touch ID / Windows Hello (Ed25519 in OS Keychain).
  */
 export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const { t } = useI18n();
@@ -39,10 +49,22 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [hasDesktopBio, setHasDesktopBio] = useState(false);
+
+  useEffect(() => {
+    if (!screenLocked || !isTauriDesktop()) return;
+    void biometricHasKey().then(setHasDesktopBio);
+  }, [screenLocked]);
 
   if (!screenLocked) return null;
 
   const loginIdentifier = user.username || user.email || user.name;
+  const initials = (user.name || user.username || "HT")
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 
   async function handlePasswordUnlock(e: FormEvent) {
     e.preventDefault();
@@ -58,6 +80,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       setPassword("");
       setTotpCode("");
       setScreenLocked(false);
+      soundEngine.play("authSuccess");
+      void triggerHaptic("alignment");
       notify.success(t.auth.unlockedSuccess);
     } catch (err) {
       const msg = err instanceof Error ? err.message : t.common.errorTitle;
@@ -65,31 +89,58 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
         setNeedTotp(true);
       }
       setError(msg);
+      soundEngine.play("authError");
       notify.error(t.common.errorTitle, msg);
     } finally {
       setLoading(false);
     }
   }
 
-  async function handlePasskeyUnlock() {
+  async function handleBiometricUnlock() {
     setError(null);
-    if (!window.PublicKeyCredential) {
-      setError("WebAuthn / FIDO2 is not supported in this browser");
-      return;
-    }
     setPasskeyLoading(true);
     try {
+      // 1. Native Tauri Desktop Touch ID / Windows Hello (Ed25519 in Keychain)
+      if (isTauriDesktop() && hasDesktopBio) {
+        const deviceId = await biometricGetDeviceId();
+        if (deviceId) {
+          const { challenge_key, challenge } = await authApi.biometricChallenge(deviceId);
+          const signature_b64 = await biometricSignChallenge(
+            challenge,
+            "Разблокировка Huseynovlar Terminal",
+          );
+          const res = await authApi.biometricVerify({
+            device_id: deviceId,
+            challenge_key,
+            signature_b64,
+          });
+          setAccessToken(res.access_token);
+          setScreenLocked(false);
+          soundEngine.play("authSuccess");
+          void triggerHaptic("alignment");
+          notify.success(t.auth.unlockedSuccess);
+          return;
+        }
+      }
+
+      // 2. WebAuthn / FIDO2 Passkey fallback
+      if (!window.PublicKeyCredential) {
+        setError("Touch ID / Windows Hello ещё не привязан на этом устройстве. Войдите по паролю.");
+        return;
+      }
       const { challenge_key, options } = await authApi.webauthnLoginOptions(loginIdentifier);
       const publicKey = prepareRequestOptions(options);
       const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
-      if (!cred) throw new Error("Passkey authentication cancelled");
+      if (!cred) throw new Error("Аутентификация отменена");
       const res = await authApi.webauthnLoginVerify(challenge_key, serializeCredential(cred));
       setAccessToken(res.access_token);
       setScreenLocked(false);
+      soundEngine.play("authSuccess");
       notify.success(t.auth.unlockedSuccess);
     } catch (err) {
       const msg = err instanceof Error ? err.message : t.common.errorTitle;
       setError(msg);
+      soundEngine.play("authError");
       notify.error(t.common.errorTitle, msg);
     } finally {
       setPasskeyLoading(false);
@@ -107,28 +158,57 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   }
 
   return (
-    <div className="bg-background fixed inset-0 z-[100] grid h-dvh p-2 lg:grid-cols-2">
-      {/* Right branded panel identical to Login Screen */}
+    <div className="fixed inset-0 z-[9990] grid h-dvh bg-[var(--bg-canvas)] p-2 text-[var(--text-primary)] lg:grid-cols-2">
       <AuthShowcasePanel footerRight={`${clock.time} ${clock.label}`} />
 
-      {/* Left unlock panel matching Login Screen */}
-      <div className="relative order-1 flex h-full items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-6">
-          <div className="space-y-1.5">
+      <div className="relative order-1 flex h-full items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6">
+        <div className="w-full max-w-sm space-y-5">
+          <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                <Lock className="size-3.5 text-primary" />
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-muted)]">
+                <Lock className="size-3.5 text-[var(--accent-blue)]" />
                 <span>{t.auth.lockTitle}</span>
               </div>
-              <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
                 {clock.time} {clock.label}
               </span>
             </div>
-            <h2 className="text-2xl font-semibold tracking-tight">{user.name}</h2>
-            <p className="text-muted-foreground font-mono text-xs">{loginIdentifier}</p>
+
+            <div className="flex items-center gap-3 pt-1">
+              <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono text-[13px] font-semibold text-[var(--text-primary)]">
+                {user.avatar ? (
+                  <img src={user.avatar} alt={user.name} className="size-full object-cover" />
+                ) : (
+                  initials
+                )}
+              </div>
+              <div className="min-w-0">
+                <h2 className="truncate text-[18px] font-semibold tracking-tight text-[var(--text-primary)]">
+                  {user.name}
+                </h2>
+                <p className="truncate font-mono text-[11px] text-[var(--text-muted)]">{loginIdentifier}</p>
+              </div>
+            </div>
           </div>
 
-          <form onSubmit={(e) => void handlePasswordUnlock(e)} className="space-y-3.5">
+          <AsyncButton
+            type="button"
+            className="w-full gap-2 rounded-[4px] bg-[var(--accent-blue)] text-white hover:opacity-90"
+            loading={passkeyLoading}
+            loadingText={t.auth.passkeyLoading}
+            onClick={() => void handleBiometricUnlock()}
+          >
+            <Fingerprint className="size-4" />
+            <span>Войти по Touch ID / Windows Hello</span>
+          </AsyncButton>
+
+          <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="h-px flex-1 bg-[var(--border-subtle)]" />
+            <span>или пароль</span>
+            <div className="h-px flex-1 bg-[var(--border-subtle)]" />
+          </div>
+
+          <form onSubmit={(e) => void handlePasswordUnlock(e)} className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="lock-password">{t.auth.password}</Label>
               <Input
@@ -137,7 +217,6 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
-                autoFocus
                 required
               />
             </div>
@@ -158,7 +237,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
             ) : null}
 
             {error ? (
-              <div className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <div className="flex items-center gap-2 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-3 py-2 text-xs text-[var(--bear)]">
                 <ShieldAlert className="size-4 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -166,7 +245,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
 
             <AsyncButton
               type="submit"
-              className="w-full gap-2"
+              variant="outline"
+              className="w-full gap-2 rounded-[4px]"
               loading={loading}
               loadingText={t.common.authenticating}
             >
@@ -175,24 +255,12 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
             </AsyncButton>
           </form>
 
-          <AsyncButton
-            type="button"
-            variant="outline"
-            className="w-full gap-2"
-            loading={passkeyLoading}
-            loadingText={t.auth.passkeyLoading}
-            onClick={() => void handlePasskeyUnlock()}
-          >
-            <Fingerprint className="size-4 text-emerald-500" />
-            {t.auth.unlockWithPasskey}
-          </AsyncButton>
-
-          <div className="border-t border-border/60 pt-4 text-center">
+          <div className="border-t border-[var(--border-subtle)] pt-3 text-center">
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="gap-1.5 text-xs text-muted-foreground"
+              className="gap-1.5 text-xs text-[var(--text-muted)]"
               onClick={() => void handleSignOut()}
             >
               <LogOut className="size-3.5" />

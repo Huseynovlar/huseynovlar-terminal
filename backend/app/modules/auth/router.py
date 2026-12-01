@@ -1353,3 +1353,205 @@ async def revoke_personal_api_token(
         request=request,
     )
     await db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Desktop Native Biometrics (Touch ID / Windows Hello — Ed25519 in OS Keychain)
+# ---------------------------------------------------------------------------
+
+
+class BiometricRegisterRequest(BaseModel):
+    device_id: str = Field(min_length=4, max_length=128)
+    public_key_b64: str = Field(min_length=32, max_length=128)
+    platform: str = Field(default="macos", max_length=32)
+    device_name: str = Field(default="Huseynovlar Desktop", max_length=120)
+
+
+class BiometricChallengeRequest(BaseModel):
+    device_id: str = Field(min_length=4, max_length=128)
+
+
+class BiometricVerifyRequest(BaseModel):
+    device_id: str = Field(min_length=4, max_length=128)
+    challenge_key: str = Field(min_length=4, max_length=128)
+    signature_b64: str = Field(min_length=32, max_length=256)
+
+
+class Biometric2FAVerifyRequest(BaseModel):
+    device_id: str = Field(min_length=4, max_length=128)
+    challenge: str = Field(min_length=4, max_length=256)
+    signature_b64: str = Field(min_length=32, max_length=256)
+    action: str = Field(default="2fa.biometric_confirm", max_length=80)
+
+
+def _verify_ed25519_signature(public_key_b64: str, message: bytes, signature_b64: str) -> bool:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    try:
+        pub_bytes = base64.b64decode(public_key_b64.encode("ascii"))
+        sig_bytes = base64.b64decode(signature_b64.encode("ascii"))
+        pub = Ed25519PublicKey.from_public_bytes(pub_bytes)
+        pub.verify(sig_bytes, message)
+        return True
+    except Exception:
+        return False
+
+
+@router.post("/biometric/register")
+async def register_biometric_device(
+    body: BiometricRegisterRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.db.models import DesktopDeviceKey
+
+    try:
+        raw_pub = base64.b64decode(body.public_key_b64.encode("ascii"))
+        if len(raw_pub) != 32:
+            raise ValueError("Ed25519 public key must be 32 bytes")
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid public key: {exc}") from exc
+
+    existing = (
+        await db.execute(select(DesktopDeviceKey).where(DesktopDeviceKey.device_id == body.device_id))
+    ).scalar_one_or_none()
+
+    if existing:
+        existing.user_id = user.id
+        existing.public_key_b64 = body.public_key_b64
+        existing.platform = body.platform
+        existing.device_name = body.device_name
+        existing.last_used_at = datetime.now(UTC)
+        row = existing
+    else:
+        row = DesktopDeviceKey(
+            user_id=user.id,
+            device_id=body.device_id,
+            public_key_b64=body.public_key_b64,
+            platform=body.platform,
+            device_name=body.device_name,
+        )
+        db.add(row)
+
+    await record_audit(
+        db,
+        action="auth.biometric_device_registered",
+        user_id=user.id,
+        resource_type="desktop_device_key",
+        resource_id=body.device_id,
+        verification_method="Touch ID",
+        ip_address=extract_client_ip(request),
+        details={"platform": body.platform, "device_name": body.device_name},
+        request=request,
+    )
+    await db.commit()
+    return {"ok": True, "device_id": row.device_id, "platform": row.platform, "device_name": row.device_name}
+
+
+@router.post("/biometric/challenge")
+async def create_biometric_challenge(
+    body: BiometricChallengeRequest,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, str]:
+    import secrets
+
+    from app.db.models import DesktopDeviceKey
+
+    dev = (
+        await db.execute(select(DesktopDeviceKey).where(DesktopDeviceKey.device_id == body.device_id))
+    ).scalar_one_or_none()
+    if not dev:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biometric device not registered")
+
+    nonce = secrets.token_urlsafe(32)
+    challenge_key = f"bio:{body.device_id}:{secrets.token_hex(8)}"
+    await _store_challenge(challenge_key, nonce.encode("utf-8"), settings, ttl_sec=120)
+    return {"challenge_key": challenge_key, "challenge": nonce}
+
+
+@router.post("/biometric/verify", response_model=TokenResponse)
+async def verify_biometric_login(
+    body: BiometricVerifyRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TokenResponse:
+    from app.db.models import DesktopDeviceKey
+
+    expected_challenge = await _pop_challenge(body.challenge_key, settings)
+    dev = (
+        await db.execute(select(DesktopDeviceKey).where(DesktopDeviceKey.device_id == body.device_id))
+    ).scalar_one_or_none()
+    if not dev:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unknown biometric device")
+
+    if not _verify_ed25519_signature(dev.public_key_b64, expected_challenge, body.signature_b64):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid biometric signature")
+
+    user = await db.get(User, dev.user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")
+
+    dev.last_used_at = datetime.now(UTC)
+    await record_audit(
+        db,
+        action="auth.login_biometric",
+        user_id=user.id,
+        resource_type="desktop_device_key",
+        resource_id=dev.device_id,
+        verification_method="Touch ID",
+        ip_address=extract_client_ip(request),
+        details={"platform": dev.platform},
+        request=request,
+    )
+    tokens = await _issue_session_tokens(
+        user=user, request=request, response=response, db=db, settings=settings, mark_login=True
+    )
+    await db.commit()
+    return tokens
+
+
+@router.post("/biometric/2fa-verify")
+async def verify_biometric_2fa(
+    body: Biometric2FAVerifyRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.db.models import DesktopDeviceKey
+
+    dev = (
+        await db.execute(
+            select(DesktopDeviceKey).where(
+                DesktopDeviceKey.device_id == body.device_id,
+                DesktopDeviceKey.user_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not dev:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biometric device not registered for user")
+
+    if not _verify_ed25519_signature(dev.public_key_b64, body.challenge.encode("utf-8"), body.signature_b64):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Touch ID / Windows Hello signature",
+        )
+
+    dev.last_used_at = datetime.now(UTC)
+    await record_audit(
+        db,
+        action=body.action,
+        user_id=user.id,
+        resource_type="desktop_device_key",
+        resource_id=dev.device_id,
+        verification_method="Touch ID",
+        ip_address=extract_client_ip(request),
+        details={"platform": dev.platform},
+        request=request,
+    )
+    await db.commit()
+    return {"ok": True, "verification_method": "Touch ID", "device_id": dev.device_id}
+

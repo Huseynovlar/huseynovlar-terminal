@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { Bot, Calculator, PanelRight, Sun } from "lucide-react";
 
 import { KpiGridSkeleton, TableSkeleton, TerminalSkeleton } from "@/components/core";
+import { DesktopRuntimeBridge } from "@/components/desktop/DesktopRuntimeBridge";
 import { AiInspectorDrawer } from "@/components/pro/AiInspectorDrawer";
 import { TerminalCommandBar } from "@/components/pro/TerminalCommandBar";
 import { DesktopUpdateBanner } from "@/components/pro/DesktopUpdateBanner";
@@ -257,6 +258,31 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     };
   }, [tokenReady]);
 
+  const [syncingColdBoot, setSyncingColdBoot] = useState<boolean>(() => Boolean(cachedUser));
+  const [tickerGroup, setTickerGroup] = useState<"none" | "blue" | "green" | "amber" | "purple">("none");
+
+  const CYCLE_GROUPS: Array<"none" | "blue" | "green" | "amber" | "purple"> = [
+    "none",
+    "blue",
+    "green",
+    "amber",
+    "purple",
+  ];
+  const GROUP_COLORS: Record<"none" | "blue" | "green" | "amber" | "purple", string> = {
+    none: "var(--text-muted)",
+    blue: "var(--accent-blue)",
+    green: "var(--bull)",
+    amber: "var(--accent-amber)",
+    purple: "#8B5CF6",
+  };
+  const GROUP_LABELS: Record<"none" | "blue" | "green" | "amber" | "purple", string> = {
+    none: "Нет",
+    blue: "Синий",
+    green: "Зелёный",
+    amber: "Оранжевый",
+    purple: "Фиолетовый",
+  };
+
   useEffect(() => {
     if (!tokenReady) return;
     let cancelled = false;
@@ -287,6 +313,11 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
             hydrateTerminal(serverPrefs);
             hydratePreferences(serverPrefs as Record<string, string | null | undefined>);
           }
+          try {
+            window.localStorage.setItem("ht_last_user_id_v1", profile.id);
+          } catch {
+            // ignore
+          }
           setCurrentUser({
             id: profile.id,
             username: profile.username,
@@ -295,6 +326,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
             avatar: profile.avatar_url || "",
             role: profile.role || "ADMIN",
           });
+          setSyncingColdBoot(false);
         }
       } catch {
         clearAccessToken();
@@ -329,8 +361,17 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
         }
       >
         <HotkeyEngine />
+        <DesktopRuntimeBridge
+          keepAwake={keepAwake}
+          onToggleKeepAwake={(next) => void handleToggleAwake(next)}
+          onOpenCalc={() => {
+            setCalcSymbol(undefined);
+            setCalcOpen(true);
+          }}
+          onOpenHelp={() => setHelpOpen(true)}
+          onTickerGroupChange={(g) => setTickerGroup(g)}
+        />
         <VpnPreFlightGate />
-        <DesktopUpdateBanner />
         <LockScreenOverlay user={currentUser} />
         <Mt5RiskCalcModal
           open={calcOpen}
@@ -364,6 +405,18 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
           {!focusMode ? <TerminalTickerTape /> : null}
           <header
             data-tauri-drag-region
+            onDoubleClick={(e) => {
+              if (!isTauriDesktop()) return;
+              if ((e.target as HTMLElement)?.closest("button, input, a")) return;
+              const invoke = (
+                window as unknown as {
+                  __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
+                }
+              ).__TAURI_INTERNALS__?.invoke;
+              if (invoke) {
+                void invoke("plugin:window|toggle_maximize", { label: "main" }).catch(() => {});
+              }
+            }}
             className={cn(
               "flex h-[50px] shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] transition-[width,height] ease-linear",
               "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50 [html[data-navbar-style=sticky]_&]:overflow-hidden",
@@ -393,6 +446,28 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
+                {syncingColdBoot ? (
+                  <span className="font-mono text-[10px] text-[var(--text-muted)]">Синхронизация…</span>
+                ) : null}
+                <DesktopUpdateBanner />
+                {isTauriDesktop() ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = CYCLE_GROUPS[(CYCLE_GROUPS.indexOf(tickerGroup) + 1) % CYCLE_GROUPS.length];
+                      setTickerGroup(next);
+                      window.dispatchEvent(new CustomEvent("ht:ticker-group-changed", { detail: { group: next } }));
+                    }}
+                    title={`Цветовая группа линковки окон: ${GROUP_LABELS[tickerGroup]}`}
+                    className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[10px] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                  >
+                    <span
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: GROUP_COLORS[tickerGroup] }}
+                    />
+                    <span className="hidden xl:inline">{GROUP_LABELS[tickerGroup]}</span>
+                  </button>
+                ) : null}
                 {focusMode ? (
                   <button
                     type="button"

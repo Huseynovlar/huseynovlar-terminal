@@ -9,6 +9,9 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as DownloadRouteImport } from './routes/download'
+import { Route as PipRouteImport } from './routes/pip'
+import { Route as PopoverRouteImport } from './routes/popover'
 import { Route as externalIndexRouteImport } from './routes/(external)/index'
 import { Route as mainTerminalRouteImport } from './routes/(main)/_terminal'
 import { Route as mainDashboardRouteRouteImport } from './routes/(main)/dashboard/route'
@@ -48,6 +51,7 @@ import { Route as mainTerminalPortfolioIndexRouteImport } from './routes/(main)/
 import { Route as mainTerminalPortfolioCodeRouteImport } from './routes/(main)/_terminal/portfolio.$code'
 import { Route as mainTerminalSettingsIndexRouteImport } from './routes/(main)/_terminal/settings.index'
 import { Route as mainTerminalSettingsAboutRouteImport } from './routes/(main)/_terminal/settings.about'
+import { Route as mainTerminalSettingsErrorsRouteImport } from './routes/(main)/_terminal/settings.errors'
 import { Route as mainAuthV2LoginRouteRouteImport } from './routes/(main)/auth/v2/login/route'
 import { Route as mainDashboardAccountsIndexRouteImport } from './routes/(main)/dashboard/accounts/index'
 import { Route as mainDashboardAccountsNewRouteImport } from './routes/(main)/dashboard/accounts/new'
@@ -112,6 +116,21 @@ import { Route as mainDashboardJournalDealsDealIdIndexRouteImport } from './rout
 import { Route as mainDashboardNewsSourcesSourceIdIndexRouteImport } from './routes/(main)/dashboard/news/sources/$sourceId/index'
 import { Route as mainDashboardNewsSourcesSourceIdEditRouteImport } from './routes/(main)/dashboard/news/sources/$sourceId/edit'
 
+const DownloadRoute = DownloadRouteImport.update({
+  id: '/download',
+  path: '/download',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PipRoute = PipRouteImport.update({
+  id: '/pip',
+  path: '/pip',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PopoverRoute = PopoverRouteImport.update({
+  id: '/popover',
+  path: '/popover',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const externalIndexRoute = externalIndexRouteImport.update({
   id: '/(external)/',
   path: '/',
@@ -319,6 +338,12 @@ const mainTerminalSettingsAboutRoute =
   mainTerminalSettingsAboutRouteImport.update({
     id: '/settings/about',
     path: '/settings/about',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
+const mainTerminalSettingsErrorsRoute =
+  mainTerminalSettingsErrorsRouteImport.update({
+    id: '/settings/errors',
+    path: '/settings/errors',
     getParentRoute: () => mainTerminalRoute,
   } as any)
 const mainAuthV2LoginRouteRoute = mainAuthV2LoginRouteRouteImport.update({
@@ -688,6 +713,9 @@ const mainDashboardNewsSourcesSourceIdEditRoute =
   } as any)
 
 export interface FileRoutesByFullPath {
+  '/download': typeof DownloadRoute
+  '/pip': typeof PipRoute
+  '/popover': typeof PopoverRoute
   '/dashboard': typeof mainDashboardRouteRouteWithChildren
   '/': typeof externalIndexRoute
   '/unauthorized': typeof mainUnauthorizedRoute
@@ -724,6 +752,7 @@ export interface FileRoutesByFullPath {
   '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
   '/settings/about': typeof mainTerminalSettingsAboutRoute
+  '/settings/errors': typeof mainTerminalSettingsErrorsRoute
   '/dashboard/accounts/new': typeof mainDashboardAccountsNewRoute
   '/dashboard/containers/new': typeof mainDashboardContainersNewRoute
   '/dashboard/hubs/new': typeof mainDashboardHubsNewRoute
@@ -791,6 +820,9 @@ export interface FileRoutesByFullPath {
   '/dashboard/news/sources/$sourceId/': typeof mainDashboardNewsSourcesSourceIdIndexRoute
 }
 export interface FileRoutesByTo {
+  '/download': typeof DownloadRoute
+  '/pip': typeof PipRoute
+  '/popover': typeof PopoverRoute
   '/': typeof externalIndexRoute
   '/unauthorized': typeof mainUnauthorizedRoute
   '/auth/v2': typeof mainAuthV2RouteRouteWithChildren
@@ -826,6 +858,7 @@ export interface FileRoutesByTo {
   '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
   '/settings/about': typeof mainTerminalSettingsAboutRoute
+  '/settings/errors': typeof mainTerminalSettingsErrorsRoute
   '/dashboard/accounts/new': typeof mainDashboardAccountsNewRoute
   '/dashboard/containers/new': typeof mainDashboardContainersNewRoute
   '/dashboard/hubs/new': typeof mainDashboardHubsNewRoute
@@ -894,6 +927,9 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/download': typeof DownloadRoute
+  '/pip': typeof PipRoute
+  '/popover': typeof PopoverRoute
   '/(main)/dashboard': typeof mainDashboardRouteRouteWithChildren
   '/(main)/_terminal': typeof mainTerminalRouteWithChildren
   '/(main)/unauthorized': typeof mainUnauthorizedRoute
@@ -931,6 +967,7 @@ export interface FileRoutesById {
   '/(main)/_terminal/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/(main)/_terminal/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
   '/(main)/_terminal/settings/about': typeof mainTerminalSettingsAboutRoute
+  '/(main)/_terminal/settings/errors': typeof mainTerminalSettingsErrorsRoute
   '/(main)/dashboard/accounts/new': typeof mainDashboardAccountsNewRoute
   '/(main)/dashboard/containers/new': typeof mainDashboardContainersNewRoute
   '/(main)/dashboard/hubs/new': typeof mainDashboardHubsNewRoute
@@ -1000,6 +1037,9 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
+    | '/download'
+    | '/pip'
+    | '/popover'
     | '/dashboard'
     | '/'
     | '/unauthorized'
@@ -1036,6 +1076,7 @@ export interface FileRouteTypes {
     | '/markets/$symbol'
     | '/portfolio/$code'
     | '/settings/about'
+    | '/settings/errors'
     | '/dashboard/accounts/new'
     | '/dashboard/containers/new'
     | '/dashboard/hubs/new'
@@ -1103,6 +1144,9 @@ export interface FileRouteTypes {
     | '/dashboard/news/sources/$sourceId/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/download'
+    | '/pip'
+    | '/popover'
     | '/'
     | '/unauthorized'
     | '/auth/v2'
@@ -1138,6 +1182,7 @@ export interface FileRouteTypes {
     | '/markets/$symbol'
     | '/portfolio/$code'
     | '/settings/about'
+    | '/settings/errors'
     | '/dashboard/accounts/new'
     | '/dashboard/containers/new'
     | '/dashboard/hubs/new'
@@ -1205,6 +1250,9 @@ export interface FileRouteTypes {
     | '/dashboard/news/sources/$sourceId'
   id:
     | '__root__'
+    | '/download'
+    | '/pip'
+    | '/popover'
     | '/(main)/dashboard'
     | '/(main)/_terminal'
     | '/(main)/unauthorized'
@@ -1242,6 +1290,7 @@ export interface FileRouteTypes {
     | '/(main)/_terminal/markets/$symbol'
     | '/(main)/_terminal/portfolio/$code'
     | '/(main)/_terminal/settings/about'
+    | '/(main)/_terminal/settings/errors'
     | '/(main)/dashboard/accounts/new'
     | '/(main)/dashboard/containers/new'
     | '/(main)/dashboard/hubs/new'
@@ -1310,6 +1359,9 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  DownloadRoute: typeof DownloadRoute
+  PipRoute: typeof PipRoute
+  PopoverRoute: typeof PopoverRoute
   mainDashboardRouteRoute: typeof mainDashboardRouteRouteWithChildren
   mainTerminalRoute: typeof mainTerminalRouteWithChildren
   mainUnauthorizedRoute: typeof mainUnauthorizedRoute
@@ -1319,6 +1371,27 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/download': {
+      id: '/download'
+      path: '/download'
+      fullPath: '/download'
+      preLoaderRoute: typeof DownloadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pip': {
+      id: '/pip'
+      path: '/pip'
+      fullPath: '/pip'
+      preLoaderRoute: typeof PipRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/popover': {
+      id: '/popover'
+      path: '/popover'
+      fullPath: '/popover'
+      preLoaderRoute: typeof PopoverRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/(external)/': {
       id: '/(external)/'
       path: '/'
@@ -1590,6 +1663,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/about'
       fullPath: '/settings/about'
       preLoaderRoute: typeof mainTerminalSettingsAboutRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/settings/errors': {
+      id: '/(main)/_terminal/settings/errors'
+      path: '/settings/errors'
+      fullPath: '/settings/errors'
+      preLoaderRoute: typeof mainTerminalSettingsErrorsRouteImport
       parentRoute: typeof mainTerminalRoute
     }
     '/(main)/auth/v2/login': {
@@ -2224,6 +2304,7 @@ interface mainTerminalRouteChildren {
   mainTerminalMarketsSymbolRoute: typeof mainTerminalMarketsSymbolRoute
   mainTerminalPortfolioCodeRoute: typeof mainTerminalPortfolioCodeRoute
   mainTerminalSettingsAboutRoute: typeof mainTerminalSettingsAboutRoute
+  mainTerminalSettingsErrorsRoute: typeof mainTerminalSettingsErrorsRoute
   mainTerminalMarketsIndexRoute: typeof mainTerminalMarketsIndexRoute
   mainTerminalPortfolioIndexRoute: typeof mainTerminalPortfolioIndexRoute
   mainTerminalSettingsIndexRoute: typeof mainTerminalSettingsIndexRoute
@@ -2249,6 +2330,7 @@ const mainTerminalRouteChildren: mainTerminalRouteChildren = {
   mainTerminalMarketsSymbolRoute: mainTerminalMarketsSymbolRoute,
   mainTerminalPortfolioCodeRoute: mainTerminalPortfolioCodeRoute,
   mainTerminalSettingsAboutRoute: mainTerminalSettingsAboutRoute,
+  mainTerminalSettingsErrorsRoute: mainTerminalSettingsErrorsRoute,
   mainTerminalMarketsIndexRoute: mainTerminalMarketsIndexRoute,
   mainTerminalPortfolioIndexRoute: mainTerminalPortfolioIndexRoute,
   mainTerminalSettingsIndexRoute: mainTerminalSettingsIndexRoute,
@@ -2271,6 +2353,9 @@ const mainAuthV2RouteRouteWithChildren = mainAuthV2RouteRoute._addFileChildren(
 )
 
 const rootRouteChildren: RootRouteChildren = {
+  DownloadRoute: DownloadRoute,
+  PipRoute: PipRoute,
+  PopoverRoute: PopoverRoute,
   mainDashboardRouteRoute: mainDashboardRouteRouteWithChildren,
   mainTerminalRoute: mainTerminalRouteWithChildren,
   mainUnauthorizedRoute: mainUnauthorizedRoute,

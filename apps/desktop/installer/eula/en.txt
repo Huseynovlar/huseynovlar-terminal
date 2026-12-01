@@ -1,0 +1,20 @@
+END USER LICENSE AGREEMENT (EULA)
+Huseynovlar Terminal (Desktop Application)
+
+This End User License Agreement governs your use of the Huseynovlar Terminal desktop client developed by Huseynovlar.
+
+1. LICENSE GRANT
+You are granted a limited, non-exclusive, non-transferable license to install and operate Huseynovlar Terminal solely for connecting to authorized Huseynovlar Terminal infrastructure inside the private VPN perimeter (NetBird VPN).
+
+2. SECURITY AND ACCESS
+- Device cryptographic keys (Ed25519) are stored strictly in the OS secure keychain (macOS Keychain / Windows Credential Manager) protected by system biometrics (Touch ID / Windows Hello).
+- You must not share credentials, 2FA secrets, or device keys with unauthorized parties.
+
+3. DISCLAIMER
+The software is provided "AS IS" without warranty of any kind. All trading decisions, risk limits, and automated execution parameters remain solely under the operator's responsibility.
+
+4. UPDATES
+The desktop client verifies and installs Ed25519-signed updates directly from the terminal's dedicated release server.
+
+By installing this application, you agree to be bound by the terms of this agreement.
+© 2026 Haji Huseynovov. All rights reserved.
