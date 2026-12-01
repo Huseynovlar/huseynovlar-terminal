@@ -22,6 +22,7 @@ import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPa
 import {
   ConfirmDialog,
   DropSelect,
+  EnvModeSwitcher,
   KpiGridSkeleton,
   PageHeader,
   TableSkeleton,
@@ -549,6 +550,7 @@ function AccountsAndBrokersPage() {
         title="Счета и Брокеры"
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
+            <EnvModeSwitcher />
             <button
               type="button"
               onClick={() => {

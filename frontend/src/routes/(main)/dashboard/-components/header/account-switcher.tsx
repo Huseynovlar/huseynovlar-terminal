@@ -6,6 +6,7 @@ import {
   Languages,
   Lock,
   LogOut,
+  Monitor,
   Moon,
   Settings,
   Sun,
@@ -30,14 +31,16 @@ import { useTerminalStore } from "@/framework/terminal-store";
 import { useAuthImage } from "@/framework/use-auth-image";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { formatSignedUsd, formatUsd } from "@/lib/format-currency";
+import type { ThemeMode } from "@/lib/preferences/theme";
 import { getInitials } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import type { CurrentTerminalUser } from "../sidebar/app-sidebar";
 
 /**
- * User DropMenu (fix-chunk-1 §3.1 & theme_light.md §1.2):
- * Single place for Privacy ("Глаз"), Sound (Mute), Language (RU/EN/AZ), Theme (Dark/Light), and Online status.
+ * User DropMenu (fix-chunk-1 §3.1, theme_light.md §1.2, chunk-3 Part 0):
+ * Single place for Privacy ("Глаз"), Sound (Mute), Language (RU/EN/AZ),
+ * Theme (Системная | Тёмная | Светлая), and Online status.
  */
 export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }) {
   const { t, language } = useI18n();
@@ -51,11 +54,10 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
   const cycleLanguage = useTerminalStore((s) => s.cycleLanguage);
   const setScreenLocked = useTerminalStore((s) => s.setScreenLocked);
 
-  const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
+  const themeMode = usePreferencesStore((s) => s.values.theme_mode);
   const setPreference = usePreferencesStore((s) => s.setPreference);
 
   const avatarSrc = useAuthImage(profileAvatarUrl !== null ? profileAvatarUrl : user.avatar);
-  const isDark = resolvedThemeMode !== "light";
 
   async function handleLogout() {
     try {
@@ -67,9 +69,8 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
     window.location.replace("/auth/v2/login");
   }
 
-  function handleToggleTheme() {
-    const next = isDark ? "light" : "dark";
-    setPreference("theme_mode", next);
+  function handleSelectTheme(mode: ThemeMode) {
+    setPreference("theme_mode", mode);
   }
 
   function handleToggleSound() {
@@ -116,7 +117,7 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
         {livePortfolio ? (
           <div className="mx-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs">
             <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-              <span>{t.home.balance}</span>
+              <span>{t.home.balance} (LIVE)</span>
               <span className="font-mono tabular-nums">
                 Eq: {formatUsd(livePortfolio.total_equity_usd, 2, privacyMode)}
               </span>
@@ -139,15 +140,41 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
 
         <DropdownMenuSeparator />
 
+        {/* 3-mode Theme Selector: Системная | Тёмная | Светлая */}
+        <div className="px-1.5 py-1">
+          <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+            Тема оформления
+          </div>
+          <div className="grid grid-cols-3 gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+            {(
+              [
+                { value: "system", label: "Системная", Icon: Monitor },
+                { value: "dark", label: "Тёмная", Icon: Moon },
+                { value: "light", label: "Светлая", Icon: Sun },
+              ] as const
+            ).map(({ value, label, Icon }) => {
+              const active = themeMode === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => handleSelectTheme(value)}
+                  className={`flex items-center justify-center gap-1 rounded-[2px] px-1.5 py-1 text-[10.5px] font-medium transition-colors ${
+                    active
+                      ? "bg-[var(--bg-panel)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Icon className="size-3 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Quick Controls consolidated into DropMenu */}
         <DropdownMenuGroup>
-          <DropdownMenuItem onClick={handleToggleTheme}>
-            {isDark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-            <span>Тема оформления</span>
-            <span className="ml-auto font-mono text-[10px] text-[var(--text-muted)]">
-              {isDark ? "Dark" : "Light"}
-            </span>
-          </DropdownMenuItem>
           <DropdownMenuItem onClick={togglePrivacyMode}>
             {privacyMode ? <EyeOff className="size-3.5 text-[var(--accent-amber)]" /> : <Eye className="size-3.5" />}
             <span>Приватность</span>

@@ -94,6 +94,8 @@ class UserSession(Base):
     refresh_token_hash: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     ip_address: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     user_agent: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    client_platform: Mapped[str] = mapped_column(String(24), nullable=False, default="web")  # app | web
+    app_version: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -106,11 +108,18 @@ class AuditLog(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    user_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     resource_type: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     resource_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    verification_method: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="Password"
+    )  # Touch ID|2FA TOTP|Password
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="Успешно")  # Успешно | Отклонено
+    client_type: Mapped[str] = mapped_column(String(24), nullable=False, default="Сайт")  # Приложение | Сайт
     ip_address: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    diff_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, index=True)
 
 
@@ -146,6 +155,11 @@ class DockerContainer(Base):
     display_name: Mapped[str] = mapped_column(String(128), nullable=False)
     host_label: Mapped[str] = mapped_column(String(64), nullable=False, default="vps-main")
     is_restart_allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    auto_heal_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    watchdog_threshold_sec: Mapped[int] = mapped_column(Integer, nullable=False, default=180)
+    drop_token_prefix: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    drop_token_hash: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    drop_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_status: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
@@ -208,6 +222,7 @@ class TradingAccount(Base):
 
     # Live terminal status
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     algo_trading_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     terminal_connected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_ping_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -622,9 +637,7 @@ class RobotBacktest(Base):
     __tablename__ = "robot_backtests"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    robot_id: Mapped[str | None] = mapped_column(
-        ForeignKey("robots.id", ondelete="CASCADE"), nullable=True, index=True
-    )
+    robot_id: Mapped[str | None] = mapped_column(ForeignKey("robots.id", ondelete="CASCADE"), nullable=True, index=True)
     label: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     symbol: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     filename: Mapped[str] = mapped_column(String(255), nullable=False, default="")
@@ -645,6 +658,7 @@ class ManualPortfolio(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     kind: Mapped[str] = mapped_column(String(24), nullable=False, default="MANUAL")  # MANUAL | PAPER | IBKR
+    portfolio_type: Mapped[str] = mapped_column(String(16), nullable=False, default="REAL")  # REAL | DEMO
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
     initial_cash_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -687,8 +701,45 @@ class ManualCashflow(Base):
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
+class AiInteraction(Base):
+    """Persistent AI Inspector history stored in PostgreSQL (Section 4.3)."""
+
+    __tablename__ = "ai_interactions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at_utc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, index=True
+    )
+    page_route: Mapped[str] = mapped_column(String(120), nullable=False, default="/dashboard", index=True)
+    entity_label: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    provider_model: Mapped[str] = mapped_column(String(120), nullable=False, default="freellmapi")
+    prompt_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="auto_summary"
+    )  # auto_summary|user_question
+    user_prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    ai_response: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    context_snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+
+
+class PersonalApiToken(Base):
+    """Personal Read-Only API Tokens for Python scripts / Telegram bots (Section 6)."""
+
+    __tablename__ = "personal_api_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    token_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    scope: Mapped[str] = mapped_column(String(32), nullable=False, default="read_only")
+    is_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
 Index("ix_audit_logs_action_created", AuditLog.action, AuditLog.created_at)
 Index("ix_market_bars_lookup", MarketBar.symbol, MarketBar.timeframe, MarketBar.bar_time)
 Index("ix_dashboard_layouts_user_active", UserDashboardLayout.user_id, UserDashboardLayout.is_active)
-
-
+Index("ix_ai_interactions_user_route", AiInteraction.user_id, AiInteraction.page_route, AiInteraction.created_at_utc)

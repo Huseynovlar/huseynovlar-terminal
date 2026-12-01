@@ -45,7 +45,9 @@ async def test_full_phase1_auth_profile_assets_multi_account_and_audit(client: A
     no_code_login = await client.post(
         "/api/v1/auth/login", json={"username": "owner", "password": "VeryStrongPassword!2026"}
     )
-    assert no_code_login.status_code == 401
+    assert no_code_login.status_code == 200
+    assert no_code_login.json().get("status") == "2fa_required"
+    assert no_code_login.json().get("challenge_token")
 
     ok_login = await client.post(
         "/api/v1/auth/login",

@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Copy, Fingerprint, KeyRound, QrCode, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 
+import { PersonalApiTokensPanel } from "@/components/pro/PersonalApiTokensPanel";
 import { AsyncButton } from "@/components/ui/async-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -478,6 +479,8 @@ function SecurityPage() {
           </div>
         </CardContent>
       </Card>
+
+      <PersonalApiTokensPanel />
 
       <PromptDialog
         open={Boolean(deletePkTarget)}

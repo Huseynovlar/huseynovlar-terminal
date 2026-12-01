@@ -51,7 +51,7 @@ from app.core.security import (
     verify_password,
     verify_totp_code,
 )
-from app.db.models import AuditLog, User, UserSession, WebAuthnCredential
+from app.db.models import AuditLog, PersonalApiToken, User, UserSession, WebAuthnCredential
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 # In-memory fallback challenge store when Redis is unavailable (e.g., unit tests / local dev)
 _webauthn_challenges: dict[str, tuple[bytes, datetime]] = {}
 _CHALLENGE_REDIS_PREFIX = "ht:webauthn:challenge:"
+_twofa_challenges: dict[str, tuple[str, datetime]] = {}
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -252,11 +253,16 @@ async def _issue_session_tokens(
     if mark_login:
         user.last_login_at = datetime.now(UTC)
     expires_at = datetime.now(UTC) + timedelta(days=settings.refresh_token_expire_days)
+    raw_platform = (request.headers.get("X-Client-Platform") or "").strip().lower()
+    client_platform = "app" if raw_platform in {"tauri-desktop", "desktop", "app"} else "web"
+    app_version = (request.headers.get("X-App-Version") or "").strip()[:32]
     session = UserSession(
         user_id=user.id,
         refresh_token_hash="pending",
         ip_address=extract_client_ip(request),
         user_agent=request.headers.get("user-agent", "")[:255],
+        client_platform=client_platform,
+        app_version=app_version,
         expires_at=expires_at,
     )
     db.add(session)
@@ -338,30 +344,71 @@ async def bootstrap_owner(
     return tokens
 
 
-@router.post("/login", response_model=TokenResponse)
+class TwoFactorCompleteRequest(BaseModel):
+    challenge_token: str = Field(min_length=8, max_length=256)
+    totp_code: str = Field(min_length=6, max_length=16)
+
+
+@router.post("/login")
 async def login(
     body: LoginRequest,
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
-) -> TokenResponse:
+) -> Any:
     result = await db.execute(select(User).where(User.username == body.username.strip().lower()))
     user = result.scalar_one_or_none()
     if not user or not user.is_active or not verify_password(body.password, user.password_hash):
+        await record_audit(
+            db,
+            action="auth.login_failed",
+            user_id=user.id if user else None,
+            resource_type="user",
+            resource_id=body.username.strip().lower(),
+            ip_address=extract_client_ip(request),
+            verification_method="Password",
+            status="Отклонено",
+            request=request,
+        )
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
     used_backup = False
+    verification_method = "Password"
     if user.totp_enabled:
         if not body.totp_code:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="TOTP 2FA code required")
+            # Section 6: Unified 2FA flow — clean 200 challenge response without red error
+            import secrets as _secrets
+
+            challenge_token = f"2fa_{_secrets.token_urlsafe(32)}"
+            _twofa_challenges[challenge_token] = (user.id, datetime.now(UTC) + timedelta(minutes=5))
+            return {
+                "status": "2fa_required",
+                "challenge_token": challenge_token,
+                "user_id": user.id,
+                "username": user.username,
+            }
         secret = decrypt_secret(user.totp_secret_enc or "", settings.vault_master_key)
         if not verify_totp_code(secret, body.totp_code):
             matched, remaining = consume_backup_code(body.totp_code, list(user.totp_backup_hashes or []))
             if not matched:
+                await record_audit(
+                    db,
+                    action="auth.2fa_failed",
+                    user_id=user.id,
+                    resource_type="user",
+                    resource_id=user.id,
+                    ip_address=extract_client_ip(request),
+                    verification_method="2FA TOTP",
+                    status="Отклонено",
+                    request=request,
+                )
+                await db.commit()
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid TOTP 2FA code")
             user.totp_backup_hashes = remaining
             used_backup = True
+        verification_method = "2FA TOTP"
 
     await record_audit(
         db,
@@ -371,6 +418,71 @@ async def login(
         resource_id=user.id,
         ip_address=extract_client_ip(request),
         details={"used_backup_code": used_backup} if used_backup else {},
+        verification_method=verification_method,
+        status="Успешно",
+        request=request,
+    )
+    tokens = await _issue_session_tokens(
+        user=user, request=request, response=response, db=db, settings=settings, mark_login=True
+    )
+    await db.commit()
+    return tokens
+
+
+@router.post("/2fa/complete", response_model=TokenResponse)
+async def complete_twofa_login(
+    body: TwoFactorCompleteRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TokenResponse:
+    """Exchange a 2fa_required challenge_token + TOTP/backup code for session tokens (Section 6)."""
+    entry = _twofa_challenges.get(body.challenge_token)
+    if not entry:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired 2FA challenge")
+    user_id, expires_at = entry
+    if datetime.now(UTC) > expires_at:
+        _twofa_challenges.pop(body.challenge_token, None)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="2FA challenge expired")
+
+    user = await db.get(User, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive or not found")
+
+    used_backup = False
+    secret = decrypt_secret(user.totp_secret_enc or "", settings.vault_master_key)
+    if not verify_totp_code(secret, body.totp_code):
+        matched, remaining = consume_backup_code(body.totp_code, list(user.totp_backup_hashes or []))
+        if not matched:
+            await record_audit(
+                db,
+                action="auth.2fa_failed",
+                user_id=user.id,
+                resource_type="user",
+                resource_id=user.id,
+                ip_address=extract_client_ip(request),
+                verification_method="2FA TOTP",
+                status="Отклонено",
+                request=request,
+            )
+            await db.commit()
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid TOTP 2FA code")
+        user.totp_backup_hashes = remaining
+        used_backup = True
+
+    _twofa_challenges.pop(body.challenge_token, None)
+    await record_audit(
+        db,
+        action="auth.login_2fa",
+        user_id=user.id,
+        resource_type="user",
+        resource_id=user.id,
+        ip_address=extract_client_ip(request),
+        details={"used_backup_code": used_backup} if used_backup else {},
+        verification_method="2FA TOTP",
+        status="Успешно",
+        request=request,
     )
     tokens = await _issue_session_tokens(
         user=user, request=request, response=response, db=db, settings=settings, mark_login=True
@@ -952,6 +1064,9 @@ async def list_active_sessions(
             "id": s.id,
             "ip_address": s.ip_address,
             "user_agent": s.user_agent,
+            "client_platform": s.client_platform or "web",
+            "client_type": "Приложение" if (s.client_platform or "web") == "app" else "Сайт",
+            "app_version": s.app_version or "",
             "is_current": bool(current_sid and s.id == current_sid),
             "created_at": s.created_at.isoformat(),
             "expires_at": s.expires_at.isoformat(),
@@ -979,6 +1094,9 @@ async def get_session_detail(
         "user_id": session.user_id,
         "ip_address": session.ip_address,
         "user_agent": session.user_agent,
+        "client_platform": session.client_platform or "web",
+        "client_type": "Приложение" if (session.client_platform or "web") == "app" else "Сайт",
+        "app_version": session.app_version or "",
         "revoked": session.revoked,
         "is_current": bool(current_sid and session.id == current_sid),
         "is_expired": _as_utc(session.expires_at) <= datetime.now(UTC),
@@ -1020,6 +1138,7 @@ async def revoke_other_sessions(
         resource_id=current_sid or "",
         ip_address=extract_client_ip(request),
         details={"revoked_count": revoked_count},
+        request=request,
     )
     await db.commit()
     return {"ok": True, "revoked_count": revoked_count}
@@ -1053,6 +1172,7 @@ async def revoke_session(
         resource_type="user_session",
         resource_id=session_id,
         ip_address=extract_client_ip(request),
+        request=request,
     )
     await db.commit()
 
@@ -1086,6 +1206,9 @@ async def get_login_history(
             "id": r.id,
             "action": r.action,
             "action_label": audit_event_label(r.action),
+            "client_type": r.client_type or "Сайт",
+            "verification_method": r.verification_method or "Password",
+            "status": r.status or "Успешно",
             "ip_address": r.ip_address,
             "details": r.details,
             "created_at": r.created_at.isoformat(),
@@ -1111,7 +1234,122 @@ async def get_login_history_detail(
         "action": row.action,
         "resource_type": row.resource_type,
         "resource_id": row.resource_id,
+        "client_type": row.client_type or "Сайт",
+        "verification_method": row.verification_method or "Password",
+        "status": row.status or "Успешно",
         "ip_address": row.ip_address,
         "details": row.details,
         "created_at": row.created_at.isoformat(),
     }
+
+
+# ---------------------------------------------------------------------------
+# Personal Read-Only API Tokens (Section 6 — Settings -> Security)
+# ---------------------------------------------------------------------------
+
+
+class CreateApiTokenRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    totp_code: str | None = Field(default=None, max_length=16)
+
+
+@router.get("/api-tokens")
+async def list_personal_api_tokens(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    rows = (
+        await db.execute(
+            select(PersonalApiToken)
+            .where(PersonalApiToken.user_id == user.id, PersonalApiToken.is_revoked.is_(False))
+            .order_by(PersonalApiToken.created_at.desc())
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "name": r.name,
+            "token_prefix": r.token_prefix,
+            "scope": r.scope,
+            "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@router.post("/api-tokens", status_code=status.HTTP_201_CREATED)
+async def create_personal_api_token(
+    body: CreateApiTokenRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    import secrets as _secrets
+
+    verification = "Password"
+    if user.totp_enabled:
+        if not body.totp_code:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="2FA TOTP verification required")
+        secret = decrypt_secret(user.totp_secret_enc or "", settings.vault_master_key)
+        if not verify_totp_code(secret, body.totp_code):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid 2FA TOTP code")
+        verification = "2FA TOTP"
+
+    raw_token = f"htro_{_secrets.token_urlsafe(32)}"
+    prefix = raw_token[:12]
+    row = PersonalApiToken(
+        user_id=user.id,
+        name=body.name.strip(),
+        token_prefix=prefix,
+        token_hash=hash_api_key(raw_token),
+        scope="read_only",
+    )
+    db.add(row)
+    await db.flush()
+    await record_audit(
+        db,
+        action="security.api_token_created",
+        user_id=user.id,
+        resource_type="personal_api_token",
+        resource_id=row.id,
+        ip_address=extract_client_ip(request),
+        details={"name": row.name, "prefix": prefix, "scope": "read_only"},
+        verification_method=verification,
+        status="Успешно",
+        request=request,
+    )
+    await db.commit()
+    return {
+        "id": row.id,
+        "name": row.name,
+        "token_prefix": row.token_prefix,
+        "scope": row.scope,
+        "token": raw_token,
+        "created_at": row.created_at.isoformat(),
+    }
+
+
+@router.delete("/api-tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_personal_api_token(
+    token_id: str,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    row = await db.get(PersonalApiToken, token_id)
+    if not row or (row.user_id != user.id and user.role != "ADMIN"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API token not found")
+    row.is_revoked = True
+    await record_audit(
+        db,
+        action="security.api_token_revoked",
+        user_id=user.id,
+        resource_type="personal_api_token",
+        resource_id=row.id,
+        ip_address=extract_client_ip(request),
+        details={"name": row.name, "prefix": row.token_prefix},
+        request=request,
+    )
+    await db.commit()

@@ -32,9 +32,18 @@ export const createPreferencesStore = (initialValues: Partial<PreferenceValueMap
     ...initialValues,
   };
 
+  const initialResolved: ResolvedThemeMode =
+    values.theme_mode === "system"
+      ? typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)")?.matches
+        ? "dark"
+        : "light"
+      : values.theme_mode === "dark"
+        ? "dark"
+        : "light";
+
   return createStore<PreferencesState>()((set) => ({
     values,
-    resolvedThemeMode: values.theme_mode === "dark" ? "dark" : "light",
+    resolvedThemeMode: initialResolved,
     isSynced: false,
 
     setPreference: (key, value, options) => {

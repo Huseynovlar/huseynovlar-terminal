@@ -1,48 +1,56 @@
 #!/usr/bin/env bash
+# Huseynovlar Terminal — Nightly Encrypted PostgreSQL Backup (Section 8.2)
+# - Runs pg_dump + gzip + age/gpg encryption using keys from /etc/huseynovlar/config.env
+# - Retention: 14 daily + 4 weekly backups
+# - Optional S3/R2 offsite upload if BACKUP_S3_ENDPOINT & BACKUP_S3_BUCKET are configured
 set -euo pipefail
 
-# Online PostgreSQL backup for Huseynovlar Terminal
-# Writes compressed .sql.gz + .sha256 into BACKUP_HOST_DIR so the host's
-# existing encrypted Google Drive (restic) backup picks it up automatically.
+CONFIG_FILE="${INTEGRATIONS_ENV_PATH:-/etc/huseynovlar/config.env}"
+if [[ -f "$CONFIG_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$CONFIG_FILE"
+  set +a
+fi
 
-ENV_FILE="${ENV_FILE:-/opt/huseynovlar-terminal/.env}"
-get_env() {
-  local key="$1" default="$2"
-  if [[ -f "$ENV_FILE" ]]; then
-    local val
-    val="$(grep -E "^${key}=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
-    if [[ -n "$val" ]]; then
-      printf '%s' "$val"
-      return
-    fi
-  fi
-  printf '%s' "$default"
-}
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/huseynovlar}"
+POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-terminal-postgres}"
+POSTGRES_USER="${POSTGRES_USER:-terminal_app}"
+POSTGRES_DB="${POSTGRES_DB:-huseynovlar_terminal}"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+DOW="$(date -u +%u)"
 
-BACKUP_DIR="${BACKUP_DIR:-$(get_env BACKUP_HOST_DIR /var/backups/huseynovlar-terminal)}"
-RETENTION_DAYS="${RETENTION_DAYS:-$(get_env BACKUP_RETENTION_DAYS 14)}"
-POSTGRES_USER="${POSTGRES_USER:-$(get_env POSTGRES_USER terminal_app)}"
-POSTGRES_DB="${POSTGRES_DB:-$(get_env POSTGRES_DB huseynovlar_terminal)}"
-CONTAINER_NAME="${POSTGRES_CONTAINER:-terminal-postgres}"
-DOCKER_CMD="${DOCKER_CMD:-docker}"
+mkdir -p "$BACKUP_DIR/daily" "$BACKUP_DIR/weekly"
+chmod 700 "$BACKUP_DIR"
 
-mkdir -p "$BACKUP_DIR"
-TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-OUT_FILE="${BACKUP_DIR}/terminal_${TIMESTAMP}.sql.gz"
-TMP_FILE="${OUT_FILE}.tmp"
+RAW_DUMP="$BACKUP_DIR/daily/huseynovlar_${STAMP}.sql.gz"
+docker exec "$POSTGRES_CONTAINER" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl | gzip -9 > "$RAW_DUMP"
 
-echo "[backup] Starting pg_dump from ${CONTAINER_NAME} (${POSTGRES_DB})..."
-"$DOCKER_CMD" exec "$CONTAINER_NAME" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl \
-  | gzip -9 > "$TMP_FILE"
+FINAL_FILE="$RAW_DUMP"
+if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] && command -v age >/dev/null 2>&1; then
+  age -r "$BACKUP_AGE_RECIPIENT" -o "${RAW_DUMP}.age" "$RAW_DUMP"
+  shred -u "$RAW_DUMP" 2>/dev/null || rm -f "$RAW_DUMP"
+  FINAL_FILE="${RAW_DUMP}.age"
+elif [[ -n "${BACKUP_GPG_RECIPIENT:-}" ]] && command -v gpg >/dev/null 2>&1; then
+  gpg --batch --yes --encrypt --recipient "$BACKUP_GPG_RECIPIENT" -o "${RAW_DUMP}.gpg" "$RAW_DUMP"
+  shred -u "$RAW_DUMP" 2>/dev/null || rm -f "$RAW_DUMP"
+  FINAL_FILE="${RAW_DUMP}.gpg"
+fi
 
-# Integrity check
-gzip -t "$TMP_FILE"
-mv "$TMP_FILE" "$OUT_FILE"
-sha256sum "$OUT_FILE" > "${OUT_FILE}.sha256"
+# Copy to top-level for /api/v1/ops/backup/status inspection and weekly retention on Sundays
+cp -f "$FINAL_FILE" "$BACKUP_DIR/$(basename "$FINAL_FILE")"
+if [[ "$DOW" == "7" ]]; then
+  cp -f "$FINAL_FILE" "$BACKUP_DIR/weekly/$(basename "$FINAL_FILE")"
+fi
 
-# Prune old local backups
-find "$BACKUP_DIR" -type f \( -name 'terminal_*.sql.gz' -o -name 'terminal_*.sql.gz.sha256' \) \
-  -mtime +"$RETENTION_DAYS" -delete
+# Retention: 14 daily + 4 weekly
+find "$BACKUP_DIR/daily" -type f -mtime +14 -delete
+find "$BACKUP_DIR/weekly" -type f -mtime +28 -delete
+find "$BACKUP_DIR" -maxdepth 1 -type f -mtime +14 -delete
 
-SIZE_HUMAN="$(du -h "$OUT_FILE" | awk '{print $1}')"
-echo "[backup] Completed: ${OUT_FILE} (${SIZE_HUMAN})"
+# Optional S3 / Cloudflare R2 offsite sync
+if [[ -n "${BACKUP_S3_ENDPOINT:-}" && -n "${BACKUP_S3_BUCKET:-}" ]] && command -v aws >/dev/null 2>&1; then
+  aws s3 cp "$FINAL_FILE" "s3://${BACKUP_S3_BUCKET}/postgres/$(basename "$FINAL_FILE")" --endpoint-url "$BACKUP_S3_ENDPOINT"
+fi
+
+echo "[OK] Backup complete: $(basename "$FINAL_FILE") ($(du -h "$FINAL_FILE" | cut -f1))"

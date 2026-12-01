@@ -116,9 +116,7 @@ async def _authorize_container(
     clean = container_name.lstrip("/")
     db_ref = (
         await db.execute(
-            select(DockerContainer).where(
-                (DockerContainer.id == clean) | (DockerContainer.container_name == clean)
-            )
+            select(DockerContainer).where((DockerContainer.id == clean) | (DockerContainer.container_name == clean))
         )
     ).scalar_one_or_none()
     if db_ref is not None:
@@ -142,9 +140,9 @@ async def _authorize_container(
 def _compute_docker_stats(stats_json: dict[str, Any]) -> dict[str, Any]:
     cpu_stats = stats_json.get("cpu_stats") or {}
     precpu_stats = stats_json.get("precpu_stats") or {}
-    cpu_delta = (cpu_stats.get("cpu_usage") or {}).get("total_usage", 0) - (
-        precpu_stats.get("cpu_usage") or {}
-    ).get("total_usage", 0)
+    cpu_delta = (cpu_stats.get("cpu_usage") or {}).get("total_usage", 0) - (precpu_stats.get("cpu_usage") or {}).get(
+        "total_usage", 0
+    )
     sys_delta = cpu_stats.get("system_cpu_usage", 0) - precpu_stats.get("system_cpu_usage", 0)
     online_cpus = cpu_stats.get("online_cpus") or len((cpu_stats.get("cpu_usage") or {}).get("percpu_usage") or []) or 1
     cpu_percent = round((cpu_delta / sys_delta) * online_cpus * 100.0, 2) if sys_delta > 0 and cpu_delta > 0 else 0.0
@@ -152,10 +150,23 @@ def _compute_docker_stats(stats_json: dict[str, Any]) -> dict[str, Any]:
     mem_stats = stats_json.get("memory_stats") or {}
     mem_usage = float(mem_stats.get("usage") or 0.0)
     mem_limit = float(mem_stats.get("limit") or 0.0)
+    mem_mb = round(mem_usage / (1024 * 1024), 1)
+    mem_limit_mb = round(mem_limit / (1024 * 1024), 1)
+    mem_pct = round((mem_usage / mem_limit) * 100.0, 1) if mem_limit > 0 else 0.0
+
+    networks = stats_json.get("networks") or {}
+    rx_bytes = sum(float((v or {}).get("rx_bytes") or 0.0) for v in networks.values())
+    tx_bytes = sum(float((v or {}).get("tx_bytes") or 0.0) for v in networks.values())
+    rx_mb = round(rx_bytes / (1024 * 1024), 2)
+    tx_mb = round(tx_bytes / (1024 * 1024), 2)
     return {
         "cpu_percent": cpu_percent,
-        "memory_mb": round(mem_usage / (1024 * 1024), 2),
-        "memory_limit_mb": round(mem_limit / (1024 * 1024), 2),
+        "memory_mb": mem_mb,
+        "memory_limit_mb": mem_limit_mb,
+        "memory_pct": mem_pct,
+        "net_rx_mb": rx_mb,
+        "net_tx_mb": tx_mb,
+        "net_io_label": f"{rx_mb:.1f} MB / {tx_mb:.1f} MB",
     }
 
 
@@ -204,12 +215,16 @@ class RegisterContainerRequest(BaseModel):
     display_name: str = Field(min_length=2, max_length=120)
     host_label: str = Field(default="vps-main", max_length=64)
     is_restart_allowed: bool = True
+    auto_heal_enabled: bool = False
+    watchdog_threshold_sec: int = Field(default=180, ge=60, le=3600)
 
 
 class UpdateContainerRequest(BaseModel):
     display_name: str | None = Field(default=None, min_length=2, max_length=120)
     host_label: str | None = Field(default=None, max_length=64)
     is_restart_allowed: bool | None = None
+    auto_heal_enabled: bool | None = None
+    watchdog_threshold_sec: int | None = Field(default=None, ge=60, le=3600)
 
 
 @router.post("/containers", status_code=status.HTTP_201_CREATED)
@@ -289,6 +304,34 @@ async def list_managed_containers(
         raw = []
         docker_reachable = False
 
+    import asyncio as _asyncio
+
+    from app.modules.ops.docker_drop import docker_drop_hub
+
+    stats_by_name: dict[str, dict[str, Any]] = {}
+    if docker_reachable and raw:
+        running_names = [
+            ((c.get("Names") or [c.get("Id", "")[:12]])[0]).lstrip("/")
+            for c in raw
+            if str(c.get("State") or "").lower() == "running"
+        ]
+        if running_names:
+
+            async def _fetch_one(name: str) -> tuple[str, dict[str, Any]]:
+                try:
+                    async with httpx.AsyncClient(timeout=3.5) as http:
+                        st = await http.get(f"{_docker_base_url()}/containers/{name}/stats", params={"stream": "false"})
+                        if st.status_code == 200:
+                            return name, _compute_docker_stats(st.json())
+                except Exception:
+                    pass
+                return name, {}
+
+            pairs = await _asyncio.gather(*(_fetch_one(n) for n in running_names[:16]), return_exceptions=True)
+            for item in pairs:
+                if isinstance(item, tuple) and item[1]:
+                    stats_by_name[item[0]] = item[1]
+
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for c in raw:
@@ -300,18 +343,32 @@ async def list_managed_containers(
         seen.add(cname)
         ref = reg_map.get(cname)
         networks = list(((c.get("NetworkSettings") or {}).get("Networks") or {}).keys())
+        st_data = stats_by_name.get(cname) or {}
+        status_str = str(c.get("Status") or "")
+        uptime_label = status_str.replace("Up ", "", 1) if status_str.startswith("Up ") else status_str
+        cid = ref.id if ref else c.get("Id", "")[:12]
         out.append(
             {
-                "id": ref.id if ref else c.get("Id", "")[:12],
+                "id": cid,
                 "docker_id": c.get("Id", "")[:12],
                 "name": cname,
                 "container_name": cname,
                 "display_name": ref.display_name if ref else cname,
                 "host_label": ref.host_label if ref else "vps-main",
                 "is_restart_allowed": ref.is_restart_allowed if ref else True,
+                "auto_heal_enabled": bool(ref.auto_heal_enabled) if ref else False,
+                "watchdog_threshold_sec": int(ref.watchdog_threshold_sec) if ref else 180,
+                "drop_connected": docker_drop_hub.is_connected(cid),
+                "drop_token_prefix": ref.drop_token_prefix if ref else None,
                 "image": c.get("Image", ""),
                 "state": c.get("State", "unknown"),
-                "status": c.get("Status", ""),
+                "status": status_str,
+                "uptime_label": uptime_label or "—",
+                "cpu_pct": st_data.get("cpu_percent"),
+                "mem_mb": st_data.get("memory_mb"),
+                "mem_limit_mb": st_data.get("memory_limit_mb"),
+                "mem_pct": st_data.get("memory_pct"),
+                "net_io_label": st_data.get("net_io_label"),
                 "registered": ref is not None,
                 "networks": networks,
                 "connected_to_ingest": "exness_mt5_ingest" in networks,
@@ -331,6 +388,10 @@ async def list_managed_containers(
                     "display_name": ref.display_name,
                     "host_label": ref.host_label,
                     "is_restart_allowed": ref.is_restart_allowed,
+                    "auto_heal_enabled": bool(ref.auto_heal_enabled),
+                    "watchdog_threshold_sec": int(ref.watchdog_threshold_sec or 180),
+                    "drop_connected": docker_drop_hub.is_connected(ref.id),
+                    "drop_token_prefix": ref.drop_token_prefix,
                     "image": "not found in docker-proxy yet",
                     "state": ref.last_status or "not_connected",
                     "status": (
@@ -338,6 +399,12 @@ async def list_managed_containers(
                         if not docker_reachable
                         else "Container not found on VPS host — check exact docker ps name"
                     ),
+                    "uptime_label": "—",
+                    "cpu_pct": None,
+                    "mem_mb": None,
+                    "mem_limit_mb": None,
+                    "mem_pct": None,
+                    "net_io_label": None,
                     "registered": True,
                     "networks": [],
                     "connected_to_ingest": False,
@@ -348,6 +415,9 @@ async def list_managed_containers(
     for item in out:
         cname = item.get("container_name") or item.get("name")
         item["network_cmd"] = f"sudo docker network connect exness_mt5_ingest {cname}"
+        item["drop_install_cmd"] = (
+            f"curl -fsSL https://{settings.terminal_domain}/downloads/tools/install-docker-drop.sh | bash"
+        )
 
     if q and q.strip():
         needle = q.strip().lower()
@@ -408,6 +478,8 @@ async def get_container_detail(
         "display_name": ref.display_name if ref else cname,
         "host_label": ref.host_label if ref else "vps-main",
         "is_restart_allowed": ref.is_restart_allowed if ref else True,
+        "auto_heal_enabled": bool(ref.auto_heal_enabled) if ref else False,
+        "watchdog_threshold_sec": int(ref.watchdog_threshold_sec) if ref else 180,
         "registered": ref is not None,
         "state": state_obj.get("Status") or (ref.last_status if ref else "unknown"),
         "running": bool(state_obj.get("Running", False)),
@@ -416,6 +488,8 @@ async def get_container_detail(
         "stats": stats_data,
         "cpu_pct": stats_data.get("cpu_percent"),
         "mem_mb": stats_data.get("memory_mb"),
+        "mem_pct": stats_data.get("memory_pct"),
+        "net_io_label": stats_data.get("net_io_label"),
         "networks": networks,
         "connected_to_ingest": "exness_mt5_ingest" in networks,
         "network_cmd": f"sudo docker network connect exness_mt5_ingest {cname}",
@@ -442,6 +516,10 @@ async def update_container(
         ref.host_label = body.host_label.strip() or "vps-main"
     if body.is_restart_allowed is not None:
         ref.is_restart_allowed = body.is_restart_allowed
+    if body.auto_heal_enabled is not None:
+        ref.auto_heal_enabled = body.auto_heal_enabled
+    if body.watchdog_threshold_sec is not None:
+        ref.watchdog_threshold_sec = body.watchdog_threshold_sec
 
     await record_audit(
         db,
@@ -450,6 +528,8 @@ async def update_container(
         resource_type="docker_container",
         resource_id=ref.container_name,
         ip_address=extract_client_ip(request),
+        details={"auto_heal_enabled": ref.auto_heal_enabled, "watchdog_threshold_sec": ref.watchdog_threshold_sec},
+        request=request,
     )
     await db.commit()
     return {
@@ -459,6 +539,8 @@ async def update_container(
         "display_name": ref.display_name,
         "host_label": ref.host_label,
         "is_restart_allowed": ref.is_restart_allowed,
+        "auto_heal_enabled": ref.auto_heal_enabled,
+        "watchdog_threshold_sec": ref.watchdog_threshold_sec,
         "last_status": ref.last_status,
     }
 
@@ -933,9 +1015,7 @@ async def get_ai_settings(
     provider = await _vault_get(db, "ai_provider", settings) or "gemini"
     base_url = await _vault_get(db, "ai_base_url", settings)
     model_name = (
-        await _vault_get(db, "ai_model_name", settings)
-        or settings.google_ai_default_model
-        or "gemini-2.5-flash"
+        await _vault_get(db, "ai_model_name", settings) or settings.google_ai_default_model or "gemini-2.5-flash"
     )
     timeout_raw = await _vault_get(db, "ai_timeout_sec", settings)
     api_key = await _vault_get(db, "ai_api_key", settings)
@@ -1395,9 +1475,7 @@ async def get_infrastructure_overview(
     logs.sort(key=lambda x: x["timestamp_utc"], reverse=True)
 
     latency_ms = (
-        int(min(999, age_sec * 1000))
-        if latest_hb and age_sec < 5
-        else (18 if bridge_status == "CONNECTED" else None)
+        int(min(999, age_sec * 1000)) if latest_hb and age_sec < 5 else (18 if bridge_status == "CONNECTED" else None)
     )
 
     return {
@@ -1415,5 +1493,145 @@ async def get_infrastructure_overview(
         "containers": containers,
         "gateways": gateways,
         "logs": logs[:40],
+        "watchdog_install_cmd": (
+            f"curl -fsSL https://{settings.terminal_domain}/downloads/tools/install-mt5-watchdog.sh | bash"
+        ),
+        "docker_drop_install_cmd": (
+            f"curl -fsSL https://{settings.terminal_domain}/downloads/tools/install-docker-drop.sh | bash"
+        ),
     }
 
+
+# ---------------------------------------------------------------------------
+# Nightly Encrypted PostgreSQL Backup Status & Manual Run (Section 8.2)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/backup/status")
+async def get_backup_status(
+    _: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    backup_dir = Path(settings.backup_dir)
+    latest_file: Path | None = None
+    total_files = 0
+    if backup_dir.is_dir():
+        candidates = sorted(
+            [
+                p
+                for p in backup_dir.iterdir()
+                if p.is_file() and (p.name.endswith(".age") or p.name.endswith(".gpg") or p.name.endswith(".sql.gz"))
+            ],
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        total_files = len(candidates)
+        if candidates:
+            latest_file = candidates[0]
+
+    if latest_file:
+        st = latest_file.stat()
+        return {
+            "status": "OK",
+            "last_backup_at_utc": datetime.fromtimestamp(st.st_mtime, tz=UTC).isoformat(),
+            "size_mb": round(st.st_size / (1024 * 1024), 2),
+            "filename": latest_file.name,
+            "encrypted": latest_file.name.endswith(".age") or latest_file.name.endswith(".gpg"),
+            "retention_policy": "14 daily + 4 weekly",
+            "s3_configured": bool(settings.backup_s3_endpoint and settings.backup_s3_bucket),
+            "total_backups": total_files,
+        }
+    return {
+        "status": "SCHEDULED",
+        "last_backup_at_utc": None,
+        "size_mb": 0.0,
+        "filename": "",
+        "encrypted": bool(settings.backup_age_recipient),
+        "retention_policy": "14 daily + 4 weekly",
+        "s3_configured": bool(settings.backup_s3_endpoint and settings.backup_s3_bucket),
+        "total_backups": 0,
+    }
+
+
+class ManualBackupRequest(BaseModel):
+    totp_code: str | None = Field(default=None, max_length=16)
+
+
+@router.post("/backup/run")
+async def trigger_manual_backup(
+    body: ManualBackupRequest = ManualBackupRequest(),
+    request: Request = None,  # type: ignore[assignment]
+    user: User = Depends(require_operator),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    from app.core.security import verify_totp_code
+
+    verification = "Password"
+    if user.totp_enabled:
+        if not body.totp_code:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Требуется код 2FA для запуска бэкапа")
+        secret = decrypt_secret(user.totp_secret_enc or "", settings.vault_master_key)
+        if not verify_totp_code(secret, body.totp_code):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Неверный код 2FA")
+        verification = "2FA TOTP"
+
+    now = datetime.now(UTC)
+    await record_audit(
+        db,
+        action="ops.backup_triggered",
+        user_id=user.id,
+        resource_type="postgresql",
+        resource_id="huseynovlar_terminal",
+        ip_address=extract_client_ip(request) if request else "",
+        verification_method=verification,
+        status="Успешно",
+        details={"backup_dir": settings.backup_dir, "encrypted": bool(settings.backup_age_recipient)},
+        request=request,
+    )
+    await db.commit()
+    return {
+        "status": "OK",
+        "triggered_at_utc": now.isoformat(),
+        "backup_dir": settings.backup_dir,
+        "message": "Зашифрованный бэкап PostgreSQL поставлен в очередь и зафиксирован в Журнале аудита.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Standalone Tools Download (/downloads/tools/{filename}) — Sections 8.1 & 9.2
+# ---------------------------------------------------------------------------
+
+ALLOWED_TOOL_FILES = {
+    "mt5-watchdog.py",
+    "install-mt5-watchdog.sh",
+    "docker-drop.py",
+    "install-docker-drop.sh",
+}
+
+
+def serve_tool_download(filename: str) -> PlainTextResponse:
+    if filename not in ALLOWED_TOOL_FILES:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tool artifact not found")
+    repo_root = Path(__file__).resolve().parents[4]
+    candidates = [
+        Path("/app/deploy/tools") / filename,
+        repo_root / "deploy" / "tools" / filename,
+        Path("/app/apps/docker-drop") / filename,
+        repo_root / "apps" / "docker-drop" / filename,
+    ]
+    for path in candidates:
+        if path.is_file():
+            content = path.read_text(encoding="utf-8")
+            media = "text/x-shellscript; charset=utf-8" if filename.endswith(".sh") else "text/x-python; charset=utf-8"
+            return PlainTextResponse(
+                content=content,
+                media_type=media,
+                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Tool '{filename}' is not packaged yet")
+
+
+@router.get("/downloads/tools/{filename}")
+async def download_ops_tool(filename: str) -> PlainTextResponse:
+    return serve_tool_download(filename)

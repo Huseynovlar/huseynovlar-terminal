@@ -82,15 +82,15 @@ export function AppSidebar({
   const [linkTitle, setLinkTitle] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
 
-  const { sidebarVariant, sidebarCollapsible, isSynced } = usePreferencesStore(
+  const { sidebarCollapsible, isSynced } = usePreferencesStore(
     useShallow((s) => ({
-      sidebarVariant: s.values.sidebar_variant,
       sidebarCollapsible: s.values.sidebar_collapsible,
       isSynced: s.isSynced,
     })),
   );
 
-  const variant = isSynced ? sidebarVariant : (props.variant ?? "sidebar");
+  // Part 0: Always use flat flush variant="sidebar" (margin: 0, border-radius: 0, 1px right border)
+  const variant = "sidebar" as const;
   const collapsible = isSynced ? sidebarCollapsible : (props.collapsible ?? "icon");
   const items = useMemo(() => buildSidebarItems(t, hiddenPageIds, sidebarOrder), [t, hiddenPageIds, sidebarOrder]);
 

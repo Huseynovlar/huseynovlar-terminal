@@ -1,17 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { BookOpen, CheckCircle2, FileCode2, Plus, Search, Trash2, XCircle } from "lucide-react";
+import { BookOpen, Plus, Search, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { SearchSelect } from "@/components/ui/search-select";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
-
-interface EtcDiagnostics {
-  updated_at: string;
-  env_checks: Array<{ key: string; configured: boolean; scope: string }>;
-  network_routes: Array<{ service: string; target: string; network: string; status: string }>;
-}
 
 interface WikiArticle {
   id: string;
@@ -32,7 +26,6 @@ const WIKI_CATEGORIES = [
 ];
 
 export function InfraEtcAndWikiPanel() {
-  const [diag, setDiag] = useState<EtcDiagnostics | null>(null);
   const [articles, setArticles] = useState<WikiArticle[]>([]);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [searchQ, setSearchQ] = useState("");
@@ -45,15 +38,6 @@ export function InfraEtcAndWikiPanel() {
   const [draftTags, setDraftTags] = useState("");
   const [draftBody, setDraftBody] = useState("");
 
-  const loadDiag = useCallback(async () => {
-    try {
-      const res = await apiRequest<EtcDiagnostics>("/pro/etc-diagnostics");
-      setDiag(res);
-    } catch {
-      // silent
-    }
-  }, []);
-
   const loadWiki = useCallback(async () => {
     try {
       const res = await apiRequest<{ items?: WikiArticle[] } | WikiArticle[]>("/wiki");
@@ -65,9 +49,8 @@ export function InfraEtcAndWikiPanel() {
   }, []);
 
   useEffect(() => {
-    void loadDiag();
     void loadWiki();
-  }, [loadDiag, loadWiki]);
+  }, [loadWiki]);
 
   const filteredArticles = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
@@ -121,73 +104,8 @@ export function InfraEtcAndWikiPanel() {
 
   return (
     <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
-      {/* TILE 5: Мастер /etc и Конфигурация */}
-      <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-5">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-            <FileCode2 className="size-3.5 text-[var(--accent-blue)]" />
-            Мастер /etc и Конфигурация
-          </div>
-          <span className="font-mono text-[10px] text-[var(--text-muted)]">READ-ONLY · NO SECRETS</span>
-        </div>
-
-        <div className="space-y-3 p-3 text-[11px]">
-          <div>
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Статус переменных окружения (.env)
-            </div>
-            <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-              {(diag?.env_checks ?? []).map((chk) => (
-                <div key={chk.key} className="flex items-center justify-between px-2.5 py-1.5 font-mono">
-                  <div>
-                    <span className="font-semibold text-[var(--text-primary)]">{chk.key}</span>
-                    <span className="ml-2 font-sans text-[10px] text-[var(--text-muted)]">{chk.scope}</span>
-                  </div>
-                  {chk.configured ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--bull)]">
-                      <CheckCircle2 className="size-3" /> OK
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--text-muted)]">
-                      <XCircle className="size-3" /> NOT SET
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Маршрутизация Docker / nginx / huseynovlar_webhooks / MT5 IPC
-            </div>
-            <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-              {(diag?.network_routes ?? []).map((rt) => (
-                <div key={rt.service} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[var(--text-primary)]">{rt.service}</div>
-                    <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                      {rt.target} · {rt.network}
-                    </div>
-                  </div>
-                  <span
-                    className="shrink-0 rounded-[3px] px-1.5 py-0.5 font-mono text-[9.5px] font-bold"
-                    style={{
-                      color: rt.status === "OK" ? "var(--bull)" : rt.status === "IDLE" ? "var(--accent-amber)" : "var(--bear)",
-                      backgroundColor: "var(--bg-surface)",
-                    }}
-                  >
-                    {rt.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* TILE 6: Wiki / База знаний терминала (Full CRUD) */}
-      <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-7">
+      {/* Wiki / База знаний терминала (Full CRUD) */}
+      <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-12">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
             <BookOpen className="size-3.5 text-[var(--accent-amber)]" />

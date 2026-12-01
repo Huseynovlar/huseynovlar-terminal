@@ -1090,11 +1090,25 @@ async def _authenticate_ws_and_portfolio(
     if not user or not user.is_active:
         return None
 
-    accounts = (await db.execute(select(TradingAccount))).scalars().all()
-    open_positions = (await db.execute(select(OpenPositionLive))).scalars().all()
-    robots = (await db.execute(select(Robot).where(Robot.is_active.is_(True)))).scalars().all()
+    accounts = (await db.execute(select(TradingAccount).where(TradingAccount.is_demo.is_(False)))).scalars().all()
+    live_acc_ids = [a.id for a in accounts]
+    open_positions = (
+        (await db.execute(select(OpenPositionLive).where(OpenPositionLive.account_id.in_(live_acc_ids))))
+        .scalars()
+        .all()
+        if live_acc_ids
+        else []
+    )
+    robots = (
+        (await db.execute(select(Robot).where(Robot.is_active.is_(True), Robot.account_id.in_(live_acc_ids))))
+        .scalars()
+        .all()
+        if live_acc_ids
+        else []
+    )
 
     return {
+        "user_id": user.id,
         "total_balance_usd": round(sum(a.last_balance / (a.currency_divisor or 1.0) for a in accounts), 2),
         "total_equity_usd": round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in accounts), 2),
         "total_floating_pnl_usd": round(sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in accounts), 2),
@@ -1203,8 +1217,97 @@ async def websocket_ai(
     ws: WebSocket,
     settings: Settings = Depends(get_settings),
 ) -> None:
-    """Dedicated streaming AI Inspector WebSocket channel."""
-    await _run_ws_session(ws, settings, channels={"ai"})
+    """Dedicated streaming AI Inspector WebSocket channel (Section 4.2)."""
+    from app.core.ai_service import collect_page_context, save_ai_interaction, stream_ai_response
+
+    db_override = ws.app.dependency_overrides.get(get_db)
+
+    async def _with_db(fn):
+        if db_override is not None:
+            gen = db_override()
+            db = await anext(gen)
+            try:
+                return await fn(db)
+            finally:
+                with contextlib.suppress(StopAsyncIteration):
+                    await anext(gen)
+        factory = get_session_factory()
+        async with factory() as db:
+            return await fn(db)
+
+    auth_info = await _with_db(lambda db: _authenticate_ws_and_portfolio(ws, db, settings))
+    if not auth_info or not auth_info.get("user_id"):
+        await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
+        return
+
+    user_id = str(auth_info["user_id"])
+    await ws.accept()
+    await ws.send_json({"type": "welcome", "channel": "ai", "server_time_utc": datetime.now(UTC).isoformat()})
+    try:
+        while True:
+            msg = await ws.receive_json()
+            mtype = str(msg.get("type") or "")
+            if mtype == "ping":
+                await ws.send_json({"type": "pong", "ts": msg.get("ts")})
+                continue
+            if mtype in {"ai.ask", "ai.summary", "ask"}:
+                page_route = str(msg.get("page_route") or "/dashboard")
+                entity_label = str(msg.get("entity_label") or "")
+                symbol = str(msg.get("symbol") or "")
+                prompt = str(msg.get("prompt") or "")
+                language = str(msg.get("language") or "ru")
+                env = str(msg.get("env") or "live")
+                prompt_type = "user_question" if prompt.strip() else "auto_summary"
+
+                await ws.send_json({"type": "ai.start", "page_route": page_route, "entity_label": entity_label})
+                import functools as _ft
+
+                ctx = await _with_db(
+                    _ft.partial(
+                        collect_page_context,
+                        page_route=page_route,
+                        entity_label=entity_label,
+                        symbol=symbol,
+                        env=env,
+                    )
+                )
+                chunks: list[str] = []
+                used_model = "freellmapi"
+                try:
+                    async for chunk, model_name in stream_ai_response(
+                        settings, context=ctx, user_prompt=prompt, language=language
+                    ):
+                        chunks.append(chunk)
+                        used_model = model_name
+                        await ws.send_json({"type": "ai.chunk", "delta": chunk, "model": used_model})
+                    full_text = "".join(chunks).strip()
+                    saved = await _with_db(
+                        _ft.partial(
+                            save_ai_interaction,
+                            user_id=user_id,
+                            page_route=page_route,
+                            entity_label=entity_label or symbol,
+                            provider_model=used_model,
+                            prompt_type=prompt_type,
+                            user_prompt=prompt or f"AI Сводка: {page_route}",
+                            ai_response=full_text,
+                            context_snapshot=ctx,
+                        )
+                    )
+                    await ws.send_json(
+                        {
+                            "type": "ai.done",
+                            "interaction_id": saved.id,
+                            "model": used_model,
+                            "created_at_utc": saved.created_at_utc.isoformat(),
+                        }
+                    )
+                except Exception as exc:
+                    await ws.send_json({"type": "ai.error", "detail": str(exc)})
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
 
 
 @router.get("/markets/rolling-windows")
@@ -1213,14 +1316,16 @@ async def get_market_rolling_windows(
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Server-Owned Rolling Windows (fix-chunk-1 §11).
+    """Server-Owned Rolling Windows (fix-chunk-1 §11 & chunk-3 Part 0).
 
     Returns 24-trading-hour sparkline (`sparkline_24h`), `change_24h_pct`, and latest price
-    from persisted `MarketBar` candles so `F5` never resets to +0.00% or a flat line,
-    including on weekends when traditional markets are closed.
+    from persisted `MarketBar` candles, falling back to cached live provider H1 candles
+    (Binance / Yahoo / Tiingo / Alpaca via `fetch_yahoo_chart`) and `MarketCache` so
+    `/portfolio`, `/markets`, and Ticker Tape always show real 24h % and live sparklines.
     """
     raw_list = [s.strip().upper() for s in symbols.split(",") if s.strip()][:40]
     items: dict[str, dict[str, Any]] = {}
+    missing_syms: list[str] = []
 
     for sym in raw_list:
         bars = (
@@ -1236,10 +1341,10 @@ async def get_market_rolling_windows(
             .all()
         )
 
-        if bars:
+        if len(bars) >= 2:
             ordered = list(reversed(bars))
             closes = [float(b.close) for b in ordered if b.close and b.close > 0]
-            if closes:
+            if len(closes) >= 2:
                 first_px = closes[0]
                 last_px = closes[-1]
                 change_pct = ((last_px - first_px) / first_px * 100.0) if first_px > 0 else 0.0
@@ -1250,6 +1355,72 @@ async def get_market_rolling_windows(
                     "high_24h": round(max(float(b.high) for b in ordered), 6),
                     "low_24h": round(min(float(b.low) for b in ordered), 6),
                     "sparkline_24h": closes,
+                    "source": "market_bars",
                 }
+                continue
+        missing_syms.append(sym)
+
+    # Fetch missing symbols from MarketCache or live providers in parallel (cached 120s)
+    if missing_syms:
+        sem = asyncio.Semaphore(6)
+
+        async def _load_provider_window(sym: str) -> tuple[str, dict[str, Any] | None]:
+            async with sem:
+
+                async def _fetch() -> dict[str, Any] | None:
+                    try:
+                        ydata = await fetch_yahoo_chart(sym, "H1")
+                    except Exception:
+                        ydata = None
+                    raw_bars = (ydata or {}).get("bars") or []
+                    if len(raw_bars) < 2:
+                        try:
+                            ydata = await fetch_yahoo_chart(sym, "D1")
+                            raw_bars = (ydata or {}).get("bars") or []
+                        except Exception:
+                            raw_bars = []
+                    tail = raw_bars[-24:]
+                    closes = [float(b["close"]) for b in tail if b.get("close") and float(b["close"]) > 0]
+                    if len(closes) < 2:
+                        return None
+                    highs = [float(b.get("high") or b["close"]) for b in tail]
+                    lows = [float(b.get("low") or b["close"]) for b in tail]
+                    first_px = closes[0]
+                    last_px = closes[-1]
+                    change_pct = ((last_px - first_px) / first_px * 100.0) if first_px > 0 else 0.0
+                    return {
+                        "symbol": sym,
+                        "price": round(last_px, 6),
+                        "change_24h_pct": round(change_pct, 4),
+                        "high_24h": round(max(highs), 6),
+                        "low_24h": round(min(lows), 6),
+                        "sparkline_24h": closes,
+                        "source": str((ydata or {}).get("source") or "provider_h1"),
+                    }
+
+                res = await market_data.cached_call(f"rolling24h:{sym}", 120.0, _fetch)
+                return sym, res
+
+        fetched = await asyncio.gather(*(_load_provider_window(s) for s in missing_syms), return_exceptions=True)
+        for entry in fetched:
+            if isinstance(entry, Exception):
+                continue
+            sym, payload = entry
+            if payload:
+                items[sym] = payload
+                # Persist in MarketCache for resilient weekend/offline reads
+                cache_key = f"rolling_24h:{sym}"
+                existing_cache = await db.get(MarketCache, cache_key)
+                if existing_cache:
+                    existing_cache.payload_json = payload
+                else:
+                    db.add(MarketCache(cache_key=cache_key, payload_json=payload))
+            else:
+                # Fallback to last persisted MarketCache snapshot
+                cached_row = await db.get(MarketCache, f"rolling_24h:{sym}")
+                if cached_row and isinstance(cached_row.payload_json, dict) and cached_row.payload_json.get("price"):
+                    items[sym] = cached_row.payload_json
+        with contextlib.suppress(Exception):
+            await db.commit()
 
     return {"items": items, "server_time_utc": datetime.now(UTC).isoformat()}

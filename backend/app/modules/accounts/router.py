@@ -711,12 +711,17 @@ async def list_accounts(
     broker: str | None = Query(default=None),
     broker_id: str | None = Query(default=None),
     asset_id: str | None = None,
+    env: str = Query(default="all", pattern="^(live|demo|all)$"),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
     stmt = select(TradingAccount).order_by(TradingAccount.created_at.asc())
+    if env == "live":
+        stmt = stmt.where(TradingAccount.is_demo.is_(False))
+    elif env == "demo":
+        stmt = stmt.where(TradingAccount.is_demo.is_(True))
     eff_broker = broker_id or broker or profile_id
     if eff_broker:
         stmt = stmt.where(TradingAccount.profile_id == eff_broker)
@@ -845,16 +850,27 @@ async def list_robots(
     asset_id: str | None = None,
     symbol: str | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
+    env: str = Query(default="all", pattern="^(live|demo|all)$"),
     include_bridges: bool = Query(default=False),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
-    accounts_list = (await db.execute(select(TradingAccount))).scalars().all()
+    acc_stmt = select(TradingAccount)
+    if env == "live":
+        acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(False))
+    elif env == "demo":
+        acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(True))
+    accounts_list = (await db.execute(acc_stmt)).scalars().all()
     accounts = {a.id: a for a in accounts_list}
     brokers = {b.id: b for b in (await db.execute(select(ExnessProfile))).scalars().all()}
 
     stmt = select(Robot).order_by(Robot.created_at.asc())
+    if env in {"live", "demo"}:
+        env_acc_ids = list(accounts.keys())
+        if not env_acc_ids:
+            return []
+        stmt = stmt.where(Robot.account_id.in_(env_acc_ids))
     eff_broker = broker_id or broker
     if eff_broker:
         broker_acc_ids = [a.id for a in accounts_list if a.profile_id == eff_broker]

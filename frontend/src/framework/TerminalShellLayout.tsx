@@ -2,9 +2,10 @@ import { type CSSProperties, useCallback, useEffect, useRef, useState } from "re
 
 import { Outlet } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Calculator, PanelRight, ShieldCheck, Sun } from "lucide-react";
+import { Bot, Calculator, PanelRight, ShieldCheck, Sun } from "lucide-react";
 
 import { KpiGridSkeleton, TerminalSkeleton } from "@/components/core";
+import { AiInspectorDrawer } from "@/components/pro/AiInspectorDrawer";
 import { TerminalCommandBar } from "@/components/pro/TerminalCommandBar";
 import { DesktopUpdateBanner } from "@/components/pro/DesktopUpdateBanner";
 import { HotkeysHelpModal } from "@/components/pro/HotkeysHelpModal";
@@ -77,22 +78,37 @@ function BootShellSkeleton() {
  * §7.1 (zero footer), §10.1 (Focus Mode Alt+Z), and §10.3 (Lock Screen Cmd/Ctrl+Shift+L).
  */
 export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellLoaderData }) {
-  const { defaultOpen, variant, collapsible } = loaderData;
-  const [tokenReady, setTokenReady] = useState<boolean>(() => Boolean(getAccessToken()));
-  const [currentUser, setCurrentUser] = useState<CurrentTerminalUser | null>(null);
+  const { defaultOpen, collapsible } = loaderData;
+  const cachedUser = useTerminalStore((s) => s.cachedUser);
+  const setCachedUser = useTerminalStore((s) => s.setCachedUser);
+  const [tokenReady, setTokenReady] = useState<boolean>(() => Boolean(getAccessToken()) || Boolean(cachedUser));
+  const currentUser = cachedUser;
+  const setCurrentUser = useCallback(
+    (updater: CurrentTerminalUser | null | ((prev: CurrentTerminalUser | null) => CurrentTerminalUser | null)) => {
+      if (typeof updater === "function") {
+        setCachedUser(updater(useTerminalStore.getState().cachedUser));
+      } else {
+        setCachedUser(updater);
+      }
+    },
+    [setCachedUser],
+  );
   const hydrateTerminal = useTerminalStore((s) => s.hydrateFromServer);
   const toggleSound = useTerminalStore((s) => s.toggleSound);
   const setScreenLocked = useTerminalStore((s) => s.setScreenLocked);
   const hydratePreferences = usePreferencesStore((s) => s.hydrateFromServer);
   const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
 
-  const [dockOpen, setDockOpen] = useState(false);
-  const [dockTab, setDockTab] = useState<"watchlist" | "alerts">("watchlist");
+  const dockOpen = useTerminalStore((s) => s.dockOpen);
+  const setDockOpen = useTerminalStore((s) => s.setDockOpen);
+  const dockTab = useTerminalStore((s) => s.dockTab);
+  const setDockTab = useTerminalStore((s) => s.setDockTab);
+  const focusMode = useTerminalStore((s) => s.focusMode);
+  const setFocusMode = useTerminalStore((s) => s.setFocusMode);
   const [alertsRefresh, setAlertsRefresh] = useState(0);
   const [calcOpen, setCalcOpen] = useState(false);
   const [calcSymbol, setCalcSymbol] = useState<string | undefined>(undefined);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [focusMode, setFocusMode] = useState(false);
   const [keepAwake, setKeepAwake] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem("ht_keep_awake_v1") === "1";
@@ -176,7 +192,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
 
       if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "z" && !inInput) {
         e.preventDefault();
-        setFocusMode((v) => !v);
+        setFocusMode(!focusMode);
         return;
       }
 
@@ -328,7 +344,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
         />
         {!focusMode ? (
           <AppSidebar
-            variant={variant === "floating" ? "sidebar" : (variant ?? "sidebar")}
+            variant="sidebar"
             collapsible={collapsible ?? "icon"}
             currentUser={currentUser}
           />
@@ -414,6 +430,25 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   variant="ghost"
                   size="sm"
                   className="h-8 gap-1 rounded-[4px] px-2 font-mono text-[11px] font-semibold"
+                  onClick={() =>
+                    useTerminalStore.getState().openAiDrawer(
+                      {
+                        pageRoute: typeof window !== "undefined" ? window.location.pathname : "/dashboard",
+                        autoRun: true,
+                      },
+                      "chat",
+                    )
+                  }
+                  title="AI Сводка текущей страницы (/ws/ai)"
+                >
+                  <Bot className="size-3.5 text-[var(--accent-blue)]" />
+                  <span className="hidden md:inline">AI Сводка</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-1 rounded-[4px] px-2 font-mono text-[11px] font-semibold"
                   onClick={() => {
                     setCalcSymbol(undefined);
                     setCalcOpen(true);
@@ -428,7 +463,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   variant={dockOpen ? "secondary" : "ghost"}
                   size="sm"
                   className="h-8 rounded-[4px] px-2 text-[11px]"
-                  onClick={() => setDockOpen((o) => !o)}
+                  onClick={() => setDockOpen(!dockOpen)}
                   title="Правый док (Watchlist и Алерты)"
                 >
                   <PanelRight className="size-3.5" />
@@ -453,6 +488,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
               />
             ) : null}
           </div>
+          <AiInspectorDrawer />
         </SidebarInset>
       </SidebarProvider>
     </LiveSocketProvider>

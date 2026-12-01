@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Huseynovlar Terminal — 1-line MT5 Watchdog Installer (Section 8.1)
+set -euo pipefail
+
+BASE_URL="${TERMINAL_BASE_URL:-https://terminal.huseynovlar.org}"
+INSTALL_DIR="/opt/huseynovlar-watchdog"
+
+sudo mkdir -p "$INSTALL_DIR"
+sudo curl -fsSL "${BASE_URL}/downloads/tools/mt5-watchdog.py" -o "${INSTALL_DIR}/mt5-watchdog.py"
+sudo chmod +x "${INSTALL_DIR}/mt5-watchdog.py"
+
+if [[ ! -f /etc/huseynovlar/watchdog.env ]]; then
+  sudo mkdir -p /etc/huseynovlar
+  cat <<'EOF' | sudo tee /etc/huseynovlar/watchdog.env >/dev/null
+TERMINAL_API_URL=https://terminal.huseynovlar.org/api/v1
+TERMINAL_RO_TOKEN=PASTE_YOUR_HTRO_READ_ONLY_TOKEN
+WATCHDOG_THRESHOLD_SEC=180
+WATCHDOG_POLL_SEC=60
+EOF
+  sudo chmod 600 /etc/huseynovlar/watchdog.env
+fi
+
+cat <<'EOF' | sudo tee /etc/systemd/system/huseynovlar-mt5-watchdog.service >/dev/null
+[Unit]
+Description=Huseynovlar MT5 Watchdog Auto-Heal Service
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/huseynovlar/watchdog.env
+ExecStart=/usr/bin/python3 /opt/huseynovlar-watchdog/mt5-watchdog.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now huseynovlar-mt5-watchdog.service
+echo "[OK] Huseynovlar MT5 Watchdog installed. Set TERMINAL_RO_TOKEN in /etc/huseynovlar/watchdog.env and restart service."

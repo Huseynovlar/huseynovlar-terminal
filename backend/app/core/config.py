@@ -81,18 +81,21 @@ class Settings(BaseSettings):
     managed_container_label: str = Field(default="exness-panel.managed=true", alias="MANAGED_CONTAINER_LABEL")
     allowed_mt5_containers: str = Field(default="", alias="ALLOWED_MT5_CONTAINERS")
 
-    # External integrations (loaded from env and overridden/populated by /opt/huseynovlar-terminal/.env)
+    # External integrations (loaded from /etc/huseynovlar/config.env or fallback /opt/huseynovlar-terminal/.env)
     integrations_env_path: str = Field(
-        default="/opt/huseynovlar-terminal/.env",
+        default="/etc/huseynovlar/config.env",
         alias="INTEGRATIONS_ENV_PATH",
     )
     google_ai_api_key: str = Field(default="", alias="GOOGLE_AI_API_KEY")
-    google_ai_default_model: str = Field(default="gemini-3.8-flash", alias="GOOGLE_AI_DEFAULT_MODEL")
-    alerts_bot_webhook_url: str = Field(default="", alias="ALERTS_BOT_WEBHOOK_URL")
+    google_ai_default_model: str = Field(default="gemini-2.5-flash", alias="GOOGLE_AI_DEFAULT_MODEL")
+    alerts_bot_webhook_url: str = Field(
+        default="http://huseynovlar-core:8080/internal/webhooks/trading",
+        alias="ALERTS_BOT_WEBHOOK_URL",
+    )
     alerts_bot_webhook_secret: str = Field(default="", alias="ALERTS_BOT_WEBHOOK_SECRET")
     ip_geo_api_url: str = Field(default="https://ipwho.is/{ip}", alias="IP_GEO_API_URL")
 
-    # Market-data WebSocket & REST providers (loaded from /opt/huseynovlar-terminal/.env)
+    # Market-data WebSocket & REST providers (loaded from /etc/huseynovlar/config.env)
     alpaca_endpoint: str = Field(default="https://paper-api.alpaca.markets/v2", alias="ALPACA_ENDPOINT")
     alpaca_api_key: str = Field(default="", alias="ALPACA_API_KEY")
     alpaca_api_secret: str = Field(default="", alias="ALPACA_API_SECRET")
@@ -102,31 +105,50 @@ class Settings(BaseSettings):
     kraken_private_key: str = Field(default="", alias="KRAKEN_PRIVATE_KEY")
     exness_account_id: str = Field(default="", alias="EXNESS_ACCOUNT_ID")
 
-    # Institutional, Macro, Calendar & BMAP providers (loaded from /opt/huseynovlar-terminal/.env)
+    # Institutional, Macro, Calendar & BMAP providers (loaded from /etc/huseynovlar/config.env)
     fred_api_key: str = Field(default="", alias="FRED_API_KEY")
+    eia_api_key: str = Field(default="", alias="EIA_API_KEY")
+    nasa_firms_api_key: str = Field(default="", alias="NASA_FIRMS_API_KEY")
     coinmarketcal_api_key: str = Field(default="", alias="COINMARKETCAL_API_KEY")
     aisstream_api_key: str = Field(default="", alias="AISSTREAM_API_KEY")
 
-    # Provider-agnostic OpenAI-compatible LLM adapter (DeepSeek / Qwen / OpenAI)
+    # FreeLLMAPI internal gateway (huseynovlar_webhooks network) + OpenAI-compatible fallback
+    freellmapi_url: str = Field(default="http://freellmapi:3001/v1", alias="FREELLMAPI_URL")
+    freellmapi_api_key: str = Field(default="", alias="FREELLMAPI_API_KEY")
+    freellmapi_model: str = Field(default="auto", alias="FREELLMAPI_MODEL")
     llm_api_key: str = Field(default="", alias="LLM_API_KEY")
     llm_base_url: str = Field(default="", alias="LLM_BASE_URL")
     llm_model: str = Field(default="", alias="LLM_MODEL")
+
+    # Nightly encrypted backup settings (Section 8)
+    backup_dir: str = Field(default="/var/backups/huseynovlar", alias="BACKUP_DIR")
+    backup_age_recipient: str = Field(default="", alias="BACKUP_AGE_RECIPIENT")
+    backup_s3_endpoint: str = Field(default="", alias="BACKUP_S3_ENDPOINT")
+    backup_s3_bucket: str = Field(default="", alias="BACKUP_S3_BUCKET")
 
     def model_post_init(self, __context: Any) -> None:
         # Support alternative env names if primary aliases are empty
         if not self.google_ai_api_key:
             self.google_ai_api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        if self.google_ai_default_model == "gemini-3.8-flash":
+        if self.google_ai_default_model == "gemini-2.5-flash":
             alt_model = os.getenv("GEMINI_DEFAULT_MODEL", "").strip()
             if alt_model:
                 self.google_ai_default_model = alt_model
-        if not self.alerts_bot_webhook_url:
+        if os.getenv("TELEGRAM_WEBHOOK_URL", "").strip():
             self.alerts_bot_webhook_url = os.getenv("TELEGRAM_WEBHOOK_URL", "").strip()
+        elif (
+            self.environment == "test"
+            and not os.getenv("ALERTS_BOT_WEBHOOK_URL", "").strip()
+            and self.alerts_bot_webhook_url == "http://huseynovlar-core:8080/internal/webhooks/trading"
+        ):
+            self.alerts_bot_webhook_url = ""
         if not self.alerts_bot_webhook_secret:
             self.alerts_bot_webhook_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
 
-        # Populate/override from /opt/huseynovlar-terminal/.env if readable
+        # Populate/override from /etc/huseynovlar/config.env (or legacy /opt/huseynovlar-terminal/.env)
         etc_values = load_integrations_env(self.integrations_env_path)
+        if not etc_values and self.integrations_env_path == "/etc/huseynovlar/config.env":
+            etc_values = load_integrations_env("/opt/huseynovlar-terminal/.env")
         if etc_values:
             gemini_key = etc_values.get("GEMINI_API_KEY") or etc_values.get("GOOGLE_AI_API_KEY")
             if gemini_key:
@@ -158,11 +180,20 @@ class Settings(BaseSettings):
                 ("KRAKEN_PRIVATE_KEY", "kraken_private_key"),
                 ("EXNESS_ACCOUNT_ID", "exness_account_id"),
                 ("FRED_API_KEY", "fred_api_key"),
+                ("EIA_API_KEY", "eia_api_key"),
+                ("NASA_FIRMS_API_KEY", "nasa_firms_api_key"),
                 ("COINMARKETCAL_API_KEY", "coinmarketcal_api_key"),
                 ("AISSTREAM_API_KEY", "aisstream_api_key"),
+                ("FREELLMAPI_URL", "freellmapi_url"),
+                ("FREELLMAPI_API_KEY", "freellmapi_api_key"),
+                ("FREELLMAPI_MODEL", "freellmapi_model"),
                 ("LLM_API_KEY", "llm_api_key"),
                 ("LLM_BASE_URL", "llm_base_url"),
                 ("LLM_MODEL", "llm_model"),
+                ("BACKUP_DIR", "backup_dir"),
+                ("BACKUP_AGE_RECIPIENT", "backup_age_recipient"),
+                ("BACKUP_S3_ENDPOINT", "backup_s3_endpoint"),
+                ("BACKUP_S3_BUCKET", "backup_s3_bucket"),
             ):
                 val = etc_values.get(env_key)
                 if val:

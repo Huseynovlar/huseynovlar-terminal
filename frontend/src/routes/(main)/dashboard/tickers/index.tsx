@@ -471,7 +471,7 @@ function MarketTickersPage() {
                 </th>
                 <th className="px-3 text-right font-medium">
                   <button type="button" onClick={() => toggleSort("change")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                    24ч % <ArrowUpDown className="size-3" />
+                    24ч % + Тренд <ArrowUpDown className="size-3" />
                   </button>
                 </th>
                 <th className="px-3 text-right font-medium">
@@ -573,14 +573,40 @@ function MarketTickersPage() {
                     </td>
 
                     <td className="px-3 text-right font-mono tabular-nums">
-                      {displayChange !== null ? (
-                        <span className={displayChange >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
-                          {displayChange >= 0 ? "+" : ""}
-                          {displayChange.toFixed(2)}%
-                        </span>
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
+                      <div className="inline-flex items-center justify-end gap-2">
+                        {displayChange !== null ? (
+                          <span className={displayChange >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                            {displayChange >= 0 ? "+" : ""}
+                            {displayChange.toFixed(2)}%
+                          </span>
+                        ) : (
+                          <span className="text-[var(--text-muted)]">—</span>
+                        )}
+                        {q?.spark && q.spark.length >= 2 ? (
+                          <svg width="56" height="18" viewBox="0 0 56 18" className="shrink-0 overflow-visible">
+                            <polyline
+                              fill="none"
+                              stroke={(displayChange ?? 0) >= 0 ? "var(--bull)" : "var(--bear)"}
+                              strokeWidth="1.5"
+                              strokeLinejoin="round"
+                              strokeLinecap="round"
+                              points={(() => {
+                                const pts = q.spark;
+                                const min = Math.min(...pts);
+                                const max = Math.max(...pts);
+                                const span = max - min || 1;
+                                return pts
+                                  .map((p, i) => {
+                                    const x = (i / Math.max(1, pts.length - 1)) * 54 + 1;
+                                    const y = 16 - ((p - min) / span) * 14;
+                                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                                  })
+                                  .join(" ");
+                              })()}
+                            />
+                          </svg>
+                        ) : null}
+                      </div>
                     </td>
 
                     <td className="px-3 text-right font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">

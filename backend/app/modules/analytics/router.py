@@ -283,15 +283,32 @@ async def _get_crypto_fear_greed() -> dict[str, Any] | None:
 @router.get("/analytics/home-summary")
 async def get_home_summary(
     period: str = Query(default="7D", pattern="^(24H|7D|30D|90D|ALL)$"),
+    env: str = Query(default="live", pattern="^(live|demo|all)$"),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
-    accounts = (await db.execute(select(TradingAccount).order_by(TradingAccount.created_at.asc()))).scalars().all()
+    acc_stmt = select(TradingAccount).order_by(TradingAccount.created_at.asc())
+    if env == "live":
+        acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(False))
+    elif env == "demo":
+        acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(True))
+    accounts = (await db.execute(acc_stmt)).scalars().all()
     acc_map = {a.id: a for a in accounts}
-    all_robots = (await db.execute(select(Robot).order_by(Robot.created_at.asc()))).scalars().all()
+    acc_ids = list(acc_map.keys())
+    all_robots = (
+        (await db.execute(select(Robot).where(Robot.account_id.in_(acc_ids)).order_by(Robot.created_at.asc())))
+        .scalars()
+        .all()
+        if acc_ids
+        else []
+    )
     robots = [r for r in all_robots if not _is_bridge_robot_row(r)]
-    open_positions = (await db.execute(select(OpenPositionLive))).scalars().all()
+    open_positions = (
+        (await db.execute(select(OpenPositionLive).where(OpenPositionLive.account_id.in_(acc_ids)))).scalars().all()
+        if acc_ids
+        else []
+    )
     asset_hubs = (await db.execute(select(AssetHub).order_by(AssetHub.code.asc()))).scalars().all()
 
     start_today_msc = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
@@ -308,12 +325,19 @@ async def get_home_summary(
         (
             await db.execute(
                 select(Deal)
-                .where(Deal.entry_type.in_([1, 2]), Deal.deal_type.in_([0, 1]), Deal.time_msc >= fetch_since_msc)
+                .where(
+                    Deal.account_id.in_(acc_ids),
+                    Deal.entry_type.in_([1, 2]),
+                    Deal.deal_type.in_([0, 1]),
+                    Deal.time_msc >= fetch_since_msc,
+                )
                 .order_by(Deal.time_msc.asc())
             )
         )
         .scalars()
         .all()
+        if acc_ids
+        else []
     )
     clean_deals = [d for d in raw_deals if not _is_internal_transfer_deal(d)]
     deals_30d = [d for d in clean_deals if d.time_msc >= start_30d_msc]
@@ -592,6 +616,7 @@ async def get_analytics_overview(
     symbol: str | None = None,
     magic_number: int | None = None,
     side: str | None = Query(default=None, pattern="^(BUY|SELL|LONG|SHORT)$"),
+    env: str = Query(default="live", pattern="^(live|demo|all)$"),
     days: int = Query(default=90, ge=1, le=3650),
     from_date: str | None = Query(default=None, alias="from"),
     to_date: str | None = Query(default=None, alias="to"),
@@ -602,6 +627,11 @@ async def get_analytics_overview(
     all_accounts = (await db.execute(select(TradingAccount))).scalars().all()
     eff_broker = broker_id or broker
     accounts = list(all_accounts)
+    if not account_id:
+        if env == "live":
+            accounts = [a for a in accounts if not a.is_demo]
+        elif env == "demo":
+            accounts = [a for a in accounts if a.is_demo]
     if eff_broker:
         accounts = [a for a in accounts if a.profile_id == eff_broker]
     if account_id:
@@ -1375,6 +1405,7 @@ async def get_treasury_report(
     broker: str | None = Query(default=None),
     broker_id: str | None = Query(default=None),
     account_id: str | None = None,
+    env: str = Query(default="live", pattern="^(live|demo|all)$"),
     vault_target_usd: float = Query(default=500.0, gt=0),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -1382,6 +1413,11 @@ async def get_treasury_report(
     """Treasury & Transfers Ledger — strict ALLINT / 60s pair exclusion & Net Invested cashflow."""
     eff_broker = broker_id or broker
     acc_stmt = select(TradingAccount)
+    if not account_id:
+        if env == "live":
+            acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(False))
+        elif env == "demo":
+            acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(True))
     if eff_broker:
         acc_stmt = acc_stmt.where(TradingAccount.profile_id == eff_broker)
     if account_id:

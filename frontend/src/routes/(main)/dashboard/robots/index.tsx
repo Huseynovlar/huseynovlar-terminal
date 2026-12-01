@@ -25,6 +25,7 @@ import {
   ConfirmDialog,
   type ContextMenuItem,
   DropSelect,
+  EnvModeSwitcher,
   KpiGridSkeleton,
   PageHeader,
   TableSkeleton,
@@ -638,6 +639,7 @@ function RobotsAndBridgesPage() {
         title="Торговые роботы и Мосты MT5"
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
+            <EnvModeSwitcher />
             <button
               type="button"
               onClick={() => setCombinerOpen(true)}

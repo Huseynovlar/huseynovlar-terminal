@@ -18,6 +18,7 @@ export {
   type TableDensity,
 } from "./DataTable";
 export { DropSelect, type DropSelectOption, type DropSelectProps } from "./DropSelect";
+export { DemoBadge, EnvModeSwitcher } from "./EnvModeSwitcher";
 export { PageHeader, type PageHeaderProps } from "./PageHeader";
 export { TerminalModal, type TerminalModalProps, type TerminalModalSize } from "./TerminalModal";
 export {

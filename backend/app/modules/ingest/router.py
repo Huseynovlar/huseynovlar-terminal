@@ -312,7 +312,9 @@ async def ingest_bootstrap(
     account: TradingAccount = Depends(verify_account_api_key),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    account.last_seen_at = datetime.now(UTC)
+    now_boot = datetime.now(UTC)
+    account.last_seen_at = now_boot
+    account.last_heartbeat_at = now_boot
     account.algo_trading_enabled = body.algo_trading_enabled
     account.terminal_connected = True
     if body.leverage > 0:
@@ -354,6 +356,7 @@ async def ingest_snapshot(
     )
 
     account.last_seen_at = now
+    account.last_heartbeat_at = now
     account.algo_trading_enabled = body.algo_trading_enabled
     account.terminal_connected = body.terminal_connected
     account.last_ping_ms = max(0, body.ping_ms)

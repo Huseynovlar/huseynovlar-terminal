@@ -48,11 +48,13 @@ services:
     container_name: terminal-backend
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
     env_file:
+      - path: /etc/huseynovlar/config.env
+        required: false
       - path: /opt/huseynovlar-terminal/.env
         required: false
     environment:
       CONFIG_DIR: /app/config
-      INTEGRATIONS_ENV_FILE: /opt/huseynovlar-terminal/.env
+      INTEGRATIONS_ENV_PATH: /etc/huseynovlar/config.env
       TERMINAL_DOMAIN: ${TERMINAL_DOMAIN:-terminal.huseynovlar.org}
       TERMINAL_ORIGIN: ${TERMINAL_ORIGIN:-https://terminal.huseynovlar.org}
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-terminal.huseynovlar.org}
@@ -65,20 +67,28 @@ services:
       DOCKER_HOST: http://docker-proxy:2375
       MANAGED_CONTAINER_LABEL: ${MANAGED_CONTAINER_LABEL:-exness-panel.managed=true}
       ALLOWED_MT5_CONTAINERS: ${ALLOWED_MT5_CONTAINERS:-mt5-xau,mt5-ustec}
+      FREELLMAPI_URL: ${FREELLMAPI_URL:-http://freellmapi:3001/v1}
+      FREELLMAPI_API_KEY: ${FREELLMAPI_API_KEY:-}
+      FREELLMAPI_MODEL: ${FREELLMAPI_MODEL:-auto}
       GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
-      GOOGLE_AI_DEFAULT_MODEL: ${GOOGLE_AI_DEFAULT_MODEL:-gemini-2.5-flash-lite}
+      GOOGLE_AI_DEFAULT_MODEL: ${GOOGLE_AI_DEFAULT_MODEL:-gemini-2.5-flash}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}
       FRED_API_KEY: ${FRED_API_KEY:-}
+      EIA_API_KEY: ${EIA_API_KEY:-}
+      NASA_FIRMS_API_KEY: ${NASA_FIRMS_API_KEY:-}
       COINMARKETCAL_API_KEY: ${COINMARKETCAL_API_KEY:-}
       AISSTREAM_API_KEY: ${AISSTREAM_API_KEY:-}
       EXNESS_ACCOUNT_ID: ${EXNESS_ACCOUNT_ID:-}
-      ALERTS_BOT_WEBHOOK_URL: ${ALERTS_BOT_WEBHOOK_URL:-}
+      ALERTS_BOT_WEBHOOK_URL: ${ALERTS_BOT_WEBHOOK_URL:-http://huseynovlar-core:8080/internal/webhooks/trading}
       ALERTS_BOT_WEBHOOK_SECRET: ${ALERTS_BOT_WEBHOOK_SECRET:-}
       IP_GEO_API_URL: ${IP_GEO_API_URL:-}
+      BACKUP_DIR: /var/backups/huseynovlar
     volumes:
       - ${CONFIG_HOST_DIR:-./config}:/app/config:ro
+      - /etc/huseynovlar:/etc/huseynovlar:ro
+      - /var/backups/huseynovlar:/var/backups/huseynovlar:ro
     networks:
       panel_internal: {}
       panel_egress: {}
@@ -200,6 +210,26 @@ services:
     networks: [panel_docker_proxy]
     mem_limit: 64m
     cpus: 0.2
+
+  freellmapi:
+    restart: unless-stopped
+    image: ${FREELLMAPI_IMAGE:-ghcr.io/freellmapi/freellmapi:latest}
+    container_name: terminal-freellmapi
+    env_file:
+      - path: /etc/huseynovlar/config.env
+        required: false
+    environment:
+      PORT: "3001"
+      FREELLMAPI_API_KEY: ${FREELLMAPI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      NVIDIA_NIM_API_KEY: ${NVIDIA_NIM_API_KEY:-}
+      ORCAROUTER_API_KEY: ${ORCAROUTER_API_KEY:-}
+      GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    networks: [huseynovlar_webhooks, panel_egress]
+    dns: [1.1.1.1, 9.9.9.9]
+    mem_limit: 256m
+    cpus: 0.5
 
 networks:
   panel_internal:

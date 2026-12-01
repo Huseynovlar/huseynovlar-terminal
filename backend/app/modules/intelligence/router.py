@@ -29,6 +29,7 @@ from app.core.symbols import canonical_asset_code, sql_symbol_match, symbol_matc
 from app.core.ws_hub import ws_hub
 from app.db.models import (
     AiBriefing,
+    AiInteraction,
     AssetHub,
     EconomicEvent,
     MarketBar,
@@ -2170,6 +2171,115 @@ async def delete_ai_briefing(
         resource_id=briefing_id,
         ip_address=extract_client_ip(request),
     )
+    await db.commit()
+
+
+# ---------------------------------------------------------------------------
+# AI Inspector Persistent History (Section 4.3)
+# ---------------------------------------------------------------------------
+
+
+def _serialize_ai_interaction(row: AiInteraction) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "user_id": row.user_id,
+        "created_at_utc": row.created_at_utc.isoformat(),
+        "page_route": row.page_route,
+        "entity_label": row.entity_label,
+        "provider_model": row.provider_model,
+        "prompt_type": row.prompt_type,
+        "user_prompt": row.user_prompt,
+        "ai_response": row.ai_response,
+        "context_snapshot_json": row.context_snapshot_json or {},
+        "is_pinned": bool(row.is_pinned),
+    }
+
+
+@router.get("/ai/history")
+async def list_ai_history(
+    q: str | None = Query(default=None),
+    page_route: str | None = Query(default=None),
+    entity_label: str | None = Query(default=None),
+    pinned_only: bool = Query(default=False),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    page: Page = Depends(),
+) -> list[dict[str, Any]]:
+    stmt = (
+        select(AiInteraction)
+        .where(AiInteraction.user_id == user.id)
+        .order_by(AiInteraction.is_pinned.desc(), AiInteraction.created_at_utc.desc())
+    )
+    if page_route and page_route.strip():
+        stmt = stmt.where(AiInteraction.page_route == page_route.strip())
+    if entity_label and entity_label.strip():
+        stmt = stmt.where(AiInteraction.entity_label == entity_label.strip())
+    if pinned_only:
+        stmt = stmt.where(AiInteraction.is_pinned.is_(True))
+
+    rows = (await db.execute(stmt.limit(500))).scalars().all()
+    out = [_serialize_ai_interaction(r) for r in rows]
+    if q and q.strip():
+        needle = q.strip().lower()
+        out = [
+            item
+            for item in out
+            if needle in item["user_prompt"].lower()
+            or needle in item["ai_response"].lower()
+            or needle in item["page_route"].lower()
+            or needle in item["entity_label"].lower()
+            or needle in item["provider_model"].lower()
+        ]
+    return page.apply(out)
+
+
+@router.patch("/ai/history/{interaction_id}/pin")
+async def toggle_pin_ai_history(
+    interaction_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    row = await db.get(AiInteraction, interaction_id)
+    if not row or (row.user_id != user.id and user.role != "ADMIN"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI history entry not found")
+    row.is_pinned = not bool(row.is_pinned)
+    await db.commit()
+    return _serialize_ai_interaction(row)
+
+
+@router.post("/ai/history/{interaction_id}/telegram")
+async def send_ai_history_to_telegram(
+    interaction_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    from app.core.telegram import send_telegram_webhook
+
+    row = await db.get(AiInteraction, interaction_id)
+    if not row or (row.user_id != user.id and user.role != "ADMIN"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI history entry not found")
+    title = f"AI Сводка · {row.entity_label or row.page_route}"
+    res = await send_telegram_webhook(
+        settings,
+        title=title,
+        message=row.ai_response[:3200],
+        severity="info",
+        category="ai_summary",
+    )
+    return {"status": "sent" if res.get("ok") else "queued", "delivery": res}
+
+
+@router.delete("/ai/history/{interaction_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_ai_history(
+    interaction_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    row = await db.get(AiInteraction, interaction_id)
+    if not row or (row.user_id != user.id and user.role != "ADMIN"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI history entry not found")
+    await db.delete(row)
     await db.commit()
 
 

@@ -167,8 +167,6 @@ function SettingsHubPage() {
     api_key_configured: false,
     api_key_masked: "",
   });
-  const [aiKeyInput, setAiKeyInput] = useState("");
-  const [savingAi, setSavingAi] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [marketKeys, setMarketKeys] = useState<MarketKeyItem[]>([]);
   const [tgCfg, setTgCfg] = useState<TelegramSettingsDto>({
@@ -228,29 +226,6 @@ function SettingsHubPage() {
       document.documentElement.removeAttribute("data-reduced-motion");
     }
   };
-
-  async function handleSaveAi() {
-    setSavingAi(true);
-    try {
-      const res = await apiRequest<AiSettingsDto>("/ops/settings/ai", {
-        method: "PUT",
-        body: JSON.stringify({
-          provider: aiCfg.provider,
-          base_url: aiCfg.base_url,
-          model_name: aiCfg.model_name,
-          timeout_sec: aiCfg.timeout_sec,
-          api_key: aiKeyInput.trim() || undefined,
-        }),
-      });
-      setAiCfg(res);
-      setAiKeyInput("");
-      notify.success("Настройки AI сохранены");
-    } catch (err) {
-      notify.error("Ошибка сохранения AI", err instanceof Error ? err.message : String(err));
-    } finally {
-      setSavingAi(false);
-    }
-  }
 
   async function handleTestAi() {
     setTestingAi(true);
@@ -563,51 +538,22 @@ function SettingsHubPage() {
 
       {section === "ai" ? (
         <div className="max-w-2xl space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 text-[12px]">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <p className="text-[12px] text-[var(--text-muted)]">
+            Все ключи и маршруты ИИ (`FreeLLMAPI` в сети `huseynovlar_webhooks` → `http://freellmapi:3001/v1`, а также
+            резервные OpenRouter / Gemini) управляются строго через `/etc/huseynovlar/config.env` на сервере и не
+            редактируются из браузера.
+          </p>
+          <div className="grid grid-cols-1 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Провайдер LLM
-              </label>
-              <DropSelect
-                value={aiCfg.provider}
-                onValueChange={(v) => setAiCfg((prev) => ({ ...prev, provider: v as AiSettingsDto["provider"] }))}
-                options={[
-                  { value: "gemini", label: "Google Gemini" },
-                  { value: "openai", label: "OpenAI" },
-                  { value: "anthropic", label: "Anthropic Claude" },
-                  { value: "custom_openai", label: "FreeLLMAPI / Custom OpenAI" },
-                ]}
-              />
+              <div className="text-[10px] text-[var(--text-muted)]">Основной шлюз</div>
+              <div className="font-semibold text-[var(--text-primary)]">http://freellmapi:3001/v1</div>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Модель
-              </label>
-              <input
-                type="text"
-                value={aiCfg.model_name}
-                onChange={(e) => setAiCfg((prev) => ({ ...prev, model_name: e.target.value }))}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px]"
-              />
+              <div className="text-[10px] text-[var(--text-muted)]">Активная модель</div>
+              <div className="font-semibold text-[var(--text-primary)]">{aiCfg.model_name || "auto (FreeLLMAPI)"}</div>
             </div>
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              API-ключ {aiCfg.api_key_configured ? `(настроен: ${aiCfg.api_key_masked})` : "(не задан)"}
-            </label>
-            <input
-              type="password"
-              value={aiKeyInput}
-              onChange={(e) => setAiKeyInput(e.target.value)}
-              placeholder="Оставьте пустым, чтобы не менять"
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px]"
-            />
           </div>
           <div className="flex items-center gap-2 pt-1">
-            <AsyncButton loading={savingAi} onClick={handleSaveAi} className="h-8 gap-1.5 rounded-[4px] text-xs">
-              <Save className="size-3.5" />
-              Сохранить
-            </AsyncButton>
             <AsyncButton
               variant="outline"
               loading={testingAi}
@@ -624,7 +570,8 @@ function SettingsHubPage() {
       {section === "market_keys" ? (
         <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
           <p className="text-[12px] text-[var(--text-muted)]">
-            Все API-ключи провайдеров хранятся строго на сервере в `/etc` и не редактируются из браузера.
+            Все API-ключи провайдеров хранятся строго на сервере в `/etc/huseynovlar/config.env` и не редактируются из
+            браузера.
           </p>
           <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px]">
             {marketKeys.map((mk) => (
@@ -651,14 +598,14 @@ function SettingsHubPage() {
       {section === "telegram" ? (
         <div className="max-w-2xl space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 text-[12px]">
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]">
-            Webhook: {tgCfg.internal_url}
+            Внутренний Webhook (/etc, только чтение): http://huseynovlar-core:8080/internal/webhooks/trading
           </div>
           <div className="space-y-2">
             {[
-              { key: "notify_mt5_trades" as const, label: "Сделки и позиции MT5" },
+              { key: "notify_mt5_trades" as const, label: "Сделки и позиции MT5 (Реальные)" },
               { key: "notify_high_impact_news" as const, label: "Срочные новости (High Impact)" },
-              { key: "notify_bridge_disconnect" as const, label: "Разрыв связи MT5 Bridge" },
-              { key: "notify_price_alerts" as const, label: "Ценовые и Z-Score алерты" },
+              { key: "notify_bridge_disconnect" as const, label: "Разрыв связи MT5 Bridge / Watchdog Auto-Heal" },
+              { key: "notify_price_alerts" as const, label: "Ценовые, Z-Score и [ДЕМО] алерты" },
             ].map((item) => (
               <label key={item.key} className="flex cursor-pointer items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
                 <span>{item.label}</span>

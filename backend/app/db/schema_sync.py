@@ -35,6 +35,31 @@ COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
     ("exness_profiles", "logo_url", "TEXT NULL", "TEXT NULL"),
     ("robots", "robot_type", "VARCHAR(16) NOT NULL DEFAULT 'EA'", "VARCHAR(16) NOT NULL DEFAULT 'EA'"),
     ("robots", "timeframe", "VARCHAR(24) NOT NULL DEFAULT ''", "VARCHAR(24) NOT NULL DEFAULT ''"),
+    # Chunk 3 migrations (Sections 2, 3, 7, 8, 9, 10)
+    ("trading_accounts", "last_heartbeat_at", "TIMESTAMPTZ NULL", "DATETIME NULL"),
+    ("user_sessions", "client_platform", "VARCHAR(24) NOT NULL DEFAULT 'web'", "VARCHAR(24) NOT NULL DEFAULT 'web'"),
+    ("user_sessions", "app_version", "VARCHAR(32) NOT NULL DEFAULT ''", "VARCHAR(32) NOT NULL DEFAULT ''"),
+    ("audit_logs", "user_name", "VARCHAR(120) NOT NULL DEFAULT ''", "VARCHAR(120) NOT NULL DEFAULT ''"),
+    (
+        "audit_logs",
+        "verification_method",
+        "VARCHAR(32) NOT NULL DEFAULT 'Password'",
+        "VARCHAR(32) NOT NULL DEFAULT 'Password'",
+    ),
+    ("audit_logs", "status", "VARCHAR(24) NOT NULL DEFAULT 'Успешно'", "VARCHAR(24) NOT NULL DEFAULT 'Успешно'"),
+    ("audit_logs", "client_type", "VARCHAR(24) NOT NULL DEFAULT 'Сайт'", "VARCHAR(24) NOT NULL DEFAULT 'Сайт'"),
+    ("audit_logs", "diff_json", "JSON NOT NULL DEFAULT '{}'", "JSON NOT NULL DEFAULT '{}'"),
+    ("docker_containers", "auto_heal_enabled", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("docker_containers", "watchdog_threshold_sec", "INTEGER NOT NULL DEFAULT 180", "INTEGER NOT NULL DEFAULT 180"),
+    ("docker_containers", "drop_token_prefix", "VARCHAR(16) NULL", "VARCHAR(16) NULL"),
+    ("docker_containers", "drop_token_hash", "VARCHAR(128) NULL", "VARCHAR(128) NULL"),
+    ("docker_containers", "drop_token_enc", "TEXT NULL", "TEXT NULL"),
+    (
+        "manual_portfolios",
+        "portfolio_type",
+        "VARCHAR(16) NOT NULL DEFAULT 'REAL'",
+        "VARCHAR(16) NOT NULL DEFAULT 'REAL'",
+    ),
 ]
 
 PHANTOM_ROBOTS_CLEANUP_SQL = """

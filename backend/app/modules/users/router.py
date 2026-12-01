@@ -13,7 +13,7 @@ from app.core.deps import record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
 from app.core.pagination import Page
 from app.core.security import hash_password, validate_password_strength
-from app.db.models import User
+from app.db.models import User, UserSession
 from app.modules.auth.router import DEFAULT_USER_PREFERENCES
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -186,10 +186,7 @@ async def get_user_detail(
     recent_audit = (
         (
             await db.execute(
-                select(AuditLog)
-                .where(AuditLog.user_id == user.id)
-                .order_by(AuditLog.created_at.desc())
-                .limit(15)
+                select(AuditLog).where(AuditLog.user_id == user.id).order_by(AuditLog.created_at.desc()).limit(15)
             )
         )
         .scalars()
@@ -230,6 +227,8 @@ async def get_user_detail(
                     "action": r.action,
                     "action_label": audit_event_label(r.action),
                     "ip_address": r.ip_address,
+                    "client_type": r.client_type or "Сайт",
+                    "status": r.status or "Успешно",
                     "created_at": r.created_at.isoformat(),
                 }
                 for r in recent_logins
@@ -241,6 +240,9 @@ async def get_user_detail(
                     "action_label": audit_event_label(r.action),
                     "resource_type": r.resource_type,
                     "resource_id": r.resource_id,
+                    "verification_method": r.verification_method or "Password",
+                    "status": r.status or "Успешно",
+                    "client_type": r.client_type or "Сайт",
                     "ip_address": r.ip_address,
                     "created_at": r.created_at.isoformat(),
                 }
@@ -249,6 +251,40 @@ async def get_user_detail(
         }
     )
     return base
+
+
+@router.post("/{user_id}/revoke-sessions")
+async def revoke_all_user_sessions(
+    user_id: str,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Terminate all active sessions for the specified user (Section 3.1)."""
+    target = await db.get(User, user_id)
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    rows = (
+        (await db.execute(select(UserSession).where(UserSession.user_id == user_id, UserSession.revoked.is_(False))))
+        .scalars()
+        .all()
+    )
+    count = 0
+    for s in rows:
+        s.revoked = True
+        count += 1
+    await record_audit(
+        db,
+        action="users.sessions_revoked_all",
+        user_id=admin.id,
+        resource_type="user",
+        resource_id=user_id,
+        ip_address=extract_client_ip(request),
+        details={"target_username": target.username, "revoked_count": count},
+        request=request,
+    )
+    await db.commit()
+    return {"ok": True, "user_id": user_id, "revoked_count": count}
 
 
 @router.patch("/{user_id}")
@@ -263,8 +299,10 @@ async def update_user(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
-    would_demote_or_disable_admin = user.role == "ADMIN" and user.is_active and (
-        (body.role is not None and body.role != "ADMIN") or (body.is_active is False)
+    would_demote_or_disable_admin = (
+        user.role == "ADMIN"
+        and user.is_active
+        and ((body.role is not None and body.role != "ADMIN") or (body.is_active is False))
     )
     if would_demote_or_disable_admin and await _count_active_admins(db) <= 1:
         raise HTTPException(

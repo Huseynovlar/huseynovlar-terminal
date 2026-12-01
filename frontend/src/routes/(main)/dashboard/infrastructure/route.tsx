@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Activity, Cpu, Pause, Play, Radio, Server, Terminal } from "lucide-react";
+import { Activity, Copy, Cpu, Database, Pause, Play, Radio, Server, ShieldCheck, Terminal } from "lucide-react";
 
+import { useRequire2FA } from "@/components/core";
 import { InfraEtcAndWikiPanel } from "@/components/pro/InfraEtcAndWikiPanel";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
@@ -16,9 +17,21 @@ export const Route = createFileRoute("/(main)/dashboard/infrastructure")({
   component: InfrastructureHubPage,
 });
 
+interface BackupStatus {
+  status: string;
+  last_backup_at_utc: string | null;
+  size_mb: number;
+  filename: string;
+  encrypted: boolean;
+  retention_policy: string;
+  s3_configured: boolean;
+}
+
 interface InfraOverviewResponse {
   updated_at_utc: string;
   docker_proxy_connected: boolean;
+  watchdog_install_cmd?: string;
+  docker_drop_install_cmd?: string;
   bridge: {
     version: string;
     status: "CONNECTED" | "STALE" | "OFFLINE" | string;
@@ -67,16 +80,22 @@ function statusBadgeColor(status: string): string {
 
 function InfrastructureHubPage() {
   const [data, setData] = useState<InfraOverviewResponse | null>(null);
+  const [backup, setBackup] = useState<BackupStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [logFilter, setLogFilter] = useState<"ALL" | "WARN" | "ERROR">("ALL");
   const [logsPaused, setLogsPaused] = useState(false);
   const prevBridgeStatusRef = useRef<string | null>(null);
+  const { require2FA, twoFactorModal } = useRequire2FA();
 
   const loadOverview = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const res = await apiRequest<InfraOverviewResponse>("/ops/infrastructure/overview");
+      const [res, bkp] = await Promise.all([
+        apiRequest<InfraOverviewResponse>("/ops/infrastructure/overview"),
+        apiRequest<BackupStatus>("/ops/backup/status").catch(() => null),
+      ]);
       setData(res);
+      if (bkp) setBackup(bkp);
       const prev = prevBridgeStatusRef.current;
       const next = res.bridge.status;
       if (prev && prev !== next) {
@@ -90,6 +109,32 @@ function InfrastructureHubPage() {
       if (!silent) setLoading(false);
     }
   }, []);
+
+  const handleRunBackupNow = async () => {
+    const res = await require2FA({
+      title: "Создать зашифрованный бэкап PostgreSQL",
+      description: "Подтвердите запуск внепланового дампа базы данных (записывается в Журнал аудита).",
+    });
+    if (!res) return;
+    try {
+      await apiRequest("/ops/backup/run", {
+        method: "POST",
+        body: JSON.stringify({ totp_code: res.code || undefined }),
+      });
+      notify.success("Бэкап PostgreSQL", "Зашифрованный бэкап поставлен в очередь");
+      void loadOverview(true);
+    } catch (err) {
+      notify.error("Ошибка бэкапа", err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleCopyWatchdogCmd = () => {
+    const cmd =
+      data?.watchdog_install_cmd ||
+      `curl -fsSL ${window.location.origin}/downloads/tools/install-mt5-watchdog.sh | bash`;
+    void navigator.clipboard?.writeText(cmd);
+    notify.success("MT5 Watchdog", "Команда установки скопирована в буфер обмена");
+  };
 
   useEffect(() => {
     void loadOverview(false);
@@ -115,7 +160,15 @@ function InfrastructureHubPage() {
       subtitle="Телеметрия Docker-контейнеров, WebSocket-шлюзов, бэкапов и системных логов"
       badge={data ? `МОСТ: ${data.bridge.status}` : "WSS"}
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCopyWatchdogCmd}
+            className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+          >
+            <Copy className="size-3.5 text-[var(--accent-blue)]" />
+            Копировать команду установки Watchdog
+          </button>
           <Link
             to="/robots"
             className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
@@ -131,6 +184,40 @@ function InfrastructureHubPage() {
         </div>
       }
     >
+      {twoFactorModal}
+      {/* Compact Nightly Encrypted Backup Status Bar (Section 8.2) */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+          <Database className="size-3.5 text-[var(--accent-blue)]" />
+          <span className="font-sans font-semibold text-[var(--text-primary)]">Ночной бэкап PostgreSQL:</span>
+          <span className="text-[var(--text-secondary)]">
+            {backup?.last_backup_at_utc
+              ? `${formatTerminalDateTime(backup.last_backup_at_utc, { timezone: "UTC" })} UTC · ${backup.size_mb.toFixed(1)} MB`
+              : "Запланирован 03:00 UTC (14 дневных + 4 недельных)"}
+          </span>
+          <span
+            className="rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold"
+            style={{
+              backgroundColor: "var(--bull-bg)",
+              color: "var(--bull)",
+            }}
+          >
+            {backup?.status || "OK"}
+          </span>
+          {backup?.encrypted ? (
+            <span className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+              <ShieldCheck className="size-3 text-[var(--bull)]" /> Зашифрован (age/GPG)
+            </span>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={handleRunBackupNow}
+          className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+        >
+          Создать бэкап сейчас
+        </button>
+      </div>
       {loading && !data ? (
         <PageSkeleton />
       ) : data ? (

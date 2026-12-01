@@ -36,6 +36,25 @@ export interface WsTelemetryState {
   bridgeTotal: number;
 }
 
+export type EnvMode = "live" | "demo" | "all";
+
+export interface CachedTerminalUser {
+  readonly id: string;
+  readonly username?: string;
+  readonly name: string;
+  readonly email: string;
+  readonly avatar: string;
+  readonly role: string;
+}
+
+export interface AiDrawerContextPayload {
+  pageRoute: string;
+  entityLabel?: string;
+  symbol?: string;
+  initialQuestion?: string;
+  autoRun?: boolean;
+}
+
 export interface TerminalPreferencesState {
   currencyMode: CurrencyMode;
   privacyMode: boolean;
@@ -59,6 +78,16 @@ export interface TerminalPreferencesState {
   profileAvatarUrl: string | null;
   livePortfolio: LivePortfolioSnapshot | null;
   wsTelemetry: WsTelemetryState;
+  // Persisted UI panel states (Part 0: survive route transitions without flashing)
+  dockOpen: boolean;
+  dockTab: "watchlist" | "alerts";
+  focusMode: boolean;
+  envMode: EnvMode;
+  // Runtime-only session & AI drawer state (survives layout transitions in memory)
+  cachedUser: CachedTerminalUser | null;
+  aiDrawerOpen: boolean;
+  aiDrawerTab: "chat" | "history";
+  aiDrawerContext: AiDrawerContextPayload | null;
 
   toggleCurrencyMode: () => void;
   togglePrivacyMode: () => void;
@@ -86,6 +115,14 @@ export interface TerminalPreferencesState {
   setProfileAvatarUrl: (url: string | null) => void;
   setLivePortfolio: (portfolio: LivePortfolioSnapshot | null) => void;
   setWsTelemetry: (patch: Partial<WsTelemetryState>) => void;
+  setDockOpen: (open: boolean) => void;
+  setDockTab: (tab: "watchlist" | "alerts") => void;
+  setFocusMode: (enabled: boolean) => void;
+  setEnvMode: (mode: EnvMode) => void;
+  setCachedUser: (user: CachedTerminalUser | null) => void;
+  openAiDrawer: (ctx?: Partial<AiDrawerContextPayload>, tab?: "chat" | "history") => void;
+  closeAiDrawer: () => void;
+  setAiDrawerTab: (tab: "chat" | "history") => void;
   hydrateFromServer: (prefs: Record<string, unknown>) => void;
 }
 
@@ -164,11 +201,40 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         bridgeOnline: 0,
         bridgeTotal: 0,
       },
+      dockOpen: false,
+      dockTab: "watchlist",
+      focusMode: false,
+      envMode: "live",
+      cachedUser: null,
+      aiDrawerOpen: false,
+      aiDrawerTab: "chat",
+      aiDrawerContext: null,
 
       setProfileAvatarUrl: (profileAvatarUrl) => set({ profileAvatarUrl }),
       setLivePortfolio: (livePortfolio) => set({ livePortfolio }),
       setWsTelemetry: (patch) =>
         set((s) => ({ wsTelemetry: { ...s.wsTelemetry, ...patch } })),
+      setDockOpen: (dockOpen) => set({ dockOpen }),
+      setDockTab: (dockTab) => set({ dockTab }),
+      setFocusMode: (focusMode) => set({ focusMode }),
+      setEnvMode: (envMode) => set({ envMode }),
+      setCachedUser: (cachedUser) => set({ cachedUser }),
+      openAiDrawer: (ctx, tab = "chat") =>
+        set({
+          aiDrawerOpen: true,
+          aiDrawerTab: tab,
+          aiDrawerContext: {
+            pageRoute:
+              ctx?.pageRoute ??
+              (typeof window !== "undefined" ? window.location.pathname : "/dashboard"),
+            entityLabel: ctx?.entityLabel,
+            symbol: ctx?.symbol,
+            initialQuestion: ctx?.initialQuestion,
+            autoRun: ctx?.autoRun ?? (tab === "chat"),
+          },
+        }),
+      closeAiDrawer: () => set({ aiDrawerOpen: false }),
+      setAiDrawerTab: (aiDrawerTab) => set({ aiDrawerTab }),
 
       setTimeFormat: (timeFormat) => {
         set({ timeFormat });
@@ -393,6 +459,10 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         vaultTargetUsd: state.vaultTargetUsd,
         analyticsFilters: state.analyticsFilters,
         treemapFilters: state.treemapFilters,
+        dockOpen: state.dockOpen,
+        dockTab: state.dockTab,
+        focusMode: state.focusMode,
+        envMode: state.envMode,
       }),
     },
   ),

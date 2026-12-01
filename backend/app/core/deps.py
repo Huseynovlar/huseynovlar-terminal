@@ -12,13 +12,22 @@ from app.core.config import Settings, get_settings
 from app.core.crypto import hash_api_key
 from app.core.database import get_db
 from app.core.security import decode_token
-from app.db.models import AuditLog, TradingAccount, User, UserSession
+from app.db.models import AuditLog, PersonalApiToken, TradingAccount, User, UserSession
 
 
 def _as_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC)
+
+
+def detect_client_type(request: Request | None) -> str:
+    if request is None:
+        return "Сайт"
+    platform = (request.headers.get("X-Client-Platform") or "").strip().lower()
+    if platform in {"tauri-desktop", "desktop", "app"}:
+        return "Приложение"
+    return "Сайт"
 
 
 async def get_current_user(
@@ -42,6 +51,33 @@ async def get_current_user(
 
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+
+    # Section 6: Personal Read-Only API Token (htro_*)
+    if token.startswith("htro_"):
+        if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Read-Only API token is restricted to GET/HEAD requests",
+            )
+        digest = hash_api_key(token)
+        pat = (
+            await db.execute(
+                select(PersonalApiToken).where(
+                    PersonalApiToken.token_hash == digest,
+                    PersonalApiToken.is_revoked.is_(False),
+                )
+            )
+        ).scalar_one_or_none()
+        if not pat:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked API token")
+        user = await db.get(User, pat.user_id)
+        if not user or not user.is_active:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive or not found")
+        pat.last_used_at = datetime.now(UTC)
+        await db.flush()
+        request.state.current_sid = None
+        request.state.is_read_only_token = True
+        return user
 
     try:
         payload = decode_token(token, settings, expected_type=expected_type)
@@ -105,18 +141,39 @@ async def record_audit(
     *,
     action: str,
     user_id: str | None = None,
+    user_name: str = "",
     resource_type: str = "",
     resource_id: str = "",
     ip_address: str = "",
     details: dict[str, Any] | None = None,
+    diff_json: dict[str, Any] | None = None,
+    verification_method: str = "Password",
+    status: str = "Успешно",
+    client_type: str | None = None,
+    request: Request | None = None,
 ) -> None:
+    resolved_user_name = user_name
+    if not resolved_user_name and user_id:
+        u = await db.get(User, user_id)
+        if u:
+            resolved_user_name = u.display_name or u.username
+
+    resolved_client_type = client_type or detect_client_type(request)
+    if request is not None and not verification_method:
+        verification_method = request.headers.get("X-Verification-Method") or "Password"
+
     db.add(
         AuditLog(
             user_id=user_id,
+            user_name=resolved_user_name,
             action=action,
             resource_type=resource_type,
             resource_id=resource_id,
+            verification_method=verification_method,
+            status=status,
+            client_type=resolved_client_type,
             ip_address=ip_address,
             details=details or {},
+            diff_json=diff_json or {},
         )
     )

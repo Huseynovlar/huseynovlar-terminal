@@ -2,7 +2,9 @@ import * as React from "react";
 
 import { useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Bot } from "lucide-react";
+
+import { useTerminalStore } from "@/framework/terminal-store";
 
 export interface PageHeaderProps {
   title: React.ReactNode;
@@ -13,11 +15,14 @@ export interface PageHeaderProps {
   backLabel?: string;
   backTo?: string;
   onBack?: () => void;
+  showAiButton?: boolean;
+  aiEntityLabel?: string;
+  aiSymbol?: string;
   className?: string;
 }
 
 /**
- * Compact institutional page header (`4px` geometry, optional `← Назад` button, zero marketing subtitles).
+ * Compact institutional page header (`4px` geometry, optional `← Назад` button, built-in `AI Сводка`, zero marketing subtitles).
  */
 export function PageHeader({
   title,
@@ -28,9 +33,13 @@ export function PageHeader({
   backLabel = "Назад",
   backTo,
   onBack,
+  showAiButton = true,
+  aiEntityLabel,
+  aiSymbol,
   className,
 }: PageHeaderProps) {
   const router = useRouter();
+  const openAiDrawer = useTerminalStore((s) => s.openAiDrawer);
 
   const handleBack = () => {
     if (onBack) {
@@ -78,7 +87,27 @@ export function PageHeader({
         </div>
       </div>
 
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        {actions}
+        {showAiButton ? (
+          <button
+            type="button"
+            onClick={() =>
+              openAiDrawer({
+                pageRoute: typeof window !== "undefined" ? window.location.pathname : "/dashboard",
+                entityLabel: aiEntityLabel ?? (typeof title === "string" ? title : undefined),
+                symbol: aiSymbol,
+                autoRun: true,
+              })
+            }
+            className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+            title="AI Сводка текущей страницы (/ws/ai)"
+          >
+            <Bot className="size-3.5 text-[var(--accent-blue)]" />
+            <span>AI Сводка</span>
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

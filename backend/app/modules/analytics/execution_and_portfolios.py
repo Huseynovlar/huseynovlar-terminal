@@ -461,20 +461,20 @@ def _serialize_external_portfolio(
 
 @ext_router.get("/portfolio/external")
 async def list_external_portfolios(
+    env: str = Query(default="all", pattern="^(live|demo|all)$"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    portfolios = (
-        (
-            await db.execute(
-                select(ManualPortfolio)
-                .where(ManualPortfolio.user_id == user.id)
-                .order_by(ManualPortfolio.created_at.asc())
-            )
-        )
-        .scalars()
-        .all()
+    stmt = (
+        select(ManualPortfolio)
+        .where(ManualPortfolio.user_id == user.id)
+        .order_by(ManualPortfolio.created_at.asc())
     )
+    if env == "live":
+        stmt = stmt.where(ManualPortfolio.portfolio_type != "DEMO", ManualPortfolio.kind != "PAPER")
+    elif env == "demo":
+        stmt = stmt.where((ManualPortfolio.portfolio_type == "DEMO") | (ManualPortfolio.kind == "PAPER"))
+    portfolios = (await db.execute(stmt)).scalars().all()
     if not portfolios:
         return []
     pids = [p.id for p in portfolios]
@@ -497,10 +497,12 @@ async def create_external_portfolio(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    ptype = "DEMO" if (body.kind == "PAPER" or getattr(body, "portfolio_type", "REAL") == "DEMO") else "REAL"
     p = ManualPortfolio(
         user_id=user.id,
         name=body.name.strip(),
-        kind=body.kind,
+        kind="PAPER" if ptype == "DEMO" else body.kind,
+        portfolio_type=ptype,
         currency=body.currency.strip().upper() or "USD",
         initial_cash_usd=body.initial_cash_usd,
         notes=body.notes.strip(),
@@ -514,7 +516,8 @@ async def create_external_portfolio(
         resource_type="manual_portfolio",
         resource_id=p.id,
         ip_address=extract_client_ip(request),
-        details={"name": p.name, "kind": p.kind},
+        details={"name": p.name, "kind": p.kind, "portfolio_type": ptype},
+        request=request,
     )
     await db.commit()
     out = _serialize_external_portfolio(p, [], [])
