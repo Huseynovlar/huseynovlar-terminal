@@ -790,7 +790,14 @@ async def _openwaters_ais_background_loop() -> None:
                         json.dumps(
                             {
                                 "APIKey": api_key,
-                                "BoundingBoxes": [[[-60, -180], [75, 180]]],
+                                "BoundingBoxes": [
+                                    [[24.5, 54.0], [27.5, 58.0]],   # Strait of Hormuz
+                                    [[12.0, 42.5], [15.5, 45.0]],   # Bab el-Mandeb / Red Sea
+                                    [[29.0, 32.0], [32.0, 34.0]],   # Suez Canal
+                                    [[1.0, 100.5], [4.5, 104.5]],   # Strait of Malacca / Singapore
+                                    [[40.5, 28.0], [42.0, 30.0]],   # Bosphorus / Black Sea
+                                    [[49.5, -2.0], [51.8, 2.5]],    # English Channel
+                                ],
                                 "FilterMessageTypes": ["PositionReport"],
                             }
                         )
