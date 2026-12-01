@@ -754,7 +754,92 @@ class PersonalApiToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+class DeskBrief(Base):
+    """Automated & on-demand EOD/Weekly/Monthly Desk Briefs (Chunk 7 §4.10)."""
+
+    __tablename__ = "desk_briefs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    period_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="daily", index=True
+    )  # daily|weekly|monthly
+    period_key: Mapped[str] = mapped_column(
+        String(32), nullable=False, index=True
+    )  # e.g. 2026-12-01, 2026-W49, 2026-12
+    env_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="live", index=True)
+    broker_filter: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    account_filter: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    net_pnl_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    net_pnl_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    max_intraday_dd_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    winrate_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    profit_factor: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    deals_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    commissions_swaps_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    avg_slippage_pts: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    ai_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    trader_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    telegram_sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class EtfHoldingCache(Base):
+    """Cached SEC EDGAR Form N-PORT & custom CSV/XLSX ETF holdings (Chunk 7 §4.11)."""
+
+    __tablename__ = "etf_holdings_cache"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, unique=True, index=True)
+    fund_name: Mapped[str] = mapped_column(String(180), nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="SEC_NPORT")  # SEC_NPORT|CSV_IMPORT
+    as_of_date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    aum_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    expense_ratio_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    dividend_yield_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    holdings_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class ScreenerPreset(Base):
+    """Saved Custom Multi-Factor Screener presets (Chunk 7 §4.14)."""
+
+    __tablename__ = "screener_presets"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    filters_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    auto_alert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_matched_symbols: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class ResearchNote(Base):
+    """Cross-cutting Research Notes & Trade Thesis with Snapshot PNGs (Chunk 7 §4.17)."""
+
+    __tablename__ = "research_notes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, default="", index=True)
+    robot_magic: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    brief_date: Mapped[str] = mapped_column(String(32), nullable=False, default="", index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False, default="")
+    body_markdown: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    tags_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    snapshot_data_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    timeframe: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    price_ref: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
 Index("ix_audit_logs_action_created", AuditLog.action, AuditLog.created_at)
 Index("ix_market_bars_lookup", MarketBar.symbol, MarketBar.timeframe, MarketBar.bar_time)
 Index("ix_dashboard_layouts_user_active", UserDashboardLayout.user_id, UserDashboardLayout.is_active)
 Index("ix_ai_interactions_user_route", AiInteraction.user_id, AiInteraction.page_route, AiInteraction.created_at_utc)
+Index("ix_desk_briefs_period", DeskBrief.period_type, DeskBrief.period_key, DeskBrief.env_mode)
+Index("ix_research_notes_user_symbol", ResearchNote.user_id, ResearchNote.symbol, ResearchNote.created_at)

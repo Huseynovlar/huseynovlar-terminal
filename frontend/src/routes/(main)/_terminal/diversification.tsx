@@ -1,0 +1,1232 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  AlertTriangle,
+  ArrowRight,
+  BarChart3,
+  Download,
+  FileSpreadsheet,
+  Layers,
+  PieChart,
+  Scale,
+  ShieldAlert,
+  Sliders,
+  Sparkles,
+  Upload,
+} from "lucide-react";
+
+import {
+  DataTable,
+  type DataTableColumn,
+  PageHeader,
+  TerminalModal,
+  TerminalSkeleton,
+  useContextMenu,
+} from "@/components/core";
+import { buildDiversificationContextMenu } from "@/components/core/context-menu-builders";
+import { EChartBox } from "@/components/pro/EChartBox";
+import { notify } from "@/components/ui/toast";
+import { apiRequest } from "@/framework/api-client";
+import { exportFile } from "@/lib/export-file";
+import { formatUsd } from "@/lib/format-currency";
+
+type DivTab = "overlap" | "lookthrough" | "scorecard" | "whatif" | "stress" | "backtest" | "rebalance";
+
+export const Route = createFileRoute("/(main)/_terminal/diversification")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    tab: (typeof search.tab === "string" ? search.tab : "overlap") as DivTab,
+    funds: typeof search.funds === "string" ? search.funds : "SPY,QQQ,TLT,GLD",
+    period: typeof search.period === "string" ? search.period : "5Y",
+  }),
+  component: DiversificationPage,
+});
+
+const AVAILABLE_FUNDS = ["SPY", "VOO", "QQQ", "VTI", "SCHD", "XLK", "GLD", "TLT", "BND", "VXUS", "BTC", "SGOV"];
+
+interface OverlapResponse {
+  funds: string[];
+  average_overlap_pct: number;
+  redundancy_band: string;
+  redundancy_label: string;
+  shared_holdings_count: number;
+  unique_holdings_count: number;
+  matrix: number[][];
+  fund_cards: Array<{
+    symbol: string;
+    fund_name: string;
+    source: string;
+    as_of_date: string;
+    aum_usd: number;
+    expense_ratio_pct: number;
+    dividend_yield_pct: number;
+    top10_pct: number;
+    holdings_count: number;
+    region: string;
+    ann_return_pct: number;
+    ann_vol_pct: number;
+    max_dd_pct: number;
+    sharpe: number;
+    corr_spy_1y: number;
+  }>;
+  holdings: Array<{
+    ticker: string;
+    name: string;
+    sector: string;
+    country: string;
+    asset_class: string;
+    present_in: number;
+    is_shared: boolean;
+    overlap_weight: number;
+    max_weight: number;
+    weights: Record<string, number>;
+  }>;
+}
+
+interface LookthroughResponse {
+  total_capital_usd: number;
+  allocations: Array<{ symbol: string; weight_pct: number; source: string; value_usd: number }>;
+  lookthrough: {
+    companies: Array<{ ticker: string; name: string; sector: string; country: string; weight_pct: number; value_usd: number; sources: string[] }>;
+    sectors: Array<{ name: string; weight_pct: number; value_usd: number }>;
+    asset_classes: Array<{ name: string; weight_pct: number; value_usd: number }>;
+    countries: Array<{ name: string; weight_pct: number; value_usd: number }>;
+    currencies: Array<{ name: string; weight_pct: number; value_usd: number }>;
+    styles: Array<{ name: string; weight_pct: number; value_usd: number }>;
+    beta_spy: number;
+    bond_duration_years: number;
+    estimated_annual_dividend_usd: number;
+    portfolio_dividend_yield_pct: number;
+  };
+  scorecard: {
+    score: number;
+    hhi: number;
+    effective_n: number;
+    diversification_ratio: number;
+    expected_return_pct: number;
+    annual_volatility_pct: number;
+    sharpe: number;
+    cvar_95_pct: number;
+    warnings: Array<{ severity: string; title: string; detail: string }>;
+    risk_contribution: Array<{ symbol: string; weight_pct: number; risk_contrib_pct: number; cvar_contrib_usd: number }>;
+    symbols: string[];
+    normal_correlation: number[][];
+    downside_correlation: number[][];
+  };
+  stress_tests: Array<{
+    id: string;
+    scenario: string;
+    drawdown_pct: number;
+    drawdown_usd: number;
+    recovery_months: number;
+    most_vulnerable_asset: string;
+    most_vulnerable_impact_pct: number;
+  }>;
+  hedging_finder: Array<{
+    symbol: string;
+    name: string;
+    asset_class: string;
+    downside_corr: number;
+    normal_corr: number;
+    ann_return_pct: number;
+    ann_vol_pct: number;
+    dividend_yield_pct: number;
+  }>;
+  optimizer: {
+    equal_weight: Record<string, number>;
+    risk_parity: Record<string, number>;
+    min_variance: Record<string, number>;
+    max_sharpe: Record<string, number>;
+    efficient_frontier: Array<{ vol_pct: number; return_pct: number; sharpe: number }>;
+    current_point: { vol_pct: number; return_pct: number; sharpe: number };
+  };
+}
+
+interface BacktestResponse {
+  years: number;
+  rebalance: string;
+  inflation_adjusted: boolean;
+  benchmark_label: string;
+  portfolio: {
+    final_value_usd: number;
+    total_contributed_usd: number;
+    cagr_pct: number;
+    real_return_pct: number;
+    max_dd_pct: number;
+    worst_year_pct: number;
+    sharpe: number;
+    sortino: number;
+    curve: Array<{ date: string; value_usd: number; drawdown_pct: number }>;
+  };
+  benchmark: {
+    final_value_usd: number;
+    cagr_pct: number;
+    max_dd_pct: number;
+    sharpe: number;
+    curve: Array<{ date: string; value_usd: number }>;
+  };
+}
+
+interface RebalanceResponse {
+  buy_only: boolean;
+  current_total_usd: number;
+  new_cash_usd: number;
+  future_total_usd: number;
+  trades: Array<{
+    symbol: string;
+    action: "BUY" | "SELL" | "HOLD";
+    current_usd: number;
+    target_pct: number;
+    post_trade_pct: number;
+    trade_usd: number;
+    shares: number;
+    price_usd: number;
+  }>;
+}
+
+function DiversificationPage() {
+  const navigate = useNavigate();
+  const search = Route.useSearch();
+  const activeTab = search.tab;
+  const selectedFunds = useMemo(
+    () =>
+      search.funds
+        .split(",")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean)
+        .slice(0, 6),
+    [search.funds],
+  );
+
+  const [overlap, setOverlap] = useState<OverlapResponse | null>(null);
+  const [lt, setLt] = useState<LookthroughResponse | null>(null);
+  const [backtest, setBacktest] = useState<BacktestResponse | null>(null);
+  const [rebalance, setRebalance] = useState<RebalanceResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sortBy, setSortBy] = useState("overlap_weight");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  // What-If weights
+  const [capitalUsd, setCapitalUsd] = useState(100_000);
+  const [weights, setWeights] = useState<Record<string, number>>(() => {
+    const eq = Math.round(100 / Math.max(1, selectedFunds.length));
+    return Object.fromEntries(selectedFunds.map((s) => [s, eq]));
+  });
+
+  // Backtester controls
+  const [btInitial, setBtInitial] = useState(10_000);
+  const [btDca, setBtDca] = useState(500);
+  const [btYears, setBtYears] = useState(5);
+  const [btRebal, setBtRebal] = useState("quarterly");
+  const [btCpi, setBtCpi] = useState(false);
+  const [btBench, setBtBench] = useState("SPY");
+
+  // Rebalance controls
+  const [newCash, setNewCash] = useState(5000);
+  const [buyOnly, setBuyOnly] = useState(true);
+
+  // CSV Import Modal
+  const [csvModalOpen, setCsvModalOpen] = useState(false);
+  const [csvSym, setCsvSym] = useState("VWCE");
+  const [csvName, setCsvName] = useState("Vanguard FTSE All-World UCITS");
+  const [csvText, setCsvText] = useState("ticker,name,weight,sector,country\nAAPL,Apple Inc.,4.1,Technology,US\nMSFT,Microsoft Corp.,3.7,Technology,US\nNVDA,NVIDIA Corp.,3.4,Technology,US\n");
+
+  const { openMenu, contextMenuNode } = useContextMenu();
+
+  const setTab = (tab: DivTab) => {
+    void navigate({ to: "/diversification", search: { ...search, tab }, replace: true });
+  };
+
+  const toggleFund = (sym: string) => {
+    const exists = selectedFunds.includes(sym);
+    let next = exists ? selectedFunds.filter((f) => f !== sym) : [...selectedFunds, sym];
+    if (next.length < 2) {
+      notify.info("Минимум 2 фонда", "Для расчёта Overlap выберите от 2 до 6 фондов");
+      return;
+    }
+    if (next.length > 6) next = next.slice(0, 6);
+    const eq = Math.round(100 / next.length);
+    setWeights(Object.fromEntries(next.map((f) => [f, eq])));
+    void navigate({ to: "/diversification", search: { ...search, funds: next.join(",") }, replace: true });
+  };
+
+  const downloadPdf = useCallback(async () => {
+    try {
+      const resp = await apiRequest<Blob>(
+        `/pro-analytics/diversification/pdf?funds=${encodeURIComponent(selectedFunds.join(","))}&capital_usd=${capitalUsd}`,
+        { responseType: "blob" } as never,
+      );
+      await exportFile(resp, `huseynovlar-diversification-${selectedFunds.join("-")}.pdf`, "application/pdf");
+      notify.success("PDF-отчёт сохранён", "Многостраничный отчёт Huseynovlar Terminal готов");
+    } catch {
+      notify.error("Ошибка экспорта PDF");
+    }
+  }, [capitalUsd, selectedFunds]);
+
+  useEffect(() => {
+    const onPdf = () => void downloadPdf();
+    window.addEventListener("ht:export-pdf", onPdf);
+    return () => window.removeEventListener("ht:export-pdf", onPdf);
+  }, [downloadPdf]);
+
+  // Load Overlap + Look-Through + Scorecard
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    const allocs = selectedFunds.map((sym) => ({
+      symbol: sym,
+      weight_pct: weights[sym] ?? Math.round(100 / selectedFunds.length),
+      source: "ETF",
+    }));
+
+    void Promise.all([
+      apiRequest<OverlapResponse>(
+        `/pro-analytics/diversification/overlap?funds=${encodeURIComponent(selectedFunds.join(","))}&sort_by=${sortBy}&sort_dir=${sortDir}`,
+      ),
+      apiRequest<LookthroughResponse>("/pro-analytics/diversification/lookthrough", {
+        method: "POST",
+        body: JSON.stringify({ allocations: allocs, total_capital_usd: capitalUsd, include_mt5_and_manual: false }),
+      }),
+    ])
+      .then(([ovRes, ltRes]) => {
+        if (cancelled) return;
+        setOverlap(ovRes);
+        setLt(ltRes);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFunds, sortBy, sortDir, capitalUsd, weights]);
+
+  // Load Backtest when on backtest tab
+  useEffect(() => {
+    if (activeTab !== "backtest") return;
+    let cancelled = false;
+    const allocs = selectedFunds.map((sym) => ({
+      symbol: sym,
+      weight_pct: weights[sym] ?? Math.round(100 / selectedFunds.length),
+    }));
+    void apiRequest<BacktestResponse>("/pro-analytics/diversification/backtest", {
+      method: "POST",
+      body: JSON.stringify({
+        allocations: allocs,
+        initial_capital: btInitial,
+        monthly_dca: btDca,
+        years: btYears,
+        rebalance: btRebal,
+        inflation_adjust: btCpi,
+        benchmark: btBench,
+      }),
+    })
+      .then((res) => {
+        if (!cancelled) setBacktest(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedFunds, weights, btInitial, btDca, btYears, btRebal, btCpi, btBench]);
+
+  // Load Rebalance when on rebalance tab
+  useEffect(() => {
+    if (activeTab !== "rebalance") return;
+    let cancelled = false;
+    const curPositions = selectedFunds.map((sym, idx) => ({
+      symbol: sym,
+      value_usd: Math.round((capitalUsd / selectedFunds.length) * (idx === 0 ? 1.25 : 0.92)),
+      price_usd: sym === "SPY" ? 604 : sym === "QQQ" ? 518 : sym === "GLD" ? 252 : sym === "TLT" ? 94 : 110,
+    }));
+    void apiRequest<RebalanceResponse>("/pro-analytics/diversification/rebalance", {
+      method: "POST",
+      body: JSON.stringify({
+        current_positions: curPositions,
+        target_weights: weights,
+        new_cash_usd: newCash,
+        buy_only: buyOnly,
+      }),
+    })
+      .then((res) => {
+        if (!cancelled) setRebalance(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedFunds, weights, capitalUsd, newCash, buyOnly]);
+
+  const handleCsvImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiRequest<{ symbol: string; holdings_count: number }>("/pro-analytics/diversification/import-csv", {
+        method: "POST",
+        body: JSON.stringify({ symbol: csvSym, fund_name: csvName, csv_text: csvText }),
+      });
+      notify.success("ETF импортирован", `${res.symbol}: ${res.holdings_count} бумаг добавлено в локальную базу`);
+      setCsvModalOpen(false);
+      if (!selectedFunds.includes(res.symbol)) toggleFund(res.symbol);
+    } catch {
+      notify.error("Ошибка импорта CSV", "Проверьте формат колонок ticker, name, weight");
+    }
+  };
+
+  const overlapColumns: DataTableColumn<OverlapResponse["holdings"][number]>[] = useMemo(
+    () => [
+      { id: "ticker", header: "Тикер", accessor: (r) => r.ticker, render: (r) => <span className="font-mono font-semibold text-[var(--accent-blue)]">{r.ticker}</span> },
+      { id: "name", header: "Компания / Актив", accessor: (r) => r.name },
+      { id: "sector", header: "Сектор", accessor: (r) => r.sector },
+      { id: "country", header: "Страна", accessor: (r) => r.country },
+      {
+        id: "overlap_weight",
+        header: "Overlap %",
+        numeric: true,
+        accessor: (r) => r.overlap_weight,
+        render: (r) => (
+          <span className={`font-mono tabular-nums ${r.is_shared ? "font-semibold text-[var(--accent-amber)]" : "text-[var(--text-muted)]"}`}>
+            {r.overlap_weight.toFixed(2)}%
+          </span>
+        ),
+      },
+      ...selectedFunds.map(
+        (sym): DataTableColumn<OverlapResponse["holdings"][number]> => ({
+          id: sym,
+          header: `${sym} %`,
+          numeric: true,
+          accessor: (r) => r.weights[sym] ?? 0,
+          render: (r) => <span className="font-mono tabular-nums">{(r.weights[sym] ?? 0).toFixed(2)}%</span>,
+        }),
+      ),
+    ],
+    [selectedFunds],
+  );
+
+  const tabs: Array<{ id: DivTab; label: string; icon: typeof Layers }> = [
+    { id: "overlap", label: "ETF Overlap (2–6)", icon: Layers },
+    { id: "lookthrough", label: "Рентген портфеля", icon: PieChart },
+    { id: "scorecard", label: "Scorecard и Риски", icon: ShieldAlert },
+    { id: "whatif", label: "What-If и Оптимизатор", icon: Sliders },
+    { id: "stress", label: "Стресс-тесты", icon: AlertTriangle },
+    { id: "backtest", label: "Бэктестер (DCA)", icon: BarChart3 },
+    { id: "rebalance", label: "Ребалансировка (Buy-Only)", icon: Scale },
+  ];
+
+  return (
+    <div
+      className="space-y-3"
+      onContextMenu={(e) =>
+        openMenu(
+          e,
+          buildDiversificationContextMenu({
+            symbol: selectedFunds[0] ?? "SPY",
+            onCompareOverlap: () => setTab("overlap"),
+            onAddWhatIf: () => setTab("whatif"),
+            onOpenNport: () => setTab("lookthrough"),
+            onCalcRebalance: () => setTab("rebalance"),
+            onDownloadPdf: () => void downloadPdf(),
+          }),
+          `Диверсификация · ${selectedFunds.join(" / ")}`,
+        )
+      }
+    >
+      <PageHeader
+        title="Диверсификация и ETF"
+        meta="SEC EDGAR Form N-PORT · ETF Overlap · Portfolio Look-Through · Scorecard · Efficient Frontier · Stress-Test · Backtester"
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCsvModalOpen(true)}
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+            >
+              <Upload className="size-3.5" />
+              Импорт CSV (UCITS)
+            </button>
+            <button
+              type="button"
+              onClick={() => void downloadPdf()}
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-[11px] font-medium text-white"
+            >
+              <Download className="size-3.5" />
+              Скачать PDF-отчёт
+            </button>
+          </div>
+        }
+      />
+
+      {/* Fund selector pills (2–6 funds) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            Фонды ({selectedFunds.length}/6):
+          </span>
+          {AVAILABLE_FUNDS.map((sym) => {
+            const active = selectedFunds.includes(sym);
+            return (
+              <button
+                key={sym}
+                type="button"
+                onClick={() => toggleFund(sym)}
+                className={`h-6 rounded-[3px] border px-2 font-mono text-[11px] font-semibold transition-colors ${
+                  active
+                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                }`}
+              >
+                {sym}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex items-center gap-2 text-[11px]">
+          <span className="text-[var(--text-muted)]">Капитал ($):</span>
+          <input
+            type="number"
+            min={1000}
+            step={5000}
+            value={capitalUsd}
+            onChange={(e) => setCapitalUsd(Math.max(1000, Number(e.target.value) || 100000))}
+            className="h-7 w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] tabular-nums outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Section Tabs */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
+        {tabs.map((t) => {
+          const Icon = t.icon;
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
+                active
+                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Icon className="size-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {loading && !overlap ? (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <TerminalSkeleton key={i} className="h-24 w-full" />
+          ))}
+        </div>
+      ) : null}
+
+      {/* TAB 1: ETF OVERLAP */}
+      {activeTab === "overlap" && overlap ? (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Среднее пересечение</div>
+              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--accent-amber)] tabular-nums">
+                {overlap.average_overlap_pct.toFixed(2)}%
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)]">{overlap.redundancy_label}</div>
+            </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Общие бумаги</div>
+              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--text-primary)] tabular-nums">
+                {overlap.shared_holdings_count}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">Уникальных: {overlap.unique_holdings_count}</div>
+            </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Diversification Score</div>
+              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--bull)] tabular-nums">
+                {lt?.scorecard.score ?? "—"}/100
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Effective N: {lt?.scorecard.effective_n ?? "—"} · HHI: {lt?.scorecard.hhi ?? "—"}
+              </div>
+            </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Дивиденды портфеля</div>
+              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--text-primary)] tabular-nums">
+                {formatUsd(lt?.lookthrough.estimated_annual_dividend_usd ?? 0)}/год
+              </div>
+              <button
+                type="button"
+                onClick={() => void navigate({ to: "/dividends" as never })}
+                className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[var(--accent-blue)] hover:underline"
+              >
+                Открыть дивидендный терминал <ArrowRight className="size-3" />
+              </button>
+            </div>
+          </div>
+
+          {/* Heatmap + Side-by-Side Fund Cards */}
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Матрица попарного пересечения N×N (Σ min(w_A, w_B))
+              </div>
+              <EChartBox
+                height={240}
+                option={{
+                  xAxis: { type: "category", data: overlap.funds },
+                  yAxis: { type: "category", data: overlap.funds },
+                  visualMap: {
+                    min: 0,
+                    max: 100,
+                    show: false,
+                    inRange: { color: ["#172033", "#1D4ED8", "#F59E0B", "#E11D48"] },
+                  },
+                  series: [
+                    {
+                      type: "heatmap",
+                      label: { show: true, formatter: "{@[2]}%", color: "#FFF", fontSize: 10 },
+                      data: overlap.matrix.flatMap((row, i) => row.map((v, j) => [j, i, v])),
+                    },
+                  ],
+                }}
+              />
+            </div>
+
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Сравнение фондов бок-о-бок (SEC N-PORT)
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left font-mono text-[11px] tabular-nums">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
+                      <th className="py-1.5 pr-2">Фонд</th>
+                      <th className="px-2 py-1.5 text-right">AUM</th>
+                      <th className="px-2 py-1.5 text-right">ER %</th>
+                      <th className="px-2 py-1.5 text-right">Top-10 %</th>
+                      <th className="px-2 py-1.5 text-right">Sharpe</th>
+                      <th className="px-2 py-1.5 text-right">Max DD</th>
+                      <th className="pl-2 py-1.5 text-right">As of</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {overlap.fund_cards.map((fc) => (
+                      <tr key={fc.symbol}>
+                        <td className="py-1.5 pr-2 font-semibold text-[var(--accent-blue)]">
+                          {fc.symbol}
+                          <div className="font-sans text-[10px] font-normal text-[var(--text-muted)]">{fc.fund_name}</div>
+                        </td>
+                        <td className="px-2 py-1.5 text-right">${(fc.aum_usd / 1e9).toFixed(1)}B</td>
+                        <td className="px-2 py-1.5 text-right">{fc.expense_ratio_pct.toFixed(2)}%</td>
+                        <td className="px-2 py-1.5 text-right">{fc.top10_pct.toFixed(1)}%</td>
+                        <td className="px-2 py-1.5 text-right text-[var(--bull)]">{fc.sharpe.toFixed(2)}</td>
+                        <td className="px-2 py-1.5 text-right text-[var(--bear)]">{fc.max_dd_pct.toFixed(1)}%</td>
+                        <td className="pl-2 py-1.5 text-right text-[var(--text-muted)]">{fc.as_of_date}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <DataTable
+            tableId="etf-overlap-holdings"
+            columns={overlapColumns}
+            data={overlap.holdings}
+            getRowId={(r) => r.ticker}
+            serverSort
+            sort={{ field: sortBy, dir: sortDir }}
+            onSortChange={(s) => {
+              if (s) {
+                setSortBy(s.field);
+                setSortDir(s.dir);
+              }
+            }}
+            exportFilename={`etf-overlap-${selectedFunds.join("-")}`}
+          />
+        </div>
+      ) : null}
+
+      {/* TAB 2: PORTFOLIO LOOK-THROUGH */}
+      {activeTab === "lookthrough" && lt ? (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Beta к S&P 500</div>
+              <div className="mt-1 font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">
+                {lt.lookthrough.beta_spy.toFixed(2)}
+              </div>
+            </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Дюрация облигаций</div>
+              <div className="mt-1 font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">
+                {lt.lookthrough.bond_duration_years.toFixed(1)} лет
+              </div>
+            </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Див. доходность</div>
+              <div className="mt-1 font-mono text-[18px] font-bold text-[var(--bull)] tabular-nums">
+                {lt.lookthrough.portfolio_dividend_yield_pct.toFixed(2)}%
+              </div>
+            </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Ожидаемый кэшфлоу</div>
+              <div className="mt-1 font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">
+                {formatUsd(lt.lookthrough.estimated_annual_dividend_usd)}/год
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+            {[
+              { title: "Сектора (GICS)", rows: lt.lookthrough.sectors },
+              { title: "Классы активов", rows: lt.lookthrough.asset_classes },
+              { title: "Страны и Валюты", rows: lt.lookthrough.countries },
+            ].map((block) => (
+              <div key={block.title} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  {block.title}
+                </div>
+                <div className="space-y-1.5">
+                  {block.rows.slice(0, 8).map((r) => (
+                    <div key={r.name} className="space-y-0.5 text-[11px]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--text-primary)]">{r.name}</span>
+                        <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                          {r.weight_pct.toFixed(1)}% · {formatUsd(r.value_usd)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-[2px] bg-[var(--bg-canvas)]">
+                        <div className="h-full rounded-[2px] bg-[var(--accent-blue)]" style={{ width: `${Math.min(100, r.weight_pct)}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Истинная суммарная экспозиция по компаниям (прямая + через ETF)
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left font-mono text-[11px] tabular-nums">
+                <thead>
+                  <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
+                    <th className="py-1.5">Тикер</th>
+                    <th className="py-1.5">Компания</th>
+                    <th className="py-1.5">Сектор</th>
+                    <th className="py-1.5 text-right">Вес %</th>
+                    <th className="py-1.5 text-right">Стоимость ($)</th>
+                    <th className="py-1.5 text-right">Источники</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {lt.lookthrough.companies.slice(0, 20).map((c) => (
+                    <tr key={c.ticker}>
+                      <td className="py-1.5 font-semibold text-[var(--accent-blue)]">{c.ticker}</td>
+                      <td className="py-1.5 font-sans text-[var(--text-primary)]">{c.name}</td>
+                      <td className="py-1.5 font-sans text-[var(--text-muted)]">{c.sector}</td>
+                      <td className="py-1.5 text-right">{c.weight_pct.toFixed(2)}%</td>
+                      <td className="py-1.5 text-right">{formatUsd(c.value_usd)}</td>
+                      <td className="py-1.5 text-right text-[var(--text-muted)]">{c.sources.join(", ")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* TAB 3: SCORECARD & CORRELATIONS */}
+      {activeTab === "scorecard" && lt ? (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
+            {[
+              { label: "Score (0–100)", val: `${lt.scorecard.score}/100` },
+              { label: "Индекс HHI", val: lt.scorecard.hhi.toFixed(4) },
+              { label: "Effective N", val: lt.scorecard.effective_n.toFixed(2) },
+              { label: "Diversification Ratio", val: lt.scorecard.diversification_ratio.toFixed(2) },
+              { label: "CVaR (95%)", val: `${lt.scorecard.cvar_95_pct.toFixed(2)}%` },
+            ].map((k) => (
+              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">{k.label}</div>
+                <div className="mt-1 font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">{k.val}</div>
+              </div>
+            ))}
+          </div>
+
+          {lt.scorecard.warnings.length > 0 ? (
+            <div className="space-y-1.5">
+              {lt.scorecard.warnings.map((w) => (
+                <div
+                  key={w.title}
+                  className="flex items-start gap-2 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--bg-panel)] p-2.5 text-[11px]"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--accent-amber)]" />
+                  <div>
+                    <div className="font-semibold text-[var(--text-primary)]">{w.title}</div>
+                    <div className="text-[var(--text-secondary)]">{w.detail}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {[
+              { title: "Обычная корреляция (Normal)", mat: lt.scorecard.normal_correlation },
+              { title: "Кризисная корреляция (Downside / S&P < -1.5%)", mat: lt.scorecard.downside_correlation },
+            ].map((cm) => (
+              <div key={cm.title} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  {cm.title}
+                </div>
+                <EChartBox
+                  height={230}
+                  option={{
+                    xAxis: { type: "category", data: lt.scorecard.symbols },
+                    yAxis: { type: "category", data: lt.scorecard.symbols },
+                    visualMap: { min: -1, max: 1, show: false, inRange: { color: ["#10B981", "#1E293B", "#F43F5E"] } },
+                    series: [
+                      {
+                        type: "heatmap",
+                        label: { show: true, fontSize: 10, color: "#FFF" },
+                        data: cm.mat.flatMap((row, i) => row.map((v, j) => [j, i, v])),
+                      },
+                    ],
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Risk Contribution (вклад актива в волатильность и CVaR)
+            </div>
+            <table className="w-full text-left font-mono text-[11px] tabular-nums">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
+                  <th className="py-1.5">Актив</th>
+                  <th className="py-1.5 text-right">Вес капитала %</th>
+                  <th className="py-1.5 text-right">Вклад в риск %</th>
+                  <th className="py-1.5 text-right">CVaR вклад ($)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {lt.scorecard.risk_contribution.map((rc) => (
+                  <tr key={rc.symbol}>
+                    <td className="py-1.5 font-semibold text-[var(--accent-blue)]">{rc.symbol}</td>
+                    <td className="py-1.5 text-right">{rc.weight_pct.toFixed(1)}%</td>
+                    <td className="py-1.5 text-right text-[var(--accent-amber)]">{rc.risk_contrib_pct.toFixed(1)}%</td>
+                    <td className="py-1.5 text-right text-[var(--bear)]">{formatUsd(rc.cvar_contrib_usd)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {/* TAB 4: WHAT-IF, HEDGING FINDER & EFFICIENT FRONTIER */}
+      {activeTab === "whatif" && lt ? (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+          <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Симулятор весов What-If
+              </span>
+              <span className="font-mono text-[11px] text-[var(--bull)] tabular-nums">
+                Sharpe {lt.scorecard.sharpe.toFixed(2)} · Vol {lt.scorecard.annual_volatility_pct.toFixed(1)}%
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  ["equal_weight", "Equal Weight"],
+                  ["risk_parity", "Risk Parity (ERC)"],
+                  ["min_variance", "Min Variance"],
+                  ["max_sharpe", "Max Sharpe"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setWeights(lt.optimizer[key])}
+                  className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              {selectedFunds.map((sym) => {
+                const w = weights[sym] ?? 25;
+                return (
+                  <div key={sym} className="space-y-0.5">
+                    <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                      <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
+                      <span>{w.toFixed(1)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={w}
+                      onChange={(e) => setWeights((prev) => ({ ...prev, [sym]: Number(e.target.value) }))}
+                      className="w-full accent-[var(--accent-blue)]"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="border-t border-[var(--border-subtle)] pt-3">
+              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase text-[var(--accent-blue)]">
+                <Sparkles className="size-3.5" />
+                Hedging Finder (Топ-5 анти-коррелируемых активов)
+              </div>
+              <div className="space-y-1.5">
+                {lt.hedging_finder.map((h) => (
+                  <div
+                    key={h.symbol}
+                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px]"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold text-[var(--text-primary)]">{h.symbol}</span>{" "}
+                      <span className="text-[var(--text-muted)]">({h.asset_class})</span>
+                      <div className="font-mono text-[10px] text-[var(--bull)] tabular-nums">
+                        Downside Corr: {h.downside_corr.toFixed(2)} · Yield {h.dividend_yield_pct.toFixed(2)}%
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleFund(h.symbol)}
+                      className="h-6 rounded-[3px] border border-[var(--accent-blue)] px-2 text-[10px] text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                    >
+                      + Добавить
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Граница эффективности (Efficient Frontier — Return % vs Volatility %)
+            </div>
+            <EChartBox
+              height={360}
+              option={{
+                xAxis: { type: "value", name: "Vol %", scale: true },
+                yAxis: { type: "value", name: "Return %", scale: true },
+                series: [
+                  {
+                    name: "Efficient Frontier",
+                    type: "line",
+                    smooth: true,
+                    symbolSize: 5,
+                    itemStyle: { color: "#3B82F6" },
+                    data: lt.optimizer.efficient_frontier.map((p) => [p.vol_pct, p.return_pct]),
+                  },
+                  {
+                    name: "Текущий портфель",
+                    type: "scatter",
+                    symbolSize: 14,
+                    itemStyle: { color: "#10B981" },
+                    data: [[lt.optimizer.current_point.vol_pct, lt.optimizer.current_point.return_pct]],
+                  },
+                ],
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* TAB 5: CRISIS STRESS-TESTING */}
+      {activeTab === "stress" && lt ? (
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            Исторические стресс-тесты портфеля (Капитал {formatUsd(capitalUsd)})
+          </div>
+          <table className="w-full text-left font-mono text-[12px] tabular-nums">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
+                <th className="py-2">Сценарий шока</th>
+                <th className="py-2 text-right">Просадка %</th>
+                <th className="py-2 text-right">Убыток ($)</th>
+                <th className="py-2 text-right">Восстановление</th>
+                <th className="py-2 text-right">Самый уязвимый актив</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {lt.stress_tests.map((st) => (
+                <tr key={st.id}>
+                  <td className="py-2 font-sans font-medium text-[var(--text-primary)]">{st.scenario}</td>
+                  <td className="py-2 text-right font-semibold text-[var(--bear)]">{st.drawdown_pct.toFixed(2)}%</td>
+                  <td className="py-2 text-right text-[var(--bear)]">{formatUsd(st.drawdown_usd)}</td>
+                  <td className="py-2 text-right text-[var(--text-secondary)]">{st.recovery_months} мес.</td>
+                  <td className="py-2 text-right text-[var(--accent-amber)]">
+                    {st.most_vulnerable_asset} ({st.most_vulnerable_impact_pct.toFixed(1)}%)
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {/* TAB 6: PORTFOLIO BACKTESTER */}
+      {activeTab === "backtest" ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[11px]">
+            <label className="flex items-center gap-1.5">
+              <span className="text-[var(--text-muted)]">Старт ($):</span>
+              <input
+                type="number"
+                value={btInitial}
+                onChange={(e) => setBtInitial(Math.max(100, Number(e.target.value) || 10000))}
+                className="h-7 w-24 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono tabular-nums"
+              />
+            </label>
+            <label className="flex items-center gap-1.5">
+              <span className="text-[var(--text-muted)]">DCA/мес ($):</span>
+              <input
+                type="number"
+                value={btDca}
+                onChange={(e) => setBtDca(Math.max(0, Number(e.target.value) || 0))}
+                className="h-7 w-20 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono tabular-nums"
+              />
+            </label>
+            <label className="flex items-center gap-1.5">
+              <span className="text-[var(--text-muted)]">Горизонт (лет):</span>
+              <input
+                type="number"
+                min={1}
+                max={15}
+                value={btYears}
+                onChange={(e) => setBtYears(Math.max(1, Math.min(15, Number(e.target.value) || 5)))}
+                className="h-7 w-16 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono tabular-nums"
+              />
+            </label>
+            <select
+              value={btRebal}
+              onChange={(e) => setBtRebal(e.target.value)}
+              className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11px]"
+            >
+              <option value="monthly">Ребаланс: Ежемесячно</option>
+              <option value="quarterly">Ребаланс: Квартально</option>
+              <option value="annual">Ребаланс: Раз в год</option>
+              <option value="none">Без ребалансировки</option>
+            </select>
+            <select
+              value={btBench}
+              onChange={(e) => setBtBench(e.target.value)}
+              className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11px]"
+            >
+              <option value="SPY">Бенчмарк: SPY</option>
+              <option value="60/40">Бенчмарк: 60/40</option>
+            </select>
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={btCpi} onChange={(e) => setBtCpi(e.target.checked)} />
+              <span>Поправка на инфляцию (FRED CPI)</span>
+            </label>
+          </div>
+
+          {backtest ? (
+            <>
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+                {[
+                  { label: "Итоговый капитал", val: formatUsd(backtest.portfolio.final_value_usd) },
+                  { label: "CAGR", val: `${backtest.portfolio.cagr_pct.toFixed(2)}%` },
+                  { label: "Max DD", val: `${backtest.portfolio.max_dd_pct.toFixed(2)}%` },
+                  { label: "Худший год", val: `${backtest.portfolio.worst_year_pct.toFixed(2)}%` },
+                  { label: "Sharpe", val: backtest.portfolio.sharpe.toFixed(2) },
+                  { label: "Sortino", val: backtest.portfolio.sortino.toFixed(2) },
+                ].map((k) => (
+                  <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                    <div className="text-[10px] uppercase text-[var(--text-muted)]">{k.label}</div>
+                    <div className="mt-1 font-mono text-[15px] font-bold text-[var(--text-primary)] tabular-nums">{k.val}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <EChartBox
+                  height={320}
+                  option={{
+                    legend: { top: 0, textStyle: { color: "#94A3B8" } },
+                    xAxis: { type: "category", data: backtest.portfolio.curve.map((c) => c.date) },
+                    yAxis: { type: "value", scale: true },
+                    series: [
+                      {
+                        name: "Портфель",
+                        type: "line",
+                        showSymbol: false,
+                        lineStyle: { width: 2, color: "#3B82F6" },
+                        data: backtest.portfolio.curve.map((c) => c.value_usd),
+                      },
+                      {
+                        name: `Бенчмарк (${backtest.benchmark_label})`,
+                        type: "line",
+                        showSymbol: false,
+                        lineStyle: { width: 1.5, type: "dashed", color: "#94A3B8" },
+                        data: backtest.benchmark.curve.map((c) => c.value_usd),
+                      },
+                    ],
+                  }}
+                />
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* TAB 7: REBALANCE TRADE LIST (BUY-ONLY) */}
+      {activeTab === "rebalance" ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-1.5">
+                <span className="text-[var(--text-muted)]">Новое пополнение ($):</span>
+                <input
+                  type="number"
+                  step={500}
+                  value={newCash}
+                  onChange={(e) => setNewCash(Math.max(0, Number(e.target.value) || 0))}
+                  className="h-7 w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono tabular-nums"
+                />
+              </label>
+              <label className="inline-flex items-center gap-1.5 font-medium text-[var(--bull)]">
+                <input type="checkbox" checked={buyOnly} onChange={(e) => setBuyOnly(e.target.checked)} />
+                <span>Только покупками (Buy-Only — без продаж и налогов)</span>
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (!rebalance) return;
+                const csv = [
+                  "symbol,action,current_usd,target_pct,post_trade_pct,trade_usd,shares",
+                  ...rebalance.trades.map(
+                    (t) => `${t.symbol},${t.action},${t.current_usd},${t.target_pct},${t.post_trade_pct},${t.trade_usd},${t.shares}`,
+                  ),
+                ].join("\n");
+                void exportFile(csv, "rebalance-orders.csv", "text/csv");
+                notify.success("CSV ордеров сохранён");
+              }}
+              className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] hover:border-[var(--accent-blue)]"
+            >
+              <FileSpreadsheet className="size-3.5" />
+              Экспорт CSV
+            </button>
+          </div>
+
+          {rebalance ? (
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <table className="w-full text-left font-mono text-[12px] tabular-nums">
+                <thead>
+                  <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
+                    <th className="py-2">Тикер</th>
+                    <th className="py-2">Действие</th>
+                    <th className="py-2 text-right">Текущая ($)</th>
+                    <th className="py-2 text-right">Цель %</th>
+                    <th className="py-2 text-right">После %</th>
+                    <th className="py-2 text-right">Сумма ордера ($)</th>
+                    <th className="py-2 text-right">Кол-во (шт.)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {rebalance.trades.map((t) => (
+                    <tr key={t.symbol}>
+                      <td className="py-2 font-semibold text-[var(--accent-blue)]">{t.symbol}</td>
+                      <td className="py-2">
+                        <span
+                          className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${
+                            t.action === "BUY"
+                              ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                              : t.action === "SELL"
+                                ? "bg-[var(--bear-bg)] text-[var(--bear)]"
+                                : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {t.action === "BUY" ? "КУПИТЬ" : t.action === "SELL" ? "ПРОДАТЬ" : "ДЕРЖАТЬ"}
+                        </span>
+                      </td>
+                      <td className="py-2 text-right">{formatUsd(t.current_usd)}</td>
+                      <td className="py-2 text-right">{t.target_pct.toFixed(1)}%</td>
+                      <td className="py-2 text-right">{t.post_trade_pct.toFixed(1)}%</td>
+                      <td className="py-2 text-right font-semibold">{formatUsd(t.trade_usd)}</td>
+                      <td className="py-2 text-right">{t.shares.toFixed(3)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* CSV Import Modal */}
+      <TerminalModal
+        open={csvModalOpen}
+        onClose={() => setCsvModalOpen(false)}
+        size="md"
+        title="Импорт состава ETF (CSV / UCITS)"
+        icon={<Upload className="size-4" />}
+      >
+        <form onSubmit={(e) => void handleCsvImport(e)} className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">Тикер фонда</label>
+              <input
+                type="text"
+                value={csvSym}
+                onChange={(e) => setCsvSym(e.target.value.toUpperCase())}
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">Название</label>
+              <input
+                type="text"
+                value={csvName}
+                onChange={(e) => setCsvName(e.target.value)}
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[12px]"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">
+              CSV (колонки: ticker, name, weight, sector, country)
+            </label>
+            <textarea
+              rows={6}
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 font-mono text-[11px]"
+            />
+          </div>
+          <button
+            type="submit"
+            className="h-8 w-full rounded-[4px] bg-[var(--accent-blue)] text-[12px] font-medium text-white"
+          >
+            Сохранить состав ETF в базу (⌘↵)
+          </button>
+        </form>
+      </TerminalModal>
+
+      {contextMenuNode}
+    </div>
+  );
+}

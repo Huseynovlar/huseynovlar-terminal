@@ -4,6 +4,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Keyboard, Search, Terminal } from "lucide-react";
 
 import { TerminalModal } from "@/components/core";
+import { DEFAULT_HOTKEY_ACTIONS, formatHotkeyLabel, getEffectiveCombo } from "@/framework/hotkeys";
+import { useTerminalStore } from "@/framework/terminal-store";
 import { COMMAND_HINTS, type CommandHint } from "@/services/commandParser";
 
 interface HotkeysHelpModalProps {
@@ -11,18 +13,6 @@ interface HotkeysHelpModalProps {
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
 }
-
-const GLOBAL_HOTKEYS = [
-  { combo: "/  или  Cmd/Ctrl + K", desc: "Фокус в Командную строку Huseynovlar Terminal" },
-  { combo: "Esc", desc: "Закрыть автодополнение, док или модальное окно" },
-  { combo: "Alt + 1..5", desc: "Переключение между сохранёнными закладками экранов" },
-  { combo: "Alt + Z", desc: "Режим фокуса (скрыть сайдбар, бегущую строку и правый док)" },
-  { combo: "Cmd/Ctrl + M", desc: "Выключить / включить звуки SoundEngine" },
-  { combo: "Cmd/Ctrl + Shift + L", desc: "Блокировка экрана (Lock Screen)" },
-  { combo: "Cmd/Ctrl + Shift + A", desc: "Вкл/Выкл режим «Не гасить экран» (Keep-Awake)" },
-  { combo: "Shift + M", desc: "Режим приватности (скрыть суммы)" },
-  { combo: "?", desc: "Открыть/закрыть эту шпаргалку" },
-];
 
 const CATEGORIES: Array<"Все" | CommandHint["category"]> = [
   "Все",
@@ -36,6 +26,7 @@ const CATEGORIES: Array<"Все" | CommandHint["category"]> = [
 
 export function HotkeysHelpModal({ open, onClose, onRunCommand }: HotkeysHelpModalProps) {
   const navigate = useNavigate();
+  const customHotkeys = useTerminalStore((s) => s.customHotkeys);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<"Все" | CommandHint["category"]>("Все");
 
@@ -65,11 +56,11 @@ export function HotkeysHelpModal({ open, onClose, onRunCommand }: HotkeysHelpMod
           type="button"
           onClick={() => {
             onClose();
-            void navigate({ to: "/console" as never });
+            void navigate({ to: "/settings" as never, search: { tab: "hotkeys" } as never });
           }}
           className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
         >
-          <span>Открыть полную консоль</span>
+          <span>Настроить клавиши</span>
           <ArrowRight className="size-3" />
         </button>
       }
@@ -108,14 +99,14 @@ export function HotkeysHelpModal({ open, onClose, onRunCommand }: HotkeysHelpMod
           <div className="lg:col-span-5">
             <div className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
               <Keyboard className="size-3.5" />
-              Глобальные горячие клавиши
+              Глобальные горячие клавиши ({DEFAULT_HOTKEY_ACTIONS.length})
             </div>
-            <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-              {GLOBAL_HOTKEYS.map((hk) => (
-                <div key={hk.combo} className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]">
-                  <span className="text-[var(--text-secondary)]">{hk.desc}</span>
+            <div className="pro-scroll max-h-[420px] divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+              {DEFAULT_HOTKEY_ACTIONS.map((hk) => (
+                <div key={hk.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-[11px]">
+                  <span className="text-[var(--text-secondary)]">{hk.label}</span>
                   <kbd className="shrink-0 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
-                    {hk.combo}
+                    {formatHotkeyLabel(getEffectiveCombo(hk.id, customHotkeys))}
                   </kbd>
                 </div>
               ))}

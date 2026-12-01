@@ -19,6 +19,7 @@ from app.db.models import (
     EconomicEvent,
     NewsItem,
     OpenPositionLive,
+    ResearchNote,
     Robot,
     TradingAccount,
 )
@@ -230,6 +231,26 @@ async def collect_page_context(
     # Portfolio assets list
     assets = (await db.execute(select(AssetHub).where(AssetHub.status == "active").limit(20))).scalars().all()
     ctx["tracked_assets"] = [a.code for a in assets]
+
+    # Research Notes & Trade Thesis context (Chunk 7 §4.17)
+    notes_stmt = select(ResearchNote).order_by(ResearchNote.created_at.desc()).limit(10)
+    if sym:
+        notes_stmt = (
+            select(ResearchNote).where(ResearchNote.symbol == sym).order_by(ResearchNote.created_at.desc()).limit(8)
+        )
+    note_rows = (await db.execute(notes_stmt)).scalars().all()
+    ctx["research_notes"] = [
+        {
+            "symbol": n.symbol,
+            "title": n.title,
+            "tags": n.tags_json or [],
+            "body": (n.body_markdown or "")[:400],
+            "timeframe": n.timeframe,
+            "price_ref": n.price_ref,
+            "has_snapshot": bool(n.snapshot_data_url),
+        }
+        for n in note_rows
+    ]
 
     return sanitize_context(ctx)
 

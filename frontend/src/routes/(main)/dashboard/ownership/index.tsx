@@ -654,8 +654,22 @@ function OwnershipInstitutionalPage() {
 
               {/* Crypto Treasuries (Public Co / ETFs / Sovereigns) */}
               <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
-                <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                  Крипто-казны компаний, ETF и государств
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                    Крипто-казны компаний, ETF и государств
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigate({
+                        to: "/diversification" as never,
+                        search: { tab: "overlap", funds: "SPY,QQQ,BTC" } as never,
+                      })
+                    }
+                    className="shrink-0 rounded-[3px] border border-[var(--accent-blue)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                  >
+                    Открыть в ETF Overlap →
+                  </button>
                 </div>
                 <table className="w-full border-collapse text-left text-[11px]">
                   <thead>

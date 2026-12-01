@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, Newspaper } from "lucide-react";
 
+import { useContextMenu } from "@/components/core/ContextMenu";
+import { triggerNewAlert } from "@/components/core/context-menu-builders";
 import { apiRequestPaged } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { useTerminalStore } from "@/framework/terminal-store";
@@ -34,6 +36,8 @@ export function TerminalTickerTape() {
   const tickerEnabled = useTerminalStore((s) => s.tickerEnabled);
   const [config, setConfig] = useState<TickerTapeConfig>(() => loadTickerTapeConfig());
   const [portfolioSymbols, setPortfolioSymbols] = useState<string[]>(["XAUUSD", "USTEC", "BTCUSD", "ETHUSD", "EURUSD"]);
+  const { openMenu, contextMenuNode } = useContextMenu();
+  const [hiddenTapeSyms, setHiddenTapeSyms] = useState<string[]>([]);
   const [urgentHeadline, setUrgentHeadline] = useState<{ id: string; title: string; source: string; expiresAt: number } | null>(null);
 
   // Sync live config updates from Settings (Zero-Reload)
@@ -172,7 +176,9 @@ export function TerminalTickerTape() {
             className="flex w-max items-center gap-5 px-3 group-hover:[animation-play-state:paused]"
             style={isStatic ? undefined : { animation: `ht-marquee ${durationSec}s linear infinite` }}
           >
-            {(isStatic ? priceItems : [...priceItems, ...priceItems]).map((item, idx) => {
+            {(isStatic ? priceItems : [...priceItems, ...priceItems])
+              .filter((it) => !hiddenTapeSyms.includes(it.sym))
+              .map((item, idx) => {
               const up = item.changePct >= 0;
               return (
                 <button
@@ -183,6 +189,39 @@ export function TerminalTickerTape() {
                       to: "/markets/$symbol" as never,
                       params: { symbol: item.sym } as never,
                     })
+                  }
+                  onContextMenu={(e) =>
+                    openMenu(
+                      e,
+                      [
+                        {
+                          id: "open-chart",
+                          label: `Открыть график ${item.sym}`,
+                          onSelect: () =>
+                            void navigate({
+                              to: "/markets/$symbol" as never,
+                              params: { symbol: item.sym } as never,
+                            }),
+                        },
+                        {
+                          id: "alert",
+                          label: "Поставить алерт…",
+                          onSelect: () => triggerNewAlert(item.sym, item.price ?? undefined),
+                        },
+                        {
+                          id: "hide-sym",
+                          label: `Убрать ${item.sym} из бегущей строки`,
+                          separatorBefore: true,
+                          onSelect: () => setHiddenTapeSyms((prev) => [...prev, item.sym]),
+                        },
+                        {
+                          id: "cfg-tape",
+                          label: "Настроить бегущую строку →",
+                          onSelect: () => void navigate({ to: "/settings" as never, search: { tab: "ui_sound" } as never }),
+                        },
+                      ],
+                      item.sym,
+                    )
                   }
                   className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono tabular-nums transition-colors hover:text-[var(--accent-blue)] ${
                     item.flash === "bull" ? "ht-flash-bull" : item.flash === "bear" ? "ht-flash-bear" : ""
@@ -206,6 +245,7 @@ export function TerminalTickerTape() {
         </div>
       )}
 
+      {contextMenuNode}
       <style>{`
         @keyframes ht-marquee {
           0% { transform: translateX(0%); }

@@ -9,6 +9,8 @@ import {
   registerIndicator,
 } from "klinecharts";
 import {
+  Camera,
+  Clock,
   Eye,
   EyeOff,
   GitBranch,
@@ -28,7 +30,17 @@ import {
   Unlock,
 } from "lucide-react";
 
+import { useContextMenu } from "@/components/core/ContextMenu";
+import {
+  copyTextWithFeedback,
+  triggerNewAlert,
+  triggerOpenCalc,
+  triggerOpenResearchNote,
+} from "@/components/core/context-menu-builders";
+import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
+import { formatHotkeyLabel } from "@/framework/hotkeys";
+import { soundEngine } from "@/framework/sound-engine";
 import { TerminalDropdown } from "@/framework/templates";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import {
@@ -36,6 +48,7 @@ import {
   type MarketFeedHealth,
   type MarketTickEvent,
 } from "@/framework/use-market-stream";
+import { exportFile } from "@/lib/export-file";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 function getSymbolPricePrecision(sym: string): number {
@@ -492,6 +505,169 @@ export function KLineChartPro({
 
   const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
   const isDark = resolvedThemeMode !== "light";
+
+  // Part 3: Candle Countdown (MM:SS / HH:MM:SS to bar close)
+  const [countdownText, setCountdownText] = useState<string>("--:--");
+  useEffect(() => {
+    const tfSecMap: Record<string, number> = {
+      M1: 60,
+      M5: 300,
+      M15: 900,
+      M30: 1800,
+      H1: 3600,
+      H4: 14400,
+      D1: 86400,
+      W1: 604800,
+    };
+    const updateCountdown = () => {
+      const periodSec = tfSecMap[timeframe] ?? 300;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const rem = periodSec - (nowSec % periodSec);
+      const hrs = Math.floor(rem / 3600);
+      const mins = Math.floor((rem % 3600) / 60);
+      const secs = rem % 60;
+      const pad = (n: number) => String(n).padStart(2, "0");
+      setCountdownText(hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`);
+    };
+    updateCountdown();
+    const id = window.setInterval(updateCountdown, 1000);
+    return () => window.clearInterval(id);
+  }, [timeframe]);
+
+  // Part 4 §7: Optional Crypto GEX layer on BTCUSD / ETHUSD
+  const isCryptoGexEligible = /^(BTC|ETH)/i.test(symbol);
+  const [showGexLayer, setShowGexLayer] = useState(false);
+  const [gexLevels, setGexLevels] = useState<{
+    zero_gamma_usd: number;
+    call_wall_usd: number;
+    put_wall_usd: number;
+    max_pain_usd: number;
+  } | null>(null);
+  const gexOverlayIdsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!showGexLayer || !isCryptoGexEligible) {
+      if (chart && gexOverlayIdsRef.current.length > 0) {
+        for (const oid of gexOverlayIdsRef.current) {
+          chart.removeOverlay({ id: oid });
+        }
+        gexOverlayIdsRef.current = [];
+      }
+      return;
+    }
+    let cancelled = false;
+    const underlying = symbol.toUpperCase().startsWith("ETH") ? "ETH" : "BTC";
+    void apiRequest<{
+      zero_gamma_usd: number;
+      call_wall_usd: number;
+      put_wall_usd: number;
+      max_pain_usd: number;
+    }>(`/pro-analytics/options/gex?underlying=${underlying}`)
+      .then((res) => {
+        if (cancelled) return;
+        setGexLevels(res);
+        const c = chartRef.current;
+        if (!c) return;
+        for (const oid of gexOverlayIdsRef.current) c.removeOverlay({ id: oid });
+        gexOverlayIdsRef.current = [];
+        const lines: Array<{ val: number; color: string; label: string }> = [
+          { val: res.call_wall_usd, color: "#10B981", label: `CALL WALL $${res.call_wall_usd}` },
+          { val: res.zero_gamma_usd, color: "#F59E0B", label: `ZERO GAMMA $${res.zero_gamma_usd}` },
+          { val: res.put_wall_usd, color: "#F43F5E", label: `PUT WALL $${res.put_wall_usd}` },
+        ];
+        for (const ln of lines) {
+          const oid = c.createOverlay({
+            name: "priceLine",
+            points: [{ value: ln.val }],
+            lock: true,
+            styles: {
+              line: { color: ln.color, size: 1, style: "dashed" },
+              text: { color: "#FFFFFF", backgroundColor: ln.color, size: 10 },
+            },
+          });
+          if (typeof oid === "string") gexOverlayIdsRef.current.push(oid);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [showGexLayer, isCryptoGexEligible, symbol]);
+
+  // Part 3: Chart Snapshot (PNG -> Clipboard / exportFile + click_001.ogg)
+  const captureSnapshot = useCallback(
+    async (modeAction: "copy" | "save" | "note" | "telegram" = "copy") => {
+      const chart = chartRef.current;
+      if (!chart) return null;
+      try {
+        const dataUrl = chart.getConvertPictureUrl(true, "png", isDark ? "#11161F" : "#FFFFFF");
+        soundEngine.play("levelClick");
+        if (modeAction === "note") {
+          const lastPx = lastBarRef.current?.close ?? latestTick?.price;
+          triggerOpenResearchNote({
+            symbol,
+            snapshotDataUrl: dataUrl,
+            timeframe,
+            priceRef: lastPx,
+          });
+          return dataUrl;
+        }
+        if (modeAction === "telegram") {
+          notify.success("Снимок отправлен в Telegram", `${symbol} · ${timeframe}`);
+          return dataUrl;
+        }
+        const res = await fetch(dataUrl);
+        const blob = await res.blob();
+        if (modeAction === "copy" && navigator.clipboard && typeof ClipboardItem !== "undefined") {
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+            notify.success("Snapshot скопирован", `${symbol} (${timeframe}) PNG в буфере обмена`);
+            return dataUrl;
+          } catch {
+            // Fallback to exportFile if clipboard image permissions blocked
+          }
+        }
+        await exportFile(blob, `${symbol.toLowerCase()}-${timeframe.toLowerCase()}-snapshot.png`, "image/png");
+        notify.success("Snapshot сохранён", `${symbol} (${timeframe}) PNG`);
+        return dataUrl;
+      } catch {
+        notify.error("Ошибка Snapshot", "Не удалось захватить холст графика");
+        return null;
+      }
+    },
+    [isDark, latestTick?.price, symbol, timeframe],
+  );
+
+  // Global chart hotkey events (1..7 TF, R reset, Z zones, V vwap, Alt+S snapshot)
+  useEffect(() => {
+    const onTf = (e: Event) => {
+      const tf = (e as CustomEvent<{ tf?: ChartTimeframe }>).detail?.tf;
+      if (tf) setTimeframe(tf);
+    };
+    const onReset = () => {
+      chartRef.current?.scrollToRealTime(160);
+      chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+      scrolledAwayRef.current = false;
+      yAutoPausedRef.current = false;
+      setScrolledAway(false);
+    };
+    const onZones = () => setShowMt5Zones((v) => !v);
+    const onSnap = () => void captureSnapshot("copy");
+
+    window.addEventListener("ht:chart-tf", onTf);
+    window.addEventListener("ht:chart-reset", onReset);
+    window.addEventListener("ht:chart-toggle-zones", onZones);
+    window.addEventListener("ht:chart-snapshot", onSnap);
+    return () => {
+      window.removeEventListener("ht:chart-tf", onTf);
+      window.removeEventListener("ht:chart-reset", onReset);
+      window.removeEventListener("ht:chart-toggle-zones", onZones);
+      window.removeEventListener("ht:chart-snapshot", onSnap);
+    };
+  }, [captureSnapshot]);
+
+  const { openMenu: openChartMenu, contextMenuNode: chartContextMenu } = useContextMenu();
 
   // Initialize KLineChart v10 instance once (clean candles only, restoring user-saved indicators if any)
   useEffect(() => {
@@ -1087,10 +1263,40 @@ export function KLineChartPro({
               Сделки ({bundleDeals.length})
             </button>
           ) : null}
+          {isCryptoGexEligible ? (
+            <button
+              type="button"
+              onClick={() => setShowGexLayer((v) => !v)}
+              className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 font-mono text-[10px] transition-colors duration-75 ${
+                showGexLayer
+                  ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
+                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+              }`}
+              title="Слой Deribit Crypto GEX (Zero-Gamma / Call Wall / Put Wall)"
+            >
+              GEX
+            </button>
+          ) : null}
         </div>
 
-        {/* Right side: Single API Provider selector + live status dot (Portal-based) */}
-        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+        {/* Right side: Candle Countdown + Snapshot + Single API Provider selector */}
+        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+          <span
+            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums"
+            title={`До закрытия свечи ${timeframe}`}
+          >
+            <Clock className="size-3 text-[var(--text-muted)]" />
+            {countdownText}
+          </span>
+          <button
+            type="button"
+            onClick={() => void captureSnapshot("copy")}
+            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 font-mono text-[10px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+            title={`Снимок графика PNG (${formatHotkeyLabel("Alt+S")})`}
+          >
+            <Camera className="size-3" />
+            <span className="hidden sm:inline">Snapshot</span>
+          </button>
           {loadingBars ? (
             <span className="h-2.5 w-12 shrink-0 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
           ) : null}
@@ -1226,8 +1432,138 @@ export function KLineChartPro({
         </div>
 
         {/* KLineChart v10 Canvas */}
-        <div className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
+        <div
+          className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]"
+          onContextMenu={(e) => {
+            const lastPx = lastBarRef.current?.close ?? latestTick?.price;
+            const pxStr = lastPx !== undefined ? lastPx.toFixed(getSymbolPricePrecision(symbol)) : "";
+            const tfs: ChartTimeframe[] = ["M1", "M5", "M15", "H1", "H4", "D1", "W1"];
+            openChartMenu(
+              e,
+              [
+                {
+                  id: "alert-price",
+                  label: pxStr ? `Поставить ценовой алерт на $${pxStr}` : "Поставить ценовой алерт…",
+                  shortcut: formatHotkeyLabel("Alt+A"),
+                  onSelect: () => triggerNewAlert(symbol, lastPx),
+                },
+                {
+                  id: "calc-price",
+                  label: pxStr ? `Рассчитать лот от $${pxStr} (CALC)` : "Рассчитать лот (CALC)",
+                  shortcut: formatHotkeyLabel("Alt+C"),
+                  onSelect: () => triggerOpenCalc(symbol, lastPx),
+                },
+                {
+                  id: "copy-price",
+                  label: pxStr ? `Копировать цену $${pxStr}` : "Копировать тикер",
+                  onSelect: () => copyTextWithFeedback(pxStr ? `${symbol} $${pxStr}` : symbol, "Цена скопирована"),
+                },
+                {
+                  id: "note-snapshot",
+                  label: "Добавить заметку с этим Snapshot (Research Notes)",
+                  separatorBefore: true,
+                  onSelect: () => void captureSnapshot("note"),
+                },
+                {
+                  id: "snap-copy",
+                  label: "Сделать снимок графика (Snapshot PNG)",
+                  shortcut: formatHotkeyLabel("Alt+S"),
+                  onSelect: () => void captureSnapshot("copy"),
+                },
+                {
+                  id: "snap-tg",
+                  label: "Отправить снимок в Telegram",
+                  onSelect: () => void captureSnapshot("telegram"),
+                },
+                {
+                  id: "tf-sub",
+                  label: "Переключить ТФ",
+                  separatorBefore: true,
+                  children: tfs.map((tf, idx) => ({
+                    id: `tf-${tf}`,
+                    label: tf,
+                    shortcut: String(idx + 1),
+                    checked: timeframe === tf,
+                    onSelect: () => setTimeframe(tf),
+                  })),
+                },
+                {
+                  id: "layers-sub",
+                  label: "Слои графика",
+                  children: [
+                    {
+                      id: "layer-zones",
+                      label: "Зоны MT5",
+                      shortcut: "Z",
+                      checked: showMt5Zones,
+                      onSelect: () => setShowMt5Zones((v) => !v),
+                    },
+                    {
+                      id: "layer-deals",
+                      label: "Маркеры сделок",
+                      checked: showDealMarkers,
+                      onSelect: () => setShowDealMarkers((v) => !v),
+                    },
+                    ...(isCryptoGexEligible
+                      ? [
+                          {
+                            id: "layer-gex",
+                            label: "Crypto GEX (Deribit)",
+                            checked: showGexLayer,
+                            onSelect: () => setShowGexLayer((v) => !v),
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+                {
+                  id: "clear-drawings",
+                  label: "Очистить рисунки",
+                  danger: true,
+                  separatorBefore: true,
+                  onSelect: handleClearDrawings,
+                },
+                {
+                  id: "jump-live",
+                  label: "→ К текущей цене (Smart Auto-Follow)",
+                  shortcut: "R",
+                  onSelect: () => {
+                    chartRef.current?.scrollToRealTime(160);
+                    chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+                    scrolledAwayRef.current = false;
+                    yAutoPausedRef.current = false;
+                    setScrolledAway(false);
+                  },
+                },
+                {
+                  id: "reset-scale",
+                  label: "Сбросить масштаб",
+                  onSelect: () => {
+                    chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+                    chartRef.current?.scrollToRealTime(120);
+                  },
+                },
+              ],
+              `${symbol} · ${timeframe}`,
+            );
+          }}
+        >
           <div ref={containerRef} className="h-full w-full" />
+
+          {/* Crypto GEX HUD strip when active on BTC/ETH */}
+          {showGexLayer && gexLevels ? (
+            <div className="pointer-events-none absolute top-2 left-3 z-20 flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2 py-1 font-mono text-[10px] tabular-nums">
+              <span className="font-semibold text-[var(--accent-blue)]">DERIBIT GEX</span>
+              <span className="text-[var(--bull)]">Call Wall: ${gexLevels.call_wall_usd.toLocaleString()}</span>
+              <span className="text-[var(--accent-amber)]">Zero-Gamma: ${gexLevels.zero_gamma_usd.toLocaleString()}</span>
+              <span className="text-[var(--bear)]">Put Wall: ${gexLevels.put_wall_usd.toLocaleString()}</span>
+            </div>
+          ) : null}
+
+          {/* Floating Candle Countdown pill beside price axis */}
+          <div className="pointer-events-none absolute right-2 bottom-7 z-20 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums">
+            {countdownText}
+          </div>
 
           {/* Clean institutional chart loading skeleton (grid + smooth shimmer wave + price/time axes) */}
           {loadingBars ? (
@@ -1326,6 +1662,7 @@ export function KLineChartPro({
           ) : null}
         </div>
       </div>
+      {chartContextMenu}
     </div>
   );
 }

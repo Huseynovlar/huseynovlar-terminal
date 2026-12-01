@@ -231,6 +231,8 @@ export function DataTable<T>({
   const [savedViews, setSavedViews] = React.useState<SavedTableView[]>(() => readSavedViews(tableId));
   const [viewModalOpen, setViewModalOpen] = React.useState(false);
   const [newViewName, setNewViewName] = React.useState("");
+  const [focusedRowIdx, setFocusedRowIdx] = React.useState<number>(-1);
+  const [quickLookRow, setQuickLookRow] = React.useState<T | null>(null);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   const { openMenu, contextMenuNode } = useContextMenu();
@@ -298,17 +300,65 @@ export function DataTable<T>({
     [controlledSelectedIds, onSelectionChange, sortedRows, getRowId],
   );
 
-  // Keyboard shortcuts scoped to focused table: Cmd/Ctrl+A selects all, Esc clears selection
+  // Keyboard shortcuts scoped to focused table: Cmd/Ctrl+A, ↑/↓, Enter, Space (Quick Look), Cmd/Ctrl+C, Esc
   const handleContainerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!selectable) return;
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+
+    if (selectable && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
       e.preventDefault();
       commitSelection(rowIds);
-    } else if (e.key === "Escape" && activeSelectedIds.length > 0) {
+      return;
+    }
+    if (e.key === "Escape") {
+      if (quickLookRow) {
+        e.preventDefault();
+        setQuickLookRow(null);
+        return;
+      }
+      if (selectable && activeSelectedIds.length > 0) {
+        e.preventDefault();
+        commitSelection([]);
+      }
+      return;
+    }
+    if (e.key === "ArrowDown" && sortedRows.length > 0) {
       e.preventDefault();
-      commitSelection([]);
+      setFocusedRowIdx((prev) => (prev < sortedRows.length - 1 ? prev + 1 : 0));
+      return;
+    }
+    if (e.key === "ArrowUp" && sortedRows.length > 0) {
+      e.preventDefault();
+      setFocusedRowIdx((prev) => (prev > 0 ? prev - 1 : sortedRows.length - 1));
+      return;
+    }
+    if (e.key === "Enter" && focusedRowIdx >= 0 && sortedRows[focusedRowIdx]) {
+      e.preventDefault();
+      onRowClick?.(sortedRows[focusedRowIdx], focusedRowIdx);
+      return;
+    }
+    if (e.key === " " && focusedRowIdx >= 0 && sortedRows[focusedRowIdx]) {
+      e.preventDefault();
+      setQuickLookRow((cur) => (cur ? null : sortedRows[focusedRowIdx]));
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && focusedRowIdx >= 0 && sortedRows[focusedRowIdx]) {
+      const selText = window.getSelection?.()?.toString();
+      if (selText) return;
+      e.preventDefault();
+      const row = sortedRows[focusedRowIdx];
+      const line = orderedVisibleColumns
+        .map((col) => {
+          const val = col.exportValue
+            ? col.exportValue(row)
+            : col.accessor
+              ? col.accessor(row)
+              : (row as Record<string, unknown>)[col.id];
+          return `${col.label ?? col.id}: ${val ?? "—"}`;
+        })
+        .join(" | ");
+      void navigator.clipboard?.writeText(line);
+      return;
     }
   };
 
@@ -712,6 +762,7 @@ export function DataTable<T>({
                   <tr
                     key={id}
                     onClick={(e) => {
+                      setFocusedRowIdx(rowIdx);
                       if ((e.metaKey || e.ctrlKey) && selectable) {
                         handleRowSelectToggle(rowIdx, e);
                         return;
@@ -721,6 +772,7 @@ export function DataTable<T>({
                     onContextMenu={
                       getRowContextMenu
                         ? (e) => {
+                            setFocusedRowIdx(rowIdx);
                             const items = getRowContextMenu(row, rowIdx);
                             if (items.length > 0) openMenu(e, items);
                           }
@@ -730,6 +782,7 @@ export function DataTable<T>({
                       rowHeightClass,
                       "transition-colors hover:bg-[var(--bg-elevated)]",
                       isSelected && "bg-[var(--bg-elevated)]",
+                      focusedRowIdx === rowIdx && "ring-1 ring-inset ring-[var(--accent-blue)]",
                       onRowClick && "cursor-pointer",
                       rowClassName?.(row, rowIdx),
                     )}
@@ -992,6 +1045,36 @@ export function DataTable<T>({
             </div>
           ) : null}
         </div>
+      </TerminalModal>
+
+      <TerminalModal
+        open={Boolean(quickLookRow)}
+        onClose={() => setQuickLookRow(null)}
+        size="md"
+        title="Quick Look"
+        badge="Space"
+      >
+        {quickLookRow ? (
+          <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+            {orderedVisibleColumns.map((col) => {
+              const raw = col.exportValue
+                ? col.exportValue(quickLookRow)
+                : col.accessor
+                  ? col.accessor(quickLookRow)
+                  : (quickLookRow as Record<string, unknown>)[col.id];
+              return (
+                <div key={col.id} className="flex items-center justify-between gap-3 px-3 py-1.5 text-[12px]">
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {col.label ?? (typeof col.header === "string" ? col.header : col.id)}
+                  </span>
+                  <span className="font-mono text-[12px] font-medium text-[var(--text-primary)] tabular-nums">
+                    {String(raw ?? "—")}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
       </TerminalModal>
 
       {contextMenuNode}

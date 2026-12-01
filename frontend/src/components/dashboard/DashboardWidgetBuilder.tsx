@@ -105,6 +105,16 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
     minH: 5,
   },
   {
+    type: "diversification_score",
+    title: "Диверсификация и Концентрация (Score + Top Exposure)",
+    description: "Интегральный индекс диверсификации (0–100), HHI, Effective N и топ-экспозиции ETF",
+    category: "portfolio",
+    defaultW: 4,
+    defaultH: 5,
+    minW: 3,
+    minH: 5,
+  },
+  {
     type: "hot_signals",
     title: "Горячие сигналы сейчас (Z-Score + Импульс)",
     description: "Лучшие пары |Z-Score| ≥ 2.0 и аномалии рынка",

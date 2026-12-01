@@ -84,6 +84,25 @@ export function TerminalModal({
         return;
       }
 
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && panel) {
+        const form = panel.querySelector<HTMLFormElement>("form");
+        if (form) {
+          event.preventDefault();
+          event.stopPropagation();
+          form.requestSubmit();
+          return;
+        }
+        const submitBtn = panel.querySelector<HTMLButtonElement>(
+          'button[type="submit"]:not([disabled]), button[data-primary-action="true"]:not([disabled])',
+        );
+        if (submitBtn) {
+          event.preventDefault();
+          event.stopPropagation();
+          submitBtn.click();
+          return;
+        }
+      }
+
       if (event.key === "Tab" && panel) {
         const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
           (el) => el.offsetParent !== null,

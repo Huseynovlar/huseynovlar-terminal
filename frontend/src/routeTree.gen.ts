@@ -20,7 +20,9 @@ import { Route as mainTerminalAccountsRouteImport } from './routes/(main)/_termi
 import { Route as mainTerminalAlertsRouteImport } from './routes/(main)/_terminal/alerts'
 import { Route as mainTerminalAnalyticsRouteImport } from './routes/(main)/_terminal/analytics'
 import { Route as mainTerminalBmapRouteImport } from './routes/(main)/_terminal/bmap'
+import { Route as mainTerminalBriefsRouteImport } from './routes/(main)/_terminal/briefs'
 import { Route as mainTerminalCalendarsRouteImport } from './routes/(main)/_terminal/calendars'
+import { Route as mainTerminalDiversificationRouteImport } from './routes/(main)/_terminal/diversification'
 import { Route as mainTerminalHeatmapRouteImport } from './routes/(main)/_terminal/heatmap'
 import { Route as mainTerminalInfrastructureRouteImport } from './routes/(main)/_terminal/infrastructure'
 import { Route as mainTerminalJournalRouteImport } from './routes/(main)/_terminal/journal'
@@ -30,6 +32,7 @@ import { Route as mainTerminalNewsRouteImport } from './routes/(main)/_terminal/
 import { Route as mainTerminalOnchainRouteImport } from './routes/(main)/_terminal/onchain'
 import { Route as mainTerminalOwnershipRouteImport } from './routes/(main)/_terminal/ownership'
 import { Route as mainTerminalRobotsRouteImport } from './routes/(main)/_terminal/robots'
+import { Route as mainTerminalSeasonalityRouteImport } from './routes/(main)/_terminal/seasonality'
 import { Route as mainTerminalStatArbRouteImport } from './routes/(main)/_terminal/stat-arb'
 import { Route as mainTerminalTreasuryRouteImport } from './routes/(main)/_terminal/treasury'
 import { Route as mainAuthV2RouteRouteImport } from './routes/(main)/auth/v2/route'
@@ -170,11 +173,22 @@ const mainTerminalBmapRoute = mainTerminalBmapRouteImport.update({
   path: '/bmap',
   getParentRoute: () => mainTerminalRoute,
 } as any)
+const mainTerminalBriefsRoute = mainTerminalBriefsRouteImport.update({
+  id: '/briefs',
+  path: '/briefs',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
 const mainTerminalCalendarsRoute = mainTerminalCalendarsRouteImport.update({
   id: '/calendars',
   path: '/calendars',
   getParentRoute: () => mainTerminalRoute,
 } as any)
+const mainTerminalDiversificationRoute =
+  mainTerminalDiversificationRouteImport.update({
+    id: '/diversification',
+    path: '/diversification',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
 const mainTerminalHeatmapRoute = mainTerminalHeatmapRouteImport.update({
   id: '/heatmap',
   path: '/heatmap',
@@ -219,6 +233,11 @@ const mainTerminalOwnershipRoute = mainTerminalOwnershipRouteImport.update({
 const mainTerminalRobotsRoute = mainTerminalRobotsRouteImport.update({
   id: '/robots',
   path: '/robots',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalSeasonalityRoute = mainTerminalSeasonalityRouteImport.update({
+  id: '/seasonality',
+  path: '/seasonality',
   getParentRoute: () => mainTerminalRoute,
 } as any)
 const mainTerminalStatArbRoute = mainTerminalStatArbRouteImport.update({
@@ -734,7 +753,9 @@ export interface FileRoutesByFullPath {
   '/alerts': typeof mainTerminalAlertsRoute
   '/analytics': typeof mainTerminalAnalyticsRoute
   '/bmap': typeof mainTerminalBmapRoute
+  '/briefs': typeof mainTerminalBriefsRoute
   '/calendars': typeof mainTerminalCalendarsRoute
+  '/diversification': typeof mainTerminalDiversificationRoute
   '/heatmap': typeof mainTerminalHeatmapRoute
   '/infrastructure': typeof mainTerminalInfrastructureRoute
   '/journal': typeof mainTerminalJournalRoute
@@ -744,6 +765,7 @@ export interface FileRoutesByFullPath {
   '/onchain': typeof mainTerminalOnchainRoute
   '/ownership': typeof mainTerminalOwnershipRoute
   '/robots': typeof mainTerminalRobotsRoute
+  '/seasonality': typeof mainTerminalSeasonalityRoute
   '/stat-arb': typeof mainTerminalStatArbRoute
   '/treasury': typeof mainTerminalTreasuryRoute
   '/dashboard/$': typeof mainDashboardSplatRoute
@@ -840,7 +862,9 @@ export interface FileRoutesByTo {
   '/alerts': typeof mainTerminalAlertsRoute
   '/analytics': typeof mainTerminalAnalyticsRoute
   '/bmap': typeof mainTerminalBmapRoute
+  '/briefs': typeof mainTerminalBriefsRoute
   '/calendars': typeof mainTerminalCalendarsRoute
+  '/diversification': typeof mainTerminalDiversificationRoute
   '/heatmap': typeof mainTerminalHeatmapRoute
   '/infrastructure': typeof mainTerminalInfrastructureRoute
   '/journal': typeof mainTerminalJournalRoute
@@ -850,6 +874,7 @@ export interface FileRoutesByTo {
   '/onchain': typeof mainTerminalOnchainRoute
   '/ownership': typeof mainTerminalOwnershipRoute
   '/robots': typeof mainTerminalRobotsRoute
+  '/seasonality': typeof mainTerminalSeasonalityRoute
   '/stat-arb': typeof mainTerminalStatArbRoute
   '/treasury': typeof mainTerminalTreasuryRoute
   '/dashboard/$': typeof mainDashboardSplatRoute
@@ -949,7 +974,9 @@ export interface FileRoutesById {
   '/(main)/_terminal/alerts': typeof mainTerminalAlertsRoute
   '/(main)/_terminal/analytics': typeof mainTerminalAnalyticsRoute
   '/(main)/_terminal/bmap': typeof mainTerminalBmapRoute
+  '/(main)/_terminal/briefs': typeof mainTerminalBriefsRoute
   '/(main)/_terminal/calendars': typeof mainTerminalCalendarsRoute
+  '/(main)/_terminal/diversification': typeof mainTerminalDiversificationRoute
   '/(main)/_terminal/heatmap': typeof mainTerminalHeatmapRoute
   '/(main)/_terminal/infrastructure': typeof mainTerminalInfrastructureRoute
   '/(main)/_terminal/journal': typeof mainTerminalJournalRoute
@@ -959,6 +986,7 @@ export interface FileRoutesById {
   '/(main)/_terminal/onchain': typeof mainTerminalOnchainRoute
   '/(main)/_terminal/ownership': typeof mainTerminalOwnershipRoute
   '/(main)/_terminal/robots': typeof mainTerminalRobotsRoute
+  '/(main)/_terminal/seasonality': typeof mainTerminalSeasonalityRoute
   '/(main)/_terminal/stat-arb': typeof mainTerminalStatArbRoute
   '/(main)/_terminal/treasury': typeof mainTerminalTreasuryRoute
   '/(main)/dashboard/$': typeof mainDashboardSplatRoute
@@ -1058,7 +1086,9 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/analytics'
     | '/bmap'
+    | '/briefs'
     | '/calendars'
+    | '/diversification'
     | '/heatmap'
     | '/infrastructure'
     | '/journal'
@@ -1068,6 +1098,7 @@ export interface FileRouteTypes {
     | '/onchain'
     | '/ownership'
     | '/robots'
+    | '/seasonality'
     | '/stat-arb'
     | '/treasury'
     | '/dashboard/$'
@@ -1164,7 +1195,9 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/analytics'
     | '/bmap'
+    | '/briefs'
     | '/calendars'
+    | '/diversification'
     | '/heatmap'
     | '/infrastructure'
     | '/journal'
@@ -1174,6 +1207,7 @@ export interface FileRouteTypes {
     | '/onchain'
     | '/ownership'
     | '/robots'
+    | '/seasonality'
     | '/stat-arb'
     | '/treasury'
     | '/dashboard/$'
@@ -1272,7 +1306,9 @@ export interface FileRouteTypes {
     | '/(main)/_terminal/alerts'
     | '/(main)/_terminal/analytics'
     | '/(main)/_terminal/bmap'
+    | '/(main)/_terminal/briefs'
     | '/(main)/_terminal/calendars'
+    | '/(main)/_terminal/diversification'
     | '/(main)/_terminal/heatmap'
     | '/(main)/_terminal/infrastructure'
     | '/(main)/_terminal/journal'
@@ -1282,6 +1318,7 @@ export interface FileRouteTypes {
     | '/(main)/_terminal/onchain'
     | '/(main)/_terminal/ownership'
     | '/(main)/_terminal/robots'
+    | '/(main)/_terminal/seasonality'
     | '/(main)/_terminal/stat-arb'
     | '/(main)/_terminal/treasury'
     | '/(main)/dashboard/$'
@@ -1448,11 +1485,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof mainTerminalBmapRouteImport
       parentRoute: typeof mainTerminalRoute
     }
+    '/(main)/_terminal/briefs': {
+      id: '/(main)/_terminal/briefs'
+      path: '/briefs'
+      fullPath: '/briefs'
+      preLoaderRoute: typeof mainTerminalBriefsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
     '/(main)/_terminal/calendars': {
       id: '/(main)/_terminal/calendars'
       path: '/calendars'
       fullPath: '/calendars'
       preLoaderRoute: typeof mainTerminalCalendarsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/diversification': {
+      id: '/(main)/_terminal/diversification'
+      path: '/diversification'
+      fullPath: '/diversification'
+      preLoaderRoute: typeof mainTerminalDiversificationRouteImport
       parentRoute: typeof mainTerminalRoute
     }
     '/(main)/_terminal/heatmap': {
@@ -1516,6 +1567,13 @@ declare module '@tanstack/react-router' {
       path: '/robots'
       fullPath: '/robots'
       preLoaderRoute: typeof mainTerminalRobotsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/seasonality': {
+      id: '/(main)/_terminal/seasonality'
+      path: '/seasonality'
+      fullPath: '/seasonality'
+      preLoaderRoute: typeof mainTerminalSeasonalityRouteImport
       parentRoute: typeof mainTerminalRoute
     }
     '/(main)/_terminal/stat-arb': {
@@ -2289,7 +2347,9 @@ interface mainTerminalRouteChildren {
   mainTerminalAlertsRoute: typeof mainTerminalAlertsRoute
   mainTerminalAnalyticsRoute: typeof mainTerminalAnalyticsRoute
   mainTerminalBmapRoute: typeof mainTerminalBmapRoute
+  mainTerminalBriefsRoute: typeof mainTerminalBriefsRoute
   mainTerminalCalendarsRoute: typeof mainTerminalCalendarsRoute
+  mainTerminalDiversificationRoute: typeof mainTerminalDiversificationRoute
   mainTerminalHeatmapRoute: typeof mainTerminalHeatmapRoute
   mainTerminalInfrastructureRoute: typeof mainTerminalInfrastructureRoute
   mainTerminalJournalRoute: typeof mainTerminalJournalRoute
@@ -2299,6 +2359,7 @@ interface mainTerminalRouteChildren {
   mainTerminalOnchainRoute: typeof mainTerminalOnchainRoute
   mainTerminalOwnershipRoute: typeof mainTerminalOwnershipRoute
   mainTerminalRobotsRoute: typeof mainTerminalRobotsRoute
+  mainTerminalSeasonalityRoute: typeof mainTerminalSeasonalityRoute
   mainTerminalStatArbRoute: typeof mainTerminalStatArbRoute
   mainTerminalTreasuryRoute: typeof mainTerminalTreasuryRoute
   mainTerminalMarketsSymbolRoute: typeof mainTerminalMarketsSymbolRoute
@@ -2315,7 +2376,9 @@ const mainTerminalRouteChildren: mainTerminalRouteChildren = {
   mainTerminalAlertsRoute: mainTerminalAlertsRoute,
   mainTerminalAnalyticsRoute: mainTerminalAnalyticsRoute,
   mainTerminalBmapRoute: mainTerminalBmapRoute,
+  mainTerminalBriefsRoute: mainTerminalBriefsRoute,
   mainTerminalCalendarsRoute: mainTerminalCalendarsRoute,
+  mainTerminalDiversificationRoute: mainTerminalDiversificationRoute,
   mainTerminalHeatmapRoute: mainTerminalHeatmapRoute,
   mainTerminalInfrastructureRoute: mainTerminalInfrastructureRoute,
   mainTerminalJournalRoute: mainTerminalJournalRoute,
@@ -2325,6 +2388,7 @@ const mainTerminalRouteChildren: mainTerminalRouteChildren = {
   mainTerminalOnchainRoute: mainTerminalOnchainRoute,
   mainTerminalOwnershipRoute: mainTerminalOwnershipRoute,
   mainTerminalRobotsRoute: mainTerminalRobotsRoute,
+  mainTerminalSeasonalityRoute: mainTerminalSeasonalityRoute,
   mainTerminalStatArbRoute: mainTerminalStatArbRoute,
   mainTerminalTreasuryRoute: mainTerminalTreasuryRoute,
   mainTerminalMarketsSymbolRoute: mainTerminalMarketsSymbolRoute,

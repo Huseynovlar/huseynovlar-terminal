@@ -6,6 +6,7 @@ export {
   type ContextMenuState,
   useContextMenu,
 } from "./ContextMenu";
+export * from "./context-menu-builders";
 export {
   type BulkAction,
   DataTable,

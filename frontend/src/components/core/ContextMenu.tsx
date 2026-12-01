@@ -2,6 +2,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "cn";
+import { Check, ChevronRight } from "lucide-react";
 
 export interface ContextMenuItem {
   id: string;
@@ -10,8 +11,10 @@ export interface ContextMenuItem {
   shortcut?: string;
   danger?: boolean;
   disabled?: boolean;
+  checked?: boolean;
   separatorBefore?: boolean;
-  onSelect: () => void;
+  children?: ContextMenuItem[];
+  onSelect?: () => void;
 }
 
 export interface ContextMenuState {
@@ -33,22 +36,27 @@ export interface ContextMenuProps {
 
 /**
  * Portal-rendered (`z-[9999]`), 100% opaque right-click context menu for Huseynovlar Terminal.
- * Automatically clamps to viewport boundaries and supports keyboard navigation (`ArrowUp`/`ArrowDown`/`Enter`/`Esc`).
+ * - Supports nested hover submenus (`children`), auto-flips at viewport edges,
+ *   displays active hotkey hints on the right, and supports keyboard navigation (`↑/↓/→/←/Enter/Esc`).
  */
 export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuProps) {
   const menuRef = React.useRef<HTMLDivElement>(null);
   const [pos, setPos] = React.useState({ left: x, top: y });
   const [activeIndex, setActiveIndex] = React.useState(-1);
+  const [openSubId, setOpenSubId] = React.useState<string | null>(null);
+  const [subFlipLeft, setSubFlipLeft] = React.useState(false);
 
   React.useLayoutEffect(() => {
     if (!open) return;
     const el = menuRef.current;
-    const width = el?.offsetWidth ?? 210;
-    const height = el?.offsetHeight ?? Math.min(items.length * 30 + (title ? 28 : 8), 320);
+    const width = el?.offsetWidth ?? 230;
+    const height = el?.offsetHeight ?? Math.min(items.length * 30 + (title ? 28 : 8), 420);
     const clampedLeft = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - width - 8));
     const clampedTop = Math.min(Math.max(8, y), Math.max(8, window.innerHeight - height - 8));
     setPos({ left: clampedLeft, top: clampedTop });
+    setSubFlipLeft(clampedLeft + width + 220 > window.innerWidth);
     setActiveIndex(-1);
+    setOpenSubId(null);
   }, [open, x, y, items.length, title]);
 
   React.useEffect(() => {
@@ -83,12 +91,25 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
           }
           return prev;
         });
+      } else if (e.key === "ArrowRight" && activeIndex >= 0) {
+        const item = items[activeIndex];
+        if (item?.children && item.children.length > 0) {
+          e.preventDefault();
+          setOpenSubId(item.id);
+        }
+      } else if (e.key === "ArrowLeft" && openSubId) {
+        e.preventDefault();
+        setOpenSubId(null);
       } else if (e.key === "Enter" && activeIndex >= 0) {
         e.preventDefault();
         const item = items[activeIndex];
         if (item && !item.disabled) {
+          if (item.children && item.children.length > 0) {
+            setOpenSubId(item.id);
+            return;
+          }
           onClose();
-          item.onSelect();
+          item.onSelect?.();
         }
       }
     };
@@ -103,7 +124,7 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
       window.removeEventListener("resize", handleScroll);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, items, activeIndex, onClose]);
+  }, [open, items, activeIndex, openSubId, onClose]);
 
   if (!open || typeof document === "undefined") return null;
 
@@ -113,7 +134,7 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
       role="menu"
       style={{ position: "fixed", left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
-      className="ht-modal-enter z-[9999] min-w-[196px] max-w-[280px] overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]"
+      className="ht-modal-enter z-[9999] min-w-[220px] max-w-[310px] select-none rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]"
     >
       {title ? (
         <div className="border-b border-[var(--border-subtle)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
@@ -121,39 +142,113 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
         </div>
       ) : null}
 
-      {items.map((item, idx) => (
-        <React.Fragment key={item.id}>
-          {item.separatorBefore && idx > 0 ? <div className="my-1 h-px bg-[var(--border-subtle)]" /> : null}
-          <button
-            type="button"
-            role="menuitem"
-            disabled={item.disabled}
-            onMouseEnter={() => setActiveIndex(idx)}
-            onClick={() => {
-              if (item.disabled) return;
-              onClose();
-              item.onSelect();
-            }}
-            className={cn(
-              "flex w-full items-center justify-between gap-3 px-2.5 py-1.5 text-left text-[12px] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-              activeIndex === idx && "bg-[var(--bg-elevated)]",
-              item.danger
-                ? "text-[var(--bear)] hover:bg-[var(--bear-bg)]"
-                : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]",
-            )}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              {item.icon ? <span className="shrink-0 opacity-85">{item.icon}</span> : null}
-              <span className="truncate">{item.label}</span>
-            </span>
-            {item.shortcut ? (
-              <kbd className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-                {item.shortcut}
-              </kbd>
-            ) : null}
-          </button>
-        </React.Fragment>
-      ))}
+      {items.map((item, idx) => {
+        const hasChildren = Boolean(item.children && item.children.length > 0);
+        const isSubOpen = hasChildren && openSubId === item.id;
+        return (
+          <React.Fragment key={item.id}>
+            {item.separatorBefore && idx > 0 ? <div className="my-1 h-px bg-[var(--border-subtle)]" /> : null}
+            <div
+              className="relative"
+              onMouseEnter={() => {
+                setActiveIndex(idx);
+                setOpenSubId(hasChildren ? item.id : null);
+              }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                disabled={item.disabled}
+                onClick={() => {
+                  if (item.disabled) return;
+                  if (hasChildren) {
+                    setOpenSubId((cur) => (cur === item.id ? null : item.id));
+                    return;
+                  }
+                  onClose();
+                  item.onSelect?.();
+                }}
+                className={cn(
+                  "flex w-full items-center justify-between gap-3 px-2.5 py-1.5 text-left text-[12px] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                  activeIndex === idx && "bg-[var(--bg-elevated)]",
+                  item.danger
+                    ? "text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                    : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]",
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {item.checked !== undefined ? (
+                    <span className="inline-flex size-3.5 shrink-0 items-center justify-center">
+                      {item.checked ? <Check className="size-3 text-[var(--accent-blue)]" /> : null}
+                    </span>
+                  ) : item.icon ? (
+                    <span className="shrink-0 opacity-85">{item.icon}</span>
+                  ) : null}
+                  <span className="truncate">{item.label}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {item.shortcut ? (
+                    <kbd className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                      {item.shortcut}
+                    </kbd>
+                  ) : null}
+                  {hasChildren ? <ChevronRight className="size-3 text-[var(--text-muted)]" /> : null}
+                </span>
+              </button>
+
+              {isSubOpen && item.children ? (
+                <div
+                  role="menu"
+                  className={cn(
+                    "absolute top-0 z-[10000] min-w-[196px] max-w-[260px] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]",
+                    subFlipLeft ? "right-full mr-0.5" : "left-full ml-0.5",
+                  )}
+                >
+                  {item.children.map((sub, sIdx) => (
+                    <React.Fragment key={sub.id}>
+                      {sub.separatorBefore && sIdx > 0 ? (
+                        <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                      ) : null}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={sub.disabled}
+                        onClick={() => {
+                          if (sub.disabled) return;
+                          onClose();
+                          sub.onSelect?.();
+                        }}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[12px] transition-colors disabled:opacity-40",
+                          sub.danger
+                            ? "text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                            : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]",
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          {sub.checked !== undefined ? (
+                            <span className="inline-flex size-3.5 shrink-0 items-center justify-center">
+                              {sub.checked ? <Check className="size-3 text-[var(--accent-blue)]" /> : null}
+                            </span>
+                          ) : sub.icon ? (
+                            <span className="shrink-0 opacity-85">{sub.icon}</span>
+                          ) : null}
+                          <span className="truncate">{sub.label}</span>
+                        </span>
+                        {sub.shortcut ? (
+                          <kbd className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                            {sub.shortcut}
+                          </kbd>
+                        ) : null}
+                      </button>
+                    </React.Fragment>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </React.Fragment>
+        );
+      })}
     </div>,
     document.body,
   );

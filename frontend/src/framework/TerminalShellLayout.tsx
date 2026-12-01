@@ -11,6 +11,7 @@ import { TerminalCommandBar } from "@/components/pro/TerminalCommandBar";
 import { DesktopUpdateBanner } from "@/components/pro/DesktopUpdateBanner";
 import { HotkeysHelpModal } from "@/components/pro/HotkeysHelpModal";
 import { Mt5RiskCalcModal } from "@/components/pro/Mt5RiskCalcModal";
+import { ResearchNotesModal } from "@/components/pro/ResearchNotesModal";
 import { VpnPreFlightGate } from "@/components/pro/VpnPreFlightGate";
 import { WatchlistAlertsDock } from "@/components/pro/WatchlistAlertsDock";
 import { WorkspacesBar } from "@/components/pro/WorkspacesBar";
@@ -93,8 +94,6 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     [setCachedUser],
   );
   const hydrateTerminal = useTerminalStore((s) => s.hydrateFromServer);
-  const toggleSound = useTerminalStore((s) => s.toggleSound);
-  const setScreenLocked = useTerminalStore((s) => s.setScreenLocked);
   const hydratePreferences = usePreferencesStore((s) => s.hydrateFromServer);
   const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
 
@@ -165,7 +164,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     return () => window.removeEventListener("ht:profile-updated", onProfileUpdated);
   }, []);
 
-  // Global Hotkeys: Cmd/Ctrl+M (Mute), Cmd/Ctrl+Shift+L (Lock Screen), Cmd/Ctrl+Shift+A (Keep-Awake), Alt+Z (Focus Mode), ? (Help), Esc
+  // Shell modal escape & '?' help + custom event bridge from HotkeyEngine & ContextMenu (macOS-safe, never intercepts ⌘M)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -188,41 +187,36 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
         return;
       }
 
-      if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "z" && !inInput) {
-        e.preventDefault();
-        setFocusMode(!focusMode);
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "m") {
-        e.preventDefault();
-        toggleSound();
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey) {
-        const up = e.key.toUpperCase();
-        if (up === "L") {
-          e.preventDefault();
-          setScreenLocked(true);
-          return;
-        }
-        if (up === "A") {
-          e.preventDefault();
-          void handleToggleAwake(!keepAwake);
-          return;
-        }
-      }
-
       if (e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey && !inInput) {
         e.preventDefault();
         setHelpOpen((o) => !o);
       }
     };
 
+    const onOpenCalc = (e: Event) => {
+      const det = (e as CustomEvent<{ symbol?: string }>).detail;
+      if (det?.symbol) setCalcSymbol(det.symbol);
+      setCalcOpen(true);
+    };
+    const onOpenAlert = () => {
+      setDockTab("alerts");
+      setDockOpen(true);
+    };
+    const onToggleAwake = () => {
+      void handleToggleAwake(!keepAwake);
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [calcOpen, helpOpen, focusMode, keepAwake, toggleSound, setScreenLocked, handleToggleAwake]);
+    window.addEventListener("ht:open-calc", onOpenCalc);
+    window.addEventListener("ht:open-alert", onOpenAlert);
+    window.addEventListener("ht:toggle-awake", onToggleAwake);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("ht:open-calc", onOpenCalc);
+      window.removeEventListener("ht:open-alert", onOpenAlert);
+      window.removeEventListener("ht:toggle-awake", onToggleAwake);
+    };
+  }, [calcOpen, helpOpen, focusMode, keepAwake, handleToggleAwake, setDockOpen, setDockTab, setFocusMode]);
 
   useEffect(() => {
     registerPreferencesServerSync((patch) => {
@@ -562,6 +556,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
             ) : null}
           </div>
           <AiInspectorDrawer />
+          <ResearchNotesModal />
         </SidebarInset>
       </SidebarProvider>
   );

@@ -440,11 +440,18 @@ export function TerminalCommandBar({
           return;
         case "note":
           try {
-            await apiRequest("/pro/notes", {
-              method: "POST",
-              body: JSON.stringify({ symbol: parsed.symbol, content: parsed.text }),
-            });
-            notify.success("Заметка сохранена", `${parsed.symbol}: ${parsed.text}`);
+            if (parsed.text && parsed.text.trim()) {
+              await apiRequest("/pro-analytics/research-notes", {
+                method: "POST",
+                body: JSON.stringify({
+                  symbol: parsed.symbol,
+                  title: `Заметка по ${parsed.symbol}`,
+                  body_markdown: parsed.text.trim(),
+                }),
+              });
+              notify.success("Заметка сохранена", `${parsed.symbol}: ${parsed.text}`);
+            }
+            window.dispatchEvent(new CustomEvent("ht:open-research-note", { detail: { symbol: parsed.symbol } }));
           } catch (err) {
             notify.error("Ошибка сохранения заметки", err instanceof Error ? err.message : String(err));
           }
