@@ -53,6 +53,8 @@ export interface AiDrawerContextPayload {
   symbol?: string;
   initialQuestion?: string;
   autoRun?: boolean;
+  includePriceForecast?: boolean;
+  pageContext?: Record<string, unknown>;
 }
 
 export interface TerminalPreferencesState {

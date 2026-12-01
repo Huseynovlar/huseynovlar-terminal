@@ -665,18 +665,28 @@ class RobotBacktest(Base):
 
 
 class ManualPortfolio(Base):
-    """External / Paper trading portfolios outside MT5 (Manual, IBKR, Paper)."""
+    """External / Paper trading portfolios outside MT5 (Manual, Paper, IBKR Flex, Alpaca, Binance, Bybit, OKX)."""
 
     __tablename__ = "manual_portfolios"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="MANUAL")  # MANUAL | PAPER | IBKR
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="MANUAL")  # MANUAL | PAPER | IBKR | ALPACA | CRYPTO
+    provider: Mapped[str] = mapped_column(String(24), nullable=False, default="MANUAL")  # MANUAL | PAPER | IBKR | ALPACA | BINANCE | BYBIT | OKX
     portfolio_type: Mapped[str] = mapped_column(String(16), nullable=False, default="REAL")  # REAL | DEMO
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
     initial_cash_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    cash_balance_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Encrypted Read-Only API credentials (AES-256-GCM via VAULT_MASTER_KEY — never returned in plaintext)
+    api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    api_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    api_extra_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    auto_sync_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_sync_status: Mapped[str] = mapped_column(String(24), nullable=False, default="idle")  # idle | ok | error
+    last_sync_error: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 

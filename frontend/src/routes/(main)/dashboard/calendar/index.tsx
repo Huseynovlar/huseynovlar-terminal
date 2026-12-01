@@ -10,6 +10,7 @@ import { apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useLiveEvents } from "@/framework/use-live-socket";
+import { useAiPageContext } from "@/framework/use-ai-page-context";
 import { useUrlTableState } from "@/framework/use-url-table-state";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 
@@ -335,6 +336,22 @@ function CalendarsHubPage() {
   const filteredCorp = useMemo(
     () => corporateEvents.filter((c) => c.kind === earningsSub),
     [corporateEvents, earningsSub],
+  );
+
+  useAiPageContext(
+    "/calendars",
+    {
+      active_tab: tab,
+      period_preset: preset,
+      macro_events_count: macroEvents.length,
+      next_high_impact: nextHighEvent
+        ? { title: nextHighEvent.title, currency: nextHighEvent.currency, time: nextHighEvent.event_time }
+        : null,
+      earnings_count: earnings.length,
+      holidays_count: holidays.length,
+      thin_market_today: thinMarketToday,
+    },
+    { entityLabel: `Календарь (${tab} · ${preset})` },
   );
 
   return (

@@ -61,15 +61,28 @@ chunk9_router = APIRouter()
 
 
 async def _user_portfolio_holdings(db: AsyncSession, env: str = "all") -> tuple[set[str], list[dict[str, Any]]]:
-    """Collect user's active symbols & approximate USD values from ManualPosition + OpenPositionLive."""
+    """Collect user's active symbols & approximate USD values from ManualPosition (incl. IBKR/Alpaca/Crypto auto-sync) + OpenPositionLive."""
+    from app.db.models import ManualPortfolio
+
     symbols: set[str] = set()
     holdings: list[dict[str, Any]] = []
-    manual_rows = (await db.execute(select(ManualPosition))).scalars().all()
+    mp_stmt = select(ManualPortfolio)
+    if env == "live":
+        mp_stmt = mp_stmt.where(ManualPortfolio.portfolio_type != "DEMO", ManualPortfolio.kind != "PAPER")
+    elif env == "demo":
+        mp_stmt = mp_stmt.where((ManualPortfolio.portfolio_type == "DEMO") | (ManualPortfolio.kind == "PAPER"))
+    allowed_pids = {p.id for p in (await db.execute(mp_stmt)).scalars().all()}
+    manual_rows = (
+        (await db.execute(select(ManualPosition).where(ManualPosition.portfolio_id.in_(allowed_pids)))).scalars().all()
+        if allowed_pids
+        else []
+    )
     for m in manual_rows:
         sym = (m.symbol or "").strip().upper()
         if not sym:
             continue
-        val = float(m.quantity or 0.0) * float(m.avg_price or 0.0)
+        px = float(m.current_price or m.avg_price or 0.0)
+        val = float(m.quantity or 0.0) * px
         symbols.add(sym)
         if val > 0:
             holdings.append({"symbol": sym, "value_usd": round(val, 2)})
@@ -873,10 +886,10 @@ async def _execute_single_command(raw_cmd: str, env: str, db: AsyncSession, user
             "columns": ["Тикер", "Short Vol %", "FTD ($M)", "Squeeze Score"],
             "rows": [
                 [
-                    r["symbol"],
-                    f"{r['short_volume_pct']:.1f}%",
-                    f"${r['ftd_value_m']:.2f}M",
-                    f"{r['squeeze_score']}/100",
+                    str(r.get("symbol") or "—"),
+                    f"{float(r.get('short_volume_pct', 0.0) or 0.0):.1f}%",
+                    f"${float(r.get('ftd_value_m', 0.0) or 0.0):.2f}M",
+                    f"{int(r.get('squeeze_score', 0) or 0)}/100",
                 ]
                 for r in (ftd.get("items") or [])[:8]
             ],

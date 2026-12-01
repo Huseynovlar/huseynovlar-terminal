@@ -24,6 +24,7 @@ import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
+import { useAiPageContext } from "@/framework/use-ai-page-context";
 import { exportFile } from "@/lib/export-file";
 import { formatUsd } from "@/lib/format-currency";
 
@@ -152,6 +153,20 @@ function ValuationPage() {
   const [ftdItems, setFtdItems] = useState<FtdRow[]>([]);
   const [loadingFtd, setLoadingFtd] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+
+  useAiPageContext(
+    "/valuation",
+    {
+      active_tab: search.tab,
+      symbol: dcfData?.ticker ?? search.symbol,
+      fair_value_usd: dcfData?.dcf?.fair_value_usd,
+      upside_pct: dcfData?.dcf?.upside_pct,
+      wacc_pct: waccPct,
+      efts_hits_count: eftsHits.length,
+      ftd_items_count: ftdItems.length,
+    },
+    { symbol: dcfData?.ticker ?? search.symbol, entityLabel: `Оценка SEC (${dcfData?.ticker ?? search.symbol})` },
+  );
 
   const updateSearch = useCallback(
     (patch: Partial<typeof search>) => {
@@ -684,48 +699,56 @@ function ValuationPage() {
       {/* TAB 3: 10-K RISK DIFF + SEC EFTS FULL-TEXT RADAR */}
       {search.tab === "efts" ? (
         <div className="space-y-2">
-          {dcfData ? (
-            <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="size-4 text-[var(--accent-amber)]" />
-                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                    10-K / 10-Q Risk Factor Diff — {dcfData.ticker} ({dcfData.risk_diff_10k.risk_delta_score})
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    openAiDrawer({
-                      pageRoute: "/valuation",
-                      entityLabel: `10-K Risk Diff (${dcfData.ticker})`,
-                      symbol: dcfData.ticker,
-                      initialQuestion: `Проанализируй изменения в Item 1A Risk Factors 10-K/10-Q для ${dcfData.ticker}: ${dcfData.risk_diff_10k.new_risks_added.join("; ")}`,
-                      autoRun: true,
-                    })
-                  }
-                  className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
-                >
-                  <Bot className="size-3.5" />
-                  <span>Запустить AI-анализ рисков (/ws/ai)</span>
-                </button>
-              </div>
-              <p className="text-[11.5px] text-[var(--text-secondary)]">
-                <b>Предыдущий квартал:</b> {dcfData.risk_diff_10k.previous_quarter_summary}
-              </p>
-              <div className="space-y-1">
-                {dcfData.risk_diff_10k.new_risks_added.map((risk, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-[4px] border border-[var(--bear)]/30 bg-[var(--bear-bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text-primary)]"
-                  >
-                    <span className="mr-1.5 font-mono font-bold text-[var(--bear)]">+ NEW:</span>
-                    {risk}
+          {dcfData ? (() => {
+            const rawRisks = dcfData.risk_diff_10k?.new_risks_added as unknown;
+            const newRisksList: string[] = Array.isArray(rawRisks)
+              ? rawRisks.map((x) => String(x)).filter(Boolean)
+              : typeof rawRisks === "string" && rawRisks.trim()
+                ? [rawRisks.trim()]
+                : [];
+            return (
+              <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="size-4 text-[var(--accent-amber)]" />
+                    <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                      10-K / 10-Q Risk Factor Diff — {dcfData.ticker} ({dcfData.risk_diff_10k?.risk_delta_score ?? "—"})
+                    </span>
                   </div>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openAiDrawer({
+                        pageRoute: "/valuation",
+                        entityLabel: `10-K Risk Diff (${dcfData.ticker})`,
+                        symbol: dcfData.ticker,
+                        initialQuestion: `Проанализируй изменения в Item 1A Risk Factors 10-K/10-Q для ${dcfData.ticker}: ${newRisksList.join("; ")}`,
+                        autoRun: true,
+                      })
+                    }
+                    className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                  >
+                    <Bot className="size-3.5" />
+                    <span>Запустить AI-анализ рисков (/ws/ai)</span>
+                  </button>
+                </div>
+                <p className="text-[11.5px] text-[var(--text-secondary)]">
+                  <b>Предыдущий квартал:</b> {dcfData.risk_diff_10k?.previous_quarter_summary ?? "—"}
+                </p>
+                <div className="space-y-1">
+                  {newRisksList.map((risk, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-[4px] border border-[var(--bear)]/30 bg-[var(--bear-bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text-primary)]"
+                    >
+                      <span className="mr-1.5 font-mono font-bold text-[var(--bear)]">+ NEW:</span>
+                      {risk}
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : null}
+            );
+          })() : null}
 
           <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

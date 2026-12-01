@@ -154,6 +154,8 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
     const el = chartContainerRef.current;
     if (!el || !graphData) return;
 
+    const existing = echarts.getInstanceByDom(el);
+    if (existing) existing.dispose();
     const chart = echarts.init(el, undefined, { renderer: "canvas" });
     const textColor = isDark ? "#E2E8F0" : "#0F172A";
     const borderCol = isDark ? "#0B0E14" : "#FFFFFF";
@@ -376,13 +378,12 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
       {/* Main Graph Canvas (Left 8 cols) + Node/Edge Inspector (Right 4 cols) */}
       <div className="grid grid-cols-1 divide-y divide-[var(--border-subtle)] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
         <div className="relative min-w-0 lg:col-span-8">
+          <div ref={chartContainerRef} className="h-[400px] w-full" />
           {loading ? (
-            <div className="p-3">
-              <ChartSkeleton height={380} />
+            <div className="absolute inset-0 z-10 bg-[var(--bg-panel)] p-3">
+              <ChartSkeleton height={376} />
             </div>
-          ) : (
-            <div ref={chartContainerRef} className="h-[400px] w-full" />
-          )}
+          ) : null}
         </div>
 
         {/* Right Side Inspector */}

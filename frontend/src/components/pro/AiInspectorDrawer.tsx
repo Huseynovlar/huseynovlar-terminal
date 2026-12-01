@@ -1,12 +1,13 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from "react";
 
-import { Bot, Download, History, Pin, Search, Send, Trash2, X } from "lucide-react";
+import { Bot, Download, History, Pin, Search, Send, Trash2, TrendingUp, X } from "lucide-react";
 
 import { TerminalSkeleton } from "@/components/core/TerminalSkeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
 import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
+import { getActiveAiPageContext } from "@/framework/use-ai-page-context";
 import { exportFile } from "@/lib/export-file";
 
 interface AiHistoryRow {
@@ -21,6 +22,36 @@ interface AiHistoryRow {
   is_pinned: boolean;
 }
 
+interface AiPriceForecast {
+  symbol: string;
+  scenario: string;
+  scenario_code: "BULLISH" | "BEARISH" | "NEUTRAL" | string;
+  horizon: string;
+  current_price: number | null;
+  support_levels: number[];
+  resistance_levels: number[];
+  zones: string[];
+  macro_drivers: string[];
+  invalidation_level: number | null;
+  disclaimer: string;
+}
+
+const WIDTH_STORAGE_KEY = "ht_ai_sidebar_width_v1";
+const DEFAULT_WIDTH = 400;
+const MIN_WIDTH = 320;
+const MAX_WIDTH = 560;
+
+function readSavedWidth(): number {
+  if (typeof window === "undefined") return DEFAULT_WIDTH;
+  try {
+    const n = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
+    if (Number.isFinite(n) && n >= MIN_WIDTH && n <= MAX_WIDTH) return n;
+  } catch {
+    // ignore
+  }
+  return DEFAULT_WIDTH;
+}
+
 function buildAiWsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const token = getAccessToken();
@@ -29,10 +60,10 @@ function buildAiWsUrl(): string {
 }
 
 /**
- * Cross-Cutting Opaque 420px AI Inspector Drawer (Section 4.2 & 4.3).
- * - Streams real-time tokens strictly over `/ws/ai` (FreeLLMAPI + fallback).
- * - Shows paragraph skeleton before first token, plays `confirmation_001.ogg` on completion.
- * - Includes follow-up question input and persistent PostgreSQL `История` tab.
+ * Docked Resizable Right Flex AI Inspector Sidebar (Section 5 — points 39, 40, 45).
+ * - Renders inline inside <TerminalShellLayout> next to <Outlet /> so page content shifts cleanly and stays 100% clickable.
+ * - Sends full active page context (`useAiPageContext`) over `/ws/ai`.
+ * - Renders structured "AI Прогноз цены" card when inspecting an asset.
  */
 export function AiInspectorDrawer() {
   const open = useTerminalStore((s) => s.aiDrawerOpen);
@@ -43,9 +74,13 @@ export function AiInspectorDrawer() {
   const language = useTerminalStore((s) => s.language);
   const envMode = useTerminalStore((s) => s.envMode);
 
+  const [panelWidth, setPanelWidth] = useState<number>(readSavedWidth);
+  const [resizing, setResizing] = useState(false);
+
   const [streaming, setStreaming] = useState(false);
   const [waitingFirstToken, setWaitingFirstToken] = useState(false);
   const [responseText, setResponseText] = useState("");
+  const [forecast, setForecast] = useState<AiPriceForecast | null>(null);
   const [modelName, setModelName] = useState("");
   const [lastInteractionId, setLastInteractionId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
@@ -59,12 +94,80 @@ export function AiInspectorDrawer() {
   const wsRef = useRef<WebSocket | null>(null);
   const pendingReqRef = useRef<Record<string, unknown> | null>(null);
 
-  const pageRoute = context?.pageRoute || (typeof window !== "undefined" ? window.location.pathname : "/dashboard");
-  const entityLabel = context?.entityLabel || context?.symbol || "";
+  const activeReg = getActiveAiPageContext();
+  const pageRoute =
+    context?.pageRoute ||
+    activeReg?.route ||
+    (typeof window !== "undefined" ? window.location.pathname : "/dashboard");
+  const effectiveSymbol = context?.symbol || activeReg?.symbol || "";
+  const entityLabel = context?.entityLabel || activeReg?.entityLabel || effectiveSymbol || "";
+
+  const startResize = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      setResizing(true);
+      const startX = e.clientX;
+      const startW = panelWidth;
+      const onMove = (ev: MouseEvent) => {
+        const nextW = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, startW + (startX - ev.clientX)));
+        setPanelWidth(nextW);
+      };
+      const onUp = () => {
+        setResizing(false);
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        setPanelWidth((cur) => {
+          try {
+            window.localStorage.setItem(WIDTH_STORAGE_KEY, String(cur));
+          } catch {
+            // ignore
+          }
+          return cur;
+        });
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    },
+    [panelWidth],
+  );
+
+  const resetWidth = useCallback(() => {
+    setPanelWidth(DEFAULT_WIDTH);
+    try {
+      window.localStorage.setItem(WIDTH_STORAGE_KEY, String(DEFAULT_WIDTH));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const buildRequestPayload = useCallback(
+    (promptText: string, forceForecast?: boolean): Record<string, unknown> => {
+      const reg = getActiveAiPageContext();
+      const mergedPageCtx: Record<string, unknown> = {
+        ...(reg?.payload ?? {}),
+        ...(context?.pageContext ?? {}),
+      };
+      const sym = context?.symbol || reg?.symbol || "";
+      const isAssetPage = Boolean(sym) && (pageRoute.includes("/markets/") || pageRoute.includes("/portfolio/") || pageRoute.includes("/hubs/"));
+      return {
+        type: "ai.ask",
+        page_route: pageRoute,
+        entity_label: entityLabel,
+        symbol: sym,
+        prompt: promptText,
+        language,
+        env: envMode,
+        page_context: Object.keys(mergedPageCtx).length > 0 ? mergedPageCtx : undefined,
+        include_price_forecast: Boolean(forceForecast || context?.includePriceForecast || isAssetPage),
+      };
+    },
+    [context, entityLabel, envMode, language, pageRoute],
+  );
 
   const sendOverWs = useCallback((payload: Record<string, unknown>) => {
     setErrorText(null);
     setResponseText("");
+    setForecast(null);
     setStreaming(true);
     setWaitingFirstToken(true);
     setLastInteractionId(null);
@@ -86,7 +189,9 @@ export function AiInspectorDrawer() {
     sock.onmessage = (evt) => {
       try {
         const msg = JSON.parse(String(evt.data)) as Record<string, unknown>;
-        if (msg.type === "ai.chunk") {
+        if (msg.type === "ai.forecast" && msg.forecast && typeof msg.forecast === "object") {
+          setForecast(msg.forecast as AiPriceForecast);
+        } else if (msg.type === "ai.chunk") {
           setWaitingFirstToken(false);
           setResponseText((prev) => prev + String(msg.delta ?? ""));
           if (msg.model) setModelName(String(msg.model));
@@ -119,17 +224,9 @@ export function AiInspectorDrawer() {
   useEffect(() => {
     if (!open) return;
     if (tab === "chat" && context?.autoRun) {
-      sendOverWs({
-        type: "ai.ask",
-        page_route: pageRoute,
-        entity_label: entityLabel,
-        symbol: context.symbol || "",
-        prompt: context.initialQuestion || "",
-        language,
-        env: envMode,
-      });
+      sendOverWs(buildRequestPayload(context.initialQuestion || "", context.includePriceForecast));
     }
-  }, [open, context, tab, pageRoute, entityLabel, language, envMode, sendOverWs]);
+  }, [open, context, tab, buildRequestPayload, sendOverWs]);
 
   // Close WebSocket on unmount or close
   useEffect(() => {
@@ -160,22 +257,12 @@ export function AiInspectorDrawer() {
     }
   }, [open, tab, loadHistory]);
 
-  if (!open) return null;
-
   const handleAsk = (e: FormEvent) => {
     e.preventDefault();
     const q = question.trim();
     if (!q || streaming) return;
     setQuestion("");
-    sendOverWs({
-      type: "ai.ask",
-      page_route: pageRoute,
-      entity_label: entityLabel,
-      symbol: context?.symbol || "",
-      prompt: q,
-      language,
-      env: envMode,
-    });
+    sendOverWs(buildRequestPayload(q));
   };
 
   const handlePin = async (id: string) => {
@@ -213,131 +300,222 @@ export function AiInspectorDrawer() {
   return (
     <aside
       aria-label="AI-инспектор"
-      className="fixed top-0 right-0 z-[9500] flex h-dvh w-full max-w-[420px] flex-col border-l border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]"
+      style={{ width: open ? `${panelWidth}px` : "0px" }}
+      className={`relative flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-panel)] text-[var(--text-primary)] ${
+        open ? "border-l border-[var(--border-subtle)]" : "border-l-0"
+      } ${resizing ? "" : "transition-[width] duration-150 ease-out"}`}
     >
-      {/* Header */}
-      <div className="flex h-[50px] shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Bot className="size-4 shrink-0 text-[var(--accent-blue)]" />
-          <div className="min-w-0">
-            <div className="truncate text-xs font-semibold">AI-инспектор</div>
-            <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-              {entityLabel ? `${entityLabel} · ` : ""}
-              {pageRoute}
+      {/* Left Resizable Split Pane Handle (double-click resets width) */}
+      {open ? (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Потяните для изменения ширины (двойной клик — сброс)"
+          onMouseDown={startResize}
+          onDoubleClick={resetWidth}
+          className="absolute top-0 bottom-0 left-0 z-20 w-1.5 cursor-col-resize hover:bg-[var(--accent-blue)]/40"
+        />
+      ) : null}
+
+      {open ? (
+        <>
+          {/* Header */}
+          <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <Bot className="size-4 shrink-0 text-[var(--accent-blue)]" />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold">AI-инспектор</div>
+                <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                  {entityLabel ? `${entityLabel} · ` : ""}
+                  {pageRoute}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setTab("chat")}
+                className={`rounded-[4px] px-2 py-1 text-[11px] font-medium ${
+                  tab === "chat"
+                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Сводка
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("history")}
+                className={`inline-flex items-center gap-1 rounded-[4px] px-2 py-1 text-[11px] font-medium ${
+                  tab === "history"
+                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <History className="size-3" />
+                История
+              </button>
+              <button
+                type="button"
+                onClick={close}
+                className="ml-1 rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                aria-label="Закрыть AI-инспектор"
+              >
+                <X className="size-4" />
+              </button>
             </div>
           </div>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setTab("chat")}
-            className={`rounded-[4px] px-2 py-1 text-[11px] font-medium ${
-              tab === "chat"
-                ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            Сводка
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("history")}
-            className={`inline-flex items-center gap-1 rounded-[4px] px-2 py-1 text-[11px] font-medium ${
-              tab === "history"
-                ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <History className="size-3" />
-            История
-          </button>
-          <button
-            type="button"
-            onClick={close}
-            className="ml-1 rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-            aria-label="Закрыть AI-инспектор"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-      </div>
 
-      {tab === "chat" ? (
-        <>
-          <div className="pro-scroll flex-1 space-y-3 overflow-y-auto p-3 text-xs leading-relaxed select-text">
-            {waitingFirstToken ? (
-              <div className="space-y-2.5 pt-1">
-                <TerminalSkeleton className="h-3.5 w-3/4" />
-                <TerminalSkeleton className="h-3.5 w-full" />
-                <TerminalSkeleton className="h-3.5 w-5/6" />
-                <TerminalSkeleton className="h-3.5 w-2/3" />
-              </div>
-            ) : errorText ? (
-              <div className="rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] p-2.5 text-xs text-[var(--bear)]">
-                {errorText}
-              </div>
-            ) : responseText ? (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between font-mono text-[10px] text-[var(--text-muted)]">
-                  <span>{modelName || "FreeLLMAPI"}</span>
-                  {streaming ? <span className="text-[var(--accent-blue)]">стриминг…</span> : <span>готово</span>}
-                </div>
-                <div className="whitespace-pre-wrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[12px] leading-5 text-[var(--text-primary)]">
-                  {responseText}
-                </div>
-                {lastInteractionId && !streaming ? (
-                  <div className="flex items-center gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => void handleTelegram(lastInteractionId)}
-                      className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] hover:border-[var(--border-strong)]"
-                    >
-                      В Telegram
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void exportFile(
-                          responseText,
-                          `ai-summary-${lastInteractionId.slice(0, 8)}.md`,
-                          "text/markdown;charset=utf-8",
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] hover:border-[var(--border-strong)]"
-                    >
-                      <Download className="size-3" />
-                      Markdown
-                    </button>
+          {tab === "chat" ? (
+            <>
+              <div className="pro-scroll flex-1 space-y-2.5 overflow-y-auto p-3 text-xs leading-relaxed select-text">
+                {/* Structured AI Price Forecast Block (AssetTerminalView) */}
+                {forecast ? (
+                  <div className="space-y-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2.5">
+                    <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
+                        <TrendingUp className="size-3.5 text-[var(--accent-blue)]" />
+                        <span>AI Прогноз цены — {forecast.symbol}</span>
+                      </div>
+                      <span
+                        className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                          forecast.scenario_code === "BULLISH"
+                            ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                            : forecast.scenario_code === "BEARISH"
+                              ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                              : "border-[var(--accent-amber)]/40 bg-amber-500/15 text-[var(--accent-amber)]"
+                        }`}
+                      >
+                        {forecast.scenario} · {forecast.horizon}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] tabular-nums">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+                        <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Поддержка (S1 / S2)</div>
+                        <div className="font-semibold text-[var(--bull)]">
+                          {forecast.support_levels.length > 0 ? forecast.support_levels.join(" / ") : "—"}
+                        </div>
+                      </div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+                        <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Сопротивление (R1 / R2)</div>
+                        <div className="font-semibold text-[var(--bear)]">
+                          {forecast.resistance_levels.length > 0 ? forecast.resistance_levels.join(" / ") : "—"}
+                        </div>
+                      </div>
+                    </div>
+
+                    {forecast.invalidation_level !== null ? (
+                      <div className="flex items-center justify-between rounded-[4px] border border-[var(--bear)]/30 bg-[var(--bear-bg)] px-2 py-1 font-mono text-[10.5px] tabular-nums">
+                        <span className="font-sans text-[10px] font-medium text-[var(--bear)]">Уровень отмены (Invalidation)</span>
+                        <span className="font-bold text-[var(--bear)]">{forecast.invalidation_level}</span>
+                      </div>
+                    ) : null}
+
+                    {forecast.zones.length > 0 ? (
+                      <div className="space-y-0.5 text-[10.5px] text-[var(--text-secondary)]">
+                        <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Зоны MT5 / VWAP / GEX / COMEX</div>
+                        {forecast.zones.map((z, i) => (
+                          <div key={i} className="font-mono text-[10.5px] tabular-nums">
+                            • {z}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {forecast.macro_drivers.length > 0 ? (
+                      <div className="space-y-0.5 text-[10.5px] text-[var(--text-secondary)]">
+                        <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Макро-драйверы</div>
+                        {forecast.macro_drivers.map((d, i) => (
+                          <div key={i}>• {d}</div>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    <div className="border-t border-[var(--border-subtle)] pt-1 text-[9.5px] leading-snug text-[var(--text-muted)]">
+                      {forecast.disclaimer}
+                    </div>
                   </div>
                 ) : null}
+
+                {waitingFirstToken ? (
+                  <div className="space-y-2.5 pt-1">
+                    <TerminalSkeleton className="h-3.5 w-3/4" />
+                    <TerminalSkeleton className="h-3.5 w-full" />
+                    <TerminalSkeleton className="h-3.5 w-5/6" />
+                    <TerminalSkeleton className="h-3.5 w-2/3" />
+                  </div>
+                ) : errorText ? (
+                  <div className="rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] p-2.5 text-xs text-[var(--bear)]">
+                    {errorText}
+                  </div>
+                ) : responseText ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between font-mono text-[10px] text-[var(--text-muted)]">
+                      <span>{modelName || "FreeLLMAPI"}</span>
+                      {streaming ? <span className="text-[var(--accent-blue)]">стриминг…</span> : <span>готово</span>}
+                    </div>
+                    <div className="whitespace-pre-wrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[12px] leading-5 text-[var(--text-primary)]">
+                      {responseText}
+                    </div>
+                    {lastInteractionId && !streaming ? (
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleTelegram(lastInteractionId)}
+                          className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] hover:border-[var(--border-strong)]"
+                        >
+                          В Telegram
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void exportFile(
+                              responseText,
+                              `ai-summary-${lastInteractionId.slice(0, 8)}.md`,
+                              "text/markdown;charset=utf-8",
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] hover:border-[var(--border-strong)]"
+                        >
+                          <Download className="size-3" />
+                          Markdown
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-[11px] text-[var(--text-secondary)]">
+                    Нажмите кнопку ниже или задайте уточняющий вопрос — ИИ получает полный срез текущей страницы
+                    (графики, таблицы, открытые позиции, роботы, макро-календарь и новости).
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => sendOverWs(buildRequestPayload(""))}
+                        className="rounded-[4px] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-medium text-white"
+                      >
+                        Собрать AI Сводку
+                      </button>
+                      {effectiveSymbol ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendOverWs(
+                              buildRequestPayload(
+                                `Сформируй структурированный прогноз движения цены по ${effectiveSymbol} на ближайшие сессии с уровнями поддержки/сопротивления, зонами MT5/VWAP/GEX/COMEX и уровнем отмены.`,
+                                true,
+                              ),
+                            )
+                          }
+                          className="rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-blue)]"
+                        >
+                          AI Прогноз ({effectiveSymbol})
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-[11px] text-[var(--text-secondary)]">
-                Нажмите кнопку ниже или задайте уточняющий вопрос по текущей странице — контекст терминала (баланс,
-                риски, роботы, новости и макро-календарь) собирается на сервере автоматически и обезличивается перед
-                отправкой.
-                <div className="mt-2.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      sendOverWs({
-                        type: "ai.ask",
-                        page_route: pageRoute,
-                        entity_label: entityLabel,
-                        symbol: context?.symbol || "",
-                        prompt: "",
-                        language,
-                        env: envMode,
-                      })
-                    }
-                    className="rounded-[4px] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-medium text-white"
-                  >
-                    Собрать AI Сводку
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
 
           <form
             onSubmit={handleAsk}
@@ -466,6 +644,8 @@ export function AiInspectorDrawer() {
           </div>
         </div>
       )}
+        </>
+      ) : null}
     </aside>
   );
 }

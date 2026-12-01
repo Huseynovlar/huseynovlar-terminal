@@ -3267,7 +3267,11 @@ async def get_sec_xbrl_valuation(
         },
         "risk_diff_10k": {
             "previous_quarter_summary": seed["prev_risks"],
-            "new_risks_added": seed["new_risks"],
+            "new_risks_added": (
+                list(seed["new_risks"])
+                if isinstance(seed["new_risks"], list)
+                else [part.strip() for part in str(seed["new_risks"]).split(";") if part.strip()]
+            ),
             "risk_delta_score": "+2 новых критических фактора риска (10-K/10-Q)",
         },
     }

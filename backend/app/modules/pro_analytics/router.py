@@ -121,10 +121,11 @@ async def _load_normalized_deals(
         return [], total_equity or 10_000.0, robot_names
 
     cutoff = datetime.now(UTC) - timedelta(days=max(1, min(730, days)))
-    q = select(Deal).where(Deal.account_id.in_(list(acc_map.keys())), Deal.deal_time >= cutoff)
+    cutoff_msc = int(cutoff.timestamp() * 1000)
+    q = select(Deal).where(Deal.account_id.in_(list(acc_map.keys())), Deal.time_msc >= cutoff_msc)
     if magic is not None:
         q = q.where(Deal.magic_number == magic)
-    q = q.order_by(Deal.deal_time.asc())
+    q = q.order_by(Deal.time_msc.asc())
     raw_deals = (await db.execute(q)).scalars().all()
 
     normalized: list[dict[str, Any]] = []
@@ -134,6 +135,7 @@ async def _load_normalized_deals(
             continue
         div = _usd_divisor(acc.currency)
         net_usd = (float(d.profit or 0.0) + float(d.commission or 0.0) + float(d.swap or 0.0)) / div
+        deal_dt = datetime.fromtimestamp(d.time_msc / 1000.0, tz=UTC) if d.time_msc else None
         normalized.append(
             {
                 "id": d.id,
@@ -149,8 +151,8 @@ async def _load_normalized_deals(
                 "slippage_pts": float(getattr(d, "slippage_pts", 0.0) or 0.0),
                 "tags": list(getattr(d, "tags", None) or []),
                 "notes": str(getattr(d, "notes", "") or ""),
-                "day": d.deal_time.strftime("%Y-%m-%d") if d.deal_time else "",
-                "deal_time": d.deal_time.isoformat() if d.deal_time else "",
+                "day": deal_dt.strftime("%Y-%m-%d") if deal_dt else "",
+                "deal_time": deal_dt.isoformat() if deal_dt else "",
             }
         )
     return normalized, total_equity or 10_000.0, robot_names
@@ -694,10 +696,11 @@ async def post_portfolio_lookthrough(
     custom = await _load_custom_etf_cache(db)
     allocs = list(req.allocations)
     if req.include_mt5_and_manual and not allocs:
-        # Auto-aggregate manual portfolio positions if present
+        # Auto-aggregate external/manual synced portfolio positions (IBKR, Alpaca, Crypto, Manual)
         mpos = (await db.execute(select(ManualPosition))).scalars().all()
         for mp in mpos:
-            val = float(mp.quantity or 0.0) * float(mp.avg_entry_price or 1.0)
+            px = float(getattr(mp, "current_price", 0.0) or getattr(mp, "avg_price", 0.0) or 1.0)
+            val = float(mp.quantity or 0.0) * px
             if val > 0:
                 allocs.append({"symbol": mp.symbol.upper(), "weight_pct": val, "source": "PORTFOLIO"})
     return compute_portfolio_lookthrough_and_scorecard(

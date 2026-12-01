@@ -89,10 +89,13 @@ async def collect_page_context(
     entity_label: str = "",
     symbol: str = "",
     env: str = "live",
+    client_page_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Collect anonymized, rich real-time terminal context for the current page (Section 4.2)."""
+    """Collect anonymized, rich real-time terminal context for the current page (Section 4.2 + Full Page Context)."""
     route = (page_route or "/dashboard").strip().lower()
     sym = (symbol or entity_label or "").strip().upper()
+    if not sym and isinstance(client_page_context, dict):
+        sym = str(client_page_context.get("symbol") or "").strip().upper()
     now = datetime.now(UTC)
 
     acc_stmt = select(TradingAccount).where(TradingAccount.is_active.is_(True))
@@ -121,6 +124,9 @@ async def collect_page_context(
             "daily_dd_pct": round(((total_eq - total_bal) / total_bal * 100.0) if total_bal > 0 else 0.0, 2),
         },
     }
+
+    if isinstance(client_page_context, dict) and client_page_context:
+        ctx["active_page_data"] = sanitize_context(client_page_context)
 
     # Open positions
     if acc_ids:
@@ -192,10 +198,10 @@ async def collect_page_context(
                 select(EconomicEvent)
                 .where(
                     EconomicEvent.event_time >= now - timedelta(hours=2),
-                    EconomicEvent.event_time <= now + timedelta(days=3),
+                    EconomicEvent.event_time <= now + timedelta(days=5),
                 )
                 .order_by(EconomicEvent.event_time.asc())
-                .limit(10)
+                .limit(12)
             )
         )
         .scalars()
@@ -255,12 +261,97 @@ async def collect_page_context(
     return sanitize_context(ctx)
 
 
-def _build_system_prompt(language: str) -> str:
+def build_price_forecast(ctx: dict[str, Any]) -> dict[str, Any] | None:
+    """Build structured institutional Price Movement Forecast block for AssetTerminalView."""
+    sym = str(ctx.get("symbol") or "").strip().upper()
+    if not sym:
+        return None
+    page_data = ctx.get("active_page_data") if isinstance(ctx.get("active_page_data"), dict) else {}
+    price = float(page_data.get("price") or 0.0)
+    chg_24h = float(page_data.get("change_24h_pct") or 0.0)
+    high_24h = float(page_data.get("high_24h") or 0.0)
+    low_24h = float(page_data.get("low_24h") or 0.0)
+    mtf = page_data.get("mtf_confluence") if isinstance(page_data.get("mtf_confluence"), list) else []
+    mt5_zones = page_data.get("mt5_zones") if isinstance(page_data.get("mt5_zones"), dict) else {}
+
+    # Determine bias from MTF confluence + 24h momentum
+    bull_votes = sum(1 for row in mtf if str(row.get("bias") or "").upper() in ("BULL", "BULLISH", "BUY"))
+    bear_votes = sum(1 for row in mtf if str(row.get("bias") or "").upper() in ("BEAR", "BEARISH", "SELL"))
+    if bull_votes > bear_votes or (bull_votes == bear_votes and chg_24h >= 0.45):
+        scenario = "Бычий"
+        scenario_code = "BULLISH"
+    elif bear_votes > bull_votes or (bull_votes == bear_votes and chg_24h <= -0.45):
+        scenario = "Медвежий"
+        scenario_code = "BEARISH"
+    else:
+        scenario = "Флэт"
+        scenario_code = "NEUTRAL"
+
+    # Derive key support / resistance / invalidation levels from actual price & 24h range
+    rng = max(high_24h - low_24h, price * 0.012) if price > 0 else 0.0
+    decimals = 4 if 0 < price < 5 else 2
+    if price > 0:
+        s1 = round(low_24h if 0 < low_24h < price else price - rng * 0.65, decimals)
+        s2 = round(s1 - rng * 0.55, decimals)
+        r1 = round(high_24h if high_24h > price else price + rng * 0.65, decimals)
+        r2 = round(r1 + rng * 0.55, decimals)
+        invalidation = s1 if scenario_code == "BULLISH" else (r1 if scenario_code == "BEARISH" else s2)
+    else:
+        s1 = s2 = r1 = r2 = invalidation = 0.0
+
+    zones: list[str] = []
+    if mt5_zones:
+        for k in ("buy_zone", "fair", "mean", "sell_zone"):
+            if mt5_zones.get(k):
+                zones.append(f"MT5 {k.upper().replace('_', ' ')}: {mt5_zones[k]}")
+    if price > 0:
+        vwap_est = round((high_24h + low_24h + price) / 3.0 if high_24h > 0 and low_24h > 0 else price, decimals)
+        zones.append(f"VWAP сессии: ~{vwap_est}")
+    if sym in ("BTCUSD", "ETHUSD", "BTC", "ETH"):
+        zones.append("Deribit Options GEX / Gamma Flip зона отслеживается в /onchain")
+    elif sym in ("XAUUSD", "XAGUSD", "USOIL", "WTI", "BRENT"):
+        zones.append("Физический поток COMEX / запасы EIA (подробнее в /commodities)")
+
+    macro_events = ctx.get("upcoming_macro_events") or []
+    drivers = [
+        f"{ev.get('currency', '')} {ev.get('title', '')} ({ev.get('impact', '')})"
+        for ev in macro_events[:3]
+        if ev.get("title")
+    ]
+    if not drivers:
+        drivers = ["Ближайшие High-Impact релизы USD/EUR и динамика DXY / US10Y"]
+
+    return {
+        "symbol": sym,
+        "scenario": scenario,
+        "scenario_code": scenario_code,
+        "horizon": "Intraday / 1–3 дня",
+        "current_price": round(price, decimals) if price > 0 else None,
+        "support_levels": [s1, s2] if price > 0 else [],
+        "resistance_levels": [r1, r2] if price > 0 else [],
+        "zones": zones,
+        "macro_drivers": drivers,
+        "invalidation_level": invalidation if price > 0 else None,
+        "disclaimer": "Вероятностная аналитическая оценка на базе рыночных данных терминала; не является индивидуальной инвестиционной рекомендацией.",
+    }
+
+
+def _build_system_prompt(language: str, include_forecast: bool = False) -> str:
     lang_label = {"ru": "русском", "en": "English", "az": "Azərbaycan", "tr": "Türkçe"}.get(language, "русском")
+    extra = (
+        " Если в контексте есть блок `price_forecast`, обязательно включи структурированный разбор "
+        "базового сценария (Бычий/Медвежий/Флэт), уровней поддержки/сопротивления, зон MT5/VWAP/GEX/COMEX, "
+        "макро-драйверов и уровня отмены (Invalidation Level)."
+        if include_forecast
+        else ""
+    )
     return (
         f"Ты институциональный квант-аналитик Huseynovlar Terminal. Отвечай строго на {lang_label} языке. "
+        "Анализируй В первую очередь данные открытой страницы (`active_page_data`: графики, таблицы, роботы, "
+        "календарь, сырьё, DCF/риски, ETF/дивиденды), а не только общий баланс в шапке. "
         "Формат ответа: только чистые тезисы и буллеты (• или -), кратко, конкретно, с цифрами и знаком $. "
-        "СТРОГО ЗАПРЕЩЕНО использовать Markdown-таблицы (|---|), водянистые вступления и дисклеймеры."
+        "СТРОГО ЗАПРЕЩЕНО использовать Markdown-таблицы (|---|) и водянистые вступления."
+        + extra
     )
 
 
@@ -276,15 +367,33 @@ def _build_fallback_summary(context: dict[str, Any], user_prompt: str, language:
     news = context.get("recent_news") or []
     route = context.get("page_route") or "/dashboard"
     sym = context.get("symbol") or context.get("entity_label") or ""
+    page_data = context.get("active_page_data") if isinstance(context.get("active_page_data"), dict) else {}
 
     lines = [
         f"• Контекст экрана `{route}`"
         + (f" ({sym})" if sym else "")
         + f" · Среда: {str(context.get('env', 'live')).upper()}",
-        f"• Капитал: баланс ${bal:,.2f}, эквити ${eq:,.2f}, "
-        f"плавающий PnL {'+' if pnl >= 0 else ''}${pnl:,.2f} (DD {dd:+.2f}%).",
-        f"• Активность: открытых позиций — {pos_cnt}, активных торговых роботов — {rb_cnt}.",
     ]
+    if page_data:
+        summary_bits = []
+        for k, v in list(page_data.items())[:6]:
+            if isinstance(v, (str, int, float, bool)) and v not in ("", None):
+                summary_bits.append(f"{k}: {v}")
+        if summary_bits:
+            lines.append("• Данные открытой страницы: " + " · ".join(summary_bits) + ".")
+    lines.extend(
+        [
+            f"• Портфель: баланс ${bal:,.2f}, эквити ${eq:,.2f}, "
+            f"плавающий PnL {'+' if pnl >= 0 else ''}${pnl:,.2f} (DD {dd:+.2f}%).",
+            f"• Активность: открытых позиций — {pos_cnt}, активных торговых роботов — {rb_cnt}.",
+        ]
+    )
+    if context.get("price_forecast"):
+        pf = context["price_forecast"]
+        lines.append(
+            f"• Сценарий ({pf['horizon']}): {pf['scenario']} · Поддержка: {pf['support_levels']} · "
+            f"Сопротивление: {pf['resistance_levels']} · Отмена: {pf['invalidation_level']}."
+        )
     if context.get("recent_deals_metrics"):
         dm = context["recent_deals_metrics"]
         lines.append(
@@ -299,8 +408,8 @@ def _build_fallback_summary(context: dict[str, Any], user_prompt: str, language:
     if user_prompt.strip():
         q_short = sanitize_text(user_prompt.strip())[:120]
         lines.append(
-            f"• По вашему вопросу «{q_short}»: ориентируйтесь на текущую просадку, "
-            "загрузку маржи и ближайшие High-Impact релизы."
+            f"• По вашему вопросу «{q_short}»: ориентируйтесь на уровни и метрики активной страницы, "
+            "текущую просадку и ближайшие High-Impact релизы."
         )
     return "\n".join(lines)
 
@@ -321,12 +430,16 @@ async def stream_ai_response(
             clean_ctx["institutional_snapshot"] = await get_ai_institutional_snapshot()
         except Exception:  # noqa: BLE001
             pass
+    has_forecast = bool(clean_ctx.get("price_forecast"))
     clean_prompt = (
         sanitize_text(user_prompt.strip())
         if user_prompt
-        else ("Сделай краткую институциональную сводку по текущей странице терминала, рискам и ключевым сигналам.")
+        else (
+            "Сделай краткую институциональную сводку по текущей странице терминала, данным на экране, "
+            "рискам и ключевым сигналам."
+        )
     )
-    system_prompt = _build_system_prompt(language)
+    system_prompt = _build_system_prompt(language, include_forecast=has_forecast)
     user_content = f"Контекст терминала (JSON):\n{json.dumps(clean_ctx, ensure_ascii=False)}\n\nЗапрос: {clean_prompt}"
 
     # 1. Try FreeLLMAPI (http://freellmapi:3001/v1) and OpenAI-compatible fallback

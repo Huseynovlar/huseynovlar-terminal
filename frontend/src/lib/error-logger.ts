@@ -238,9 +238,16 @@ export function installGlobalErrorHandlers(): void {
 
   window.addEventListener("error", (event) => {
     const err = event.error instanceof Error ? event.error : null;
+    const msg = err?.message || event.message || "Uncaught window error";
+    if (
+      msg.includes("ResizeObserver loop completed with undelivered notifications") ||
+      msg.includes("ResizeObserver loop limit exceeded")
+    ) {
+      return;
+    }
     logTerminalError({
       category: "UI Crash",
-      message: err?.message || event.message || "Uncaught window error",
+      message: msg,
       stack: err?.stack || `${event.filename ?? ""}:${event.lineno ?? 0}:${event.colno ?? 0}`,
       context: "window.onerror",
     });

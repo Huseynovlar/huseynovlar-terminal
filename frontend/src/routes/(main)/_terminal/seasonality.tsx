@@ -220,37 +220,37 @@ function ProQuantHubPage() {
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
                   <th className="py-1.5 text-left">Год</th>
-                  {(d.months as string[]).map((m) => (
+                  {((d?.months as string[] | undefined) ?? []).map((m) => (
                     <th key={m} className="py-1.5">{m}</th>
                   ))}
                   <th className="py-1.5 text-right">YTD %</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {(d.grid as Array<{ year: number; months: number[]; ytd_pct: number }>).map((row) => (
+                {((d?.grid as Array<{ year: number; months: number[]; ytd_pct: number }> | undefined) ?? []).map((row) => (
                   <tr key={row.year}>
                     <td className="py-1 text-left font-semibold text-[var(--text-primary)]">{row.year}</td>
-                    {row.months.map((v, idx) => (
+                    {(row.months ?? []).map((v, idx) => (
                       <td
                         key={idx}
                         className={`py-1 ${v > 0 ? "text-[var(--bull)]" : v < 0 ? "text-[var(--bear)]" : "text-[var(--text-muted)]"}`}
                       >
-                        {v > 0 ? "+" : ""}{v.toFixed(1)}%
+                        {v > 0 ? "+" : ""}{(Number(v) || 0).toFixed(1)}%
                       </td>
                     ))}
-                    <td className={`py-1 text-right font-semibold ${row.ytd_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                      {row.ytd_pct >= 0 ? "+" : ""}{row.ytd_pct.toFixed(1)}%
+                    <td className={`py-1 text-right font-semibold ${(Number(row.ytd_pct) || 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                      {(Number(row.ytd_pct) || 0) >= 0 ? "+" : ""}{(Number(row.ytd_pct) || 0).toFixed(1)}%
                     </td>
                   </tr>
                 ))}
                 <tr className="bg-[var(--bg-elevated)] font-semibold">
                   <td className="py-1.5 text-left">Среднее / WR</td>
-                  {(d.monthly_summary as Array<{ month: string; avg_pct: number; winrate_pct: number }>).map((s) => (
+                  {((d?.monthly_summary as Array<{ month: string; avg_pct: number; winrate_pct: number }> | undefined) ?? []).map((s) => (
                     <td key={s.month} className="py-1.5">
-                      <div className={s.avg_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
-                        {s.avg_pct >= 0 ? "+" : ""}{s.avg_pct.toFixed(1)}%
+                      <div className={(Number(s.avg_pct) || 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                        {(Number(s.avg_pct) || 0) >= 0 ? "+" : ""}{(Number(s.avg_pct) || 0).toFixed(1)}%
                       </div>
-                      <div className="text-[9px] text-[var(--text-muted)]">{s.winrate_pct}%</div>
+                      <div className="text-[9px] text-[var(--text-muted)]">{s.winrate_pct ?? 0}%</div>
                     </td>
                   ))}
                   <td />
@@ -266,12 +266,12 @@ function ProQuantHubPage() {
             <EChartBox
               height={240}
               option={{
-                xAxis: { type: "category", data: (d.session_edge as Array<{ label: string }>).map((s) => s.label) },
+                xAxis: { type: "category", data: ((d?.session_edge as Array<{ label: string }> | undefined) ?? []).map((s) => s.label) },
                 yAxis: { type: "value", name: "bps" },
                 series: [
                   {
                     type: "bar",
-                    data: (d.session_edge as Array<{ avg_return_bps: number }>).map((s) => ({
+                    data: ((d?.session_edge as Array<{ avg_return_bps: number }> | undefined) ?? []).map((s) => ({
                       value: s.avg_return_bps,
                       itemStyle: { color: s.avg_return_bps >= 0 ? "#10B981" : "#F43F5E" },
                     })),
@@ -300,13 +300,13 @@ function ProQuantHubPage() {
             height={340}
             option={{
               legend: { top: 0, textStyle: { color: "#94A3B8" } },
-              xAxis: { type: "category", data: d.dates as string[] },
+              xAxis: { type: "category", data: (d?.dates as string[] | undefined) ?? [] },
               yAxis: { type: "value", axisLabel: { formatter: "{value}%" } },
-              series: (d.series as Array<{ symbol: string; values: number[] }>).map((s) => ({
+              series: ((d?.series as Array<{ symbol: string; values: number[] }> | undefined) ?? []).map((s) => ({
                 name: s.symbol,
                 type: "line",
                 showSymbol: false,
-                data: s.values,
+                data: s.values ?? [],
               })),
             }}
           />
@@ -334,7 +334,7 @@ function ProQuantHubPage() {
               </button>
             ))}
             <span className="ml-auto font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
-              {d.expression}: {d.last_value} ({d.change_pct >= 0 ? "+" : ""}{d.change_pct}%)
+              {d.expression}: {d.last_value} ({(Number(d.change_pct) || 0) >= 0 ? "+" : ""}{d.change_pct ?? 0}%)
             </span>
           </div>
           <EChartBox
@@ -342,7 +342,7 @@ function ProQuantHubPage() {
             option={{
               xAxis: {
                 type: "category",
-                data: (d.bars as Array<{ timestamp: number }>).map((b) =>
+                data: ((d?.bars as Array<{ timestamp: number }> | undefined) ?? []).map((b) =>
                   new Date(b.timestamp).toISOString().slice(5, 16).replace("T", " "),
                 ),
               },
@@ -351,7 +351,7 @@ function ProQuantHubPage() {
                 {
                   type: "candlestick",
                   itemStyle: { color: "#10B981", color0: "#F43F5E", borderColor: "#10B981", borderColor0: "#F43F5E" },
-                  data: (d.bars as Array<{ open: number; close: number; low: number; high: number }>).map((b) => [
+                  data: ((d?.bars as Array<{ open: number; close: number; low: number; high: number }> | undefined) ?? []).map((b) => [
                     b.open,
                     b.close,
                     b.low,

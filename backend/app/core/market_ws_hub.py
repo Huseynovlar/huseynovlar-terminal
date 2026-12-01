@@ -590,24 +590,49 @@ class ServerMarketWsHub:
             except Exception:
                 pass
 
-        # 4. Universal fallback for Indices (USTEC, US500, US30, DE40, US10Y), Commodities, Metals via Yahoo v8
+        # 4. Universal fallback for Indices (USTEC, US500, US30, DE40, US10Y), Commodities (USOIL=CL=F), Metals via Yahoo v8
         y_sym = _YAHOO_QUOTE_MAP.get(sym, sym)
-        try:
-            r = await http.get(
-                f"https://query1.finance.yahoo.com/v8/finance/chart/{y_sym}",
-                params={"interval": "1m", "range": "1d"},
-                headers=_HTTP_HEADERS,
-            )
-            if r.status_code == 200:
-                res = (r.json().get("chart") or {}).get("result") or []
-                if res:
-                    meta = res[0].get("meta") or {}
-                    px = float(meta.get("regularMarketPrice") or 0.0)
-                    if px > 0:
-                        hs = _estimate_half_spread(sym, px)
-                        return round(px - hs, 5), round(px + hs, 5), 1.0, 1.0, "yahoo_live"
-        except Exception:
-            pass
+        for y_host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+            try:
+                r = await http.get(
+                    f"https://{y_host}/v8/finance/chart/{y_sym}",
+                    params={"interval": "1m", "range": "1d"},
+                    headers=_HTTP_HEADERS,
+                )
+                if r.status_code == 200:
+                    res = (r.json().get("chart") or {}).get("result") or []
+                    if res:
+                        meta = res[0].get("meta") or {}
+                        px = float(meta.get("regularMarketPrice") or 0.0)
+                        if px > 0:
+                            hs = _estimate_half_spread(sym, px)
+                            return round(px - hs, 5), round(px + hs, 5), 1.0, 1.0, "yahoo_live"
+            except Exception:
+                continue
+
+        # 4b. Stooq real-time CSV fallback for WTI/Brent/NGAS/Metals futures when Yahoo is rate-limited
+        if y_sym.upper().endswith("=F"):
+            from app.core.market_data import to_stooq_symbol
+
+            stq = to_stooq_symbol(y_sym)
+            if stq:
+                try:
+                    sr = await http.get(
+                        "https://stooq.com/q/l/",
+                        params={"s": stq, "f": "sd2t2ohlcv", "h": "", "e": "csv"},
+                        headers=_HTTP_HEADERS,
+                    )
+                    if sr.status_code == 200:
+                        lines = sr.text.strip().splitlines()
+                        if len(lines) >= 2:
+                            cols = lines[1].split(",")
+                            if len(cols) >= 7 and cols[6] not in ("", "N/D"):
+                                px = float(cols[6])
+                                if px > 0:
+                                    hs = _estimate_half_spread(sym, px)
+                                    return round(px - hs, 5), round(px + hs, 5), 1.0, 1.0, "stooq_live"
+                except Exception:
+                    pass
 
         # 5. Alpaca IEX live quote/trade fallback for Indices (scaled ETF proxy) & US Equities when Yahoo is 429
         try:

@@ -919,8 +919,30 @@ async def get_asset_chart_bundle(
                         merged_by_time[mb["time"]] = mb
                     bars_out = [merged_by_time[t] for t in sorted(merged_by_time.keys())][-limit:]
                     source = "mt5_merged"
+            if bars_out and before is None:
+                cache_key = f"chart_bars:{code}:{timeframe}"
+                try:
+                    existing_cache = await db.get(MarketCache, cache_key)
+                    payload_c = {"bars": bars_out[-600:], "source": source, "price": ydata_meta.get("price")}
+                    if existing_cache is None:
+                        db.add(MarketCache(cache_key=cache_key, payload_json=payload_c, updated_at=datetime.now(UTC)))
+                    else:
+                        existing_cache.payload_json = payload_c
+                        existing_cache.updated_at = datetime.now(UTC)
+                    await db.commit()
+                except Exception:
+                    await db.rollback()
         except Exception:
-            source = "mt5_live" if mt5_bars else "unavailable"
+            if not bars_out and before is None:
+                # Fallback to last known good cached bars in DB so chart never opens empty on F5
+                for tf_try in (timeframe, "H1", "D1"):
+                    cached_row = await db.get(MarketCache, f"chart_bars:{code}:{tf_try}")
+                    if cached_row and isinstance(cached_row.payload_json, dict) and cached_row.payload_json.get("bars"):
+                        bars_out = list(cached_row.payload_json["bars"])[-limit:]
+                        source = f"{cached_row.payload_json.get('source', 'cache')}_cached"
+                        break
+            if not bars_out:
+                source = "mt5_live" if mt5_bars else "unavailable"
 
     # Server-side 24h market statistics
     latency_ms = max(1, int(datetime.now(UTC).timestamp() * 1000) - t0_ms)
@@ -1251,12 +1273,18 @@ async def websocket_ai(
                 await ws.send_json({"type": "pong", "ts": msg.get("ts")})
                 continue
             if mtype in {"ai.ask", "ai.summary", "ask"}:
+                from app.core.ai_service import build_price_forecast
+
                 page_route = str(msg.get("page_route") or "/dashboard")
                 entity_label = str(msg.get("entity_label") or "")
                 symbol = str(msg.get("symbol") or "")
                 prompt = str(msg.get("prompt") or "")
                 language = str(msg.get("language") or "ru")
                 env = str(msg.get("env") or "live")
+                client_page_ctx = msg.get("page_context") if isinstance(msg.get("page_context"), dict) else None
+                include_forecast = bool(msg.get("include_price_forecast")) or (
+                    bool(symbol) and any(seg in page_route.lower() for seg in ("/markets/", "/portfolio/", "/hubs/"))
+                )
                 prompt_type = "user_question" if prompt.strip() else "auto_summary"
 
                 await ws.send_json({"type": "ai.start", "page_route": page_route, "entity_label": entity_label})
@@ -1269,8 +1297,14 @@ async def websocket_ai(
                         entity_label=entity_label,
                         symbol=symbol,
                         env=env,
+                        client_page_context=client_page_ctx,
                     )
                 )
+                if include_forecast:
+                    forecast_obj = build_price_forecast(ctx)
+                    if forecast_obj:
+                        ctx["price_forecast"] = forecast_obj
+                        await ws.send_json({"type": "ai.forecast", "forecast": forecast_obj})
                 chunks: list[str] = []
                 used_model = "freellmapi"
                 try:

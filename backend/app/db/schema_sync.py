@@ -60,6 +60,15 @@ COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
         "VARCHAR(16) NOT NULL DEFAULT 'REAL'",
         "VARCHAR(16) NOT NULL DEFAULT 'REAL'",
     ),
+    ("manual_portfolios", "provider", "VARCHAR(24) NOT NULL DEFAULT 'MANUAL'", "VARCHAR(24) NOT NULL DEFAULT 'MANUAL'"),
+    ("manual_portfolios", "cash_balance_usd", "DOUBLE PRECISION NOT NULL DEFAULT 0.0", "REAL NOT NULL DEFAULT 0.0"),
+    ("manual_portfolios", "api_key_enc", "TEXT NULL", "TEXT NULL"),
+    ("manual_portfolios", "api_secret_enc", "TEXT NULL", "TEXT NULL"),
+    ("manual_portfolios", "api_extra_enc", "TEXT NULL", "TEXT NULL"),
+    ("manual_portfolios", "auto_sync_enabled", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("manual_portfolios", "last_sync_at", "TIMESTAMPTZ NULL", "DATETIME NULL"),
+    ("manual_portfolios", "last_sync_status", "VARCHAR(24) NOT NULL DEFAULT 'idle'", "VARCHAR(24) NOT NULL DEFAULT 'idle'"),
+    ("manual_portfolios", "last_sync_error", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 PHANTOM_ROBOTS_CLEANUP_SQL = """

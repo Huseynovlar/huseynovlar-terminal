@@ -451,19 +451,26 @@ async def get_contract_specs(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     del user
+    from app.db.models import ExnessProfile
+
+    profiles = (await db.execute(select(ExnessProfile))).scalars().all()
+    profile_names = {p.id: p.name for p in profiles}
     rows = (await db.execute(select(TradingAccount).order_by(TradingAccount.name.asc()))).scalars().all()
     accounts: list[dict[str, Any]] = []
     for acc in rows:
         currency = (acc.currency or "USD").upper()
-        divisor = 100.0 if currency == "USC" else 1.0
-        balance_raw = float(acc.balance or 0.0)
-        equity_raw = float(acc.equity or balance_raw)
+        divisor = float(acc.currency_divisor or (100.0 if currency == "USC" else 1.0))
+        if divisor <= 0:
+            divisor = 100.0 if currency == "USC" else 1.0
+        balance_raw = float(getattr(acc, "last_balance", 0.0) or 0.0)
+        equity_raw = float(getattr(acc, "last_equity", 0.0) or balance_raw)
+        broker_name = profile_names.get(acc.profile_id, acc.mt5_server or "MT5")
         accounts.append(
             {
                 "id": acc.id,
                 "name": acc.name,
                 "mt5_login": acc.mt5_login,
-                "broker": acc.broker,
+                "broker": broker_name,
                 "currency": currency,
                 "account_type": "cent"
                 if currency == "USC"

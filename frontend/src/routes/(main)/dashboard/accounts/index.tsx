@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 
+import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
 import {
   ConfirmDialog,
@@ -833,6 +834,9 @@ function AccountsAndBrokersPage() {
               </table>
             )}
           </div>
+
+          {/* External Broker & Crypto Read-Only Auto-Sync Accounts (IBKR Flex, Alpaca, Binance, Bybit, OKX) */}
+          <ExternalBrokerAccountsSection />
 
           {/* Inline Split-Panel Details on the SAME page */}
           {selectedId ? (

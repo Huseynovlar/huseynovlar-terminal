@@ -38,7 +38,14 @@ from app.modules.wiki.router import router as wiki_router
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    import asyncio
+    import contextlib
+
+    from app.modules.analytics.external_sync_service import run_hourly_external_sync_loop
+
     settings = get_settings()
+    ext_sync_stop = asyncio.Event()
+    ext_sync_task: asyncio.Task[None] | None = None
     if settings.environment != "test":
         engine = build_engine(settings.database_url)
         try:
@@ -49,11 +56,17 @@ async def _lifespan(_app: FastAPI):
         await market_ws_hub.start(settings)
         await equity_ws_bridge.start(settings)
         await mt5_watchdog.start(settings)
+        ext_sync_task = asyncio.create_task(run_hourly_external_sync_loop(ext_sync_stop))
     try:
         yield
     finally:
         from app.modules.institutional.bmap_service import stop_aisstream_ingestor
 
+        ext_sync_stop.set()
+        if ext_sync_task is not None:
+            ext_sync_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await ext_sync_task
         await stop_aisstream_ingestor()
         if settings.environment != "test":
             await mt5_watchdog.stop()

@@ -554,8 +554,8 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                 refreshSignal={alertsRefresh}
               />
             ) : null}
+            <AiInspectorDrawer />
           </div>
-          <AiInspectorDrawer />
           <ResearchNotesModal />
         </SidebarInset>
       </SidebarProvider>

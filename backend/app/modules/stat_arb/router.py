@@ -603,6 +603,7 @@ def _compute_pair_analytics(
 
 
 @router.get("/screener")
+@router.get("/scanner")
 async def get_stat_arb_screener(
     universe: str = Query(default="crypto", pattern="^(crypto|equities|fx_metals)$"),
     tf: str = Query(default="H1", pattern="^(M5|M15|H1|H4|D1)$"),

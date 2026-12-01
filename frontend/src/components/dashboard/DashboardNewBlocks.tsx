@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Activity, Clock, ShieldAlert, Wallet } from "lucide-react";
 
 import { apiRequest } from "@/framework/api-client";
+import { useTerminalStore } from "@/framework/terminal-store";
 import { formatSignedUsd, formatUsd } from "@/lib/format-currency";
 
 export interface HighImpactEventItem {
@@ -94,19 +95,32 @@ export function TotalNetWorthGuardWidget({
   privacyMode: boolean;
   dailyDdLimitPct?: number;
 }) {
+  const envMode = useTerminalStore((s) => s.envMode);
   const [onchainUsd, setOnchainUsd] = useState(0);
+  const [externalUsd, setExternalUsd] = useState(0);
 
   useEffect(() => {
-    apiRequest<{ total_usd?: number }>("/institutional/onchain/wallets")
+    apiRequest<{ total_usd?: number; summary?: { total_usd?: number } }>("/institutional/wallets")
       .then((res) => {
-        if (typeof res?.total_usd === "number" && Number.isFinite(res.total_usd)) {
-          setOnchainUsd(res.total_usd);
+        const val = res?.summary?.total_usd ?? res?.total_usd;
+        if (typeof val === "number" && Number.isFinite(val)) {
+          setOnchainUsd(val);
         }
       })
       .catch(() => undefined);
-  }, []);
+    apiRequest<Array<{ total_value_usd?: number; market_value_usd?: number }>>(
+      `/portfolio/external?env=${encodeURIComponent(envMode)}`,
+    )
+      .then((rows) => {
+        if (Array.isArray(rows)) {
+          const sum = rows.reduce((acc, r) => acc + Number(r.total_value_usd ?? r.market_value_usd ?? 0), 0);
+          setExternalUsd(sum);
+        }
+      })
+      .catch(() => undefined);
+  }, [envMode]);
 
-  const totalNetWorth = mt5EquityUsd + onchainUsd;
+  const totalNetWorth = mt5EquityUsd + onchainUsd + externalUsd;
   const dayDdPct = mt5EquityUsd > 0 && todayPnlUsd < 0 ? (Math.abs(todayPnlUsd) / mt5EquityUsd) * 100 : 0;
   const ddRatio = Math.min(100, (dayDdPct / dailyDdLimitPct) * 100);
 
@@ -123,8 +137,9 @@ export function TotalNetWorthGuardWidget({
         <div className="font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">
           {formatUsd(totalNetWorth, 2, privacyMode)}
         </div>
-        <div className="mt-1.5 flex items-center justify-between font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
           <span>MT5: {formatUsd(mt5EquityUsd, 2, privacyMode)}</span>
+          {externalUsd > 0 ? <span>Брокеры: {formatUsd(externalUsd, 2, privacyMode)}</span> : null}
           <span>Ончейн: {formatUsd(onchainUsd, 2, privacyMode)}</span>
         </div>
       </div>
@@ -176,7 +191,7 @@ export function HotSignalsWidget({
   const [arbSignals, setArbSignals] = useState<HotSignalRow[]>([]);
 
   useEffect(() => {
-    apiRequest<{ pairs?: Array<{ pair: string; z_score?: number; sym_a?: string; sym_b?: string }> }>("/stat-arb/scanner")
+    apiRequest<{ pairs?: Array<{ pair: string; z_score?: number; sym_a?: string; sym_b?: string }> }>("/stat-arb/screener")
       .then((res) => {
         const rows = (res?.pairs ?? [])
           .filter((p) => Math.abs(Number(p.z_score ?? 0)) >= 2.0)

@@ -39,6 +39,7 @@ import { MultiBacktestCombinerModal, RobotDriftTab } from "@/components/robots/R
 import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
+import { useAiPageContext } from "@/framework/use-ai-page-context";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { getEChartsBaseTheme } from "@/lib/chart-theme";
 import { exportFile } from "@/lib/export-file";
@@ -59,6 +60,8 @@ interface AccountItem {
   display_label: string;
   terminal_connected: boolean;
   last_ping_ms: number;
+  last_heartbeat_at?: string | null;
+  last_seen_at?: string | null;
 }
 
 interface RobotRow {
@@ -72,6 +75,7 @@ interface RobotRow {
   broker_color: string;
   account_ping_ms: number;
   account_connected: boolean;
+  account_heartbeat_age_sec?: number | null;
   magic_number: number;
   name: string;
   robot_type: "BRIDGE" | "EA";
@@ -82,8 +86,11 @@ interface RobotRow {
   version: string;
   strategy_notes: string;
   live_status: string;
+  health_state?: "online" | "paused" | "stale" | "offline";
   live_state_json: Record<string, unknown>;
   last_execution_ms: number;
+  last_heartbeat_at?: string | null;
+  heartbeat_age_sec?: number | null;
   is_online: boolean;
   is_active: boolean;
   stats: {
@@ -166,6 +173,16 @@ function RobotsAndBridgesPage() {
   const [brokerFilter, setBrokerFilter] = useState(() => readParam("broker"));
   const [accountFilter, setAccountFilter] = useState(() => readParam("account"));
   const [search, setSearch] = useState(() => readParam("q"));
+  const [typeFilter, setTypeFilter] = useState<"all" | "bridge" | "ea">(() => {
+    const t = readParam("type");
+    return t === "bridge" || t === "ea" ? t : "all";
+  });
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const [brokers, setBrokers] = useState<BrokerItem[]>([]);
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
@@ -297,6 +314,7 @@ function RobotsAndBridgesPage() {
   // Zero-Reload live updates via /ws/account
   useEffect(() => {
     if (!lastEvent) return;
+    const nowIso = new Date().toISOString();
     if (lastEvent.type === "robot_state") {
       const d = lastEvent.data as Record<string, unknown>;
       const rid = String(d.robot_id ?? "");
@@ -308,8 +326,42 @@ function RobotsAndBridgesPage() {
                   ...r,
                   live_status: String(d.live_status ?? r.live_status),
                   last_execution_ms: Number(d.last_execution_ms ?? r.last_execution_ms),
+                  last_heartbeat_at: nowIso,
+                  heartbeat_age_sec: 0,
                   is_online: true,
                   live_state_json: (d.live_state_json as Record<string, unknown>) ?? r.live_state_json,
+                }
+              : r,
+          ),
+        );
+      }
+    } else if (lastEvent.type === "account_update" || lastEvent.type === "robot_telemetry") {
+      const d = lastEvent.data as Record<string, unknown>;
+      const aid = String(d.account_id ?? "");
+      const ping = Number(d.ping_ms ?? d.last_ping_ms ?? 0);
+      if (aid) {
+        setAccounts((prev) =>
+          prev.map((a) =>
+            a.id === aid
+              ? {
+                  ...a,
+                  terminal_connected: Boolean(d.terminal_connected ?? true),
+                  last_ping_ms: ping || a.last_ping_ms,
+                  last_heartbeat_at: nowIso,
+                }
+              : a,
+          ),
+        );
+        setRobots((prev) =>
+          prev.map((r) =>
+            r.account_id === aid
+              ? {
+                  ...r,
+                  account_connected: Boolean(d.terminal_connected ?? true),
+                  account_ping_ms: ping || r.account_ping_ms,
+                  ...(r.is_bridge || r.robot_type === "BRIDGE"
+                    ? { last_heartbeat_at: nowIso, heartbeat_age_sec: 0, is_online: true }
+                    : {}),
                 }
               : r,
           ),
@@ -384,9 +436,35 @@ function RobotsAndBridgesPage() {
     };
   }, [detail, detailTab, theme]);
 
-  // Group EAs under their Account + Bridge
+  const computeAgeSec = useCallback(
+    (iso?: string | null, fallbackAge?: number | null): number | null => {
+      if (iso) {
+        const ms = Date.parse(iso);
+        if (Number.isFinite(ms)) {
+          return Math.max(0, nowSec - Math.floor(ms / 1000));
+        }
+      }
+      return typeof fallbackAge === "number" ? fallbackAge : null;
+    },
+    [nowSec],
+  );
+
+  // Group EAs under their Account + Bridge (always include all active MT5 accounts so Bridges are never hidden)
   const grouped = useMemo(() => {
     const byAcc = new Map<string, { account?: AccountItem; bridge?: RobotRow; eas: RobotRow[] }>();
+    for (const acc of accounts) {
+      if (brokerFilter && acc.broker_id !== brokerFilter) continue;
+      if (accountFilter && acc.id !== accountFilter) continue;
+      if (search.trim()) {
+        const qLow = search.trim().toLowerCase();
+        const matchesAcc =
+          (acc.name || "").toLowerCase().includes(qLow) ||
+          (acc.mt5_login || "").toLowerCase().includes(qLow) ||
+          (acc.broker_name || "").toLowerCase().includes(qLow);
+        if (!matchesAcc && !robots.some((r) => r.account_id === acc.id)) continue;
+      }
+      byAcc.set(acc.id, { account: acc, eas: [] });
+    }
     for (const r of robots) {
       const entry = byAcc.get(r.account_id) ?? {
         account: accounts.find((a) => a.id === r.account_id),
@@ -399,33 +477,73 @@ function RobotsAndBridgesPage() {
       }
       byAcc.set(r.account_id, entry);
     }
-    return Array.from(byAcc.entries()).map(([accountId, g]) => ({
-      accountId,
-      account: g.account,
-      bridge: g.bridge,
-      eas: g.eas,
-      displayLabel:
-        g.bridge?.account_display ||
-        g.eas[0]?.account_display ||
-        g.account?.display_label ||
-        accountId,
-      login: g.bridge?.account_login || g.eas[0]?.account_login || g.account?.mt5_login || "",
-      connected: g.bridge?.account_connected ?? g.account?.terminal_connected ?? false,
-      pingMs: g.bridge?.account_ping_ms ?? g.account?.last_ping_ms ?? 0,
-      seq: Number((g.bridge?.live_state_json as Record<string, unknown>)?.seq ?? 0),
-    }));
-  }, [robots, accounts]);
+    return Array.from(byAcc.entries())
+      .map(([accountId, g]) => {
+        const bridgeAge = computeAgeSec(
+          g.bridge?.last_heartbeat_at ?? g.account?.last_heartbeat_at ?? g.account?.last_seen_at,
+          g.bridge?.heartbeat_age_sec ?? g.bridge?.account_heartbeat_age_sec,
+        );
+        const bridgeHealth: "online" | "stale" | "offline" =
+          bridgeAge !== null && bridgeAge <= 30
+            ? "online"
+            : bridgeAge !== null && bridgeAge <= 90
+              ? "stale"
+              : "offline";
+        const connected = bridgeHealth !== "offline" && (g.bridge?.account_connected ?? g.account?.terminal_connected ?? bridgeAge !== null);
+        return {
+          accountId,
+          account: g.account,
+          bridge: g.bridge,
+          eas: g.eas,
+          displayLabel:
+            g.bridge?.account_display ||
+            g.eas[0]?.account_display ||
+            g.account?.display_label ||
+            accountId,
+          login: g.bridge?.account_login || g.eas[0]?.account_login || g.account?.mt5_login || "",
+          connected,
+          bridgeHealth,
+          bridgeAgeSec: bridgeAge,
+          pingMs: g.bridge?.account_ping_ms || g.account?.last_ping_ms || g.bridge?.last_execution_ms || 0,
+          seq: Number((g.bridge?.live_state_json as Record<string, unknown>)?.seq ?? 0),
+        };
+      })
+      .filter((g) => {
+        if (typeFilter === "ea") return g.eas.length > 0;
+        return true;
+      });
+  }, [robots, accounts, brokerFilter, accountFilter, search, typeFilter, computeAgeSec]);
 
   const eaOnly = useMemo(() => robots.filter((r) => !r.is_bridge && r.robot_type !== "BRIDGE"), [robots]);
-  const bridgesOnly = useMemo(() => robots.filter((r) => r.is_bridge || r.robot_type === "BRIDGE"), [robots]);
+  const bridgesOnly = useMemo(() => grouped, [grouped]);
 
   const totals = useMemo(() => {
     const todayPnl = eaOnly.reduce((s, r) => s + (r.stats?.today_pnl_usd || 0), 0);
     const totalPnl = eaOnly.reduce((s, r) => s + (r.stats?.total_pnl_usd || 0), 0);
     const openPos = eaOnly.reduce((s, r) => s + (r.stats?.open_positions_count || 0), 0);
-    const onlineEas = eaOnly.filter((r) => r.is_online).length;
-    return { todayPnl, totalPnl, openPos, onlineEas };
-  }, [eaOnly]);
+    const onlineEas = eaOnly.filter((r) => {
+      const age = computeAgeSec(r.last_heartbeat_at, r.heartbeat_age_sec);
+      return age !== null ? age <= 90 : r.is_online;
+    }).length;
+    const onlineBridges = grouped.filter((g) => g.bridgeHealth !== "offline").length;
+    return { todayPnl, totalPnl, openPos, onlineEas, onlineBridges };
+  }, [eaOnly, grouped, computeAgeSec]);
+
+  useAiPageContext(
+    "/robots",
+    {
+      type_filter: typeFilter,
+      bridges_total: bridgesOnly.length,
+      bridges_online: totals.onlineBridges,
+      robots_total: eaOnly.length,
+      robots_online: totals.onlineEas,
+      today_pnl_usd: totals.todayPnl,
+      total_pnl_usd: totals.totalPnl,
+      open_positions: totals.openPos,
+      offline_robots: eaOnly.filter((r) => !r.is_online).map((r) => ({ name: r.name, symbol: r.symbol, magic: r.magic_number })),
+    },
+    { entityLabel: "Торговые роботы и Мосты" },
+  );
 
   const openCreateModal = (preset?: Partial<typeof form>) => {
     setEditingRobot(null);
@@ -732,6 +850,33 @@ function RobotsAndBridgesPage() {
       {/* Filters Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
+          {/* Type segmented filter: Все | Мосты | Роботы */}
+          <div className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+            {(
+              [
+                { id: "all", label: "Все" },
+                { id: "bridge", label: "Мосты" },
+                { id: "ea", label: "Роботы" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setTypeFilter(opt.id);
+                  setParam("type", opt.id === "all" ? "" : opt.id);
+                }}
+                className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
+                  typeFilter === opt.id
+                    ? "bg-[var(--accent-blue)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <div className="w-[170px]">
             <DropSelect
               className="h-7 text-xs"
@@ -771,7 +916,7 @@ function RobotsAndBridgesPage() {
           />
         </div>
         <div className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
-          Мостов: {bridgesOnly.length} · Торговых роботов (EA): {eaOnly.length}
+          Мостов онлайн: {totals.onlineBridges}/{bridgesOnly.length} · Роботов (EA): {totals.onlineEas}/{eaOnly.length}
         </div>
       </div>
 
@@ -781,9 +926,11 @@ function RobotsAndBridgesPage() {
       ) : (
         <div className="grid grid-cols-2 gap-1 md:grid-cols-4">
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Торговые роботы онлайн</div>
-            <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
-              {totals.onlineEas} / {eaOnly.length}
+            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Мосты / Роботы онлайн</div>
+            <div className="mt-0.5 flex items-center gap-2 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+              <span>Мосты: {totals.onlineBridges}/{bridgesOnly.length}</span>
+              <span className="text-[var(--text-muted)]">·</span>
+              <span>EA: {totals.onlineEas}/{eaOnly.length}</span>
             </div>
           </div>
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
@@ -817,199 +964,272 @@ function RobotsAndBridgesPage() {
 
       {/* Grouped Hierarchy: Account + Bridge -> Trading Robots (EA) */}
       <div className="flex flex-col gap-2">
-        {loading && robots.length === 0 ? (
+        {loading && robots.length === 0 && accounts.length === 0 ? (
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-            <TableSkeleton rows={5} columns={8} />
+            <TableSkeleton rows={5} columns={9} />
           </div>
         ) : grouped.length === 0 ? (
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-8 text-center text-xs text-[var(--text-muted)]">
             Роботы и мосты не найдены. Нажмите «Добавить Робот / Мост», чтобы зарегистрировать Мост MT5 или торговый EA.
           </div>
         ) : (
-          grouped.map((g) => (
-            <div
-              key={g.accountId}
-              className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
-            >
-              {/* Bridge / Account Group Header */}
-              <div
-                onContextMenu={(e) => {
-                  if (g.bridge) ctxMenu.openMenu(e, buildContextMenuItems("bridge", g.bridge), g.bridge.name);
-                }}
-                className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <Radio className={`size-3.5 ${g.connected ? "text-[var(--bull)]" : "text-[var(--text-muted)]"}`} />
-                  <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
-                    Мост {g.displayLabel}
-                  </span>
-                  <span
-                    className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
-                      g.connected
-                        ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                        : "bg-[var(--bg-panel)] text-[var(--text-muted)]"
-                    }`}
-                  >
-                    {g.connected ? `Подключён · seq ${g.seq} · ${g.pingMs}ms` : "Офлайн"}
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                    → EA: {g.eas.length}
-                  </span>
-                </div>
+          grouped.map((g) => {
+            const bridgeAgeLabel =
+              g.bridgeAgeSec === null
+                ? "нет сигнала"
+                : g.bridgeAgeSec < 60
+                  ? `${g.bridgeAgeSec}с назад`
+                  : g.bridgeAgeSec < 3600
+                    ? `${Math.floor(g.bridgeAgeSec / 60)}м назад`
+                    : `${Math.floor(g.bridgeAgeSec / 3600)}ч назад`;
+            const bridgeStatusClass =
+              g.bridgeHealth === "online"
+                ? "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                : g.bridgeHealth === "stale"
+                  ? "border border-orange-500/40 bg-orange-500/15 text-orange-500"
+                  : "border border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]";
+            const bridgeStatusText =
+              g.bridgeHealth === "online"
+                ? `Подключён · пинг ${g.pingMs}ms · ${bridgeAgeLabel}`
+                : g.bridgeHealth === "stale"
+                  ? `Задержка · пинг ${g.pingMs}ms · ${bridgeAgeLabel}`
+                  : `Офлайн / Упал · ${bridgeAgeLabel}`;
 
-                {/* 1-Click 2FA Bridge Actions: Show Key / Download .set (UTF-16LE) / Rotate Key */}
-                <div className="flex flex-wrap items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setTwoFaAction({ kind: "reveal", accountId: g.accountId, accountLogin: g.login })}
-                    className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
-                  >
-                    <KeyRound className="size-3" /> Показать ключ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTwoFaAction({ kind: "download_set", accountId: g.accountId, accountLogin: g.login })}
-                    className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--border-strong)]"
-                  >
-                    <Download className="size-3" /> Скачать .set для MT5
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTwoFaAction({ kind: "rotate", accountId: g.accountId, accountLogin: g.login })}
-                    className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-amber)] hover:border-[var(--border-strong)]"
-                  >
-                    <RefreshCw className="size-3" /> Перевыпустить
-                  </button>
-                  {g.bridge ? (
+            return (
+              <div
+                key={g.accountId}
+                className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+              >
+                {/* Bridge / Account Group Header */}
+                <div
+                  onContextMenu={(e) => {
+                    if (g.bridge) ctxMenu.openMenu(e, buildContextMenuItems("bridge", g.bridge), g.bridge.name);
+                  }}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Radio
+                      className={`size-3.5 ${
+                        g.bridgeHealth === "online"
+                          ? "text-[var(--bull)]"
+                          : g.bridgeHealth === "stale"
+                            ? "text-orange-500"
+                            : "text-[var(--bear)]"
+                      }`}
+                    />
+                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                      Мост (Bridge)
+                    </span>
+                    <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
+                      {g.bridge?.name || `Мост #${g.login || g.displayLabel}`}
+                    </span>
+                    <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                      {g.displayLabel}
+                    </span>
+                    <span className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${bridgeStatusClass}`}>
+                      {bridgeStatusText}
+                    </span>
+                    {g.seq > 0 ? (
+                      <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                        seq {g.seq}
+                      </span>
+                    ) : null}
+                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                      → EA: {g.eas.length}
+                    </span>
+                  </div>
+
+                  {/* 1-Click 2FA Bridge Actions: Show Key / Download .set (UTF-16LE) / Rotate Key */}
+                  <div className="flex flex-wrap items-center gap-1">
                     <button
                       type="button"
-                      title="Редактировать Мост"
-                      onClick={() => openEditModal(g.bridge!)}
-                      className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      onClick={() => setTwoFaAction({ kind: "reveal", accountId: g.accountId, accountLogin: g.login })}
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                     >
-                      <Pencil className="size-3" />
+                      <KeyRound className="size-3" /> Показать ключ
                     </button>
-                  ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setTwoFaAction({ kind: "download_set", accountId: g.accountId, accountLogin: g.login })}
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--border-strong)]"
+                    >
+                      <Download className="size-3" /> Скачать .set для MT5
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTwoFaAction({ kind: "rotate", accountId: g.accountId, accountLogin: g.login })}
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-amber)] hover:border-[var(--border-strong)]"
+                    >
+                      <RefreshCw className="size-3" /> Перевыпустить
+                    </button>
+                    {g.bridge ? (
+                      <button
+                        type="button"
+                        title="Редактировать Мост"
+                        onClick={() => openEditModal(g.bridge!)}
+                        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <Pencil className="size-3" />
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
 
-              {/* Trading Robots (EA) Table under this Bridge */}
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-xs">
-                  <thead className="bg-[var(--bg-panel)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    <tr className="border-b border-[var(--border-subtle)]">
-                      <th className="px-3 py-1.5 text-left">Торговый робот (EA)</th>
-                      <th className="px-2.5 py-1.5 text-right">Magic</th>
-                      <th className="px-2.5 py-1.5 text-left">Символ / ТФ</th>
-                      <th className="px-2.5 py-1.5 text-left">Статус</th>
-                      <th className="px-2.5 py-1.5 text-right">Позиции / Лот</th>
-                      <th className="px-2.5 py-1.5 text-right">Сегодня ($)</th>
-                      <th className="px-2.5 py-1.5 text-right">Всего ($)</th>
-                      <th className="px-2.5 py-1.5 text-right">WR% / PF</th>
-                      <th className="px-2.5 py-1.5 text-right">Действия</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {g.eas.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="px-3 py-3 text-center text-[11px] text-[var(--text-muted)]">
-                          Под этим мостом пока нет зарегистрированных торговых роботов (EA)
-                        </td>
-                      </tr>
-                    ) : (
-                      g.eas.map((r) => {
-                        const isSel = selectedId === r.id;
-                        const statusLabel = localizeRobotStatus(r.live_status);
-                        const isWarn = ["Вне сессии", "Фильтр новостей", "Фильтр спреда", "Пауза"].includes(statusLabel);
-                        const isErr = statusLabel === "Ошибка";
-                        return (
-                          <tr
-                            key={r.id}
-                            onClick={() => setSelectedId(isSel ? null : r.id)}
-                            onContextMenu={(e) => ctxMenu.openMenu(e, buildContextMenuItems("ea", r), r.name)}
-                            className={`cursor-pointer transition-colors ${
-                              isSel ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
-                            }`}
-                          >
-                            <td className="px-3 py-2">
-                              <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-                                <Bot className="size-3.5 text-[var(--accent-blue)]" />
-                                <span>{r.name}</span>
-                                <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] font-mono text-[var(--text-muted)]">
-                                  v{r.version}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
-                              #{r.magic_number}
-                            </td>
-                            <td className="px-2.5 py-2 font-mono text-[var(--text-primary)]">
-                              {r.symbol || "—"} {r.timeframe ? `· ${r.timeframe}` : ""}
-                            </td>
-                            <td className="px-2.5 py-2">
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${
-                                  isErr
-                                    ? "bg-[var(--bear-bg)] text-[var(--bear)]"
-                                    : isWarn
-                                      ? "bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                                      : r.is_online
-                                        ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-                                }`}
-                              >
-                                {statusLabel}
-                              </span>
-                            </td>
-                            <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
-                              {r.stats.open_positions_count} / {r.stats.open_volume_lots.toFixed(2)}
-                            </td>
-                            <td
-                              className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
-                                r.stats.today_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                              }`}
-                            >
-                              {fmtSignedUsd(r.stats.today_pnl_usd)}
-                            </td>
-                            <td
-                              className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
-                                r.stats.total_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                              }`}
-                            >
-                              {fmtSignedUsd(r.stats.total_pnl_usd)}
-                            </td>
-                            <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
-                              {r.stats.win_rate_pct.toFixed(0)}% / {r.stats.profit_factor.toFixed(2)}
-                            </td>
-                            <td className="px-2.5 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  title="Редактировать"
-                                  onClick={() => openEditModal(r)}
-                                  className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                                >
-                                  <Pencil className="size-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Удалить"
-                                  onClick={() => setDeleteTarget(r)}
-                                  className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
-                                >
-                                  <Trash2 className="size-3.5" />
-                                </button>
-                              </div>
+                {/* Trading Robots (EA) Table under this Bridge (hidden when typeFilter === 'bridge') */}
+                {typeFilter !== "bridge" ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead className="bg-[var(--bg-panel)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        <tr className="border-b border-[var(--border-subtle)]">
+                          <th className="px-3 py-1.5 text-left">Торговый робот (EA)</th>
+                          <th className="px-2.5 py-1.5 text-right">Magic</th>
+                          <th className="px-2.5 py-1.5 text-left">Символ / ТФ</th>
+                          <th className="px-2.5 py-1.5 text-left">Статус</th>
+                          <th className="px-2.5 py-1.5 text-right">Пинг / Сигнал</th>
+                          <th className="px-2.5 py-1.5 text-right">Позиции / Лот</th>
+                          <th className="px-2.5 py-1.5 text-right">Сегодня ($)</th>
+                          <th className="px-2.5 py-1.5 text-right">Всего ($)</th>
+                          <th className="px-2.5 py-1.5 text-right">WR% / PF</th>
+                          <th className="px-2.5 py-1.5 text-right">Действия</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {g.eas.length === 0 ? (
+                          <tr>
+                            <td colSpan={10} className="px-3 py-3 text-center text-[11px] text-[var(--text-muted)]">
+                              Под этим мостом пока нет зарегистрированных торговых роботов (EA)
                             </td>
                           </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
+                        ) : (
+                          g.eas.map((r) => {
+                            const isSel = selectedId === r.id;
+                            const ageSec = computeAgeSec(r.last_heartbeat_at, r.heartbeat_age_sec);
+                            const isOffline = ageSec === null ? !r.is_online : ageSec > 90;
+                            const isStale = !isOffline && ageSec !== null && ageSec > 30;
+                            const rawLocalized = localizeRobotStatus(r.live_status);
+                            const isPaused =
+                              !isOffline &&
+                              !isStale &&
+                              (["Вне сессии", "Фильтр новостей", "Фильтр спреда", "Пауза"].includes(rawLocalized) ||
+                                r.health_state === "paused");
+
+                            const statusLabel = isOffline
+                              ? "Офлайн / Упал"
+                              : isStale
+                                ? "Задержка"
+                                : isPaused
+                                  ? rawLocalized
+                                  : rawLocalized === "Офлайн"
+                                    ? "Офлайн / Упал"
+                                    : rawLocalized || "Работает";
+
+                            const statusBadgeClass = isOffline
+                              ? "border border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                              : isStale
+                                ? "border border-orange-500/40 bg-orange-500/15 text-orange-500"
+                                : isPaused
+                                  ? "border border-[var(--accent-amber)]/40 bg-amber-500/15 text-[var(--accent-amber)]"
+                                  : "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]";
+
+                            const pingVal = r.last_execution_ms || r.account_ping_ms || 0;
+                            const ageText =
+                              ageSec === null
+                                ? "—"
+                                : ageSec < 60
+                                  ? `${ageSec}с назад`
+                                  : ageSec < 3600
+                                    ? `${Math.floor(ageSec / 60)}м назад`
+                                    : `${Math.floor(ageSec / 3600)}ч назад`;
+
+                            return (
+                              <tr
+                                key={r.id}
+                                onClick={() => setSelectedId(isSel ? null : r.id)}
+                                onContextMenu={(e) => ctxMenu.openMenu(e, buildContextMenuItems("ea", r), r.name)}
+                                className={`cursor-pointer transition-colors ${
+                                  isSel ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
+                                }`}
+                              >
+                                <td className="px-3 py-2">
+                                  <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                                    <Bot className="size-3.5 text-[var(--accent-blue)]" />
+                                    <span>{r.name}</span>
+                                    <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 font-mono text-[9px] text-[var(--text-muted)]">
+                                      v{r.version}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
+                                  #{r.magic_number}
+                                </td>
+                                <td className="px-2.5 py-2 font-mono text-[var(--text-primary)]">
+                                  {r.symbol || "—"} {r.timeframe ? `· ${r.timeframe}` : ""}
+                                </td>
+                                <td className="px-2.5 py-2">
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${statusBadgeClass}`}
+                                  >
+                                    {statusLabel}
+                                  </span>
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                                  <span>{pingVal > 0 ? `${pingVal}ms` : "—"}</span>
+                                  <span className="mx-1 text-[var(--text-muted)]">·</span>
+                                  <span className={isOffline ? "text-[var(--bear)]" : isStale ? "text-orange-500" : "text-[var(--text-muted)]"}>
+                                    {ageText}
+                                  </span>
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
+                                  {r.stats.open_positions_count} / {r.stats.open_volume_lots.toFixed(2)}
+                                </td>
+                                <td
+                                  className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
+                                    r.stats.today_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                                  }`}
+                                >
+                                  {fmtSignedUsd(r.stats.today_pnl_usd)}
+                                </td>
+                                <td
+                                  className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
+                                    r.stats.total_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                                  }`}
+                                >
+                                  {fmtSignedUsd(r.stats.total_pnl_usd)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
+                                  {r.stats.win_rate_pct.toFixed(0)}% / {r.stats.profit_factor.toFixed(2)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      title="Редактировать"
+                                      onClick={() => openEditModal(r)}
+                                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                                    >
+                                      <Pencil className="size-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Удалить"
+                                      onClick={() => setDeleteTarget(r)}
+                                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                                    >
+                                      <Trash2 className="size-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 

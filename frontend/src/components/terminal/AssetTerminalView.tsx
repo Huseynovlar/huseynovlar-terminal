@@ -10,6 +10,7 @@ import {
   Pencil,
   Star,
   Trash2,
+  TrendingUp,
   X,
 } from "lucide-react";
 
@@ -35,6 +36,7 @@ import { getMarketSessionStatus } from "@/framework/market-session";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalDropdown, TerminalWorkspaceShell } from "@/framework/templates";
 import { useTerminalStore } from "@/framework/terminal-store";
+import { useAiPageContext } from "@/framework/use-ai-page-context";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import {
   type MarketLiquidationEvent,
@@ -616,6 +618,32 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     };
   }, [mode, activeRobot]);
 
+  useAiPageContext(
+    typeof window !== "undefined" ? window.location.pathname : `/markets/${canonSym}`,
+    {
+      symbol: canonSym,
+      mode,
+      price: livePrice ?? marketStats?.price ?? 0,
+      change_24h_pct: marketStats?.change_pct ?? 0,
+      high_24h: marketStats?.high_24h ?? 0,
+      low_24h: marketStats?.low_24h ?? 0,
+      volume_24h: marketStats?.volume_24h ?? 0,
+      spread_bps: marketStats?.spread_bps ?? 0,
+      mtf_confluence: mtfConfluence?.timeframes ?? [],
+      mt5_zones: mt5Zones
+        ? {
+            sell_zone: mt5Zones.sellZone,
+            fair: mt5Zones.fair,
+            mean: mt5Zones.mean,
+            buy_zone: mt5Zones.buyZone,
+          }
+        : undefined,
+      open_positions_count: openPositions.length,
+      robots_count: robots.length,
+    },
+    { symbol: canonSym, entityLabel: canonSym },
+  );
+
   // Interactive drag-resize handlers
   const startRightResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -919,6 +947,47 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
           {/* Right Actions */}
           <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <button
+              type="button"
+              onClick={() =>
+                useTerminalStore.getState().openAiDrawer(
+                  {
+                    pageRoute: typeof window !== "undefined" ? window.location.pathname : `/markets/${displayCode}`,
+                    entityLabel: displayCode,
+                    symbol: displayCode,
+                    includePriceForecast: true,
+                    initialQuestion: `Сформируй структурированный прогноз движения цены по ${displayCode} (базовый сценарий Intraday / 1–3 дня, уровни поддержки/сопротивления, зоны MT5/VWAP/GEX/COMEX, макро-драйверы и уровень отмены).`,
+                    autoRun: true,
+                    pageContext: {
+                      symbol: displayCode,
+                      mode,
+                      price: livePrice ?? marketStats?.price ?? 0,
+                      change_24h_pct: marketStats?.change_pct ?? 0,
+                      high_24h: marketStats?.high_24h ?? 0,
+                      low_24h: marketStats?.low_24h ?? 0,
+                      spread_bps: marketStats?.spread_bps ?? 0,
+                      mtf_confluence: mtfConfluence?.timeframes ?? [],
+                      mt5_zones: mt5Zones
+                        ? {
+                            sell_zone: mt5Zones.sellZone,
+                            fair: mt5Zones.fair,
+                            mean: mt5Zones.mean,
+                            buy_zone: mt5Zones.buyZone,
+                          }
+                        : undefined,
+                      open_positions_count: openPositions.length,
+                      robots_count: robots.length,
+                    },
+                  },
+                  "chat",
+                )
+              }
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+              title="Структурированный AI Прогноз движения цены (/ws/ai)"
+            >
+              <TrendingUp className="size-3 shrink-0" />
+              AI Прогноз
+            </button>
             <button
               type="button"
               disabled={aiLoading}

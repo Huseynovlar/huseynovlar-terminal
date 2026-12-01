@@ -439,12 +439,22 @@ def _serialize_external_portfolio(
     xirr_pct = _compute_xirr(xirr_flows)
     twr_pct = _compute_twr(total_cost or p.initial_cash_usd, ending_val, twr_flows)
 
+    cash_bal = float(getattr(p, "cash_balance_usd", 0.0) or 0.0)
+    total_val = total_market_value + cash_bal
+    prov = (getattr(p, "provider", None) or p.kind or "MANUAL").upper()
+    last_sync_at = getattr(p, "last_sync_at", None)
+
     return {
         "id": p.id,
         "name": p.name,
         "kind": p.kind,
+        "provider": prov,
+        "portfolio_type": getattr(p, "portfolio_type", "REAL") or "REAL",
+        "is_demo": (getattr(p, "portfolio_type", "REAL") == "DEMO" or p.kind == "PAPER"),
         "currency": p.currency,
         "initial_cash_usd": round(p.initial_cash_usd, 2),
+        "cash_balance_usd": round(cash_bal, 2),
+        "total_value_usd": round(total_val, 2),
         "notes": p.notes,
         "market_value_usd": round(total_market_value, 2),
         "cost_basis_usd": round(total_cost, 2),
@@ -453,10 +463,30 @@ def _serialize_external_portfolio(
         "commission_usd": round(total_comm, 2),
         "xirr_pct": xirr_pct,
         "twr_pct": twr_pct,
+        "auto_sync_enabled": bool(getattr(p, "auto_sync_enabled", False)),
+        "has_credentials": bool(getattr(p, "api_key_enc", None)),
+        "last_sync_at": last_sync_at.isoformat() if last_sync_at else None,
+        "last_sync_status": getattr(p, "last_sync_status", "idle") or "idle",
+        "last_sync_error": getattr(p, "last_sync_error", "") or "",
         "positions_count": len(pos_out),
         "positions": pos_out,
         "created_at": p.created_at.isoformat(),
     }
+
+
+class ExternalConnectorConnectRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    provider: Literal["IBKR", "ALPACA", "BINANCE", "BYBIT", "OKX", "MANUAL", "PAPER"] = "IBKR"
+    portfolio_type: Literal["REAL", "DEMO"] = "REAL"
+    currency: str = Field(default="USD", max_length=8)
+    api_key: str = Field(default="", max_length=512)
+    api_secret: str = Field(default="", max_length=512)
+    api_extra: str = Field(default="", max_length=512)  # IBKR Query ID or OKX Passphrase
+    initial_cash_usd: float = Field(default=0.0, ge=0.0)
+    auto_sync_enabled: bool = True
+    notes: str = Field(default="", max_length=2000)
+    totp_code: str | None = Field(default=None, max_length=32)
+    biometric_signature: str | None = Field(default=None, max_length=512)
 
 
 @ext_router.get("/portfolio/external")
@@ -502,6 +532,7 @@ async def create_external_portfolio(
         user_id=user.id,
         name=body.name.strip(),
         kind="PAPER" if ptype == "DEMO" else body.kind,
+        provider="PAPER" if ptype == "DEMO" else body.kind,
         portfolio_type=ptype,
         currency=body.currency.strip().upper() or "USD",
         initial_cash_usd=body.initial_cash_usd,
@@ -522,6 +553,103 @@ async def create_external_portfolio(
     await db.commit()
     out = _serialize_external_portfolio(p, [], [])
     await ws_hub.broadcast_entity_changed("external_portfolio", "created", p.id, {"id": p.id})
+    return out
+
+
+@ext_router.post("/portfolio/external/connect", status_code=status.HTTP_201_CREATED)
+async def connect_external_broker_account(
+    body: ExternalConnectorConnectRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Connect an external Read-Only broker/crypto account (IBKR Flex, Alpaca, Binance, Bybit, OKX, Manual/Paper).
+    Credentials are encrypted with VAULT_MASTER_KEY (AES-256-GCM) and protected by 2FA + Audit Log.
+    """
+    from app.core.config import get_settings
+    from app.core.crypto import encrypt_secret
+    from app.modules.accounts.bridge_tools import verify_action_2fa
+    from app.modules.analytics.external_sync_service import sync_external_portfolio
+
+    prov = body.provider.upper()
+    is_api_connector = prov in ("IBKR", "ALPACA", "BINANCE", "BYBIT", "OKX")
+    if is_api_connector:
+        verify_action_2fa(user, totp_code=body.totp_code, biometric_signature=body.biometric_signature)
+        if not body.api_key.strip():
+            raise HTTPException(status_code=400, detail="Укажите Read-Only API Key / Flex Token")
+        if prov == "IBKR" and not body.api_extra.strip():
+            raise HTTPException(status_code=400, detail="Укажите IBKR Flex Query ID")
+        if prov in ("ALPACA", "BINANCE", "BYBIT", "OKX") and not body.api_secret.strip():
+            raise HTTPException(status_code=400, detail="Укажите Read-Only API Secret")
+        if prov == "OKX" and not body.api_extra.strip():
+            raise HTTPException(status_code=400, detail="Укажите OKX Passphrase")
+
+    settings = get_settings()
+    ptype = "DEMO" if (prov == "PAPER" or body.portfolio_type == "DEMO") else "REAL"
+    kind_val = "PAPER" if ptype == "DEMO" else ("CRYPTO" if prov in ("BINANCE", "BYBIT", "OKX") else prov)
+
+    p = ManualPortfolio(
+        user_id=user.id,
+        name=body.name.strip(),
+        kind=kind_val,
+        provider=prov,
+        portfolio_type=ptype,
+        currency=body.currency.strip().upper() or "USD",
+        initial_cash_usd=body.initial_cash_usd,
+        notes=body.notes.strip(),
+        api_key_enc=encrypt_secret(body.api_key.strip(), settings.vault_master_key) if body.api_key.strip() else None,
+        api_secret_enc=encrypt_secret(body.api_secret.strip(), settings.vault_master_key)
+        if body.api_secret.strip()
+        else None,
+        api_extra_enc=encrypt_secret(body.api_extra.strip(), settings.vault_master_key) if body.api_extra.strip() else None,
+        auto_sync_enabled=bool(body.auto_sync_enabled and is_api_connector),
+        last_sync_status="idle",
+    )
+    db.add(p)
+    await db.flush()
+    await record_audit(
+        db,
+        action="external_account.connected",
+        user_id=user.id,
+        resource_type="manual_portfolio",
+        resource_id=p.id,
+        ip_address=extract_client_ip(request),
+        details={"name": p.name, "provider": prov, "portfolio_type": ptype, "read_only": True},
+        request=request,
+    )
+    await db.commit()
+
+    sync_result: dict[str, Any] | None = None
+    if is_api_connector:
+        sync_result = await sync_external_portfolio(db, p, settings)
+
+    positions = (await db.execute(select(ManualPosition).where(ManualPosition.portfolio_id == p.id))).scalars().all()
+    cashflows = (await db.execute(select(ManualCashflow).where(ManualCashflow.portfolio_id == p.id))).scalars().all()
+    out = _serialize_external_portfolio(p, positions, cashflows)
+    if sync_result is not None:
+        out["sync_result"] = sync_result
+    await ws_hub.broadcast_entity_changed("external_portfolio", "connected", p.id, {"id": p.id, "provider": prov})
+    return out
+
+
+@ext_router.post("/portfolio/external/{portfolio_id}/sync")
+async def trigger_external_portfolio_sync(
+    portfolio_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Manually trigger Read-Only API sync ('Синхронизировать сейчас') for an external account."""
+    from app.core.config import get_settings
+    from app.modules.analytics.external_sync_service import sync_external_portfolio
+
+    p = await db.get(ManualPortfolio, portfolio_id)
+    if p is None or p.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Внешний счёт не найден")
+    res = await sync_external_portfolio(db, p, get_settings())
+    positions = (await db.execute(select(ManualPosition).where(ManualPosition.portfolio_id == p.id))).scalars().all()
+    cashflows = (await db.execute(select(ManualCashflow).where(ManualCashflow.portfolio_id == p.id))).scalars().all()
+    out = _serialize_external_portfolio(p, positions, cashflows)
+    out["sync_result"] = res
     return out
 
 

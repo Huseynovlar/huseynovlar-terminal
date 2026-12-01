@@ -358,18 +358,39 @@ def _serialize_robot(
     broker: ExnessProfile | None = None,
     stats: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    hb = _as_utc(r.last_heartbeat_at)
-    now = datetime.now(UTC)
-    heartbeat_age_sec = int((now - hb).total_seconds()) if hb else None
-    is_online = heartbeat_age_sec is not None and heartbeat_age_sec <= 60
-    session_state, status_reason = _extract_session_state(r)
-    effective_status = (
-        session_state if session_state in {"OFF SESSION", "NEWS FILTER", "SPREAD FILTER"} else (r.live_status or "IDLE")
-    )
     is_bridge = _is_bridge_robot(r)
+    now = datetime.now(UTC)
+    hb = _as_utc(r.last_heartbeat_at)
+    acc_hb = _as_utc(account.last_heartbeat_at or account.last_seen_at) if account else None
+    if is_bridge and acc_hb and (hb is None or acc_hb > hb):
+        hb = acc_hb
+
+    heartbeat_age_sec = max(0, int((now - hb).total_seconds())) if hb else None
+    acc_hb_age = max(0, int((now - acc_hb).total_seconds())) if acc_hb else None
+    account_connected = bool(account.terminal_connected) and (acc_hb_age is not None and acc_hb_age <= 90) if account else False
+
+    is_stale = heartbeat_age_sec is not None and 30 < heartbeat_age_sec <= 90
+    is_online = heartbeat_age_sec is not None and heartbeat_age_sec <= 90
+    session_state, status_reason = _extract_session_state(r)
+    raw_status = (r.live_status or "IDLE").strip().upper()
+
+    if not is_online:
+        effective_status = "OFFLINE"
+        health_state = "offline"
+    elif is_stale:
+        effective_status = "STALE"
+        health_state = "stale"
+    elif session_state in {"OFF SESSION", "NEWS FILTER", "SPREAD FILTER"} or "PAUSE" in raw_status or "KILL" in raw_status:
+        effective_status = session_state if session_state in {"OFF SESSION", "NEWS FILTER", "SPREAD FILTER"} else raw_status
+        health_state = "paused"
+    else:
+        effective_status = raw_status if raw_status not in ("", "OFFLINE", "STALE") else "RUNNING"
+        health_state = "online"
+
     eff_type = "BRIDGE" if is_bridge else ((getattr(r, "robot_type", None) or "EA").strip().upper() or "EA")
     broker_name = broker.name if broker else ""
     login_str = account.mt5_login if account else ""
+    ping_ms = int(r.last_execution_ms or 0) or (int(account.last_ping_ms or 0) if account else 0)
     return {
         "id": r.id,
         "account_id": r.account_id,
@@ -382,8 +403,9 @@ def _serialize_robot(
         "broker_color": (getattr(broker, "color", "#3B82F6") or "#3B82F6") if broker else "#3B82F6",
         "account_currency": account.currency if account else "USD",
         "account_type": account.account_type if account else "PRO",
-        "account_ping_ms": account.last_ping_ms if account else 0,
-        "account_connected": bool(account.terminal_connected) if account else False,
+        "account_ping_ms": int(account.last_ping_ms or 0) if account else 0,
+        "account_connected": account_connected,
+        "account_heartbeat_age_sec": acc_hb_age,
         "asset_id": r.asset_id,
         "magic_number": r.magic_number,
         "name": r.name,
@@ -396,10 +418,11 @@ def _serialize_robot(
         "strategy_notes": r.strategy_notes,
         "params_json": r.params_json or {},
         "live_status": effective_status,
+        "health_state": health_state,
         "session_state": session_state,
         "status_reason": status_reason,
         "live_state_json": r.live_state_json or {},
-        "last_execution_ms": r.last_execution_ms,
+        "last_execution_ms": ping_ms,
         "last_heartbeat_at": hb.isoformat() if hb else None,
         "heartbeat_age_sec": heartbeat_age_sec,
         "is_online": is_online,
@@ -851,7 +874,8 @@ async def list_robots(
     symbol: str | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
     env: str = Query(default="all", pattern="^(live|demo|all)$"),
-    include_bridges: bool = Query(default=False),
+    include_bridges: bool = Query(default=True),
+    robot_type: str | None = Query(default=None, pattern="^(all|bridge|ea|ALL|BRIDGE|EA)$"),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     page: Page = Depends(),
@@ -902,7 +926,13 @@ async def list_robots(
         stmt = stmt.where(or_(*conds))
 
     raw_rows = (await db.execute(stmt)).scalars().all()
-    rows = raw_rows if include_bridges else [r for r in raw_rows if not _is_bridge_robot(r)]
+    rt_filter = (robot_type or "").strip().upper()
+    if rt_filter == "BRIDGE":
+        rows = [r for r in raw_rows if _is_bridge_robot(r)]
+    elif rt_filter == "EA":
+        rows = [r for r in raw_rows if not _is_bridge_robot(r)]
+    else:
+        rows = raw_rows if include_bridges else [r for r in raw_rows if not _is_bridge_robot(r)]
 
     # Pre-aggregate open positions and closed trading deals per (account_id, magic_number)
     open_positions = (await db.execute(select(OpenPositionLive))).scalars().all()

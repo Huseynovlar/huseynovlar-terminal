@@ -302,12 +302,16 @@ async def yahoo_chart(
             }
         else:
             params = {"interval": interval, "range": rng}
-        data = await yahoo_get_json(
-            http,
-            f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}",
-            params,
-        )
-        return _parse_yahoo_chart(data) if data else None
+        for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+            data = await yahoo_get_json(
+                http,
+                f"https://{host}/v8/finance/chart/{sym}",
+                params,
+            )
+            parsed = _parse_yahoo_chart(data) if data else None
+            if parsed and parsed.get("timestamps"):
+                return parsed
+        return None
 
     ttl = CHART_TTL_SEC if interval not in ("1d", "1wk") else QUOTE_TTL_SEC
     cursor_tag = f":b{int(before_ts) // 300}" if before_ts else ""
@@ -910,11 +914,23 @@ async def fetch_chart_with_fallback(
         }
 
     async def _try_yahoo() -> dict[str, Any] | None:
-        parsed = (
-            await yahoo_chart(client, yahoo_sym, interval, rng, before_ts=before_ts)
-            if not yahoo_in_cooldown()
-            else None
-        )
+        if yahoo_in_cooldown():
+            return None
+        attempts: list[tuple[str, str]] = [(interval, rng)]
+        # For commodity futures (CL=F, BZ=F, NG=F, GC=F, SI=F), add fallback intervals/ranges if primary fails
+        if yahoo_sym.upper().endswith("=F") and before_ts is None:
+            for fb_pair in (("5m", "5d"), ("15m", "1mo"), ("60m", "3mo"), ("1d", "2y")):
+                if fb_pair not in attempts:
+                    attempts.append(fb_pair)
+
+        parsed: dict[str, Any] | None = None
+        used_interval = interval
+        for att_int, att_rng in attempts:
+            cand = await yahoo_chart(client, yahoo_sym, att_int, att_rng, before_ts=before_ts)
+            if cand and cand.get("timestamps"):
+                parsed = cand
+                used_interval = att_int
+                break
         if not parsed:
             return None
         bars: list[dict[str, Any]] = []
@@ -941,6 +957,11 @@ async def fetch_chart_with_fallback(
         if not bars:
             return None
         meta = parsed["meta"]
+        eff_tf = timeframe if used_interval == interval else (
+            {"1m": "M1", "5m": "M5", "15m": "M15", "30m": "M30", "60m": "H1", "1d": "D1", "1wk": "W1"}.get(
+                used_interval, timeframe
+            )
+        )
         return {
             "bars": bars[-1000:],
             "price": float(meta.get("regularMarketPrice") or bars[-1]["close"]),
@@ -948,16 +969,16 @@ async def fetch_chart_with_fallback(
             "name": meta.get("longName") or meta.get("shortName"),
             "currency": meta.get("currency"),
             "source": "yahoo",
-            "timeframe": timeframe,
+            "timeframe": eff_tf,
         }
 
     async def _try_stooq() -> dict[str, Any] | None:
         stooq_sym = _STOOQ_INDEX_MAP.get(yahoo_sym.upper(), yahoo_sym)
-        bars_fb = await stooq_daily_bars(client, stooq_sym)
+        bars_fb = await stooq_daily_bars(client, stooq_sym, days=650)
         if not bars_fb:
             proxy_etf = _INDEX_ETF_PROXY.get(yahoo_sym.upper())
             if proxy_etf:
-                bars_fb = await stooq_daily_bars(client, proxy_etf)
+                bars_fb = await stooq_daily_bars(client, proxy_etf, days=650)
                 scale = _INDEX_ETF_SCALE.get(yahoo_sym.upper(), 1.0)
                 if bars_fb and scale != 1.0:
                     bars_fb = [
@@ -983,7 +1004,7 @@ async def fetch_chart_with_fallback(
             "price": bars_fb[-1]["close"],
             "prev_close": prev,
             "name": None,
-            "currency": None,
+            "currency": "USD",
             "source": "stooq",
             "timeframe": "D1",
         }
@@ -1011,13 +1032,17 @@ async def fetch_chart_with_fallback(
         }
 
     try:
-        # For indices (^NDX, ^GSPC, ^DJI, ^GDAXI, etc.) prefer real index points (Yahoo) before scaled ETF proxy
-        is_index = yahoo_sym.startswith("^") or yahoo_sym.upper() == "DX-Y.NYB"
-        default_chain = (
-            [_try_yahoo, _try_alpaca, _try_stooq, _try_binance, _try_tiingo, _try_frankfurter]
-            if is_index
-            else [_try_binance, _try_tiingo, _try_alpaca, _try_yahoo, _try_stooq, _try_frankfurter]
-        )
+        # For indices (^NDX, ^GSPC, ^DJI, ^GDAXI, etc.) and energy/commodity futures (CL=F, BZ=F, NG=F, HG=F)
+        # prefer real futures/index prices (Yahoo -> Stooq) and NEVER substitute USO ETF for USOIL.
+        sym_up = yahoo_sym.upper()
+        is_index = sym_up.startswith("^") or sym_up == "DX-Y.NYB"
+        is_energy_future = sym_up in ("CL=F", "BZ=F", "NG=F", "HG=F", "PL=F", "PA=F")
+        if is_energy_future:
+            default_chain = [_try_yahoo, _try_stooq]
+        elif is_index:
+            default_chain = [_try_yahoo, _try_alpaca, _try_stooq, _try_binance, _try_tiingo, _try_frankfurter]
+        else:
+            default_chain = [_try_binance, _try_tiingo, _try_alpaca, _try_yahoo, _try_stooq, _try_frankfurter]
         preferred_map = {
             "binance": _try_binance,
             "binance_ws": _try_binance,

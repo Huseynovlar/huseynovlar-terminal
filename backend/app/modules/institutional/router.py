@@ -2255,6 +2255,7 @@ class WalletCreateRequest(BaseModel):
 
 
 @router.get("/wallets")
+@router.get("/onchain/wallets")
 async def list_onchain_wallets(
     sort: str = Query(default="timestamp_utc", pattern="^(timestamp_utc|tx_type|wallet_label|usd_value)$"),
     dir: str = Query(default="desc", pattern="^(asc|desc)$"),
@@ -2306,6 +2307,7 @@ async def list_onchain_wallets(
         "updated_at_utc": datetime.now(UTC).isoformat(),
         "sort": sort,
         "dir": dir,
+        "total_usd": total_usd,
         "summary": {
             "total_usd": total_usd,
             "stablecoins_pct": stable_pct,

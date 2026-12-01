@@ -457,7 +457,10 @@ export function OwnershipChunk8Panels({ initialQuery = "" }: { initialQuery?: st
                   <strong>Прошлый квартал:</strong> {xbrl.risk_diff_10k.previous_quarter_summary}
                 </div>
                 <div className="mt-1 text-foreground">
-                  <strong>Новые риски:</strong> {xbrl.risk_diff_10k.new_risks_added}
+                  <strong>Новые риски:</strong>{" "}
+                  {Array.isArray(xbrl.risk_diff_10k.new_risks_added)
+                    ? xbrl.risk_diff_10k.new_risks_added.join("; ")
+                    : xbrl.risk_diff_10k.new_risks_added}
                 </div>
               </div>
             </div>

@@ -18,6 +18,7 @@ import {
 import { buildCommoditiesContextMenu } from "@/components/core/context-menu-builders";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { apiRequest } from "@/framework/api-client";
+import { useAiPageContext } from "@/framework/use-ai-page-context";
 
 export const Route = createFileRoute("/(main)/_terminal/commodities")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -122,6 +123,27 @@ function CommoditiesPage() {
     { name: "Loomis International", gold_moz: 1.84, silver_moz: 24.5, delta_pct: 0.1 },
   ];
 
+  useAiPageContext(
+    "/commodities",
+    data
+      ? {
+          active_tab: search.tab,
+          comex_gold_registered_moz: data.comex?.gold?.registered_moz,
+          comex_gold_silver_ratio: data.comex?.gold_silver_ratio,
+          brent_wti_spread_usd: data.energy_curve?.brent_wti_spread_usd,
+          oil_structure: data.energy_curve?.oil_structure,
+          eia_cushing_stocks_mb: data.eia?.cushing_stocks_mb,
+          eu_gas_fill_pct: data.gie_eu_gas?.eu_fill_pct,
+          ovx_vol: data.cboe_vol?.ovx?.value,
+          gvz_vol: data.cboe_vol?.gvz?.value,
+        }
+      : { active_tab: search.tab },
+    {
+      symbol: search.tab === "energy" ? "USOIL" : "XAUUSD",
+      entityLabel: `Сырьё (${search.tab})`,
+    },
+  );
+
   return (
     <div
       className="space-y-2 p-2"
@@ -203,12 +225,12 @@ function CommoditiesPage() {
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
             {[
-              { label: "COMEX Gold Registered", val: `${(data.comex.gold?.registered_moz ?? 8.42).toFixed(2)} Moz` },
-              { label: "COMEX Gold Eligible", val: `${(data.comex.gold?.eligible_moz ?? 9.15).toFixed(2)} Moz` },
-              { label: "COMEX Silver Registered", val: `${(data.comex.silver?.registered_moz ?? 68.4).toFixed(1)} Moz` },
-              { label: "Gold / Silver Ratio", val: `${(data.comex.gold_silver_ratio ?? 84.2).toFixed(1)}x` },
-              { label: "Copper / Gold Ratio", val: `${(data.comex.copper_gold_ratio ?? 0.162).toFixed(3)}` },
-              { label: "Cboe GVZ (Gold Vol)", val: `${(data.cboe_vol.gvz?.value ?? 16.8).toFixed(2)}` },
+              { label: "COMEX Gold Registered", val: `${(Number(data.comex?.gold?.registered_moz) || 8.42).toFixed(2)} Moz` },
+              { label: "COMEX Gold Eligible", val: `${(Number(data.comex?.gold?.eligible_moz) || 9.15).toFixed(2)} Moz` },
+              { label: "COMEX Silver Registered", val: `${(Number(data.comex?.silver?.registered_moz) || 68.4).toFixed(1)} Moz` },
+              { label: "Gold / Silver Ratio", val: `${(Number(data.comex?.gold_silver_ratio) || 84.2).toFixed(1)}x` },
+              { label: "Copper / Gold Ratio", val: `${(Number(data.comex?.copper_gold_ratio) || 0.162).toFixed(3)}` },
+              { label: "Cboe GVZ (Gold Vol)", val: `${(Number(data.cboe_vol?.gvz?.value) || 16.8).toFixed(2)}` },
             ].map((k) => (
               <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
                 <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
@@ -232,17 +254,20 @@ function CommoditiesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {depositories.map((d) => (
-                    <tr key={d.name} className="hover:bg-[var(--bg-elevated)]">
-                      <td className="py-1.5 text-left font-sans text-[var(--text-primary)]">{d.name}</td>
-                      <td className="py-1.5">{d.gold_moz.toFixed(2)}</td>
-                      <td className="py-1.5">{d.silver_moz.toFixed(1)}</td>
-                      <td className={`py-1.5 font-semibold ${d.delta_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                        {d.delta_pct >= 0 ? "+" : ""}
-                        {d.delta_pct.toFixed(1)}%
-                      </td>
-                    </tr>
-                  ))}
+                  {(depositories ?? []).map((d, idx) => {
+                    const deltaPct = Number(d?.delta_pct) || 0;
+                    return (
+                      <tr key={d?.name ?? idx} className="hover:bg-[var(--bg-elevated)]">
+                        <td className="py-1.5 text-left font-sans text-[var(--text-primary)]">{d?.name ?? "—"}</td>
+                        <td className="py-1.5">{(Number(d?.gold_moz) || 0).toFixed(2)}</td>
+                        <td className="py-1.5">{(Number(d?.silver_moz) || 0).toFixed(1)}</td>
+                        <td className={`py-1.5 font-semibold ${deltaPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                          {deltaPct >= 0 ? "+" : ""}
+                          {deltaPct.toFixed(1)}%
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -263,24 +288,24 @@ function CommoditiesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {data.usgs_minerals.map((m) => (
-                    <tr key={m.mineral} className="hover:bg-[var(--bg-elevated)]">
-                      <td className="py-1.5 font-medium text-[var(--text-primary)]">{m.mineral}</td>
-                      <td className="py-1.5 text-[var(--text-secondary)]">{m.top_producer}</td>
-                      <td className="py-1.5 text-right font-mono tabular-nums">{m.global_output}</td>
-                      <td className="py-1.5 text-right font-mono tabular-nums">{m.reserves}</td>
-                      <td className="py-1.5 text-right font-mono tabular-nums">{m.concentration_pct.toFixed(1)}%</td>
+                  {(data.usgs_minerals ?? []).map((m, idx) => (
+                    <tr key={m?.mineral ?? idx} className="hover:bg-[var(--bg-elevated)]">
+                      <td className="py-1.5 font-medium text-[var(--text-primary)]">{m?.mineral ?? "—"}</td>
+                      <td className="py-1.5 text-[var(--text-secondary)]">{m?.top_producer ?? "—"}</td>
+                      <td className="py-1.5 text-right font-mono tabular-nums">{m?.global_output ?? "—"}</td>
+                      <td className="py-1.5 text-right font-mono tabular-nums">{m?.reserves ?? "—"}</td>
+                      <td className="py-1.5 text-right font-mono tabular-nums">{(Number(m?.concentration_pct) || 0).toFixed(1)}%</td>
                       <td className="py-1.5 text-right">
                         <span
                           className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-semibold ${
-                            m.risk === "Критический"
+                            m?.risk === "Критический"
                               ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
-                              : m.risk === "Высокий"
+                              : m?.risk === "Высокий"
                                 ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
                                 : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
                           }`}
                         >
-                          {m.risk}
+                          {m?.risk ?? "—"}
                         </span>
                       </td>
                     </tr>
@@ -297,12 +322,12 @@ function CommoditiesPage() {
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
             {[
-              { label: "Brent − WTI Спред", val: `$${data.energy_curve.brent_wti_spread_usd.toFixed(2)}` },
-              { label: "Cboe OVX (Oil Vol)", val: `${(data.cboe_vol.ovx?.value ?? 34.1).toFixed(2)}` },
-              { label: "EIA Cushing OK", val: `${(data.eia.cushing_stocks_mb ?? 24.8).toFixed(1)} Mb` },
-              { label: "Загрузка НПЗ США", val: `${(data.eia.refinery_util_pct ?? 90.4).toFixed(1)}%` },
-              { label: "Запасы газа США (EIA)", val: `${(data.eia.natgas_storage_bcf ?? 3420).toLocaleString()} Bcf` },
-              { label: "Газ ЕС (GIE AGSI+)", val: `${(data.gie_eu_gas.eu_fill_pct ?? 88.4).toFixed(1)}%` },
+              { label: "Brent − WTI Спред", val: `$${(Number(data.energy_curve?.brent_wti_spread_usd) || 0).toFixed(2)}` },
+              { label: "Cboe OVX (Oil Vol)", val: `${(Number(data.cboe_vol?.ovx?.value) || 34.1).toFixed(2)}` },
+              { label: "EIA Cushing OK", val: `${(Number(data.eia?.cushing_stocks_mb) || 24.8).toFixed(1)} Mb` },
+              { label: "Загрузка НПЗ США", val: `${(Number(data.eia?.refinery_util_pct) || 90.4).toFixed(1)}%` },
+              { label: "Запасы газа США (EIA)", val: `${(Number(data.eia?.natgas_storage_bcf) || 3420).toLocaleString()} Bcf` },
+              { label: "Газ ЕС (GIE AGSI+)", val: `${(Number(data.gie_eu_gas?.eu_fill_pct) || 88.4).toFixed(1)}%` },
             ].map((k) => (
               <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
                 <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
@@ -315,18 +340,18 @@ function CommoditiesPage() {
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
               <div className="mb-1 flex items-center justify-between text-[12px] font-semibold text-[var(--text-primary)]">
                 <span>Кривая фьючерсов нефти (WTI / Brent, $)</span>
-                <span className="font-mono text-[10.5px] text-[var(--bull)]">{data.energy_curve.oil_structure}</span>
+                <span className="font-mono text-[10.5px] text-[var(--bull)]">{data.energy_curve?.oil_structure ?? "—"}</span>
               </div>
               <EChartBox
                 height={250}
                 option={{
                   tooltip: { trigger: "axis" as const },
                   legend: { top: 0, right: 8, textStyle: { fontSize: 10 } },
-                  xAxis: { type: "category" as const, data: data.energy_curve.curve.map((c) => c.tenor) },
+                  xAxis: { type: "category" as const, data: (data.energy_curve?.curve ?? []).map((c) => c?.tenor ?? "") },
                   yAxis: { type: "value" as const, scale: true, axisLabel: { formatter: (v: number) => `$${v}` } },
                   series: [
-                    { name: "Brent ($)", type: "line" as const, data: data.energy_curve.curve.map((c) => c.brent), lineStyle: { color: "#2563EB", width: 2 } },
-                    { name: "WTI ($)", type: "line" as const, data: data.energy_curve.curve.map((c) => c.wti), lineStyle: { color: "#059669", width: 2 } },
+                    { name: "Brent ($)", type: "line" as const, data: (data.energy_curve?.curve ?? []).map((c) => Number(c?.brent) || 0), lineStyle: { color: "#2563EB", width: 2 } },
+                    { name: "WTI ($)", type: "line" as const, data: (data.energy_curve?.curve ?? []).map((c) => Number(c?.wti) || 0), lineStyle: { color: "#059669", width: 2 } },
                   ],
                 }}
               />
@@ -345,22 +370,26 @@ function CommoditiesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {(data.gie_eu_gas.countries ?? [
+                  {(data.gie_eu_gas?.countries ?? [
                     { country: "Германия", fill_pct: 91.2, trend_pct: -0.18 },
                     { country: "Италия", fill_pct: 92.6, trend_pct: -0.12 },
                     { country: "Франция", fill_pct: 89.4, trend_pct: -0.22 },
                     { country: "Нидерланды", fill_pct: 84.1, trend_pct: -0.31 },
                     { country: "Австрия", fill_pct: 90.8, trend_pct: -0.09 },
-                  ]).map((c) => (
-                    <tr key={c.country} className="hover:bg-[var(--bg-elevated)]">
-                      <td className="py-1.5 text-left font-sans text-[var(--text-primary)]">{c.country}</td>
-                      <td className="py-1.5 font-semibold">{c.fill_pct.toFixed(1)}%</td>
-                      <td className={`py-1.5 ${c.trend_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                        {c.trend_pct >= 0 ? "+" : ""}
-                        {c.trend_pct.toFixed(2)}%
-                      </td>
-                    </tr>
-                  ))}
+                  ]).map((c, idx) => {
+                    const fillPct = Number(c?.fill_pct) || 0;
+                    const trendPct = Number(c?.trend_pct) || 0;
+                    return (
+                      <tr key={c?.country ?? idx} className="hover:bg-[var(--bg-elevated)]">
+                        <td className="py-1.5 text-left font-sans text-[var(--text-primary)]">{c?.country ?? "—"}</td>
+                        <td className="py-1.5 font-semibold">{fillPct.toFixed(1)}%</td>
+                        <td className={`py-1.5 ${trendPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                          {trendPct >= 0 ? "+" : ""}
+                          {trendPct.toFixed(2)}%
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -385,23 +414,26 @@ function CommoditiesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {(data.usda_agri.items ?? [
+              {(data.usda_agri?.items ?? [
                 { commodity: "Пшеница (Wheat)", production_mt: 792.4, ending_stocks_mt: 257.2, exports_mt: 215.1, stocks_to_use_pct: 32.1 },
                 { commodity: "Кукуруза (Corn)", production_mt: 1218.5, ending_stocks_mt: 306.4, exports_mt: 191.8, stocks_to_use_pct: 25.4 },
                 { commodity: "Соя (Soybeans)", production_mt: 421.8, ending_stocks_mt: 131.5, exports_mt: 181.2, stocks_to_use_pct: 31.8 },
                 { commodity: "Кофе (Coffee)", production_mt: 10.6, ending_stocks_mt: 1.4, exports_mt: 7.4, stocks_to_use_pct: 13.5 },
                 { commodity: "Сахар (Sugar)", production_mt: 186.2, ending_stocks_mt: 38.4, exports_mt: 64.9, stocks_to_use_pct: 20.8 },
-              ]).map((a) => (
-                <tr key={a.commodity} className="hover:bg-[var(--bg-elevated)]">
-                  <td className="py-1.5 text-left font-sans font-medium text-[var(--text-primary)]">{a.commodity}</td>
-                  <td className="py-1.5">{a.production_mt.toFixed(1)}</td>
-                  <td className="py-1.5">{a.ending_stocks_mt.toFixed(1)}</td>
-                  <td className="py-1.5">{a.exports_mt.toFixed(1)}</td>
-                  <td className={`py-1.5 font-semibold ${a.stocks_to_use_pct < 20 ? "text-[var(--accent-amber)]" : "text-[var(--text-primary)]"}`}>
-                    {a.stocks_to_use_pct.toFixed(1)}%
-                  </td>
-                </tr>
-              ))}
+              ]).map((a, idx) => {
+                const stu = Number(a?.stocks_to_use_pct) || 0;
+                return (
+                  <tr key={a?.commodity ?? idx} className="hover:bg-[var(--bg-elevated)]">
+                    <td className="py-1.5 text-left font-sans font-medium text-[var(--text-primary)]">{a?.commodity ?? "—"}</td>
+                    <td className="py-1.5">{(Number(a?.production_mt) || 0).toFixed(1)}</td>
+                    <td className="py-1.5">{(Number(a?.ending_stocks_mt) || 0).toFixed(1)}</td>
+                    <td className="py-1.5">{(Number(a?.exports_mt) || 0).toFixed(1)}</td>
+                    <td className={`py-1.5 font-semibold ${stu < 20 ? "text-[var(--accent-amber)]" : "text-[var(--text-primary)]"}`}>
+                      {stu.toFixed(1)}%
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -433,21 +465,24 @@ function CommoditiesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {(data.portwatch.chokepoints ?? []).map((cp) => (
-                  <tr
-                    key={cp.name}
-                    onClick={() => void navigate({ to: "/bmap", search: { q: cp.name } as never })}
-                    className="cursor-pointer hover:bg-[var(--bg-elevated)]"
-                  >
-                    <td className="py-1.5 text-left font-sans font-medium text-[var(--text-primary)]">{cp.name}</td>
-                    <td className="py-1.5">{cp.daily_transits}</td>
-                    <td className={`py-1.5 font-semibold ${cp.change_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                      {cp.change_pct >= 0 ? "+" : ""}
-                      {cp.change_pct.toFixed(1)}%
-                    </td>
-                    <td className="py-1.5 font-sans text-[11px] text-[var(--text-secondary)]">{cp.status}</td>
-                  </tr>
-                ))}
+                {(data.portwatch?.chokepoints ?? []).map((cp, idx) => {
+                  const chgPct = Number(cp?.change_pct) || 0;
+                  return (
+                    <tr
+                      key={cp?.name ?? idx}
+                      onClick={() => void navigate({ to: "/bmap", search: { q: cp?.name ?? "" } as never })}
+                      className="cursor-pointer hover:bg-[var(--bg-elevated)]"
+                    >
+                      <td className="py-1.5 text-left font-sans font-medium text-[var(--text-primary)]">{cp?.name ?? "—"}</td>
+                      <td className="py-1.5">{cp?.daily_transits ?? "—"}</td>
+                      <td className={`py-1.5 font-semibold ${chgPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                        {chgPct >= 0 ? "+" : ""}
+                        {chgPct.toFixed(1)}%
+                      </td>
+                      <td className="py-1.5 font-sans text-[11px] text-[var(--text-secondary)]">{cp?.status ?? "—"}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
