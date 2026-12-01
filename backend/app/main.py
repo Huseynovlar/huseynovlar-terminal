@@ -51,6 +51,9 @@ async def _lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        from app.modules.institutional.bmap_service import stop_aisstream_ingestor
+
+        await stop_aisstream_ingestor()
         if settings.environment != "test":
             await mt5_watchdog.stop()
             await equity_ws_bridge.stop()

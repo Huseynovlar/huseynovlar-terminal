@@ -13,6 +13,7 @@ import asyncio
 import json
 import logging
 import math
+import os
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -765,12 +766,25 @@ async def refresh_ais_sources(force: bool = False) -> int:
     return len(_VESSEL_CACHE)
 
 
+def _is_testing_env() -> bool:
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return True
+    if os.environ.get("TESTING", "").strip().lower() in {"1", "true", "yes"}:
+        return True
+    settings = get_settings()
+    return (getattr(settings, "environment", "") or "").strip().lower() in {"test", "testing"}
+
+
 async def _openwaters_ais_background_loop() -> None:
     """24/7 Open Waters AIS global WebSocket ingestor (replaces deprecated aisstream.io).
 
     - With OPENWATERS_API_KEY: connects to `wss://ais.openwaters.io/v0/stream` (drop-in v0 protocol, 50 msg/s).
     - Without key (or fallback): connects to `wss://ais.openwaters.io/v1/stream` (free native stream, 20 msg/s).
     """
+    global _AISSTREAM_TASK
+    if _is_testing_env():
+        return
+
     settings = get_settings()
     api_key = (getattr(settings, "openwaters_api_key", "") or "").strip()
     try:
@@ -781,75 +795,82 @@ async def _openwaters_ais_background_loop() -> None:
     ws_headers = {"User-Agent": "HuseynovlarTerminal/2.0 (+https://terminal.huseynovlar.org)"}
     use_v0 = bool(api_key)
 
-    while True:
-        url = "wss://ais.openwaters.io/v0/stream" if use_v0 else "wss://ais.openwaters.io/v1/stream"
-        try:
-            async with websockets.connect(url, additional_headers=ws_headers, open_timeout=10) as ws:
-                if use_v0:
-                    await ws.send(
-                        json.dumps(
-                            {
-                                "APIKey": api_key,
-                                "BoundingBoxes": [
-                                    [[24.5, 54.0], [27.5, 58.0]],   # Strait of Hormuz
-                                    [[12.0, 42.5], [15.5, 45.0]],   # Bab el-Mandeb / Red Sea
-                                    [[29.0, 32.0], [32.0, 34.0]],   # Suez Canal
-                                    [[1.0, 100.5], [4.5, 104.5]],   # Strait of Malacca / Singapore
-                                    [[40.5, 28.0], [42.0, 30.0]],   # Bosphorus / Black Sea
-                                    [[49.5, -2.0], [51.8, 2.5]],    # English Channel
-                                ],
-                                "FilterMessageTypes": ["PositionReport"],
-                            }
+    try:
+        while True:
+            url = "wss://ais.openwaters.io/v0/stream" if use_v0 else "wss://ais.openwaters.io/v1/stream"
+            try:
+                async with websockets.connect(url, additional_headers=ws_headers, open_timeout=10) as ws:
+                    if use_v0:
+                        await ws.send(
+                            json.dumps(
+                                {
+                                    "APIKey": api_key,
+                                    "BoundingBoxes": [
+                                        [[24.5, 54.0], [27.5, 58.0]],   # Strait of Hormuz
+                                        [[12.0, 42.5], [15.5, 45.0]],   # Bab el-Mandeb / Red Sea
+                                        [[29.0, 32.0], [32.0, 34.0]],   # Suez Canal
+                                        [[1.0, 100.5], [4.5, 104.5]],   # Strait of Malacca / Singapore
+                                        [[40.5, 28.0], [42.0, 30.0]],   # Bosphorus / Black Sea
+                                        [[49.5, -2.0], [51.8, 2.5]],    # English Channel
+                                    ],
+                                    "FilterMessageTypes": ["PositionReport"],
+                                }
+                            )
                         )
-                    )
-                async for raw in ws:
-                    msg = json.loads(raw)
-                    meta = msg.get("MetaData") or {}
-                    pr = (msg.get("Message") or {}).get("PositionReport") or msg
-                    mmsi = str(meta.get("MMSI") or pr.get("UserID") or pr.get("mmsi") or "").strip()
-                    lat = meta.get("latitude")
-                    if lat is None:
-                        lat = pr.get("Latitude") if pr.get("Latitude") is not None else pr.get("lat")
-                    lon = meta.get("longitude")
-                    if lon is None:
-                        lon = pr.get("Longitude") if pr.get("Longitude") is not None else pr.get("lon")
-                    if not mmsi or lat is None or lon is None:
-                        continue
-                    name = str(meta.get("ShipName") or pr.get("name") or f"AIS {mmsi[-5:]}").strip()
-                    cat, ctype = _classify_vessel_category(None, name)
-                    now_mono = time.monotonic()
-                    vessel = {
-                        "mmsi": mmsi,
-                        "imo": str(meta.get("IMO") or pr.get("imo") or ""),
-                        "name": name,
-                        "flag": str(meta.get("country") or pr.get("flag") or "INT")[:2].upper(),
-                        "cargo_type": ctype,
-                        "cargo_category": cat,
-                        "tonnage_dwt": 90000 if cat == "oil" else 55000,
-                        "draught_m": 13.0,
-                        "lat": round(float(lat), 4),
-                        "lon": round(float(lon), 4),
-                        "speed_knots": round(float(pr.get("Sog") or pr.get("sog") or 0.0), 1),
-                        "course": round(float(pr.get("Cog") or pr.get("cog") or 0.0), 1),
-                        "origin": "OPEN WATERS AIS",
-                        "destination": "IN TRANSIT",
-                        "eta": "LIVE",
-                        "chokepoint": "global",
-                        "source": "openwaters_ais",
-                        "updated_at_utc": datetime.now(UTC).isoformat(),
-                    }
-                    _record_vessel(mmsi, vessel, now_mono)
-                    if len(_VESSEL_CACHE) > 260:
-                        oldest = min(_VESSEL_CACHE.items(), key=lambda kv: kv[1][0])[0]
-                        _VESSEL_CACHE.pop(oldest, None)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Open Waters AIS (%s) reconnect in 30s: %s", "v0" if use_v0 else "v1", exc)
-            if use_v0:
-                # Fallback to keyless v1 stream if v0 fails
-                use_v0 = False
-            await asyncio.sleep(30)
+                    async for raw in ws:
+                        msg = json.loads(raw)
+                        meta = msg.get("MetaData") or {}
+                        pr = (msg.get("Message") or {}).get("PositionReport") or msg
+                        mmsi = str(meta.get("MMSI") or pr.get("UserID") or pr.get("mmsi") or "").strip()
+                        lat = meta.get("latitude")
+                        if lat is None:
+                            lat = pr.get("Latitude") if pr.get("Latitude") is not None else pr.get("lat")
+                        lon = meta.get("longitude")
+                        if lon is None:
+                            lon = pr.get("Longitude") if pr.get("Longitude") is not None else pr.get("lon")
+                        if not mmsi or lat is None or lon is None:
+                            continue
+                        name = str(meta.get("ShipName") or pr.get("name") or f"AIS {mmsi[-5:]}").strip()
+                        cat, ctype = _classify_vessel_category(None, name)
+                        now_mono = time.monotonic()
+                        vessel = {
+                            "mmsi": mmsi,
+                            "imo": str(meta.get("IMO") or pr.get("imo") or ""),
+                            "name": name,
+                            "flag": str(meta.get("country") or pr.get("flag") or "INT")[:2].upper(),
+                            "cargo_type": ctype,
+                            "cargo_category": cat,
+                            "tonnage_dwt": 90000 if cat == "oil" else 55000,
+                            "draught_m": 13.0,
+                            "lat": round(float(lat), 4),
+                            "lon": round(float(lon), 4),
+                            "speed_knots": round(float(pr.get("Sog") or pr.get("sog") or 0.0), 1),
+                            "course": round(float(pr.get("Cog") or pr.get("cog") or 0.0), 1),
+                            "origin": "OPEN WATERS AIS",
+                            "destination": "IN TRANSIT",
+                            "eta": "LIVE",
+                            "chokepoint": "global",
+                            "source": "openwaters_ais",
+                            "updated_at_utc": datetime.now(UTC).isoformat(),
+                        }
+                        _record_vessel(mmsi, vessel, now_mono)
+                        if len(_VESSEL_CACHE) > 260:
+                            oldest = min(_VESSEL_CACHE.items(), key=lambda kv: kv[1][0])[0]
+                            _VESSEL_CACHE.pop(oldest, None)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Open Waters AIS (%s) reconnect in 30s: %s", "v0" if use_v0 else "v1", exc)
+                if use_v0:
+                    # Fallback to keyless v1 stream if v0 fails
+                    use_v0 = False
+                await asyncio.sleep(30)
+    except asyncio.CancelledError:
+        return
+    finally:
+        current = asyncio.current_task()
+        if _AISSTREAM_TASK is current:
+            _AISSTREAM_TASK = None
 
 
 def ensure_aisstream_ingestor() -> None:
@@ -857,14 +878,23 @@ def ensure_aisstream_ingestor() -> None:
     global _AISSTREAM_TASK
     if _AISSTREAM_TASK is not None and not _AISSTREAM_TASK.done():
         return
-    settings = get_settings()
-    if settings.environment == "test":
+    if _is_testing_env():
         return
     try:
         loop = asyncio.get_running_loop()
         _AISSTREAM_TASK = loop.create_task(_openwaters_ais_background_loop())
     except RuntimeError:
         pass
+
+
+async def stop_aisstream_ingestor() -> None:
+    """Cancel and cleanly await the Open Waters AIS background task on shutdown."""
+    global _AISSTREAM_TASK
+    task = _AISSTREAM_TASK
+    _AISSTREAM_TASK = None
+    if task is not None and not task.done():
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def refresh_adsb_sources(force: bool = False) -> int:
