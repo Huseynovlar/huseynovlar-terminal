@@ -70,7 +70,7 @@ export function DesktopDownloadPanel() {
     {
       id: "macos" as const,
       title: "macOS (Apple Silicon M1–M4)",
-      files: "Фирменный мастер-установщик .pkg (EULA)",
+      files: "4-экранный мастер-установщик .pkg (автоустановка в /Applications + автозапуск)",
       badge: "macOS 12+",
       url: dl.macos_pkg ?? `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`,
       recommended: userOs === "macos",

@@ -837,9 +837,25 @@ class ResearchNote(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+class ConsoleMacro(Base):
+    """User-defined command console macros & aliases (Chunk 9 §5)."""
+
+    __tablename__ = "console_macros"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    alias: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    commands_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
 Index("ix_audit_logs_action_created", AuditLog.action, AuditLog.created_at)
 Index("ix_market_bars_lookup", MarketBar.symbol, MarketBar.timeframe, MarketBar.bar_time)
 Index("ix_dashboard_layouts_user_active", UserDashboardLayout.user_id, UserDashboardLayout.is_active)
 Index("ix_ai_interactions_user_route", AiInteraction.user_id, AiInteraction.page_route, AiInteraction.created_at_utc)
 Index("ix_desk_briefs_period", DeskBrief.period_type, DeskBrief.period_key, DeskBrief.env_mode)
 Index("ix_research_notes_user_symbol", ResearchNote.user_id, ResearchNote.symbol, ResearchNote.created_at)
+Index("ix_console_macros_user_alias", ConsoleMacro.user_id, ConsoleMacro.alias)

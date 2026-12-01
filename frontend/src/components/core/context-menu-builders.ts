@@ -657,7 +657,7 @@ export function buildValuationContextMenu(opts: {
   return [
     { id: "rv", label: "Сравнить с конкурентами (RV)", onSelect: () => opts.navigate("/valuation", { tab: "rv", symbol: opts.symbol }) },
     { id: "10k-diff", label: "Запустить 10-K Risk Diff (AI)", onSelect: () => triggerAiInspector(`Сравни 10-K Risk Factors для ${opts.symbol}`, opts.symbol) },
-    { id: "ftd", label: "Проверить FTD / Short Squeeze", onSelect: () => opts.navigate("/markets", { tab: "screener", symbol: opts.symbol }) },
+    { id: "ftd", label: "Проверить FTD / Short Squeeze", onSelect: () => opts.navigate("/valuation", { tab: "ftd", symbol: opts.symbol }) },
     { id: "div", label: "Открыть дивиденды (/dividends)", onSelect: () => opts.navigate("/dividends", { symbol: opts.symbol }) },
     { id: "pdf", label: "Скачать Tear Sheet PDF", shortcut: formatHotkeyLabel("Mod+P"), separatorBefore: true, onSelect: () => opts.onDownloadPdf?.() },
   ];
@@ -689,5 +689,23 @@ export function buildCalculatorContextMenu(opts: {
     { id: "save", label: "Сохранить пресет расчёта", onSelect: () => opts.onSavePreset?.() },
     ...(opts.symbol ? [{ id: "chart", label: "Открыть график актива", onSelect: () => opts.navigate(`/markets/${opts.symbol}`) }] : []),
     { id: "reset", label: "Сбросить значения", separatorBefore: true, onSelect: () => opts.onReset?.() },
+  ];
+}
+
+export function buildConsoleContextMenu(opts: {
+  command: string;
+  outputText: string;
+  route?: string;
+  navigate: (to: string) => void;
+  onRepeat: () => void;
+  onSaveMacro: () => void;
+  onClear: () => void;
+}): ContextMenuItem[] {
+  return [
+    { id: "repeat", label: `Повторить: ${opts.command}`, onSelect: opts.onRepeat },
+    { id: "macro", label: "Сохранить как макрос", onSelect: opts.onSaveMacro },
+    ...(opts.route ? [{ id: "full", label: "Открыть в полном разделе →", onSelect: () => opts.navigate(opts.route!) }] : []),
+    { id: "copy", label: "Копировать вывод", onSelect: () => copyTextWithFeedback(opts.outputText, "Вывод скопирован") },
+    { id: "clear", label: "Очистить консоль", danger: true, separatorBefore: true, onSelect: opts.onClear },
   ];
 }

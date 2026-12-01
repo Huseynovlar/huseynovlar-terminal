@@ -79,12 +79,10 @@ function DownloadDesktopPage() {
     {
       id: "macos" as const,
       title: "macOS (Apple Silicon M1–M4)",
-      subtitle: "Фирменный мастер-установщик .pkg (EULA) и образ .dmg",
+      subtitle: "Фирменный 4-экранный мастер-установщик .pkg: автоустановка в /Applications и автозапуск",
       req: "macOS 12.0+ · ARM64",
       primaryUrl: dl.macos_pkg ?? `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`,
-      primaryLabel: "Скачать мастер (.pkg)",
-      secondaryUrl: dl.macos_dmg ?? `/downloads/Huseynovlar.Terminal_${version}_aarch64.dmg`,
-      secondaryLabel: "Образ .dmg",
+      primaryLabel: "Скачать установщик (.pkg)",
     },
     {
       id: "windows" as const,

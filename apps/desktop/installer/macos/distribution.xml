@@ -2,8 +2,8 @@
 <installer-gui-script minSpecVersion="2">
     <title>Huseynovlar Terminal</title>
     <organization>com.huseynovlar.terminal</organization>
-    <domains enable_localSystem="true" enable_currentUserHome="false"/>
-    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <options customize="never" require-scripts="false" rootVolumeOnly="true" hostArchitectures="arm64"/>
     <welcome file="welcome.html" mime-type="text/html"/>
     <license file="eula.rtf" mime-type="text/rtf"/>
     <conclusion file="conclusion.html" mime-type="text/html"/>

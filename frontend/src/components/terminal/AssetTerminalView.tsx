@@ -26,6 +26,7 @@ import {
   MicrostructurePanel,
 } from "@/components/terminal/MicrostructurePanel";
 import { TerminalModal } from "@/components/core";
+import { DividendDetailCard } from "@/components/pro/DividendDetailCard";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
@@ -162,7 +163,7 @@ interface MarketTickerMeta {
   news_keywords?: string[];
 }
 
-type DockTab = "robots" | "positions" | "deals" | "news" | "calendar" | "derivatives";
+type DockTab = "robots" | "positions" | "deals" | "news" | "calendar" | "derivatives" | "dividends";
 
 const LS_RIGHT_W = "ht:asset-terminal:right-width";
 const LS_DOCK_H = "ht:asset-terminal:dock-height";
@@ -736,11 +737,13 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
+          { id: "dividends", label: "Дивиденды" },
         ]
       : [
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
+          { id: "dividends", label: "Дивиденды" },
         ];
 
   const marketSession = getMarketSessionStatus(displayClass, displayCode);
@@ -1864,6 +1867,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 )}
               </div>
             )}
+            {dockTab === "dividends" ? (
+              <div className="p-2">
+                <DividendDetailCard symbol={canonSym} compact />
+              </div>
+            ) : null}
           </div>
         ) : null}
         </>

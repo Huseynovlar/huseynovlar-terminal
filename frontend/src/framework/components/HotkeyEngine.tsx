@@ -48,6 +48,11 @@ const ROUTE_LABELS: Record<string, string> = {
   "/diversification": "Диверсификация и ETF",
   "/briefs": "Отчёты дня (EOD Briefs)",
   "/seasonality": "Сезонность и COMP",
+  "/dividends": "Дивиденды и Пассивный доход",
+  "/valuation": "Оценка акций и Отчёты SEC",
+  "/commodities": "Сырьё и Физические рынки",
+  "/calculators": "Центр калькуляторов",
+  "/console": "Командная консоль",
 };
 
 function labelForPath(pathname: string): string {
@@ -354,6 +359,11 @@ export function HotkeyEngine() {
           s: "/stat-arb",
           b: "/bmap",
           v: "/diversification",
+          i: "/dividends",
+          u: "/valuation",
+          c: "/commodities",
+          k: "/calculators",
+          t: "/console",
         };
         const dest = routeMap[lower];
         if (dest) {

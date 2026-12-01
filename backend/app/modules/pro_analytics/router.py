@@ -1293,3 +1293,8 @@ async def delete_research_note(
     await db.delete(note)
     await db.commit()
     return {"deleted": True}
+
+
+from app.modules.pro_analytics.chunk9_router import chunk9_router  # noqa: E402
+
+router.include_router(chunk9_router)

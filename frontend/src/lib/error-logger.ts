@@ -96,25 +96,51 @@ export function recordSystemBreadcrumb(event: string): void {
   }
 }
 
+const dedupeTimestamps = new Map<string, number>();
+
 export function logTerminalError(input: {
   category: ErrorLogCategory;
   message: string;
   stack?: string;
   context?: string;
   route?: string;
+  dedupeKey?: string;
+  dedupeWindowMs?: number;
 }): ErrorLogEntry {
   const route =
     input.route ??
     (typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/");
 
+  const sanitizedMsg = sanitizeDiagnosticText(input.message || "Unknown error");
+  const sanitizedCtx = input.context ? sanitizeDiagnosticText(input.context) : undefined;
+  const dedupeKey = input.dedupeKey ?? (input.dedupeWindowMs ? `${input.category}|${sanitizedCtx ?? ""}|${sanitizedMsg}` : undefined);
+  const dedupeWindow = input.dedupeWindowMs ?? (input.dedupeKey ? 30_000 : 0);
+
+  if (dedupeKey && dedupeWindow > 0) {
+    const now = Date.now();
+    const lastTs = dedupeTimestamps.get(dedupeKey) ?? 0;
+    if (now - lastTs < dedupeWindow) {
+      const existing = readEntries().find(
+        (e) => e.category === input.category && e.message === sanitizedMsg && e.context === sanitizedCtx,
+      );
+      if (existing) return existing;
+    }
+    dedupeTimestamps.set(dedupeKey, now);
+    if (dedupeTimestamps.size > 200) {
+      for (const [k, ts] of dedupeTimestamps) {
+        if (now - ts > 60_000) dedupeTimestamps.delete(k);
+      }
+    }
+  }
+
   const entry: ErrorLogEntry = {
     id: `err_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     timestamp_utc: new Date().toISOString(),
     category: input.category,
-    message: sanitizeDiagnosticText(input.message || "Unknown error"),
+    message: sanitizedMsg,
     route: sanitizeDiagnosticText(route),
     stack: input.stack ? sanitizeDiagnosticText(input.stack) : undefined,
-    context: input.context ? sanitizeDiagnosticText(input.context) : undefined,
+    context: sanitizedCtx,
     breadcrumbs: [...breadcrumbs],
   };
 

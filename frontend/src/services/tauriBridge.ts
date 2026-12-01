@@ -71,6 +71,20 @@ export function isTauriDesktop(): boolean {
   return getTauriInvoke() !== null;
 }
 
+function logTauriInvokeError(cmd: string, err: unknown, extraContext?: string): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  const stack = err instanceof Error ? err.stack : undefined;
+  const isAcl = /not allowed|acl|capability|permission|forbidden|unauthorized|scope/i.test(msg);
+  logTerminalError({
+    category: "Tauri Rust",
+    message: isAcl ? `Tauri ACL/Capability error in ${cmd}: ${msg}` : `Rust command ${cmd} failed: ${msg}`,
+    stack,
+    context: extraContext ? `invoke(${cmd}) · ${extraContext}` : `invoke(${cmd})`,
+    dedupeKey: `tauri:${cmd}:${msg.slice(0, 120)}`,
+    dedupeWindowMs: 30_000,
+  });
+}
+
 async function invokeLogged<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const invoke = getTauriInvoke();
   if (!invoke) {
@@ -79,12 +93,7 @@ async function invokeLogged<T>(cmd: string, args?: Record<string, unknown>): Pro
   try {
     return await invoke<T>(cmd, args);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logTerminalError({
-      category: "Tauri Rust",
-      message: `Rust command ${cmd} failed: ${msg}`,
-      context: `invoke(${cmd})`,
-    });
+    logTauriInvokeError(cmd, err);
     throw err;
   }
 }
@@ -113,7 +122,8 @@ export async function listenTauriEvent<T = unknown>(
     return () => {
       void internals.invoke?.("plugin:event|unlisten", { event, eventId }).catch(() => {});
     };
-  } catch {
+  } catch (err) {
+    logTauriInvokeError("plugin:event|listen", err, `event=${event}`);
     return () => {};
   }
 }
@@ -305,15 +315,17 @@ export async function getDesktopSignatureHeaders(path?: string): Promise<Desktop
   if (!path && cachedSigHeaders && now < cachedSigHeaders.expiresAt) {
     return cachedSigHeaders.headers;
   }
+  const targetPath = path ?? "/api/v1";
   try {
     const headers = await invoke<DesktopSignatureHeaders>("get_desktop_signature_headers", {
-      path: path ?? "/api/v1",
+      path: targetPath,
     });
     if (!path) {
       cachedSigHeaders = { headers, expiresAt: now + 60_000 };
     }
     return headers;
-  } catch {
+  } catch (err) {
+    logTauriInvokeError("get_desktop_signature_headers", err, `path=${targetPath}`);
     return null;
   }
 }
@@ -325,8 +337,8 @@ export async function updateTouchBar(payload: TouchBarPayload): Promise<void> {
   if (!invoke) return;
   try {
     await invoke("update_touchbar", { payload });
-  } catch {
-    // safe no-op
+  } catch (err) {
+    logTauriInvokeError("update_touchbar", err);
   }
 }
 
@@ -335,8 +347,8 @@ export async function triggerHaptic(pattern: HapticPattern = "alignment"): Promi
   if (!invoke) return;
   try {
     await invoke("trigger_haptic", { pattern });
-  } catch {
-    // safe no-op
+  } catch (err) {
+    logTauriInvokeError("trigger_haptic", err);
   }
 }
 
@@ -345,7 +357,8 @@ export async function setHapticsEnabled(enabled: boolean): Promise<boolean> {
   if (!invoke) return false;
   try {
     return await invoke<boolean>("set_haptics_enabled", { enabled });
-  } catch {
+  } catch (err) {
+    logTauriInvokeError("set_haptics_enabled", err);
     return enabled;
   }
 }
@@ -357,8 +370,8 @@ export async function syncTrayState(state: TraySyncState): Promise<void> {
   if (!invoke) return;
   try {
     await invoke("sync_tray_state", { state });
-  } catch {
-    // ignore
+  } catch (err) {
+    logTauriInvokeError("sync_tray_state", err);
   }
 }
 
@@ -367,8 +380,8 @@ export async function updateMenubarTicker(title: string): Promise<void> {
   if (!invoke) return;
   try {
     await invoke("update_menubar_ticker", { title });
-  } catch {
-    // ignore
+  } catch (err) {
+    logTauriInvokeError("update_menubar_ticker", err);
   }
 }
 
@@ -382,7 +395,8 @@ export async function gatherWindowsToPrimary(): Promise<number> {
   if (!invoke) return 0;
   try {
     return await invoke<number>("gather_windows_to_primary");
-  } catch {
+  } catch (err) {
+    logTauriInvokeError("gather_windows_to_primary", err);
     return 0;
   }
 }
@@ -392,7 +406,8 @@ export async function setPipWindowVisible(visible: boolean, symbol?: string): Pr
   if (!invoke) return false;
   try {
     return await invoke<boolean>("set_pip_window_visible", { visible, symbol: symbol ?? null });
-  } catch {
+  } catch (err) {
+    logTauriInvokeError("set_pip_window_visible", err);
     return false;
   }
 }
@@ -406,8 +421,8 @@ export async function broadcastTickerGroup(
   if (!invoke || group === "none") return;
   try {
     await invoke("broadcast_ticker_group", { group, symbol, sourceWindow });
-  } catch {
-    // ignore
+  } catch (err) {
+    logTauriInvokeError("broadcast_ticker_group", err);
   }
 }
 
@@ -416,8 +431,8 @@ export async function relaySharedWsEvent(channel: string, payload: unknown): Pro
   if (!invoke) return;
   try {
     await invoke("relay_ws_event", { channel, payload });
-  } catch {
-    // ignore
+  } catch (err) {
+    logTauriInvokeError("relay_ws_event", err, `channel=${channel}`);
   }
 }
 
@@ -426,8 +441,8 @@ export async function setDockBadge(count: number | null): Promise<void> {
   if (!invoke) return;
   try {
     await invoke("set_dock_badge", { count });
-  } catch {
-    // ignore
+  } catch (err) {
+    logTauriInvokeError("set_dock_badge", err);
   }
 }
 
@@ -436,8 +451,8 @@ export async function requestCriticalAttention(): Promise<void> {
   if (!invoke) return;
   try {
     await invoke("request_critical_attention");
-  } catch {
-    // ignore
+  } catch (err) {
+    logTauriInvokeError("request_critical_attention", err);
   }
 }
 
@@ -494,7 +509,8 @@ export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo | null> {
       return { version: res.version, notes: res.body ?? "", pubDate: res.date };
     }
     return null;
-  } catch {
+  } catch (err) {
+    logTauriInvokeError("plugin:updater|check", err);
     return null;
   }
 }

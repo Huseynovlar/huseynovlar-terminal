@@ -25,6 +25,11 @@ const ALERT_TYPE_LABELS: Record<ProAlertItem["alert_type"], string> = {
   stat_arb_z: "Z-Score",
   mt5_risk: "MT5 Риск",
   macro_pre: "Макро",
+  ex_dividend: "Ex-Dividend (3д)",
+  dividend_cut_risk: "Dividend Cut Risk",
+  comex_outflow: "Отток COMEX",
+  noaa_hurricane: "Ураган NOAA NHC",
+  sec_efts: "SEC EFTS Радар",
 };
 
 const CONDITION_LABELS: Record<ProAlertItem["condition"], string> = {
@@ -542,6 +547,11 @@ function AlertsCenterPage() {
                   { value: "stat_arb_z", label: "Стат-арбитраж |Z-Score|" },
                   { value: "mt5_risk", label: "MT5 Риск / Просадка" },
                   { value: "macro_pre", label: "Макро-событие (до релиза)" },
+                  { value: "ex_dividend", label: "Ex-Dividend Date (за 3 дня)" },
+                  { value: "dividend_cut_risk", label: "Dividend Cut Risk (FCF Payout > 90%)" },
+                  { value: "comex_outflow", label: "Резкий отток COMEX Registered" },
+                  { value: "noaa_hurricane", label: "Ураган NOAA NHC (Мекс. залив)" },
+                  { value: "sec_efts", label: "SEC EFTS (Going Concern / Buyback)" },
                 ]}
               />
             </div>

@@ -63,7 +63,7 @@ export const DEFAULT_HOTKEY_ACTIONS: HotkeyActionDef[] = [
   { id: "nav.recent_switcher", group: "Навигация", label: "Быстрый переключатель последних экранов (Recent Switcher)", defaultCombo: "Ctrl+Tab", customizable: true },
   { id: "ui.toggle_sidebar", group: "Навигация", label: "Свернуть / развернуть левое меню (Sidebar)", defaultCombo: "Mod+B", customizable: true },
   { id: "nav.bookmarks", group: "Навигация", label: "Переключение между сохранёнными закладками (1..9)", defaultCombo: "Mod+1..9", customizable: false },
-  { id: "nav.go_chords", group: "Навигация", label: "Быстрый переход G → D / P / M / N / S / B / V", defaultCombo: "G D", customizable: false },
+  { id: "nav.go_chords", group: "Навигация", label: "Быстрый переход G → D / P / M / N / S / B / V / I / U / C / K / T", defaultCombo: "G D", customizable: false },
 
   // График
   { id: "chart.tf", group: "График", label: "Смена ТФ активного графика (M1 / M5 / M15 / H1 / H4 / D1 / W1)", defaultCombo: "1..7", customizable: false },

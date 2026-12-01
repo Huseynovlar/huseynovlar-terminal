@@ -13,7 +13,16 @@ import { useMarketListStream } from "@/framework/use-market-list-stream";
 
 export interface ProAlertItem {
   id: string;
-  alert_type: "price_cross" | "stat_arb_z" | "mt5_risk" | "macro_pre";
+  alert_type:
+    | "price_cross"
+    | "stat_arb_z"
+    | "mt5_risk"
+    | "macro_pre"
+    | "ex_dividend"
+    | "dividend_cut_risk"
+    | "comex_outflow"
+    | "noaa_hurricane"
+    | "sec_efts";
   symbol: string;
   pair_symbol?: string | null;
   condition: "above" | "below" | "abs_gte" | "lt" | "offline" | "pre_15m";

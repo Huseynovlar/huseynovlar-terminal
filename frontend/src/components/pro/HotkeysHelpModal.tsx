@@ -52,17 +52,30 @@ export function HotkeysHelpModal({ open, onClose, onRunCommand }: HotkeysHelpMod
       icon={<Keyboard className="size-4" />}
       badge="?"
       headerActions={
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            void navigate({ to: "/settings" as never, search: { tab: "hotkeys" } as never });
-          }}
-          className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
-        >
-          <span>Настроить клавиши</span>
-          <ArrowRight className="size-3" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              void navigate({ to: "/console" as never });
+            }}
+            className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 text-[11px] font-medium text-white"
+          >
+            <Terminal className="size-3" />
+            <span>Открыть полную консоль → /console</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              void navigate({ to: "/settings" as never, search: { tab: "hotkeys" } as never });
+            }}
+            className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+          >
+            <span>Настроить клавиши</span>
+            <ArrowRight className="size-3" />
+          </button>
+        </div>
       }
     >
       <div className="space-y-3">
