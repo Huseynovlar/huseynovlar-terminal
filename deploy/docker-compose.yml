@@ -213,7 +213,10 @@ services:
 
   freellmapi:
     restart: unless-stopped
-    image: ${FREELLMAPI_IMAGE:-ghcr.io/freellmapi/freellmapi:latest}
+    build:
+      context: ./freellmapi
+      dockerfile: Dockerfile
+    image: huseynovlar-freellmapi:local
     container_name: terminal-freellmapi
     env_file:
       - path: /etc/huseynovlar/config.env
@@ -226,6 +229,8 @@ services:
       ORCAROUTER_API_KEY: ${ORCAROUTER_API_KEY:-}
       GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      CEREBRAS_API_KEY: ${CEREBRAS_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
     networks: [huseynovlar_webhooks, panel_egress]
     dns: [1.1.1.1, 9.9.9.9]
     mem_limit: 256m
