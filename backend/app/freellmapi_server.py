@@ -35,7 +35,15 @@ class ProviderRoute:
 def _build_routes() -> list[ProviderRoute]:
     routes: list[ProviderRoute] = []
 
-    def add(name: str, env_key: str, default_url: str, url_env: str, default_model: str, model_env: str, kind: str = "openai"):
+    def add(
+        name: str,
+        env_key: str,
+        default_url: str,
+        url_env: str,
+        default_model: str,
+        model_env: str,
+        kind: str = "openai",
+    ):
         key = os.getenv(env_key, "").strip()
         if not key:
             return
@@ -43,7 +51,7 @@ def _build_routes() -> list[ProviderRoute]:
         model = os.getenv(model_env, default_model).strip() or default_model
         routes.append(ProviderRoute(name=name, base_url=url, api_key=key, default_model=model, kind=kind))
 
-    # Priority order: fast/high-quality free pools (Groq, Gemini, OpenRouter :free, NVIDIA NIM, OrcaRouter, Cerebras, DeepSeek)
+    # Priority order: Groq, Gemini, OpenRouter :free, NVIDIA NIM, OrcaRouter, Cerebras, DeepSeek
     add(
         "groq",
         "GROQ_API_KEY",
@@ -204,7 +212,12 @@ async def _stream_failover(payload: dict[str, Any], routes: list[ProviderRoute])
         "choices": [
             {
                 "index": 0,
-                "delta": {"content": f"• AI-шлюз временно недоступен ({last_error}). Проверьте ключи провайдеров в /etc/huseynovlar/config.env."},
+                "delta": {
+                    "content": (
+                        f"• AI-шлюз временно недоступен ({last_error}). "
+                        "Проверьте ключи провайдеров в /etc/huseynovlar/config.env."
+                    )
+                },
                 "finish_reason": "stop",
             }
         ],

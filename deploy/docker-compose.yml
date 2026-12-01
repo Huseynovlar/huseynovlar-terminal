@@ -212,14 +212,14 @@ services:
     cpus: 0.2
 
   freellmapi:
-    restart: unless-stopped
-    build:
-      context: ./freellmapi
-      dockerfile: Dockerfile
-    image: huseynovlar-freellmapi:local
+    <<: *hardening
+    image: huseynovlar-terminal-backend:${IMAGE_TAG:-latest}
     container_name: terminal-freellmapi
+    command: ["uvicorn", "app.freellmapi_server:app", "--host", "0.0.0.0", "--port", "3001"]
     env_file:
       - path: /etc/huseynovlar/config.env
+        required: false
+      - path: /opt/huseynovlar-terminal/.env
         required: false
     environment:
       PORT: "3001"
@@ -235,6 +235,12 @@ services:
     dns: [1.1.1.1, 9.9.9.9]
     mem_limit: 256m
     cpus: 0.5
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3001/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 networks:
   panel_internal:
