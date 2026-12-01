@@ -18,6 +18,8 @@ COPY backend/alembic.ini /app/alembic.ini
 COPY worker /app/worker
 COPY config /app/config
 COPY mql5 /app/mql5
+COPY deploy/tools /app/deploy/tools
+COPY apps/docker-drop /app/apps/docker-drop
 
 USER app
 
