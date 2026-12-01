@@ -158,7 +158,7 @@ class ServerMarketWsHub:
     @staticmethod
     def _source_priority(source: str) -> int:
         s = (source or "").lower()
-        if s in ("binance", "tiingo", "alpaca", "mt5_live", "kraken", "live"):
+        if s in ("binance_vision", "binance", "tiingo_fx", "tiingo", "alpaca_iex", "yahoo_live", "kraken", "live"):
             return 1
         return 2
 
@@ -180,52 +180,54 @@ class ServerMarketWsHub:
         eff_ask = ask if ask >= bid else bid
         now_mono = time.monotonic()
 
-        # Single-Writer priority: secondary fallback never overwrites an active primary (<20s)
-        prio = self._source_priority(source)
-        primary_map: dict[str, tuple[int, float]] = getattr(self, "_writer_prio", {})
-        if not hasattr(self, "_writer_prio"):
-            self._writer_prio = primary_map
-        last_prio_entry = primary_map.get(canon)
-        if last_prio_entry is not None:
-            last_prio, last_ts = last_prio_entry
-            if prio > last_prio and (now_mono - last_ts) < 20.0:
-                return None
-
         mid = (bid + eff_ask) / 2.0
         prev = self._prev_mid.get(canon)
 
-        # Smart Outlier Guard: reject single-tick >15% spike from non-primary source;
-        # accept immediately if 2 consecutive ticks confirm the new level (never freezes real gaps)
-        outlier_map: dict[str, tuple[float, int]] = getattr(self, "_pending_outlier", {})
-        if not hasattr(self, "_pending_outlier"):
-            self._pending_outlier = outlier_map
-        if prev is not None and prev > 0 and prio > 1:
-            jump = abs(mid - prev) / prev
-            if jump > 0.15:
-                pending = outlier_map.get(canon)
-                if pending is not None and abs(mid - pending[0]) / max(pending[0], 1e-9) <= 0.05:
-                    # 2nd consecutive confirming tick -> accept real gap immediately
-                    outlier_map.pop(canon, None)
-                else:
-                    outlier_map[canon] = (mid, 1)
-                    return None
-            else:
-                outlier_map.pop(canon, None)
-
-        if min_interval > 0:
-            if now_mono - self._last_ring.get(canon, 0.0) < min_interval:
-                return None
-            self._last_ring[canon] = now_mono
-
-        if prio == 1 or last_prio_entry is None or (now_mono - last_prio_entry[1]) >= 20.0:
-            primary_map[canon] = (prio, now_mono)
-
+        # Single-Writer & Outlier Guard apply ONLY to market-feed sources (never let mt5_live lock out /ws/market)
         if source != "mt5_live":
+            prio = self._source_priority(source)
+            primary_map: dict[str, tuple[int, float]] = getattr(self, "_writer_prio", {})
+            if not hasattr(self, "_writer_prio"):
+                self._writer_prio = primary_map
+            last_prio_entry = primary_map.get(canon)
+            if last_prio_entry is not None:
+                last_prio, last_ts = last_prio_entry
+                if prio > last_prio and (now_mono - last_ts) < 20.0:
+                    return None
+
+            # Smart Outlier Guard: reject single-tick >15% spike from non-primary source;
+            # accept immediately if 2 consecutive ticks confirm the new level
+            outlier_map: dict[str, tuple[float, int]] = getattr(self, "_pending_outlier", {})
+            if not hasattr(self, "_pending_outlier"):
+                self._pending_outlier = outlier_map
+            if prev is not None and prev > 0 and prio > 1:
+                jump = abs(mid - prev) / prev
+                if jump > 0.15:
+                    pending = outlier_map.get(canon)
+                    if pending is not None and abs(mid - pending[0]) / max(pending[0], 1e-9) <= 0.05:
+                        outlier_map.pop(canon, None)
+                    else:
+                        outlier_map[canon] = (mid, 1)
+                        return None
+                else:
+                    outlier_map.pop(canon, None)
+
+            if min_interval > 0:
+                if now_mono - self._last_ring.get(canon, 0.0) < min_interval:
+                    return None
+                self._last_ring[canon] = now_mono
+
+            if prio == 1 or last_prio_entry is None or (now_mono - last_prio_entry[1]) >= 20.0:
+                primary_map[canon] = (prio, now_mono)
             self._last_live_tick_at[canon] = now_mono
+            self._prev_mid[canon] = mid
+        elif min_interval > 0:
+            if now_mono - self._last_ring.get(f"mt5:{canon}", 0.0) < min_interval:
+                return None
+            self._last_ring[f"mt5:{canon}"] = now_mono
 
         prev_for_side = prev if prev is not None else mid
         side = "buy" if mid >= prev_for_side else "sell"
-        self._prev_mid[canon] = mid
 
         entry = {
             "ts_ms": int(ts_ms) if ts_ms and ts_ms > 0 else int(time.time() * 1000),
@@ -238,11 +240,12 @@ class ServerMarketWsHub:
             "side": side,
             "source": source,
         }
-        buf = self._tick_ring.get(canon)
-        if buf is None:
-            buf = deque(maxlen=500)
-            self._tick_ring[canon] = buf
-        buf.append(entry)
+        if source != "mt5_live":
+            buf = self._tick_ring.get(canon)
+            if buf is None:
+                buf = deque(maxlen=500)
+                self._tick_ring[canon] = buf
+            buf.append(entry)
         return entry
 
     def get_recent_ticks(self, symbol: str, limit: int = 160) -> list[dict[str, Any]]:
