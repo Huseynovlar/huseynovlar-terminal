@@ -441,4 +441,4 @@ export function parseTerminalCommand(rawInput: string): ParsedCommand {
 }
 
 /** Backwards-compatible alias */
-export const parseBloombergCommand = parseTerminalCommand;
+

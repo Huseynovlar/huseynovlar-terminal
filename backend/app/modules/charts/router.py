@@ -25,6 +25,7 @@ from app.db.models import (
     AssetHub,
     ChartState,
     Deal,
+    EconomicEvent,
     MarketBar,
     MarketCache,
     OpenPositionLive,
@@ -531,13 +532,287 @@ async def upsert_chart_state(
         row.filters_json = body.filters_json
         row.updated_at = now
     await db.commit()
-    return {
+    out = {
         "symbol": row.symbol,
         "timeframe": row.timeframe,
         "indicators_json": row.indicators_json or {},
         "drawings_json": row.drawings_json or [],
         "filters_json": row.filters_json or {},
         "updated_at": row.updated_at.isoformat(),
+    }
+    await ws_hub.broadcast_entity_changed("chart_state", "updated", sym, out)
+    return out
+
+
+def _ema(vals: list[float], period: int) -> list[float]:
+    if not vals:
+        return []
+    k = 2.0 / (period + 1)
+    out = [vals[0]]
+    for v in vals[1:]:
+        out.append(v * k + out[-1] * (1.0 - k))
+    return out
+
+
+def _rsi14(vals: list[float]) -> float:
+    if len(vals) < 15:
+        return 50.0
+    gains = [max(0.0, vals[i] - vals[i - 1]) for i in range(1, len(vals))]
+    losses = [max(0.0, vals[i - 1] - vals[i]) for i in range(1, len(vals))]
+    avg_g = sum(gains[-14:]) / 14.0
+    avg_l = sum(losses[-14:]) / 14.0
+    if avg_l < 1e-12:
+        return 100.0 if avg_g > 0 else 50.0
+    rs = avg_g / avg_l
+    return round(100.0 - (100.0 / (1.0 + rs)), 1)
+
+
+def _adx14(highs: list[float], lows: list[float], closes: list[float]) -> float:
+    n = min(len(highs), len(lows), len(closes))
+    if n < 16:
+        return 20.0
+    trs, plus_dms, minus_dms = [], [], []
+    for i in range(1, n):
+        tr = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        up = highs[i] - highs[i - 1]
+        dn = lows[i - 1] - lows[i]
+        trs.append(tr)
+        plus_dms.append(up if up > dn and up > 0 else 0.0)
+        minus_dms.append(dn if dn > up and dn > 0 else 0.0)
+    tr14 = sum(trs[-14:]) or 1e-9
+    pdi = 100.0 * (sum(plus_dms[-14:]) / tr14)
+    mdi = 100.0 * (sum(minus_dms[-14:]) / tr14)
+    denom = pdi + mdi
+    if denom < 1e-9:
+        return 15.0
+    return round(100.0 * abs(pdi - mdi) / denom, 1)
+
+
+@router.get("/charts/mtf-confluence/{symbol}")
+async def get_mtf_confluence(
+    symbol: str,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Compute MTF Confluence strip (M5 | M15 | H1 | H4 | D1) using EMA20/50, RSI14, ADX14, Supertrend."""
+    canon = canonical_asset_code(symbol) or symbol.strip().upper()
+    tfs = ["M5", "M15", "H1", "H4", "D1"]
+    results: list[dict[str, Any]] = []
+
+    for tf in tfs:
+        rows = (
+            (
+                await db.execute(
+                    select(MarketBar)
+                    .where(sql_symbol_match(MarketBar.symbol, canon), MarketBar.timeframe == tf)
+                    .order_by(MarketBar.bar_time.desc())
+                    .limit(120)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        bars = list(reversed(rows))
+        if len(bars) < 20:
+            try:
+                ext_bars = await market_data.fetch_public_klines(canon, tf, limit=80)
+                closes = [float(b["close"]) for b in ext_bars]
+                highs = [float(b["high"]) for b in ext_bars]
+                lows = [float(b["low"]) for b in ext_bars]
+            except Exception:  # noqa: BLE001
+                closes, highs, lows = [], [], []
+        else:
+            closes = [float(b.close) for b in bars]
+            highs = [float(b.high) for b in bars]
+            lows = [float(b.low) for b in bars]
+
+        if len(closes) < 15:
+            results.append(
+                {
+                    "timeframe": tf,
+                    "bias": "NEUTRAL",
+                    "score": 0,
+                    "ema_trend": "NEUTRAL",
+                    "rsi": 50.0,
+                    "adx": 0.0,
+                    "supertrend": "NEUTRAL",
+                }
+            )
+            continue
+
+        ema20 = _ema(closes, 20)[-1]
+        ema50 = _ema(closes, min(50, len(closes)))[-1]
+        last_c = closes[-1]
+        rsi = _rsi14(closes)
+        adx = _adx14(highs, lows, closes)
+
+        if ema20 > ema50 and last_c >= ema20:
+            ema_trend = "BULL"
+        elif ema20 < ema50 and last_c <= ema20:
+            ema_trend = "BEAR"
+        else:
+            ema_trend = "NEUTRAL"
+        atr = sum(max(hi - lo, 1e-9) for hi, lo in zip(highs[-14:], lows[-14:], strict=False)) / 14.0
+        hl2 = (highs[-1] + lows[-1]) / 2.0
+        if last_c > hl2 - 1.5 * atr and last_c >= ema20:
+            supertrend = "BULL"
+        elif last_c < hl2 + 1.5 * atr and last_c <= ema20:
+            supertrend = "BEAR"
+        else:
+            supertrend = "NEUTRAL"
+
+        score = 0
+        if ema_trend == "BULL":
+            score += 1
+        elif ema_trend == "BEAR":
+            score -= 1
+        if supertrend == "BULL":
+            score += 1
+        elif supertrend == "BEAR":
+            score -= 1
+        if rsi >= 55:
+            score += 1
+        elif rsi <= 45:
+            score -= 1
+
+        bias = "BULL" if score >= 2 else "BEAR" if score <= -2 else "NEUTRAL"
+        results.append(
+            {
+                "timeframe": tf,
+                "bias": bias,
+                "score": score,
+                "ema_trend": ema_trend,
+                "rsi": rsi,
+                "adx": adx,
+                "supertrend": supertrend,
+            }
+        )
+
+    bulls = sum(1 for r in results if r["bias"] == "BULL")
+    bears = sum(1 for r in results if r["bias"] == "BEAR")
+    overall = "BULL" if bulls >= 3 else "BEAR" if bears >= 3 else "NEUTRAL"
+    return {"symbol": canon, "overall": overall, "timeframes": results}
+
+
+@router.get("/charts/markers/{symbol}")
+async def get_chart_markers(
+    symbol: str,
+    account_id: str | None = None,
+    magic_number: int | None = None,
+    limit: int = Query(default=150, ge=10, le=500),
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return chart overlay markers: MT5 trade Entry->Exit pairs (PnL $) and macro/earnings/dividend events."""
+    canon = canonical_asset_code(symbol) or symbol.strip().upper()
+    acc_map = {a.id: a for a in (await db.execute(select(TradingAccount))).scalars().all()}
+
+    stmt = (
+        select(Deal)
+        .where(sql_symbol_match(Deal.symbol, canon), Deal.deal_type.in_([0, 1]))
+        .order_by(Deal.time_msc.desc())
+        .limit(limit * 2)
+    )
+    if account_id:
+        stmt = stmt.where(Deal.account_id == account_id)
+    if magic_number is not None:
+        stmt = stmt.where(Deal.magic_number == magic_number)
+    deals = list(reversed((await db.execute(stmt)).scalars().all()))
+
+    # Pair entry -> exit by (account_id, position_id)
+    by_pos: dict[tuple[str, int], list[Deal]] = {}
+    for d in deals:
+        if d.position_id and d.position_id > 0:
+            by_pos.setdefault((d.account_id, int(d.position_id)), []).append(d)
+
+    trade_markers: list[dict[str, Any]] = []
+    for (_, pos_id), grp in by_pos.items():
+        ins = [x for x in grp if x.entry_type == 0]
+        outs = [x for x in grp if x.entry_type in (1, 2)]
+        first_in = ins[0] if ins else grp[0]
+        last_out = outs[-1] if outs else None
+        acc = acc_map.get(first_in.account_id)
+        div = acc.currency_divisor if acc and acc.currency_divisor else 1.0
+        pnl_usd = (
+            round(
+                sum(
+                    float(x.net_profit_usd)
+                    if x.net_profit_usd != 0.0
+                    else (x.profit + x.commission + x.swap + x.fee) / div
+                    for x in outs
+                ),
+                2,
+            )
+            if outs
+            else 0.0
+        )
+        side = "BUY" if first_in.deal_type == 0 else "SELL"
+        trade_markers.append(
+            {
+                "position_id": pos_id,
+                "account_id": first_in.account_id,
+                "magic_number": first_in.magic_number,
+                "side": side,
+                "volume": first_in.volume,
+                "entry_time": first_in.time_msc // 1000,
+                "entry_price": first_in.price,
+                "exit_time": (last_out.time_msc // 1000) if last_out else None,
+                "exit_price": last_out.price if last_out else None,
+                "pnl_usd": pnl_usd,
+            }
+        )
+
+    # High-impact macro events (CPI / FOMC / NFP / GDP / ECB / Earnings / Dividends)
+    ev_rows = (
+        (
+            await db.execute(
+                select(EconomicEvent)
+                .where(EconomicEvent.impact.in_(["High", "HIGH", "Medium"]))
+                .order_by(EconomicEvent.event_time.desc())
+                .limit(60)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    event_markers: list[dict[str, Any]] = []
+    for ev in ev_rows:
+        t_up = (ev.title or "").upper()
+        kind = "MACRO"
+        badge = "M"
+        if any(k in t_up for k in ("EARNINGS", "EPS", "ОТЧЁТ")):
+            kind = "EARNINGS"
+            badge = "E"
+        elif any(k in t_up for k in ("DIVIDEND", "EX-DIV", "ДИВИДЕНД")):
+            kind = "DIVIDEND"
+            badge = "D"
+        elif any(k in t_up for k in ("CPI", "FOMC", "NFP", "PAYROLL", "FED", "ECB", "RATE")):
+            kind = "MACRO"
+            badge = (
+                "CPI"
+                if "CPI" in t_up
+                else "FOMC"
+                if "FOMC" in t_up or "FED" in t_up
+                else "NFP"
+                if "NFP" in t_up or "PAYROLL" in t_up
+                else "!"
+            )
+        event_markers.append(
+            {
+                "id": ev.id,
+                "kind": kind,
+                "badge": badge,
+                "title": ev.title,
+                "currency": ev.currency,
+                "impact": ev.impact,
+                "time": int(ev.event_time.timestamp()),
+            }
+        )
+
+    return {
+        "symbol": canon,
+        "trades": trade_markers[-limit:],
+        "events": event_markers,
     }
 
 
@@ -949,13 +1224,17 @@ async def get_market_rolling_windows(
 
     for sym in raw_list:
         bars = (
-            await db.execute(
-                select(MarketBar)
-                .where(MarketBar.symbol == sym, MarketBar.timeframe == "H1")
-                .order_by(MarketBar.bar_time.desc())
-                .limit(24)
+            (
+                await db.execute(
+                    select(MarketBar)
+                    .where(MarketBar.symbol == sym, MarketBar.timeframe == "H1")
+                    .order_by(MarketBar.bar_time.desc())
+                    .limit(24)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
         if bars:
             ordered = list(reversed(bars))
@@ -974,5 +1253,3 @@ async def get_market_rolling_windows(
                 }
 
     return {"items": items, "server_time_utc": datetime.now(UTC).isoformat()}
-
-

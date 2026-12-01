@@ -235,10 +235,10 @@ function HubCreatePage() {
               />
             </div>
 
-            <div className="space-y-2 rounded-[4px] border border-[#1E2634] bg-[#0B0E14] p-3">
+            <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label>Ключевые слова новостей (подтягиваются из справочника тикеров)</Label>
-                <span className="font-mono text-[10px] text-[#64748B] tabular-nums">
+                <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
                   Выбрано: {newsKeywords.length}
                 </span>
               </div>
@@ -251,7 +251,7 @@ function HubCreatePage() {
                       <button
                         type="button"
                         onClick={() => removeKeyword(kw)}
-                        className="ml-0.5 rounded-[2px] p-0.5 hover:bg-[#171E2B]"
+                        className="ml-0.5 rounded-[2px] p-0.5 hover:bg-[var(--bg-panel)]"
                         title="Удалить тег"
                       >
                         <X className="size-2.5" />
@@ -260,12 +260,12 @@ function HubCreatePage() {
                   ))}
                 </div>
               ) : (
-                <p className="text-[11px] text-[#64748B]">
+                <p className="text-[11px] text-[var(--text-muted)]">
                   Выберите основной тикер выше — связанные ключевые слова подставятся автоматически.
                 </p>
               )}
 
-              <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <TickerSelect
                   value=""
                   placeholder="+ Добавить ключевые слова из другого тикера (DXY, BTC...)"

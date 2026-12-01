@@ -5,9 +5,9 @@ import { apiRequest, getAccessToken } from "@/framework/api-client";
 import { soundEngine } from "@/framework/sound-engine";
 
 export type CurrencyMode = "USD" | "USC";
-export type TimezoneMode = "UTC" | "Asia/Baku" | "America/New_York" | "Europe/London" | "Asia/Tokyo" | "Europe/Istanbul" | "Asia/Dubai" | "Exness";
+export type TimezoneMode = "UTC" | "Asia/Baku" | "America/New_York" | "Europe/London" | "Asia/Tokyo" | "Europe/Istanbul" | "Asia/Dubai";
 export type LanguageMode = "ru" | "en" | "az";
-export type DensityMode = "bloomberg";
+export type DensityMode = "compact";
 export type TickerSpeed = "slow" | "normal" | "fast";
 
 export type TimeFormatMode = "24h" | "12h";
@@ -141,7 +141,7 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
       timezone: "UTC",
       timeFormat: "24h",
       language: "ru",
-      density: "bloomberg",
+      density: "compact",
       tickerEnabled: true,
       tickerSpeed: "normal",
       soundEnabled: true,
@@ -258,10 +258,10 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         queueServerPreferenceSync({ language });
       },
 
-      // Bloomberg-only compact density (F03) — normalize any legacy value to "bloomberg"
+      // Compact institutional density (F03) — normalize any legacy value to "compact"
       setDensity: () => {
-        set({ density: "bloomberg" });
-        queueServerPreferenceSync({ density: "bloomberg" });
+        set({ density: "compact" });
+        queueServerPreferenceSync({ density: "compact" });
       },
 
       setTickerEnabled: (tickerEnabled) => {
@@ -320,12 +320,12 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
       hydrateFromServer: (prefs) => {
         if (!prefs || typeof prefs !== "object") return;
         const patch: Partial<TerminalPreferencesState> = {
-          density: "bloomberg",
+          density: "compact",
           serverHydrated: true,
         };
         if (typeof prefs.privacy_mode === "boolean") patch.privacyMode = prefs.privacy_mode;
         if (typeof prefs.timezone === "string" && prefs.timezone) {
-          patch.timezone = prefs.timezone as TimezoneMode;
+          patch.timezone = (prefs.timezone === "Exness" ? "UTC" : prefs.timezone) as TimezoneMode;
         }
         if (prefs.language === "ru" || prefs.language === "en" || prefs.language === "az") {
           patch.language = prefs.language;
@@ -381,7 +381,7 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         timezone: state.timezone,
         timeFormat: state.timeFormat,
         language: state.language,
-        density: "bloomberg" as DensityMode,
+        density: "compact" as DensityMode,
         tickerEnabled: state.tickerEnabled,
         tickerSpeed: state.tickerSpeed,
         soundEnabled: state.soundEnabled,

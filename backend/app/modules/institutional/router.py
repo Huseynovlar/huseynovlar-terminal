@@ -1064,7 +1064,7 @@ async def get_onchain_derivatives(_: User = Depends(get_current_user)) -> dict[s
             if rows:
                 dvol_btc = round(float(rows[-1][4]), 2)
 
-        # Parallel extra Bloomberg feeds: Top-20 DeFi Protocols, Fear & Greed, BTC Hashrate
+        # Parallel extra institutional feeds: Top-20 DeFi Protocols, Fear & Greed, BTC Hashrate
         proto_t = http.get("https://api.llama.fi/protocols", headers=_HTTP_HEADERS)
         fng_t = http.get("https://api.alternative.me/fng/?limit=1", headers=_HTTP_HEADERS)
         hash_t = http.get("https://mempool.space/api/v1/mining/hashrate/3d", headers=_HTTP_HEADERS)

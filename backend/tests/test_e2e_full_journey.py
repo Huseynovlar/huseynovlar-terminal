@@ -191,7 +191,7 @@ async def test_e2e_full_platform_journey_f01_to_f36(client: AsyncClient, test_se
     prefs_default = (await client.get("/api/v1/profile/preferences", headers=auth_h)).json()["preferences"]
     assert prefs_default["theme_preset"] == "tangerine"
     assert prefs_default["sidebar_variant"] == "floating"
-    assert prefs_default["density"] == "bloomberg"
+    assert prefs_default["density"] == "compact"
     assert prefs_default["language"] == "ru"
     assert prefs_default["timezone"] == "UTC"
 
@@ -320,7 +320,66 @@ async def test_e2e_full_platform_journey_f01_to_f36(client: AsyncClient, test_se
             ],
         },
     )
-    assert snap.status_code == 200 and snap.json()["robots_updated"] == 2
+    assert snap.status_code == 200 and snap.json()["robots_updated"] == 0
+
+    # Chunk 2: unknown EAs are staged in discovered_robots (never auto-inserted into robots)
+    disc = (await client.get("/api/v1/robots/discovered", headers=auth_h)).json()
+    assert {d["magic_number"] for d in disc} >= {301001, 301002}
+
+    # Explicitly register both robots via API, then send snapshot to update live state
+    for ea_name, magic, sym in [
+        ("NasdaqPulse v3.01", 301001, "USTECc"),
+        ("GoldPulse EA", 301002, "XAUUSDc"),
+    ]:
+        cr = await client.post(
+            "/api/v1/robots",
+            headers=auth_h,
+            json={
+                "account_id": acc["id"],
+                "name": ea_name,
+                "magic_number": magic,
+                "symbol": sym,
+                "robot_type": "EA",
+            },
+        )
+        assert cr.status_code == 201
+
+    snap2 = await client.post(
+        "/api/v1/ingest/snapshot",
+        headers=mt5_h,
+        json={
+            "balance": 100000.0,
+            "equity": 100500.0,
+            "floating_pnl": 500.0,
+            "margin_level": 1400.0,
+            "algo_trading_enabled": True,
+            "symbol": "USTECc",
+            "bid": 20850.5,
+            "ask": 20851.5,
+            "spread_pts": 10,
+            "robot_states": [
+                {
+                    "magic_number": 301001,
+                    "ea_name": "NasdaqPulse v3.01",
+                    "symbol": "USTECc",
+                    "status": "RUNNING",
+                    "execution_ms": 12,
+                    "state_json": {"bias": "BULLISH", "regime": "TREND"},
+                }
+            ],
+            "sibling_eas": [
+                {
+                    "chart_id": 2001,
+                    "symbol": "XAUUSDc",
+                    "timeframe": "M5",
+                    "ea_name": "GoldPulse EA",
+                    "magic_number": 301002,
+                    "status": "ATTACHED",
+                }
+            ],
+        },
+    )
+    assert snap2.status_code == 200 and snap2.json()["robots_updated"] == 2
 
     # Verify Robots dual routes (/api/v1/robots and /api/v1/accounts/robots)
     robots_a = (await client.get("/api/v1/robots", headers=auth_h)).json()

@@ -21,7 +21,9 @@ from app.db.models import (
     AssetHub,
     BalanceOperation,
     Deal,
+    DiscoveredRobot,
     EquitySnapshot,
+    IgnoredRobotMagic,
     MarketBar,
     OpenPositionLive,
     PendingCommand,
@@ -34,12 +36,35 @@ router = APIRouter(prefix="/ingest", tags=["ingest"])
 # MT5 ENUM_DEAL_TYPE values representing balance/treasury operations (not trading PnL)
 BALANCE_DEAL_TYPES = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 
+INVALID_EA_NAMES = {"", "null", "(null)", "none", "unknown"}
+
+
+def _is_valid_ea_candidate(
+    magic_number: int,
+    ea_name: str,
+    version: str = "",
+    timeframe: str = "",
+    has_activity: bool = True,
+) -> bool:
+    """Strict gate preventing phantom (null)/vauto/PERIOD_CURRENT/bridge/manual entries."""
+    if magic_number <= 0 or not has_activity:
+        return False
+    clean_name = ea_name.strip()
+    low_name = clean_name.lower()
+    if low_name in INVALID_EA_NAMES:
+        return False
+    if "bridge" in low_name or "mt5bridge" in low_name:
+        return False
+    if version.strip().lower() == "vauto":
+        return False
+    return timeframe.strip().upper() != "PERIOD_CURRENT"
+
 
 def _classify_balance_op(amount: float, comment: str) -> str:
     low = comment.lower()
     if "vault" in low or "хранилищ" in low:
         return "EXNESS_VAULT"
-    if "transfer" in low or "internal" in low:
+    if "allint" in low or "transfer" in low or "internal" in low:
         return "INTERNAL_TRANSFER"
     if "rebate" in low or "bonus" in low or "credit" in low:
         return "REBATE"
@@ -61,57 +86,105 @@ async def _upsert_robot_telemetry(
     magic_number: int,
     ea_name: str = "",
     symbol: str = "",
+    timeframe: str = "",
     version: str = "",
     status_str: str = "RUNNING",
     execution_ms: int = 0,
     state_json: dict[str, Any] | None = None,
+    discovery_source: str = "ep_ipc",
+    has_activity: bool = True,
     now: datetime,
-) -> Robot:
+) -> tuple[Robot | None, DiscoveredRobot | None]:
+    """Update existing Robot telemetry ONLY. Never auto-insert into robots table.
+
+    Valid unknown EAs (magic_number > 0, valid non-null name, non-bridge, non-PERIOD_CURRENT,
+    real activity) are staged into `discovered_robots` unless present in `ignored_robot_magics`.
+    """
     robot = (
         await db.execute(select(Robot).where(Robot.account_id == account.id, Robot.magic_number == magic_number))
     ).scalar_one_or_none()
     clean_ea = ea_name.strip()
     clean_sym = symbol.strip().upper()
+    clean_tf = timeframe.strip().upper()
     matched_asset_id = await _resolve_asset_id_for_symbol(db, clean_sym) if clean_sym else None
     if account.primary_asset_id is None and matched_asset_id is not None:
         account.primary_asset_id = matched_asset_id
 
-    if robot is None:
-        robot = Robot(
-            account_id=account.id,
-            asset_id=matched_asset_id or account.primary_asset_id,
-            magic_number=magic_number,
-            name=clean_ea or f"EA #{magic_number}",
-            symbol=clean_sym,
-            program_name=clean_ea,
-            version=version.strip() or "auto",
-            strategy_notes="Auto-discovered via MT5 bridge telemetry",
-            live_status=status_str[:64],
-            live_state_json=state_json or {},
-            last_execution_ms=max(0, execution_ms),
-            last_heartbeat_at=now,
-            is_active=True,
-        )
-        db.add(robot)
-        await db.flush()
-    else:
+    if robot is not None:
         robot.live_status = status_str[:64]
         if state_json:
             merged = dict(robot.live_state_json or {})
             merged.update(state_json)
             robot.live_state_json = merged
-        if clean_ea and not robot.program_name:
+        if clean_ea and clean_ea.lower() not in INVALID_EA_NAMES and not robot.program_name:
             robot.program_name = clean_ea
         if clean_sym and not robot.symbol:
             robot.symbol = clean_sym
+        if clean_tf and clean_tf != "PERIOD_CURRENT" and not robot.timeframe:
+            robot.timeframe = clean_tf
         if robot.asset_id is None and matched_asset_id is not None:
             robot.asset_id = matched_asset_id
-        if version.strip() and robot.version in ("", "1.0", "auto"):
-            robot.version = version.strip()
+        clean_ver = version.strip()
+        if clean_ver and clean_ver.lower() != "vauto" and robot.version in ("", "1.0", "auto"):
+            robot.version = clean_ver
         if execution_ms > 0:
             robot.last_execution_ms = execution_ms
         robot.last_heartbeat_at = now
-    return robot
+        return robot, None
+
+    # Unknown magic: NEVER auto-create in `robots`. Validate and stage into `discovered_robots`.
+    if not _is_valid_ea_candidate(
+        magic_number,
+        clean_ea,
+        version=version,
+        timeframe=clean_tf,
+        has_activity=has_activity,
+    ):
+        return None, None
+
+    ignored = (
+        await db.execute(
+            select(IgnoredRobotMagic).where(
+                IgnoredRobotMagic.account_id == account.id,
+                IgnoredRobotMagic.magic_number == magic_number,
+            )
+        )
+    ).scalar_one_or_none()
+    if ignored is not None:
+        return None, None
+
+    disc = (
+        await db.execute(
+            select(DiscoveredRobot).where(
+                DiscoveredRobot.account_id == account.id,
+                DiscoveredRobot.magic_number == magic_number,
+            )
+        )
+    ).scalar_one_or_none()
+    if disc is None:
+        disc = DiscoveredRobot(
+            account_id=account.id,
+            magic_number=magic_number,
+            ea_name=clean_ea[:120],
+            symbol=clean_sym[:32],
+            timeframe=clean_tf[:24],
+            discovery_source=discovery_source[:32],
+            sample_state_json=state_json or {},
+            first_seen_at=now,
+            last_seen_at=now,
+        )
+        db.add(disc)
+        await db.flush()
+    else:
+        disc.ea_name = clean_ea[:120]
+        if clean_sym:
+            disc.symbol = clean_sym[:32]
+        if clean_tf:
+            disc.timeframe = clean_tf[:24]
+        if state_json:
+            disc.sample_state_json = state_json
+        disc.last_seen_at = now
+    return None, disc
 
 
 class BootstrapPayload(BaseModel):
@@ -202,6 +275,11 @@ class TradeEventPayload(BaseModel):
     entry_type: int = 0
     volume: float = 0.0
     price: float = 0.0
+    requested_price: float = 0.0
+    slippage_pts: float = 0.0
+    slippage_usd: float = 0.0
+    spread_pts: float = 0.0
+    exec_latency_ms: int = 0
     commission: float = 0.0
     swap: float = 0.0
     profit: float = 0.0
@@ -285,15 +363,17 @@ async def ingest_snapshot(
     account.last_margin_level = body.margin_level
 
     updated_robots: list[Robot] = []
+    discovered_candidates: list[DiscoveredRobot] = []
     seen_magics: set[int] = set()
 
-    # 1. Process explicit robot_states (from ExnessPanelHook.mqh / ep_ipc / Bridge v2.33)
+    # 1. Process explicit robot_states (from MT5 Bridge / ep_ipc)
     snap_utc = body.updated_at_utc or body.sent_at_utc or now.isoformat()
     for rs in body.robot_states:
         ea_label = rs.ea_name or rs.program_name or str(rs.state_json.get("ea_name") or "")
         if "bridge" in ea_label.lower():
             continue
         sym = rs.symbol or str(rs.state_json.get("symbol") or body.symbol or "")
+        tf = str(rs.state_json.get("timeframe") or rs.state_json.get("tf") or "")
         enriched_state = dict(rs.state_json or {})
         eff_seq = rs.seq or body.seq or int(enriched_state.get("seq") or 0)
         eff_updated = rs.updated_at_utc or snap_utc or str(enriched_state.get("updated_at_utc") or now.isoformat())
@@ -306,44 +386,56 @@ async def ingest_snapshot(
             enriched_state["updated_at_msc"] = rs.updated_at_msc
         if eff_bid > 0:
             enriched_state["bid"] = eff_bid
-        robot = await _upsert_robot_telemetry(
+        robot, disc = await _upsert_robot_telemetry(
             db,
             account,
             magic_number=rs.magic_number,
             ea_name=ea_label,
             symbol=sym,
+            timeframe=tf,
             version=rs.version or str(enriched_state.get("version") or ""),
             status_str=rs.status,
             execution_ms=rs.execution_ms,
             state_json=enriched_state,
+            discovery_source="ep_ipc",
+            has_activity=bool(enriched_state) or rs.execution_ms > 0 or eff_seq > 0,
             now=now,
         )
-        updated_robots.append(robot)
+        if robot is not None:
+            updated_robots.append(robot)
+        elif disc is not None:
+            discovered_candidates.append(disc)
         seen_magics.add(rs.magic_number)
 
-    # 2. Process sibling-chart EA discoveries reported by ExnessPanelBridge.mq5 (skip Bridge itself)
+    # 2. Process sibling-chart EA discoveries (skip Bridge, empty charts, PERIOD_CURRENT, indicators)
     for sea in body.sibling_eas:
         if "bridge" in (sea.ea_name or "").lower():
             continue
         if sea.magic_number > 0 and sea.magic_number not in seen_magics:
-            robot = await _upsert_robot_telemetry(
+            robot, disc = await _upsert_robot_telemetry(
                 db,
                 account,
                 magic_number=sea.magic_number,
                 ea_name=sea.ea_name,
                 symbol=sea.symbol or body.symbol,
+                timeframe=sea.timeframe,
                 status_str=sea.status or "ATTACHED",
                 state_json={
                     "chart_id": sea.chart_id,
                     "timeframe": sea.timeframe,
                     "discovery_source": "sibling_chart",
                 },
+                discovery_source="sibling_chart",
+                has_activity=(sea.timeframe or "").strip().upper() not in ("", "PERIOD_CURRENT"),
                 now=now,
             )
-            updated_robots.append(robot)
+            if robot is not None:
+                updated_robots.append(robot)
+            elif disc is not None:
+                discovered_candidates.append(disc)
             seen_magics.add(sea.magic_number)
 
-    # 3. Replace live open positions for this account atomically & auto-discover active magic numbers
+    # 3. Replace live open positions for this account atomically & stage active unknown magic numbers
     await db.execute(delete(OpenPositionLive).where(OpenPositionLive.account_id == account.id))
     for p in body.open_positions:
         db.add(
@@ -369,7 +461,7 @@ async def ingest_snapshot(
             )
         )
         if p.magic_number > 0 and p.magic_number not in seen_magics:
-            robot = await _upsert_robot_telemetry(
+            robot, disc = await _upsert_robot_telemetry(
                 db,
                 account,
                 magic_number=p.magic_number,
@@ -377,9 +469,14 @@ async def ingest_snapshot(
                 symbol=p.symbol,
                 status_str="ACTIVE_POSITION",
                 state_json={"discovery_source": "open_position"},
+                discovery_source="open_position",
+                has_activity=True,
                 now=now,
             )
-            updated_robots.append(robot)
+            if robot is not None:
+                updated_robots.append(robot)
+            elif disc is not None:
+                discovered_candidates.append(disc)
             seen_magics.add(p.magic_number)
 
     if changed:
@@ -505,7 +602,25 @@ async def ingest_snapshot(
                 await ws_hub.broadcast("mt5_zones.update", zone_evt)
 
     await db.commit()
-    return {"status": "ok", "pending_commands": cmd_list, "robots_updated": len(updated_robots)}
+    for disc in discovered_candidates:
+        await ws_hub.broadcast_entity_changed(
+            "discovered_robot",
+            "upsert",
+            disc.id,
+            {
+                "account_id": account.id,
+                "magic_number": disc.magic_number,
+                "ea_name": disc.ea_name,
+                "symbol": disc.symbol,
+                "timeframe": disc.timeframe,
+            },
+        )
+    return {
+        "status": "ok",
+        "pending_commands": cmd_list,
+        "robots_updated": len(updated_robots),
+        "discovered_count": len(discovered_candidates),
+    }
 
 
 @router.post("/trade-event")
@@ -570,32 +685,38 @@ async def ingest_trade_event(
     sym = body.symbol.strip().upper()
     net_profit = body.profit + body.commission + body.swap + body.fee
     net_profit_usd = round(net_profit / div, 4)
+    slippage_usd = round(body.slippage_usd / div, 4) if body.slippage_usd else 0.0
 
-    db.add(
-        Deal(
-            account_id=account.id,
-            mt5_deal_ticket=body.mt5_deal_ticket,
-            order_ticket=body.order_ticket,
-            position_id=body.position_id,
-            magic_number=body.magic_number,
-            symbol=sym,
-            deal_type=body.deal_type,
-            entry_type=body.entry_type,
-            volume=body.volume,
-            price=body.price,
-            commission=body.commission,
-            swap=body.swap,
-            profit=body.profit,
-            fee=body.fee,
-            net_profit=net_profit,
-            net_profit_usd=net_profit_usd,
-            comment=body.comment,
-            time_msc=body.time_msc,
-        )
+    deal_row = Deal(
+        account_id=account.id,
+        mt5_deal_ticket=body.mt5_deal_ticket,
+        order_ticket=body.order_ticket,
+        position_id=body.position_id,
+        magic_number=body.magic_number,
+        symbol=sym,
+        deal_type=body.deal_type,
+        entry_type=body.entry_type,
+        volume=body.volume,
+        price=body.price,
+        requested_price=body.requested_price,
+        slippage_pts=body.slippage_pts,
+        slippage_usd=slippage_usd,
+        spread_pts=body.spread_pts,
+        exec_latency_ms=max(0, body.exec_latency_ms),
+        commission=body.commission,
+        swap=body.swap,
+        profit=body.profit,
+        fee=body.fee,
+        net_profit=net_profit,
+        net_profit_usd=net_profit_usd,
+        comment=body.comment,
+        time_msc=body.time_msc,
     )
+    db.add(deal_row)
 
+    disc_from_trade: DiscoveredRobot | None = None
     if body.magic_number > 0:
-        await _upsert_robot_telemetry(
+        _, disc_from_trade = await _upsert_robot_telemetry(
             db,
             account,
             magic_number=body.magic_number,
@@ -603,6 +724,8 @@ async def ingest_trade_event(
             symbol=sym,
             status_str="TRADING",
             state_json={"last_deal_ticket": body.mt5_deal_ticket, "discovery_source": "trade_event"},
+            discovery_source="trade_event",
+            has_activity=True,
             now=now,
         )
 
@@ -614,17 +737,36 @@ async def ingest_trade_event(
         "trade_event",
         {
             "kind": "deal",
+            "id": deal_row.id,
             "account_id": account.id,
+            "account_name": account.name,
+            "account_login": account.mt5_login,
             "symbol": sym,
             "magic_number": body.magic_number,
             "entry_type": body.entry_type,
             "deal_type": body.deal_type,
             "volume": body.volume,
             "price": body.price,
+            "commission_usd": round(body.commission / div, 4),
+            "swap_usd": round(body.swap / div, 4),
             "net_profit_usd": net_profit_usd,
+            "slippage_pts": body.slippage_pts,
+            "slippage_usd": slippage_usd,
+            "comment": body.comment,
             "time_msc": body.time_msc,
         },
     )
+    if disc_from_trade is not None:
+        await ws_hub.broadcast_entity_changed(
+            "discovered_robot",
+            "upsert",
+            disc_from_trade.id,
+            {
+                "account_id": account.id,
+                "magic_number": disc_from_trade.magic_number,
+                "ea_name": disc_from_trade.ea_name,
+            },
+        )
     return {"status": "recorded", "kind": "deal", "net_profit_usd": net_profit_usd}
 
 
@@ -835,6 +977,19 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
                             await ingest_trade_event(ev_body, acc_row, db)
 
                     await _with_db(_do_trade)
+                elif mtype == "command_ack":
+                    await ws_hub.broadcast(
+                        "kill_switch.ack",
+                        {
+                            "account_id": acc_id,
+                            "command_id": str(msg.get("command_id") or ""),
+                            "command": str(msg.get("command") or ""),
+                            "status": str(msg.get("status") or "CONFIRMED"),
+                            "latency_ms": int(msg.get("latency_ms") or 0),
+                            "detail": str(msg.get("detail") or ""),
+                            "ts": datetime.now(UTC).isoformat(),
+                        },
+                    )
                 elif mtype == "bootstrap":
 
                     async def _do_boot(db: AsyncSession, payload_dict: dict[str, Any] = msg) -> dict[str, Any]:
@@ -850,4 +1005,3 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
                 await ws.send_text(json.dumps({"type": "error", "frame": mtype, "detail": str(frame_exc)[:200]}))
     except WebSocketDisconnect:
         pass
-

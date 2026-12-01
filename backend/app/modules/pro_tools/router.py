@@ -1342,7 +1342,7 @@ async def get_desktop_latest_release() -> dict[str, Any]:
     return {
         "version": "2.0.0",
         "notes": (
-            "Huseynovlar Terminal v2.0.0 — Bloomberg Command Bar, Multi-Chart + Bar Replay, "
+            "Huseynovlar Terminal v2.0.0 — Terminal Command Bar, Multi-Chart + Bar Replay, "
             "Native Keep-Awake, VPN Gate."
         ),
         "pub_date": datetime.now(UTC).isoformat(),

@@ -26,9 +26,16 @@ const ROBOT_STATUS_RU: Record<string, string> = {
   DISCONNECTED: "Офлайн",
   RUNNING: "Работает",
   ACTIVE: "Работает",
+  TRADING: "Работает",
+  ACTIVE_POSITION: "В позиции",
+  ATTACHED: "Подключён",
   PAUSED: "Пауза",
   "OFF SESSION": "Вне сессии",
   OFF_SESSION: "Вне сессии",
+  "NEWS FILTER": "Фильтр новостей",
+  NEWS_FILTER: "Фильтр новостей",
+  "SPREAD FILTER": "Фильтр спреда",
+  SPREAD_FILTER: "Фильтр спреда",
   IDLE: "Ожидание",
   ERROR: "Ошибка",
 };
@@ -40,6 +47,8 @@ const TREASURY_OP_RU: Record<string, string> = {
   INTERNAL_TRANSFER: "Внутренний перевод",
   SELF_TRANSFER: "Внутренний перевод",
   ALLINT: "Внутренний перевод",
+  EXNESS_VAULT: "Внутреннее хранилище",
+  REBATE: "Рибейт",
 };
 
 export function localizeMarketStatus(raw: string | null | undefined): string {

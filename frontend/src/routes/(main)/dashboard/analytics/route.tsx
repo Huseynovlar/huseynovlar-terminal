@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Download, FileSpreadsheet, RefreshCw, Sparkles } from "lucide-react";
+import { Download, FileSpreadsheet, Sparkles } from "lucide-react";
 
 import {
   type AnalyticsDrawdownPt,
@@ -13,6 +13,8 @@ import {
   SyncedEquityDrawdownCharts,
   type WeekdayPnlPt,
 } from "@/components/analytics/AnalyticsCharts";
+import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
+import { DropSelect } from "@/components/core";
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
 import { AsyncButton } from "@/components/ui/async-button";
 import { Input } from "@/components/ui/input";
@@ -107,12 +109,21 @@ function AnalyticsLabPage() {
   const navigate = useNavigate();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
 
+  const [activeTab, setActiveTab] = useState<"overview" | "execution">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "execution"
+      ? "execution"
+      : "overview",
+  );
   const [days, setDays] = useState("90");
+  const [brokerId, setBrokerId] = useState(() =>
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("broker") ?? "" : "",
+  );
   const [accountId, setAccountId] = useState("");
   const [symbol, setSymbol] = useState("");
   const [side, setSide] = useState("");
 
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; mt5_login: string }>>(
+  const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; mt5_login: string; display_label?: string }>>(
     [],
   );
   const [data, setData] = useState<AnalyticsOverview | null>(null);
@@ -124,7 +135,10 @@ function AnalyticsLabPage() {
   const [aiReview, setAiReview] = useState<AiReviewResponse | null>(null);
 
   useEffect(() => {
-    apiRequest<Array<{ id: string; name: string; mt5_login: string }>>("/accounts")
+    apiRequest<Array<{ id: string; name: string }>>("/brokers")
+      .then((rows) => setBrokers(Array.isArray(rows) ? rows : []))
+      .catch(() => {});
+    apiRequest<Array<{ id: string; name: string; mt5_login: string; display_label?: string }>>("/accounts")
       .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
       .catch(() => {});
   }, []);
@@ -134,6 +148,7 @@ function AnalyticsLabPage() {
       if (!silent) setLoading(true);
       try {
         const qs = new URLSearchParams({ days });
+        if (brokerId) qs.set("broker", brokerId);
         if (accountId) qs.set("account_id", accountId);
         if (symbol.trim()) qs.set("symbol", symbol.trim().toUpperCase());
         if (side) qs.set("side", side);
@@ -146,7 +161,7 @@ function AnalyticsLabPage() {
         if (!silent) setLoading(false);
       }
     },
-    [days, accountId, symbol, side],
+    [days, brokerId, accountId, symbol, side],
   );
 
   useEffect(() => {
@@ -229,68 +244,122 @@ function AnalyticsLabPage() {
             <FileSpreadsheet className="mr-1.5 size-3.5" />
             XLSX
           </AsyncButton>
-          <button
-            type="button"
-            onClick={() => void loadAnalytics(false)}
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            <RefreshCw className="mr-1.5 size-3.5" />
-            Обновить
-          </button>
         </>
       }
     >
-      {/* Compact Filter Bar */}
-      <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs">
-        <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px] tabular-nums">
-          {[
-            { d: "7", l: "7D" },
-            { d: "30", l: "30D" },
-            { d: "90", l: "90D" },
-            { d: "365", l: "1Y" },
-            { d: "3650", l: "ALL" },
-          ].map((item) => (
-            <button
-              key={item.d}
-              type="button"
-              onClick={() => setDays(item.d)}
-              className={`rounded-[3px] px-2 py-0.5 font-semibold ${
-                days === item.d
-                  ? "bg-[var(--accent-blue)] text-white"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {item.l}
-            </button>
-          ))}
-        </div>
-
-        <div className="w-48">
-          <SearchSelect value={accountId} onValueChange={setAccountId} className="h-7 text-[11px]">
-            <option value="">Все счета</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} (#{a.mt5_login})
-              </option>
-            ))}
-          </SearchSelect>
-        </div>
-
-        <Input
-          value={symbol}
-          onChange={(e) => setSymbol(e.target.value)}
-          placeholder="Тикер (XAUUSD...)"
-          className="h-7 w-36 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px]"
-        />
-
-        <div className="w-36">
-          <SearchSelect value={side} onValueChange={setSide} className="h-7 text-[11px]">
-            <option value="">Все стороны</option>
-            <option value="LONG">LONG</option>
-            <option value="SHORT">SHORT</option>
-          </SearchSelect>
-        </div>
+      {/* Tabs: Analytics Overview vs Execution Quality */}
+      <div className="mb-2 flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("overview");
+            if (typeof window !== "undefined") {
+              const u = new URL(window.location.href);
+              u.searchParams.delete("tab");
+              window.history.replaceState(null, "", u.toString());
+            }
+          }}
+          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+            activeTab === "overview"
+              ? "bg-[var(--accent-blue)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+          }`}
+        >
+          Аналитика и риски
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("execution");
+            if (typeof window !== "undefined") {
+              const u = new URL(window.location.href);
+              u.searchParams.set("tab", "execution");
+              window.history.replaceState(null, "", u.toString());
+            }
+          }}
+          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+            activeTab === "execution"
+              ? "bg-[var(--accent-blue)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+          }`}
+        >
+          Качество исполнения (Execution Quality)
+        </button>
       </div>
+
+      {activeTab === "execution" ? (
+        <ExecutionQualityPanel brokerId={brokerId} accountId={accountId} />
+      ) : (
+        <>
+          {/* Compact Filter Bar */}
+          <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs">
+            <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px] tabular-nums">
+              {[
+                { d: "7", l: "7D" },
+                { d: "30", l: "30D" },
+                { d: "90", l: "90D" },
+                { d: "365", l: "1Y" },
+                { d: "3650", l: "ALL" },
+              ].map((item) => (
+                <button
+                  key={item.d}
+                  type="button"
+                  onClick={() => setDays(item.d)}
+                  className={`rounded-[3px] px-2 py-0.5 font-semibold ${
+                    days === item.d
+                      ? "bg-[var(--accent-blue)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {item.l}
+                </button>
+              ))}
+            </div>
+
+            <div className="w-40">
+              <DropSelect
+                className="h-7 text-xs"
+                value={brokerId}
+                onValueChange={(v) => {
+                  setBrokerId(v);
+                  if (typeof window !== "undefined") {
+                    const u = new URL(window.location.href);
+                    if (v) u.searchParams.set("broker", v);
+                    else u.searchParams.delete("broker");
+                    window.history.replaceState(null, "", u.toString());
+                  }
+                }}
+                placeholder="Все брокеры"
+                options={[{ value: "", label: "Все брокеры" }, ...brokers.map((b) => ({ value: b.id, label: b.name }))]}
+              />
+            </div>
+
+            <div className="w-52">
+              <SearchSelect value={accountId} onValueChange={setAccountId} className="h-7 text-[11px]">
+                <option value="">Все счета</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.display_label || `${a.name} (#${a.mt5_login})`}
+                  </option>
+                ))}
+              </SearchSelect>
+            </div>
+
+            <Input
+              value={symbol}
+              onChange={(e) => setSymbol(e.target.value)}
+              placeholder="Тикер (XAUUSD...)"
+              className="h-7 w-36 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px]"
+            />
+
+            <div className="w-36">
+              <SearchSelect value={side} onValueChange={setSide} className="h-7 text-[11px]">
+                <option value="">Все стороны</option>
+                <option value="LONG">LONG</option>
+                <option value="SHORT">SHORT</option>
+              </SearchSelect>
+            </div>
+          </div>
 
       {loading && !data ? (
         <PageSkeleton />
@@ -487,6 +556,8 @@ function AnalyticsLabPage() {
           </div>
         </div>
       ) : null}
+        </>
+      )}
     </TerminalPageShell>
   );
 }

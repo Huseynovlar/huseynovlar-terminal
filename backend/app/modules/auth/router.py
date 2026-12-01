@@ -129,7 +129,7 @@ DEFAULT_USER_PREFERENCES: dict[str, Any] = {
     "sidebar_collapsible": "icon",
     "content_layout": "full-width",
     "navbar_style": "sticky",
-    "density": "bloomberg",
+    "density": "compact",
     "language": "ru",
     "timezone": "UTC",
     "privacy_mode": False,

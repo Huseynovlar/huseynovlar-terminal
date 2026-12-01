@@ -47,7 +47,7 @@ interface EntitySuggestion {
   path?: string;
 }
 
-interface BloombergCommandBarProps {
+interface TerminalCommandBarProps {
   onOpenCalc: (symbol?: string) => void;
   onOpenAlerts: () => void;
   onOpenHelp: () => void;
@@ -62,13 +62,13 @@ function fmtLivePrice(v?: number | null): string {
   return `$${v.toFixed(4)}`;
 }
 
-export function BloombergCommandBar({
+export function TerminalCommandBar({
   onOpenCalc,
   onOpenAlerts: _onOpenAlerts,
   onOpenHelp,
   onAlertCreated,
   onToggleAwake,
-}: BloombergCommandBarProps) {
+}: TerminalCommandBarProps) {
   const navigate = useNavigate();
   const setSoundEnabled = useTerminalStore((s) => s.setSoundEnabled);
   const toggleSound = useTerminalStore((s) => s.toggleSound);
@@ -348,6 +348,13 @@ export function BloombergCommandBar({
           onToggleAwake(parsed.enabled);
           return;
         case "route":
+          if (parsed.path === "/robots" && parsed.search?.action === "kill-switch") {
+            go("/robots");
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent("ht:open-kill-switch"));
+            }, 120);
+            return;
+          }
           go(parsed.path, parsed.search);
           return;
         case "news":

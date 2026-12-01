@@ -10,12 +10,13 @@ import {
   MoreVertical,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Trash2,
 } from "lucide-react";
 
+import { TableSkeleton } from "@/components/core";
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
+import { ExternalPortfoliosPanel } from "@/components/portfolio/ExternalPortfoliosPanel";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { notify } from "@/components/ui/toast";
@@ -27,6 +28,7 @@ import { TerminalDataPanel, TerminalDropdown, TerminalPageShell } from "@/framew
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
+import { localizeMarketStatus } from "@/lib/status-labels";
 
 export const Route = createFileRoute("/(main)/dashboard/hubs/")({
   component: MyAssetsListPage,
@@ -149,6 +151,7 @@ function MyAssetsListPage() {
   const navigate = useNavigate();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
 
+  const [portfolioTab, setPortfolioTab] = useState<"mt5" | "external">("mt5");
   const [hubs, setHubs] = useState<AssetHubItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -321,14 +324,6 @@ function MyAssetsListPage() {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-secondary)] transition-colors duration-75 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-          >
-            <RefreshCw className="size-3" />
-            {t.common.refresh}
-          </button>
           <Link
             to="/dashboard/hubs/new"
             className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white transition-colors duration-75 hover:opacity-90"
@@ -339,72 +334,100 @@ function MyAssetsListPage() {
         </>
       }
     >
-      {/* 1-Line Portfolio KPI Strip (44px, server-computed USD) */}
-      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 font-mono text-[11px] tabular-nums">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span>
-            <span className="text-[var(--text-muted)]">Активов: </span>
-            <span className="font-semibold text-[var(--text-primary)]">{total}</span>
-          </span>
-          <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
-          <span>
-            <span className="text-[var(--text-muted)]">Роботов: </span>
-            <span className="font-semibold text-[var(--bull)]">{kpi.running} RUNNING</span>
-            {kpi.totalRobots > kpi.running ? (
-              <span className="text-[var(--text-muted)]"> / {kpi.totalRobots}</span>
-            ) : null}
-          </span>
-          <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
-          <span>
-            <span className="text-[var(--text-muted)]">Позиций: </span>
-            <span className="font-semibold text-[var(--text-primary)]">{kpi.positions}</span>
-          </span>
-          <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
-          <span>
-            <span className="text-[var(--text-muted)]">Плавающий PnL: </span>
-            <span className={kpi.floating >= 0 ? "font-semibold text-[var(--bull)]" : "font-semibold text-[var(--bear)]"}>
-              {formatSignedUsd(kpi.floating, privacyMode)}
-            </span>
-          </span>
-          <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
-          <span>
-            <span className="text-[var(--text-muted)]">PnL сегодня: </span>
-            <span className={kpi.pnl24h >= 0 ? "font-semibold text-[var(--bull)]" : "font-semibold text-[var(--bear)]"}>
-              {formatSignedUsd(kpi.pnl24h, privacyMode)}
-            </span>
-          </span>
-        </div>
-
-        {/* Quick filter chips */}
-        <div className="flex flex-wrap items-center gap-1">
-          {QUICK_FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setQuickFilter(f.id)}
-              className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-75 ${
-                quickFilter === f.id
-                  ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+      {/* Tabs: MT5 Assets vs External / Paper Portfolios */}
+      <div className="mb-2 flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
+        <button
+          type="button"
+          onClick={() => setPortfolioTab("mt5")}
+          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+            portfolioTab === "mt5"
+              ? "bg-[var(--accent-blue)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+          }`}
+        >
+          Мои активы ({total})
+        </button>
+        <button
+          type="button"
+          onClick={() => setPortfolioTab("external")}
+          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+            portfolioTab === "external"
+              ? "bg-[var(--accent-blue)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+          }`}
+        >
+          Внешние и Демо-портфели (Manual / IBKR / Paper · XIRR / TWR)
+        </button>
       </div>
 
-      {viewMode === "table" ? (
-        <TerminalDataPanel
-          footer={<PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />}
-        >
-          {loading ? (
-            <div className="space-y-1 p-3">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="h-9 rounded-[3px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+      {portfolioTab === "external" ? (
+        <ExternalPortfoliosPanel />
+      ) : (
+        <>
+          {/* 1-Line Portfolio KPI Strip (44px, server-computed USD) */}
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 font-mono text-[11px] tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span>
+                <span className="text-[var(--text-muted)]">Активов: </span>
+                <span className="font-semibold text-[var(--text-primary)]">{total}</span>
+              </span>
+              <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
+              <span>
+                <span className="text-[var(--text-muted)]">Роботов: </span>
+                <span className="font-semibold text-[var(--bull)]">{kpi.running} Работает</span>
+                {kpi.totalRobots > kpi.running ? (
+                  <span className="text-[var(--text-muted)]"> / {kpi.totalRobots}</span>
+                ) : null}
+              </span>
+              <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
+              <span>
+                <span className="text-[var(--text-muted)]">Позиций: </span>
+                <span className="font-semibold text-[var(--text-primary)]">{kpi.positions}</span>
+              </span>
+              <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
+              <span>
+                <span className="text-[var(--text-muted)]">Плавающий PnL: </span>
+                <span className={kpi.floating >= 0 ? "font-semibold text-[var(--bull)]" : "font-semibold text-[var(--bear)]"}>
+                  {formatSignedUsd(kpi.floating, privacyMode)}
+                </span>
+              </span>
+              <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
+              <span>
+                <span className="text-[var(--text-muted)]">PnL сегодня: </span>
+                <span className={kpi.pnl24h >= 0 ? "font-semibold text-[var(--bull)]" : "font-semibold text-[var(--bear)]"}>
+                  {formatSignedUsd(kpi.pnl24h, privacyMode)}
+                </span>
+              </span>
+            </div>
+
+            {/* Quick filter chips */}
+            <div className="flex flex-wrap items-center gap-1">
+              {QUICK_FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setQuickFilter(f.id)}
+                  className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-75 ${
+                    quickFilter === f.id
+                      ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {f.label}
+                </button>
               ))}
             </div>
-          ) : sortedHubs.length === 0 ? (
+          </div>
+
+          {viewMode === "table" ? (
+            <TerminalDataPanel
+              footer={<PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />}
+            >
+              {loading ? (
+                <div className="p-3">
+                  <TableSkeleton rows={6} columns={8} />
+                </div>
+              ) : sortedHubs.length === 0 ? (
             <div className="flex h-32 items-center justify-center text-[12px] text-[var(--text-muted)]">
               Портфель пуст — добавьте актив или откройте «Справочник рынков».
             </div>
@@ -495,7 +518,7 @@ function MyAssetsListPage() {
                                           : "var(--accent-amber)",
                                   }}
                                 >
-                                  {hub.market_session.replace("_", "-")}
+                                  {localizeMarketStatus(hub.market_session)}
                                 </span>
                               ) : null}
                               <span className="rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1 py-0 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
@@ -710,6 +733,8 @@ function MyAssetsListPage() {
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       <ConfirmDialog

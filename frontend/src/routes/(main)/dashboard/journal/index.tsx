@@ -11,11 +11,11 @@ import {
   X,
 } from "lucide-react";
 
+import { DropSelect, TableSkeleton } from "@/components/core";
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import { AsyncButton } from "@/components/ui/async-button";
 import { Input } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
-import { TableSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiDownload, apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
@@ -57,6 +57,10 @@ interface RoundTripTrade {
   id: string;
   account_id: string;
   account_name: string;
+  account_login?: string;
+  broker_id?: string;
+  broker_name?: string;
+  account_display?: string;
   currency: string;
   position_id: number;
   symbol: string;
@@ -68,9 +72,13 @@ interface RoundTripTrade {
   volume_lots: number;
   entry_price: number;
   exit_price: number;
+  mae_usd?: number;
+  mfe_usd?: number;
+  r_multiple?: number;
   gross_pnl_usd: number;
   commission_usd: number;
   swap_usd: number;
+  commission_swap_usd?: number;
   net_pnl_usd: number;
   magic_number: number;
   robot_name: string;
@@ -94,9 +102,26 @@ interface JournalResponse {
 }
 
 type PeriodKey = "TODAY" | "7D" | "30D" | "90D" | "YTD" | "ALL";
-type SortField = "close_time_msc" | "symbol" | "volume_lots" | "duration_sec" | "net_pnl_usd";
+type SortField =
+  | "close_time_msc"
+  | "account_display"
+  | "symbol"
+  | "side"
+  | "volume_lots"
+  | "entry_price"
+  | "duration_sec"
+  | "mae_usd"
+  | "r_multiple"
+  | "commission_swap_usd"
+  | "net_pnl_usd"
+  | "robot_name";
 
 const QUICK_TAGS = ["#setup-A", "#news", "#overtrade", "#fomo", "#breakeven"];
+
+function readUrl(k: string, fallback = ""): string {
+  if (typeof window === "undefined") return fallback;
+  return new URLSearchParams(window.location.search).get(k) ?? fallback;
+}
 
 function formatDuration(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return "<1m";
@@ -111,24 +136,26 @@ function JournalPage() {
   const navigate = useNavigate();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
 
-  // Filters (40px bar)
-  const [period, setPeriod] = useState<PeriodKey>("30D");
-  const [accountId, setAccountId] = useState("");
-  const [robotFilter, setRobotFilter] = useState("ALL");
-  const [sideFilter, setSideFilter] = useState<"" | "LONG" | "SHORT">("");
-  const [resultFilter, setResultFilter] = useState<"" | "WIN" | "LOSS">("");
-  const [tagFilter, setTagFilter] = useState("");
-  const [searchQ, setSearchQ] = useState("");
+  // Filters persisted in URL
+  const [period, setPeriod] = useState<PeriodKey>(() => (readUrl("period", "30D") as PeriodKey) || "30D");
+  const [brokerId, setBrokerId] = useState(() => readUrl("broker"));
+  const [accountId, setAccountId] = useState(() => readUrl("account"));
+  const [robotFilter, setRobotFilter] = useState(() => readUrl("robot", "ALL") || "ALL");
+  const [sideFilter, setSideFilter] = useState<"" | "LONG" | "SHORT">(() => readUrl("side") as "" | "LONG" | "SHORT");
+  const [resultFilter, setResultFilter] = useState<"" | "WIN" | "LOSS">(() => readUrl("result") as "" | "WIN" | "LOSS");
+  const [tagFilter, setTagFilter] = useState(() => readUrl("tag"));
+  const [searchQ, setSearchQ] = useState(() => readUrl("q"));
 
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([]);
+  const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; display_label?: string }>>([]);
   const [robots, setRobots] = useState<Array<{ id: string; name: string; magic_number: number }>>([]);
   const [data, setData] = useState<JournalResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
 
-  // Sorting
-  const [sortField, setSortField] = useState<SortField>("close_time_msc");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  // Server-side Sorting
+  const [sortField, setSortField] = useState<SortField>(() => (readUrl("sort", "close_time_msc") as SortField) || "close_time_msc");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">(() => (readUrl("dir", "desc") === "asc" ? "asc" : "desc"));
 
   // Right Trade Detail Drawer
   const [selected, setSelected] = useState<RoundTripTrade | null>(null);
@@ -139,7 +166,10 @@ function JournalPage() {
   const [savingNote, setSavingNote] = useState(false);
 
   useEffect(() => {
-    apiRequest<Array<{ id: string; name: string }>>("/accounts")
+    apiRequest<Array<{ id: string; name: string }>>("/brokers")
+      .then((rows) => setBrokers(Array.isArray(rows) ? rows : []))
+      .catch(() => {});
+    apiRequest<Array<{ id: string; name: string; display_label?: string }>>("/accounts")
       .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
       .catch(() => {});
     apiRequest<Array<{ id: string; name: string; magic_number: number }>>("/robots")
@@ -147,11 +177,35 @@ function JournalPage() {
       .catch(() => {});
   }, []);
 
+  // Sync all filters & sorting to URL
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const u = new URL(window.location.href);
+    const pairs: Array<[string, string]> = [
+      ["period", period !== "30D" ? period : ""],
+      ["broker", brokerId],
+      ["account", accountId],
+      ["robot", robotFilter !== "ALL" ? robotFilter : ""],
+      ["side", sideFilter],
+      ["result", resultFilter],
+      ["tag", tagFilter],
+      ["q", searchQ.trim()],
+      ["sort", sortField !== "close_time_msc" ? sortField : ""],
+      ["dir", sortDir !== "desc" ? sortDir : ""],
+    ];
+    for (const [k, v] of pairs) {
+      if (v) u.searchParams.set(k, v);
+      else u.searchParams.delete(k);
+    }
+    window.history.replaceState(null, "", u.toString());
+  }, [period, brokerId, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ, sortField, sortDir]);
+
   const loadTrades = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const params = new URLSearchParams({ period });
+        const params = new URLSearchParams({ period, sort_by: sortField, sort_dir: sortDir });
+        if (brokerId) params.set("broker", brokerId);
         if (accountId) params.set("account_id", accountId);
         if (robotFilter !== "ALL") params.set("robot", robotFilter);
         if (sideFilter) params.set("side", sideFilter);
@@ -166,17 +220,17 @@ function JournalPage() {
         if (!silent) setLoading(false);
       }
     },
-    [period, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ],
+    [period, brokerId, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ, sortField, sortDir],
   );
 
   useEffect(() => {
     const id = window.setTimeout(() => {
       void loadTrades(false);
-    }, 150);
+    }, 120);
     return () => window.clearTimeout(id);
   }, [loadTrades]);
 
-  // Zero REST polling — silent refresh strictly on /ws/account trade_event
+  // Zero REST polling — silent live refresh strictly on /ws/account trade_event
   useLiveEvents(
     ["trade_event"],
     useCallback(() => {
@@ -184,20 +238,7 @@ function JournalPage() {
     }, [loadTrades]),
   );
 
-  const sortedTrades = useMemo(() => {
-    const list = [...(data?.trades ?? [])];
-    list.sort((a, b) => {
-      const av = a[sortField];
-      const bv = b[sortField];
-      if (typeof av === "string" && typeof bv === "string") {
-        return sortDir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av);
-      }
-      const na = Number(av ?? 0);
-      const nb = Number(bv ?? 0);
-      return sortDir === "asc" ? na - nb : nb - na;
-    });
-    return list;
-  }, [data?.trades, sortField, sortDir]);
+  const sortedTrades = useMemo(() => data?.trades ?? [], [data?.trades]);
 
   function toggleSort(field: SortField) {
     if (sortField === field) {
@@ -300,12 +341,22 @@ function JournalPage() {
           ))}
         </div>
 
-        <div className="w-40">
+        <div className="w-36">
+          <DropSelect
+            className="h-7 text-xs"
+            value={brokerId}
+            onValueChange={setBrokerId}
+            placeholder="Все брокеры"
+            options={[{ value: "", label: "Все брокеры" }, ...brokers.map((b) => ({ value: b.id, label: b.name }))]}
+          />
+        </div>
+
+        <div className="w-44">
           <SearchSelect value={accountId} onValueChange={setAccountId} className="h-7 text-[11px]">
             <option value="">Все счета</option>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name}
+                {a.display_label || a.name}
               </option>
             ))}
           </SearchSelect>
@@ -425,111 +476,124 @@ function JournalPage() {
         >
           {loading ? (
             <div className="p-3">
-              <TableSkeleton rows={8} cols={8} />
+              <TableSkeleton rows={8} columns={8} />
             </div>
           ) : sortedTrades.length === 0 ? (
             <div className="py-12 text-center text-xs text-[var(--text-muted)]">
               Нет закрытых сделок по выбранным фильтрам
             </div>
           ) : (
-            <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-              <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+            <table className="w-full border-collapse text-left font-mono text-[11px] tabular-nums">
+              <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-sans text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
                 <tr className="h-8">
-                  <th
-                    className="cursor-pointer px-3 hover:text-[var(--text-primary)]"
-                    onClick={() => toggleSort("close_time_msc")}
-                  >
-                    Закрытие (UTC) <ArrowDownUp className="inline size-2.5" />
+                  <th className="cursor-pointer px-2.5 hover:text-[var(--text-primary)]" onClick={() => toggleSort("close_time_msc")}>
+                    Время (UTC) <ArrowDownUp className="inline size-2.5" />
                   </th>
-                  <th
-                    className="cursor-pointer px-2 hover:text-[var(--text-primary)]"
-                    onClick={() => toggleSort("symbol")}
-                  >
-                    Тикер / Сторона
+                  <th className="cursor-pointer px-2 hover:text-[var(--text-primary)]" onClick={() => toggleSort("account_display")}>
+                    Брокер и Счёт
                   </th>
-                  <th className="px-2">Робот / Счёт</th>
-                  <th
-                    className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]"
-                    onClick={() => toggleSort("volume_lots")}
-                  >
+                  <th className="cursor-pointer px-2 hover:text-[var(--text-primary)]" onClick={() => toggleSort("symbol")}>
+                    Символ
+                  </th>
+                  <th className="cursor-pointer px-2 hover:text-[var(--text-primary)]" onClick={() => toggleSort("side")}>
+                    Сторона
+                  </th>
+                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("volume_lots")}>
                     Лот
                   </th>
-                  <th className="px-2 text-right">Вход → Выход</th>
-                  <th
-                    className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]"
-                    onClick={() => toggleSort("duration_sec")}
-                  >
+                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("entry_price")}>
+                    Вход → Выход
+                  </th>
+                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("duration_sec")}>
                     Длит.
                   </th>
-                  <th
-                    className="cursor-pointer px-3 text-right hover:text-[var(--text-primary)]"
-                    onClick={() => toggleSort("net_pnl_usd")}
-                  >
-                    Net PnL (USD) <ArrowDownUp className="inline size-2.5" />
+                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("mae_usd")}>
+                    MAE / MFE ($)
+                  </th>
+                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("r_multiple")}>
+                    R-Mult
+                  </th>
+                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("commission_swap_usd")}>
+                    Ком./Своп ($)
+                  </th>
+                  <th className="cursor-pointer px-2.5 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("net_pnl_usd")}>
+                    Net PnL ($) <ArrowDownUp className="inline size-2.5" />
+                  </th>
+                  <th className="cursor-pointer px-2 hover:text-[var(--text-primary)]" onClick={() => toggleSort("robot_name")}>
+                    Робот / Теги
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {sortedTrades.map((tr) => {
                   const isSel = selected?.id === tr.id;
+                  const commSwap = tr.commission_swap_usd ?? (tr.commission_usd + tr.swap_usd);
+                  const rMult = tr.r_multiple ?? 0;
                   return (
                     <tr
                       key={tr.id}
                       onClick={() => openTradeDrawer(tr)}
-                      className={`h-[38px] cursor-pointer transition-colors ${
-                        isSel ? "bg-[var(--accent-blue)]/10" : "hover:bg-[var(--bg-elevated)]/60"
+                      className={`h-[34px] cursor-pointer transition-colors ${
+                        isSel ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
                       }`}
                     >
-                      <td className="px-3 py-1.5 text-[var(--text-secondary)]">
+                      <td className="px-2.5 py-1 text-[var(--text-secondary)]">
                         {formatTerminalDateTime(tr.close_time_utc, { timezone: "UTC" })}
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td className="px-2 py-1 text-[var(--text-primary)]">
+                        {tr.account_display || tr.account_name}
+                      </td>
+                      <td className="px-2 py-1">
                         <div className="flex items-center gap-1.5">
-                          <AssetLogo symbol={canonicalMarketSymbol(tr.symbol)} size={15} />
-                          <span className="font-semibold text-[var(--text-primary)]">
-                            {tr.symbol}
-                          </span>
-                          <span
-                            className="rounded-[2px] px-1 text-[9px] font-semibold"
-                            style={{
-                              backgroundColor:
-                                tr.side === "LONG"
-                                  ? "rgba(0,212,136,0.14)"
-                                  : "rgba(255,71,87,0.14)",
-                              color: tr.side === "LONG" ? "var(--bull)" : "var(--bear)",
-                            }}
-                          >
-                            {tr.side}
-                          </span>
+                          <AssetLogo symbol={canonicalMarketSymbol(tr.symbol)} size={14} />
+                          <span className="font-semibold text-[var(--text-primary)]">{tr.symbol}</span>
                         </div>
                       </td>
-                      <td className="px-2 py-1.5">
-                        <div className="font-medium text-[var(--text-primary)]">{tr.robot_name}</div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {tr.account_name}
-                        </div>
+                      <td className="px-2 py-1">
+                        <span
+                          className={`rounded-[2px] px-1.5 py-0.5 text-[9px] font-bold ${
+                            tr.side === "LONG"
+                              ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                              : "bg-[var(--bear-bg)] text-[var(--bear)]"
+                          }`}
+                        >
+                          {tr.side}
+                        </span>
                       </td>
-                      <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">
-                        {tr.volume_lots.toFixed(2)}
-                      </td>
-                      <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">
+                      <td className="px-2 py-1 text-right text-[var(--text-secondary)]">{tr.volume_lots.toFixed(2)}</td>
+                      <td className="px-2 py-1 text-right text-[var(--text-secondary)]">
                         {tr.entry_price} → {tr.exit_price}
                       </td>
-                      <td className="px-2 py-1.5 text-right text-[var(--text-muted)]">
-                        {formatDuration(tr.duration_sec)}
+                      <td className="px-2 py-1 text-right text-[var(--text-muted)]">{formatDuration(tr.duration_sec)}</td>
+                      <td className="px-2 py-1 text-right">
+                        <span className="text-[var(--bear)]">{mask(formatSignedUsd(tr.mae_usd ?? 0))}</span>
+                        <span className="text-[var(--text-muted)]"> / </span>
+                        <span className="text-[var(--bull)]">{mask(formatSignedUsd(tr.mfe_usd ?? 0))}</span>
                       </td>
-                      <td className="px-3 py-1.5 text-right">
-                        <div
-                          className="font-semibold"
-                          style={{ color: tr.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
-                        >
-                          {mask(formatSignedUsd(tr.net_pnl_usd))}
+                      <td
+                        className={`px-2 py-1 text-right font-semibold ${
+                          rMult >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                        }`}
+                      >
+                        {rMult > 0 ? "+" : ""}
+                        {rMult.toFixed(2)}R
+                      </td>
+                      <td className="px-2 py-1 text-right text-[var(--text-muted)]">
+                        {mask(formatSignedUsd(commSwap))}
+                      </td>
+                      <td
+                        className="px-2.5 py-1 text-right font-semibold"
+                        style={{ color: tr.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      >
+                        {mask(formatSignedUsd(tr.net_pnl_usd))}
+                      </td>
+                      <td className="px-2 py-1 font-sans">
+                        <div className="text-[var(--text-primary)]">
+                          {tr.magic_number > 0 ? `${tr.robot_name} (#${tr.magic_number})` : "Ручная"}
                         </div>
-                        {tr.tags.length > 0 && (
-                          <div className="text-[9px] text-[var(--accent-blue)]">
-                            {tr.tags.slice(0, 2).join(" ")}
-                          </div>
-                        )}
+                        {tr.tags.length > 0 ? (
+                          <div className="text-[9px] text-[var(--accent-blue)]">{tr.tags.slice(0, 2).join(" ")}</div>
+                        ) : null}
                       </td>
                     </tr>
                   );

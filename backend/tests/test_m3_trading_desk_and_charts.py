@@ -173,7 +173,55 @@ async def test_ingest_auto_robot_discovery_and_sibling_ea_telemetry(client: Asyn
         },
     )
     assert snap.status_code == 200
-    assert snap.json()["robots_updated"] == 2
+    assert snap.json()["robots_updated"] == 0
+
+    # Unknown EAs must stage into discovered_robots instead of polluting robots table
+    discovered = (await client.get("/api/v1/robots/discovered", headers=h)).json()
+    assert {d["magic_number"] for d in discovered} == {900301, 900401}
+
+    # Explicitly register both robots, then re-ingest snapshot to verify telemetry binding
+    for name, magic, sym in [("NasdaqPulse v3.01", 900301, "USTECc"), ("GoldBreaker", 900401, "XAUUSDc")]:
+        r = await client.post(
+            "/api/v1/robots",
+            headers=h,
+            json={"account_id": acc["id"], "name": name, "magic_number": magic, "symbol": sym, "robot_type": "EA"},
+        )
+        assert r.status_code == 201
+
+    snap2 = await client.post(
+        "/api/v1/ingest/snapshot",
+        headers=mt5_h,
+        json={
+            "balance": 10000.0,
+            "equity": 10125.0,
+            "floating_pnl": 125.0,
+            "margin_level": 1200.0,
+            "algo_trading_enabled": True,
+            "symbol": "USTECc",
+            "robot_states": [
+                {
+                    "magic_number": 900301,
+                    "ea_name": "NasdaqPulse v3.01",
+                    "symbol": "USTECc",
+                    "status": "RUNNING",
+                    "execution_ms": 14,
+                    "state_json": {"bias": "BULLISH", "regime": "TREND", "spread_pts": 18},
+                }
+            ],
+            "sibling_eas": [
+                {
+                    "chart_id": 1337,
+                    "symbol": "XAUUSDc",
+                    "timeframe": "M5",
+                    "ea_name": "GoldBreaker",
+                    "magic_number": 900401,
+                    "status": "ATTACHED",
+                }
+            ],
+        },
+    )
+    assert snap2.status_code == 200
+    assert snap2.json()["robots_updated"] == 2
 
     robots = (await client.get("/api/v1/robots", headers=h)).json()
     by_magic = {r["magic_number"]: r for r in robots}
@@ -229,6 +277,20 @@ async def test_asset_hub_broker_symbol_alias_recognition(client: AsyncClient):
         )
     ).json()
     mt5_h = {"X-Account-Api-Key": acc["api_key"]}
+
+    # Chunk 2: explicitly register the EA on the account (no silent auto-create on ingest)
+    cr = await client.post(
+        "/api/v1/robots",
+        headers=h,
+        json={
+            "account_id": acc["id"],
+            "name": "GoldPulseReversion v8.1.0",
+            "magic_number": 810001,
+            "symbol": "XAUUSDc",
+            "robot_type": "EA",
+        },
+    )
+    assert cr.status_code == 201
 
     now_sec = int(datetime.now(UTC).timestamp())
     await client.post(

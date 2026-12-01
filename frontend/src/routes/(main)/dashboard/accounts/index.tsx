@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import {
-  CheckCircle2,
+  Activity,
+  Building2,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
   Download,
-  ExternalLink,
   KeyRound,
   Pencil,
   Plus,
@@ -14,54 +18,58 @@ import {
   X,
 } from "lucide-react";
 
-import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
-import { AsyncButton } from "@/components/ui/async-button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { TableSkeleton } from "@/components/ui/skeleton";
+import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
+import {
+  ConfirmDialog,
+  DropSelect,
+  KpiGridSkeleton,
+  PageHeader,
+  TableSkeleton,
+  TerminalModal,
+  TwoFactorChallenge,
+  type TwoFactorResult,
+} from "@/components/core";
 import { notify } from "@/components/ui/toast";
-import { apiDownload, apiRequest } from "@/framework/api-client";
-import { useI18n } from "@/framework/i18n";
-import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
-import { useTerminalStore } from "@/framework/terminal-store";
-import { useLiveEvents } from "@/framework/use-live-socket";
-import { useUtcClock } from "@/framework/use-utc-clock";
+import { apiRequest, getAccessToken } from "@/framework/api-client";
+import { useLiveSocket } from "@/framework/use-live-socket";
+import { exportFile } from "@/lib/export-file";
+import { localizeRobotStatus } from "@/lib/status-labels";
 
-export const Route = createFileRoute("/(main)/dashboard/accounts/")({
-  component: AccountsListPage,
-});
-
-export interface TradingAccountItem {
+interface BrokerRow {
   id: string;
-  profile_id: string | null;
-  profile_name?: string;
-  profile_gateway_url?: string;
-  profile_has_api?: boolean;
-  profile_api_key_mask?: string | null;
-  primary_asset_id: string | null;
-  container_id: string | null;
+  name: string;
+  short_tag: string;
+  color: string;
+  logo_url?: string;
+  notes: string;
+  accounts_count: number;
+}
+
+interface AccountRow {
+  id: string;
+  profile_id: string;
+  broker_id: string;
+  broker_name: string;
+  broker_tag: string;
+  broker_color: string;
+  display_label: string;
   name: string;
   platform: string;
   mt5_login: string;
   mt5_server: string;
   account_type: string;
   currency: string;
-  currency_divisor: number;
   leverage: number;
   is_demo: boolean;
   is_active: boolean;
   api_key_prefix: string;
-  has_encrypted_key: boolean;
+  has_encrypted_key?: boolean;
   algo_trading_enabled: boolean;
   terminal_connected: boolean;
   last_ping_ms: number;
   last_seen_at: string | null;
-  last_balance: number;
   last_balance_usd: number;
-  last_equity: number;
   last_equity_usd: number;
-  last_floating_pnl: number;
   last_floating_pnl_usd: number;
   margin_usd: number;
   free_margin_usd: number;
@@ -69,828 +77,1323 @@ export interface TradingAccountItem {
   open_positions_count: number;
   open_volume_lots: number;
   robots_count?: number;
-  created_at: string;
 }
 
-interface OpenPositionDetail {
-  position_ticket: number;
-  magic_number: number;
-  symbol: string;
-  side: string;
-  volume: number;
-  open_price: number;
-  current_price: number;
-  sl: number;
-  tp: number;
-  swap_usd: number;
-  mae_usd: number;
-  mfe_usd: number;
-  profit_usd: number;
-  open_time: number;
-  comment: string;
-}
+export type TradingAccountItem = AccountRow;
 
-interface AccountDetailResponse extends TradingAccountItem {
-  profile?: {
+interface AccountDetailResponse extends AccountRow {
+  deals_count: number;
+  symbol_breakdown: Array<{
+    symbol: string;
+    open_positions: number;
+    open_lots: number;
+    floating_pnl_usd: number;
+    realized_pnl_usd: number;
+    robots: string[];
+  }>;
+  open_positions: Array<{
+    position_ticket: number;
+    magic_number: number;
+    symbol: string;
+    side: string;
+    volume: number;
+    open_price: number;
+    current_price: number;
+    sl: number;
+    tp: number;
+    swap_usd: number;
+    mae_usd: number;
+    mfe_usd: number;
+    profit_usd: number;
+    open_time: number;
+    comment: string;
+  }>;
+  closed_deals: Array<{
+    id: string;
+    mt5_deal_ticket: number;
+    symbol: string;
+    magic_number: number;
+    side: string;
+    volume: number;
+    price: number;
+    commission_usd: number;
+    swap_usd: number;
+    net_profit_usd: number;
+    comment: string;
+    time_msc: number;
+  }>;
+  robots: Array<{
     id: string;
     name: string;
-    has_external_api: boolean;
-    has_external_secret: boolean;
-    external_api_key_mask?: string | null;
-    external_secret_mask?: string | null;
-    external_gateway_url: string;
-  } | null;
-  open_positions: OpenPositionDetail[];
+    magic_number: number;
+    symbol: string;
+    timeframe: string;
+    live_status: string;
+    is_online: boolean;
+    last_execution_ms: number;
+  }>;
 }
 
-function formatAge(iso: string | null, nowMs: number): { label: string; sec: number } {
-  if (!iso) return { label: "—", sec: 99999 };
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return { label: "—", sec: 99999 };
-  const sec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-  if (sec < 60) return { label: `${sec}s`, sec };
-  if (sec < 3600) return { label: `${Math.floor(sec / 60)}m`, sec };
-  if (sec < 86400) return { label: `${Math.floor(sec / 3600)}h`, sec };
-  return { label: `${Math.floor(sec / 86400)}d`, sec };
+export const Route = createFileRoute("/(main)/dashboard/accounts/")({
+  component: AccountsAndBrokersPage,
+});
+
+function fmtUsd(v: number): string {
+  return `$${Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function AccountsListPage() {
-  const { t } = useI18n();
-  const privacyMode = useTerminalStore((s) => s.privacyMode);
-  const now = useUtcClock(1000);
-  const nowMs = now.getTime();
+function fmtSignedUsd(v: number): string {
+  const n = Number(v || 0);
+  const sign = n > 0 ? "+" : n < 0 ? "-" : "";
+  return `${sign}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
-  const [accounts, setAccounts] = useState<TradingAccountItem[]>([]);
+function readUrlParam(key: string): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get(key) ?? "";
+}
+
+function syncUrlParam(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  const u = new URL(window.location.href);
+  if (value) u.searchParams.set(key, value);
+  else u.searchParams.delete(key);
+  window.history.replaceState(null, "", u.toString());
+}
+
+function AccountsAndBrokersPage() {
+  const { lastEvent } = useLiveSocket();
+  const [pageTab, setPageTab] = useState<"accounts" | "execution">(() =>
+    readUrlParam("tab") === "execution" ? "execution" : "accounts",
+  );
+  const [brokerFilter, setBrokerFilter] = useState(() => readUrlParam("broker"));
+  const [search, setSearch] = useState(() => readUrlParam("q"));
+
+  const [brokers, setBrokers] = useState<BrokerRow[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<TradingAccountItem | null>(null);
 
-  // Selected account split-drawer state
+  // Selected account inline detail panel (same page, no navigation)
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AccountDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<"positions" | "gateway">("positions");
+  const [detailTab, setDetailTab] = useState<"open" | "closed" | "robots">("open");
 
-  // Exness Gateway Settings state (Tab 2 — safe autofill, never overwrites user input)
-  const [gwUrl, setGwUrl] = useState("");
-  const [gwApiKey, setGwApiKey] = useState("");
-  const [gwPrivKey, setGwPrivKey] = useState("");
-  const [gwSaving, setGwSaving] = useState(false);
-  const [gwTesting, setGwTesting] = useState(false);
-  const [gwTestResult, setGwTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  // Brokers CRUD modal
+  const [brokersModalOpen, setBrokersModalOpen] = useState(false);
+  const [editingBroker, setEditingBroker] = useState<BrokerRow | null>(null);
+  const [brokerForm, setBrokerForm] = useState({ name: "", short_tag: "", color: "#3B82F6", notes: "" });
+  const [savingBroker, setSavingBroker] = useState(false);
+  const [deleteBrokerTarget, setDeleteBrokerTarget] = useState<BrokerRow | null>(null);
 
-  const loadAccounts = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
+  // Account create/edit modal
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<AccountRow | null>(null);
+  const [accForm, setAccForm] = useState({
+    profile_id: "",
+    name: "",
+    mt5_login: "",
+    mt5_server: "",
+    account_type: "PRO",
+    currency: "USD",
+    leverage: "2000",
+    is_demo: false,
+  });
+  const [savingAccount, setSavingAccount] = useState(false);
+  const [deleteAccTarget, setDeleteAccTarget] = useState<AccountRow | null>(null);
+
+  // 2FA protected key actions (Reveal / Download .set / Rotate)
+  const [twoFaAction, setTwoFaAction] = useState<{
+    kind: "reveal" | "download_set" | "rotate";
+    account: AccountRow;
+  } | null>(null);
+  const [twoFaBusy, setTwoFaBusy] = useState(false);
+  const [twoFaError, setTwoFaError] = useState<string | null>(null);
+
+  // Revealed Bridge Key modal (60s auto-close)
+  const [revealedKey, setRevealedKey] = useState<{
+    account_id: string;
+    mt5_login: string;
+    api_key: string;
+    ws_url?: string;
+    secondsLeft: number;
+  } | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  const loadBrokers = useCallback(async () => {
     try {
-      const rows = await apiRequest<TradingAccountItem[]>("/accounts");
-      setAccounts(Array.isArray(rows) ? rows : []);
-    } catch (err) {
-      if (!silent) notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
-    } finally {
-      if (!silent) setLoading(false);
+      const res = await apiRequest<BrokerRow[]>("/brokers");
+      setBrokers(Array.isArray(res) ? res : []);
+    } catch {
+      setBrokers([]);
     }
-  }, [t.common.errorTitle]);
+  }, []);
 
-  const loadDetail = useCallback(async (accId: string, resetGatewayFields: boolean) => {
+  const loadAccounts = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (brokerFilter) qs.set("broker", brokerFilter);
+      if (search.trim()) qs.set("q", search.trim());
+      const res = await apiRequest<AccountRow[]>(`/accounts${qs.toString() ? `?${qs.toString()}` : ""}`);
+      setAccounts(Array.isArray(res) ? res : []);
+    } catch {
+      setAccounts([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [brokerFilter, search]);
+
+  const loadDetail = useCallback(async (accId: string) => {
     setDetailLoading(true);
     try {
-      const res = await apiRequest<AccountDetailResponse>(`/accounts/${encodeURIComponent(accId)}`);
+      const res = await apiRequest<AccountDetailResponse>(`/accounts/${accId}`);
       setDetail(res);
-      if (resetGatewayFields) {
-        setGwUrl(res.profile?.external_gateway_url || "https://api.exness.com");
-        setGwApiKey("");
-        setGwPrivKey("");
-        setGwTestResult(null);
-      }
-    } catch (err) {
-      notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
+    } catch {
+      setDetail(null);
     } finally {
       setDetailLoading(false);
     }
-  }, [t.common.errorTitle]);
+  }, []);
 
   useEffect(() => {
-    void loadAccounts(false);
+    void loadBrokers();
+  }, [loadBrokers]);
+
+  useEffect(() => {
+    void loadAccounts();
   }, [loadAccounts]);
 
-  // Zero REST polling — updates strictly via /ws/account
-  useLiveEvents(
-    ["account_update", "snapshot", "trade_event"],
-    useCallback(
-      (evt) => {
-        const d = (evt.data ?? {}) as Record<string, unknown>;
-        if (evt.type === "account_update" && d.account_id) {
-          const accId = String(d.account_id);
-          setAccounts((prev) =>
-            prev.map((a) =>
-              a.id === accId
-                ? {
-                    ...a,
-                    last_balance_usd: d.balance_usd != null ? Number(d.balance_usd) : a.last_balance_usd,
-                    last_equity_usd: d.equity_usd != null ? Number(d.equity_usd) : a.last_equity_usd,
-                    last_floating_pnl_usd:
-                      d.floating_pnl_usd != null ? Number(d.floating_pnl_usd) : a.last_floating_pnl_usd,
-                    terminal_connected: true,
-                    last_seen_at: new Date().toISOString(),
-                  }
-                : a,
-            ),
-          );
-          if (selectedId === accId) {
-            void loadDetail(accId, false);
-          }
-          return;
-        }
-        void loadAccounts(true);
-        if (selectedId) {
-          void loadDetail(selectedId, false);
-        }
-      },
-      [loadAccounts, loadDetail, selectedId],
-    ),
-  );
-
-  // Top 5 KPI cells (server-computed USD only)
-  const kpis = useMemo(() => {
-    const totalBalance = accounts.reduce((s, a) => s + a.last_balance_usd, 0);
-    const totalEquity = accounts.reduce((s, a) => s + a.last_equity_usd, 0);
-    const totalFreeMargin = accounts.reduce((s, a) => s + (a.free_margin_usd ?? a.last_equity_usd), 0);
-    const totalMargin = accounts.reduce((s, a) => s + (a.margin_usd ?? 0), 0);
-    const totalFloating = accounts.reduce((s, a) => s + a.last_floating_pnl_usd, 0);
-    const activeCount = accounts.filter((a) => a.terminal_connected).length;
-    const marginLevel = totalMargin > 0 ? (totalEquity / totalMargin) * 100 : 0;
-    return {
-      totalBalance,
-      totalFreeMargin,
-      totalFloating,
-      marginLevel,
-      activeCount,
-      totalCount: accounts.length,
-    };
-  }, [accounts]);
-
-  function openAccountDrawer(acc: TradingAccountItem, tab: "positions" | "gateway" = "positions") {
-    setSelectedId(acc.id);
-    setDrawerTab(tab);
-    void loadDetail(acc.id, true);
-  }
-
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setBusyId(`del:${deleteTarget.id}`);
-    try {
-      await apiRequest(`/accounts/${encodeURIComponent(deleteTarget.id)}`, { method: "DELETE" });
-      notify.success(t.common.deletedSuccess, deleteTarget.name);
-      if (selectedId === deleteTarget.id) {
-        setSelectedId(null);
-        setDetail(null);
-      }
-      setDeleteTarget(null);
-      await loadAccounts(false);
-    } catch (err) {
-      notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyId(null);
+  useEffect(() => {
+    if (selectedId) {
+      void loadDetail(selectedId);
+    } else {
+      setDetail(null);
     }
-  }
+  }, [selectedId, loadDetail]);
 
-  async function handleDownloadSet(acc: TradingAccountItem) {
-    setBusyId(`set:${acc.id}`);
-    try {
-      const filename = await apiDownload(
-        `/ops/setup-wizard/${encodeURIComponent(acc.mt5_login)}/bridge.set?url_mode=internal`,
-        `bridge_${acc.mt5_login}.set`,
-      );
-      notify.success(t.common.download, filename);
-    } catch (err) {
-      notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleSaveGateway() {
-    if (!detail?.profile?.id) {
-      notify.error("Профиль брокера не найден");
+  // Countdown for 60s revealed Bridge key modal
+  useEffect(() => {
+    if (!revealedKey) return;
+    if (revealedKey.secondsLeft <= 0) {
+      setRevealedKey(null);
       return;
     }
-    setGwSaving(true);
-    try {
-      const payload: Record<string, string> = {
-        external_gateway_url: gwUrl.trim(),
-      };
-      if (gwApiKey.trim()) payload.external_api_key = gwApiKey.trim();
-      if (gwPrivKey.trim()) payload.external_api_secret = gwPrivKey.trim();
-      await apiRequest(`/profiles/${encodeURIComponent(detail.profile.id)}`, {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      });
-      notify.success("Параметры Exness Gateway сохранены");
-      setGwApiKey("");
-      setGwPrivKey("");
-      await loadDetail(detail.id, false);
-      await loadAccounts(true);
-    } catch (err) {
-      notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
-    } finally {
-      setGwSaving(false);
-    }
-  }
+    const t = window.setTimeout(() => {
+      setRevealedKey((prev) => (prev ? { ...prev, secondsLeft: prev.secondsLeft - 1 } : null));
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [revealedKey]);
 
-  async function handleTestGateway() {
-    if (!detail?.profile?.id) return;
-    setGwTesting(true);
-    setGwTestResult(null);
+  // Live Zero-Reload updates from /ws/account
+  useEffect(() => {
+    if (!lastEvent) return;
+    if (lastEvent.type === "snapshot") {
+      const d = lastEvent.data as Record<string, unknown>;
+      const accId = String(d.account_id ?? "");
+      if (accId) {
+        setAccounts((prev) =>
+          prev.map((a) =>
+            a.id === accId
+              ? {
+                  ...a,
+                  last_balance_usd: Number(d.balance_usd ?? a.last_balance_usd),
+                  last_equity_usd: Number(d.equity_usd ?? a.last_equity_usd),
+                  last_floating_pnl_usd: Number(d.floating_pnl_usd ?? a.last_floating_pnl_usd),
+                  last_margin_level: Number(d.margin_level ?? a.last_margin_level),
+                  terminal_connected: Boolean(d.terminal_connected ?? a.terminal_connected),
+                  algo_trading_enabled: Boolean(d.algo_trading_enabled ?? a.algo_trading_enabled),
+                  last_ping_ms: Number(d.ping_ms ?? a.last_ping_ms),
+                  open_positions_count: Number(d.open_count ?? a.open_positions_count),
+                }
+              : a,
+          ),
+        );
+      }
+    } else if (lastEvent.type === "entity.changed") {
+      const ent = String((lastEvent.data as Record<string, unknown>)?.entity ?? "");
+      if (ent === "broker") {
+        void loadBrokers();
+        void loadAccounts();
+      } else if (ent === "account" || ent === "robot") {
+        void loadAccounts();
+        if (selectedId) void loadDetail(selectedId);
+      }
+    } else if (lastEvent.type === "trade_event") {
+      if (selectedId) void loadDetail(selectedId);
+    }
+  }, [lastEvent, loadAccounts, loadBrokers, loadDetail, selectedId]);
+
+  const totals = useMemo(() => {
+    const balance = accounts.reduce((s, a) => s + (a.last_balance_usd || 0), 0);
+    const equity = accounts.reduce((s, a) => s + (a.last_equity_usd || 0), 0);
+    const floating = accounts.reduce((s, a) => s + (a.last_floating_pnl_usd || 0), 0);
+    const openPos = accounts.reduce((s, a) => s + (a.open_positions_count || 0), 0);
+    const online = accounts.filter((a) => a.terminal_connected).length;
+    return { balance, equity, floating, openPos, online };
+  }, [accounts]);
+
+  const handleSaveBroker = async () => {
+    if (!brokerForm.name.trim()) {
+      notify.error("Укажите название брокера");
+      return;
+    }
+    setSavingBroker(true);
     try {
-      const res = await apiRequest<{ ok: boolean; error?: string; message?: string }>(
-        `/profiles/${encodeURIComponent(detail.profile.id)}/test-exness-api`,
-        {
+      if (editingBroker) {
+        await apiRequest(`/brokers/${editingBroker.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(brokerForm),
+        });
+        notify.success("Брокер обновлён");
+      } else {
+        await apiRequest("/brokers", {
+          method: "POST",
+          body: JSON.stringify(brokerForm),
+        });
+        notify.success("Брокер создан");
+      }
+      setEditingBroker(null);
+      setBrokerForm({ name: "", short_tag: "", color: "#3B82F6", notes: "" });
+      await loadBrokers();
+      await loadAccounts();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Ошибка сохранения брокера");
+    } finally {
+      setSavingBroker(false);
+    }
+  };
+
+  const handleDeleteBroker = async () => {
+    if (!deleteBrokerTarget) return;
+    try {
+      await apiRequest(`/brokers/${deleteBrokerTarget.id}`, { method: "DELETE" });
+      notify.success(`Брокер ${deleteBrokerTarget.name} удалён`);
+      setDeleteBrokerTarget(null);
+      await loadBrokers();
+      await loadAccounts();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Ошибка удаления брокера");
+    }
+  };
+
+  const openCreateAccount = () => {
+    setEditingAccount(null);
+    setAccForm({
+      profile_id: brokers[0]?.id ?? "",
+      name: "",
+      mt5_login: "",
+      mt5_server: "",
+      account_type: "PRO",
+      currency: "USD",
+      leverage: "2000",
+      is_demo: false,
+    });
+    setAccountModalOpen(true);
+  };
+
+  const openEditAccount = (acc: AccountRow) => {
+    setEditingAccount(acc);
+    setAccForm({
+      profile_id: acc.broker_id || acc.profile_id,
+      name: acc.name,
+      mt5_login: acc.mt5_login,
+      mt5_server: acc.mt5_server,
+      account_type: acc.account_type,
+      currency: acc.currency,
+      leverage: String(acc.leverage || 2000),
+      is_demo: acc.is_demo,
+    });
+    setAccountModalOpen(true);
+  };
+
+  const handleSaveAccount = async () => {
+    if (!accForm.name.trim() || !accForm.mt5_login.trim() || !accForm.mt5_server.trim()) {
+      notify.error("Заполните название, MT5 логин и сервер");
+      return;
+    }
+    setSavingAccount(true);
+    try {
+      if (editingAccount) {
+        await apiRequest(`/accounts/${editingAccount.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            profile_id: accForm.profile_id || undefined,
+            name: accForm.name.trim(),
+            mt5_server: accForm.mt5_server.trim(),
+            account_type: accForm.account_type,
+            currency: accForm.currency,
+            leverage: Number(accForm.leverage) || 0,
+            is_demo: accForm.is_demo,
+          }),
+        });
+        notify.success("Счёт обновлён");
+      } else {
+        const created = await apiRequest<AccountRow & { api_key?: string }>("/accounts", {
           method: "POST",
           body: JSON.stringify({
-            external_gateway_url: gwUrl.trim() || undefined,
-            external_api_key: gwApiKey.trim() || undefined,
-            external_api_secret: gwPrivKey.trim() || undefined,
-            account_id: detail.mt5_login,
-            scope: "trading",
+            profile_id: accForm.profile_id || undefined,
+            name: accForm.name.trim(),
+            mt5_login: accForm.mt5_login.trim(),
+            mt5_server: accForm.mt5_server.trim(),
+            account_type: accForm.account_type,
+            currency: accForm.currency,
+            leverage: Number(accForm.leverage) || 0,
+            is_demo: accForm.is_demo,
           }),
-        },
-      );
-      setGwTestResult({
-        ok: Boolean(res.ok),
-        msg: res.ok ? res.message || "Подключение Exness API успешно" : res.error || "Ошибка проверки",
-      });
-    } catch (err) {
-      setGwTestResult({
-        ok: false,
-        msg: err instanceof Error ? err.message : String(err),
-      });
+        });
+        notify.success("Счёт добавлен");
+        if (created.api_key) {
+          setRevealedKey({
+            account_id: created.id,
+            mt5_login: created.mt5_login,
+            api_key: created.api_key,
+            secondsLeft: 60,
+          });
+        }
+      }
+      setAccountModalOpen(false);
+      await loadAccounts();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Ошибка сохранения счёта");
     } finally {
-      setGwTesting(false);
+      setSavingAccount(false);
     }
-  }
+  };
 
-  const mask = (v: string) => (privacyMode ? "••••••" : v);
+  const handleDeleteAccount = async () => {
+    if (!deleteAccTarget) return;
+    try {
+      await apiRequest(`/accounts/${deleteAccTarget.id}`, { method: "DELETE" });
+      notify.success(`Счёт #${deleteAccTarget.mt5_login} удалён`);
+      if (selectedId === deleteAccTarget.id) setSelectedId(null);
+      setDeleteAccTarget(null);
+      await loadAccounts();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Ошибка удаления счёта");
+    }
+  };
+
+  const execute2faAction = async (res: TwoFactorResult) => {
+    if (!twoFaAction) return;
+    setTwoFaBusy(true);
+    setTwoFaError(null);
+    const { kind, account } = twoFaAction;
+    try {
+      const payload = {
+        totp_code: res.method === "totp" ? res.code : undefined,
+        biometric_signature: res.method === "biometric" ? res.biometricSignature : undefined,
+      };
+      if (kind === "reveal") {
+        const data = await apiRequest<{
+          account_id: string;
+          mt5_login: string;
+          api_key: string;
+          ws_url: string;
+          expires_in_sec: number;
+        }>(`/accounts/${account.id}/reveal-key`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setTwoFaAction(null);
+        setRevealedKey({
+          account_id: data.account_id,
+          mt5_login: data.mt5_login,
+          api_key: data.api_key,
+          ws_url: data.ws_url,
+          secondsLeft: data.expires_in_sec || 60,
+        });
+      } else if (kind === "download_set") {
+        const token = getAccessToken();
+        const resp = await fetch(`/api/v1/accounts/${account.id}/bridge-set`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify(payload),
+        });
+        if (!resp.ok) {
+          throw new Error("Не удалось сформировать .set файл (проверьте код 2FA)");
+        }
+        const blob = await resp.blob();
+        await exportFile(blob, `MT5Bridge_${account.mt5_login}.set`, "application/octet-stream");
+        notify.success(`Файл MT5Bridge_${account.mt5_login}.set сохранён (UTF-16LE)`);
+        setTwoFaAction(null);
+      } else if (kind === "rotate") {
+        const rotated = await apiRequest<AccountRow & { api_key?: string }>(`/accounts/${account.id}/rotate-key`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        notify.success("Ключ моста перевыпущен");
+        setTwoFaAction(null);
+        if (rotated.api_key) {
+          setRevealedKey({
+            account_id: rotated.id,
+            mt5_login: rotated.mt5_login,
+            api_key: rotated.api_key,
+            secondsLeft: 60,
+          });
+        }
+      }
+    } catch (e) {
+      setTwoFaError(e instanceof Error ? e.message : "Ошибка подтверждения 2FA");
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
 
   return (
-    <TerminalPageShell
-      title="Счета и Брокеры"
-      subtitle="Управление MT5 Bridge и Exness API · единая нормализация USC ÷ 100 → USD · /ws/account"
-      badge={`${kpis.activeCount}/${kpis.totalCount} LIVE`}
-      actions={
-        <>
-          <Link
-            to="/dashboard/profiles"
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            <KeyRound className="mr-1.5 size-3.5" />
-            Профили Exness
-          </Link>
+    <div className="flex flex-col gap-2 p-2">
+      <PageHeader
+        title="Счета и Брокеры"
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingBroker(null);
+                setBrokerForm({ name: "", short_tag: "", color: "#3B82F6", notes: "" });
+                setBrokersModalOpen(true);
+              }}
+              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] active:scale-[0.985]"
+            >
+              <Building2 className="size-3.5 text-[var(--accent-blue)]" />
+              Брокеры ({brokers.length})
+            </button>
+            <button
+              type="button"
+              onClick={openCreateAccount}
+              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-medium text-white hover:opacity-90 active:scale-[0.985]"
+            >
+              <Plus className="size-3.5" />
+              Добавить счёт
+            </button>
+          </div>
+        }
+      />
+
+      {/* Page Tabs: Accounts vs Execution Quality */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => void loadAccounts(false)}
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            <RefreshCw className="mr-1.5 size-3.5" />
-            Синхр.
-          </button>
-          <Link
-            to="/dashboard/accounts/new"
-            className="inline-flex h-8 items-center rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white hover:opacity-90"
-          >
-            <Plus className="mr-1.5 size-3.5" />
-            Добавить счёт
-          </Link>
-        </>
-      }
-    >
-      {/* 5-Cell KPI Strip */}
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-5">
-        <div className="flex h-[54px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-          <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            Общий баланс (USD)
-          </span>
-          <span className="text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">
-            {mask(formatUsd(kpis.totalBalance))}
-          </span>
-        </div>
-        <div className="flex h-[54px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-          <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            Свободная маржа
-          </span>
-          <span className="text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">
-            {mask(formatUsd(kpis.totalFreeMargin))}
-          </span>
-        </div>
-        <div className="flex h-[54px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-          <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            Плавающий PnL
-          </span>
-          <span
-            className="text-[15px] font-semibold tabular-nums"
-            style={{
-              color:
-                kpis.totalFloating > 0
-                  ? "var(--bull)"
-                  : kpis.totalFloating < 0
-                    ? "var(--bear)"
-                    : "var(--text-primary)",
+            onClick={() => {
+              setPageTab("accounts");
+              syncUrlParam("tab", "");
             }}
+            className={`h-7 rounded-[4px] px-3 text-xs font-medium transition-colors duration-100 ${
+              pageTab === "accounts"
+                ? "bg-[var(--accent-blue)] text-white"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            }`}
           >
-            {mask(formatSignedUsd(kpis.totalFloating))}
-          </span>
+            Торговые счета ({accounts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPageTab("execution");
+              syncUrlParam("tab", "execution");
+            }}
+            className={`inline-flex h-7 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition-colors duration-100 ${
+              pageTab === "execution"
+                ? "bg-[var(--accent-blue)] text-white"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Activity className="size-3.5" />
+            Качество исполнения (Execution Quality)
+          </button>
         </div>
-        <div className="flex h-[54px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-          <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            Загрузка плеча (Margin Lvl)
-          </span>
-          <span className="text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">
-            {kpis.marginLevel > 0 ? `${kpis.marginLevel.toFixed(0)}%` : "—"}
-          </span>
-        </div>
-        <div className="flex h-[54px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-          <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            Активные счета
-          </span>
-          <span className="text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">
-            <span className="text-[var(--bull)]">{kpis.activeCount}</span> / {kpis.totalCount}
-          </span>
-        </div>
+
+        {pageTab === "accounts" ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-[175px]">
+              <DropSelect
+                className="h-7 text-xs"
+                value={brokerFilter}
+                onValueChange={(val) => {
+                  setBrokerFilter(val);
+                  syncUrlParam("broker", val);
+                }}
+                placeholder="Все брокеры"
+                options={[
+                  { value: "", label: "Все брокеры" },
+                  ...brokers.map((b) => ({ value: b.id, label: `${b.name} (${b.accounts_count})` })),
+                ]}
+              />
+            </div>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                syncUrlParam("q", e.target.value);
+              }}
+              placeholder="Поиск по логину, серверу, имени..."
+              className="h-7 w-[220px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+            />
+          </div>
+        ) : null}
       </div>
 
-      {/* Main Split Area: Dense Table + Right Detail Drawer */}
-      <div className={`grid grid-cols-1 gap-3 ${selectedId ? "xl:grid-cols-12" : ""}`}>
-        <div
-          className={`overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
-            selectedId ? "xl:col-span-7" : ""
-          }`}
-        >
-          {loading ? (
-            <div className="p-3">
-              <TableSkeleton rows={5} cols={9} />
-            </div>
-          ) : accounts.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-              Нет подключённых торговых счетов. Нажмите «Добавить счёт».
-            </div>
+      {pageTab === "execution" ? (
+        <ExecutionQualityPanel brokerId={brokerFilter} />
+      ) : (
+        <>
+          {/* Summary KPI Strip */}
+          {loading && accounts.length === 0 ? (
+            <KpiGridSkeleton count={5} />
           ) : (
-            <table className="w-full border-collapse text-left text-[12px] tabular-nums">
-              <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
-                  <th className="px-3">Счёт / Брокер</th>
-                  <th className="px-2.5">Провайдер / Мост</th>
-                  <th className="px-2.5 text-right">Баланс (USD)</th>
-                  <th className="px-2.5 text-right">Эквити (USD)</th>
-                  <th className="px-2.5 text-right">Маржа / Свободно</th>
-                  <th className="px-2.5 text-right">Позиции</th>
-                  <th className="px-2.5 text-right">Плечо</th>
-                  <th className="px-2.5 text-right">Сигнал</th>
-                  <th className="px-3 text-right">Действия</th>
+            <div className="grid grid-cols-2 gap-1 md:grid-cols-5">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Суммарный баланс</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+                  {fmtUsd(totals.balance)}
+                </div>
+              </div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Суммарное эквити</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+                  {fmtUsd(totals.equity)}
+                </div>
+              </div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Плавающий PnL</div>
+                <div
+                  className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
+                    totals.floating >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                  }`}
+                >
+                  {fmtSignedUsd(totals.floating)}
+                </div>
+              </div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Открытых позиций</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+                  {totals.openPos}
+                </div>
+              </div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Мосты MT5 онлайн</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--bull)] tabular-nums">
+                  {totals.online} / {accounts.length}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Accounts Table */}
+          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            {loading && accounts.length === 0 ? (
+              <div className="p-2">
+                <TableSkeleton rows={5} columns={9} />
+              </div>
+            ) : (
+              <table className="w-full border-collapse text-xs">
+                <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  <tr className="border-b border-[var(--border-subtle)]">
+                    <th className="w-6 px-2 py-2" />
+                    <th className="px-2.5 py-2 text-left font-semibold">Счёт (Брокер)</th>
+                    <th className="px-2.5 py-2 text-left font-semibold">Сервер / Тип</th>
+                    <th className="px-2.5 py-2 text-left font-semibold">Статус</th>
+                    <th className="px-2.5 py-2 text-right font-semibold">Баланс ($)</th>
+                    <th className="px-2.5 py-2 text-right font-semibold">Эквити ($)</th>
+                    <th className="px-2.5 py-2 text-right font-semibold">Плав. PnL ($)</th>
+                    <th className="px-2.5 py-2 text-right font-semibold">Позиции / Лот</th>
+                    <th className="px-2.5 py-2 text-right font-semibold">Роботы</th>
+                    <th className="px-2.5 py-2 text-right font-semibold">Действия</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {accounts.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="px-3 py-8 text-center text-xs text-[var(--text-muted)]">
+                        Нет счетов по выбранному фильтру
+                      </td>
+                    </tr>
+                  ) : (
+                    accounts.map((acc) => {
+                      const isSel = selectedId === acc.id;
+                      return (
+                        <tr
+                          key={acc.id}
+                          onClick={() => setSelectedId(isSel ? null : acc.id)}
+                          className={`cursor-pointer transition-colors duration-100 ${
+                            isSel ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
+                          }`}
+                        >
+                          <td className="px-2 py-2 text-[var(--text-muted)]">
+                            {isSel ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                          </td>
+                          <td className="px-2.5 py-2">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="inline-block size-2 shrink-0 rounded-[2px]"
+                                style={{ backgroundColor: acc.broker_color || "#3B82F6" }}
+                              />
+                              <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                                {acc.display_label || `#${acc.mt5_login} (${acc.broker_name || "MT5"})`}
+                              </span>
+                              {acc.is_demo ? (
+                                <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5 text-[9px] font-semibold text-[var(--accent-amber)]">
+                                  DEMO
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">{acc.name}</div>
+                          </td>
+                          <td className="px-2.5 py-2 text-[var(--text-secondary)]">
+                            <div className="font-mono text-[11px]">{acc.mt5_server}</div>
+                            <div className="text-[10px] text-[var(--text-muted)]">
+                              {acc.account_type} · {acc.currency} · 1:{acc.leverage}
+                            </div>
+                          </td>
+                          <td className="px-2.5 py-2">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${
+                                acc.terminal_connected
+                                  ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                              }`}
+                            >
+                              <span
+                                className={`size-1.5 rounded-full ${acc.terminal_connected ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`}
+                              />
+                              {acc.terminal_connected ? `Подключён · ${acc.last_ping_ms}ms` : "Офлайн"}
+                            </span>
+                          </td>
+                          <td className="px-2.5 py-2 text-right font-mono text-[var(--text-primary)] tabular-nums">
+                            {fmtUsd(acc.last_balance_usd)}
+                          </td>
+                          <td className="px-2.5 py-2 text-right font-mono font-medium text-[var(--text-primary)] tabular-nums">
+                            {fmtUsd(acc.last_equity_usd)}
+                          </td>
+                          <td
+                            className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
+                              acc.last_floating_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                            }`}
+                          >
+                            {fmtSignedUsd(acc.last_floating_pnl_usd)}
+                          </td>
+                          <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
+                            {acc.open_positions_count} / {acc.open_volume_lots.toFixed(2)}
+                          </td>
+                          <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
+                            {acc.robots_count ?? 0}
+                          </td>
+                          <td className="px-2.5 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                title="Показать ключ моста (2FA)"
+                                onClick={() => setTwoFaAction({ kind: "reveal", account: acc })}
+                                className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                              >
+                                <KeyRound className="size-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Скачать .set для MT5 (UTF-16LE)"
+                                onClick={() => setTwoFaAction({ kind: "download_set", account: acc })}
+                                className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                              >
+                                <Download className="size-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Редактировать счёт"
+                                onClick={() => openEditAccount(acc)}
+                                className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                              >
+                                <Pencil className="size-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Удалить счёт"
+                                onClick={() => setDeleteAccTarget(acc)}
+                                className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {/* Inline Split-Panel Details on the SAME page */}
+          {selectedId ? (
+            <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
+                    {detail?.display_label ?? "Детали счёта"}
+                  </span>
+                  {detail ? (
+                    <span className="text-xs text-[var(--text-muted)]">
+                      {detail.name} · {detail.mt5_server} · Маржа: {fmtUsd(detail.margin_usd)} · Свободно:{" "}
+                      {fmtUsd(detail.free_margin_usd)}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {detail ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setTwoFaAction({ kind: "reveal", account: detail })}
+                        className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                      >
+                        <KeyRound className="size-3" /> Показать ключ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTwoFaAction({ kind: "download_set", account: detail })}
+                        className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                      >
+                        <Download className="size-3" /> Скачать .set (UTF-16LE)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTwoFaAction({ kind: "rotate", account: detail })}
+                        className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--accent-amber)] hover:border-[var(--border-strong)]"
+                      >
+                        <RefreshCw className="size-3" /> Перевыпустить ключ
+                      </button>
+                    </>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(null)}
+                    className="rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scenario B: Breakdown by all symbols & robots on this account */}
+              {detail && detail.symbol_breakdown.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {detail.symbol_breakdown.map((sb) => (
+                    <div
+                      key={sb.symbol}
+                      className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px]"
+                    >
+                      <span className="font-mono font-semibold text-[var(--text-primary)]">{sb.symbol}</span>
+                      <span className="font-mono text-[var(--text-muted)] tabular-nums">
+                        {sb.open_positions} поз. ({sb.open_lots.toFixed(2)} л.)
+                      </span>
+                      <span
+                        className={`font-mono font-medium tabular-nums ${
+                          sb.floating_pnl_usd + sb.realized_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                        }`}
+                      >
+                        {fmtSignedUsd(sb.floating_pnl_usd + sb.realized_pnl_usd)}
+                      </span>
+                      {sb.robots.length > 0 ? (
+                        <span className="text-[10px] text-[var(--text-secondary)]">· {sb.robots.join(", ")}</span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {/* 3 Tabs inside Account Detail */}
+              <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] pb-1.5">
+                {(
+                  [
+                    { id: "open", label: `Открытые позиции (${detail?.open_positions.length ?? 0})` },
+                    { id: "closed", label: `Закрытые позиции (${detail?.closed_deals.length ?? 0})` },
+                    { id: "robots", label: `Привязанные роботы (${detail?.robots.length ?? 0})` },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setDetailTab(t.id)}
+                    className={`h-7 rounded-[4px] px-2.5 text-xs font-medium ${
+                      detailTab === t.id
+                        ? "bg-[var(--accent-blue)] text-white"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {detailLoading ? (
+                <TableSkeleton rows={4} columns={7} />
+              ) : detail && detailTab === "open" ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-2.5 py-1.5 text-left">Тикет</th>
+                        <th className="px-2.5 py-1.5 text-left">Символ</th>
+                        <th className="px-2.5 py-1.5 text-left">Сторона</th>
+                        <th className="px-2.5 py-1.5 text-right">Лот</th>
+                        <th className="px-2.5 py-1.5 text-right">Вход → Текущая</th>
+                        <th className="px-2.5 py-1.5 text-right">SL / TP</th>
+                        <th className="px-2.5 py-1.5 text-right">MAE / MFE ($)</th>
+                        <th className="px-2.5 py-1.5 text-right">Прибыль ($)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
+                      {detail.open_positions.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-3 py-4 text-center font-sans text-[var(--text-muted)]">
+                            Нет открытых позиций
+                          </td>
+                        </tr>
+                      ) : (
+                        detail.open_positions.map((p) => (
+                          <tr key={p.position_ticket}>
+                            <td className="px-2.5 py-1.5 text-[var(--text-muted)]">#{p.position_ticket}</td>
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--text-primary)]">{p.symbol}</td>
+                            <td className="px-2.5 py-1.5">
+                              <span
+                                className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold ${
+                                  p.side === "BUY" ? "bg-[var(--bull-bg)] text-[var(--bull)]" : "bg-[var(--bear-bg)] text-[var(--bear)]"
+                                }`}
+                              >
+                                {p.side}
+                              </span>
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right">{p.volume.toFixed(2)}</td>
+                            <td className="px-2.5 py-1.5 text-right">
+                              {p.open_price} → {p.current_price}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
+                              {p.sl || "—"} / {p.tp || "—"}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right">
+                              <span className="text-[var(--bear)]">{fmtSignedUsd(p.mae_usd)}</span> /{" "}
+                              <span className="text-[var(--bull)]">{fmtSignedUsd(p.mfe_usd)}</span>
+                            </td>
+                            <td
+                              className={`px-2.5 py-1.5 text-right font-semibold ${
+                                p.profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                              }`}
+                            >
+                              {fmtSignedUsd(p.profit_usd)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : detail && detailTab === "closed" ? (
+                <div className="max-h-[300px] overflow-auto">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-2.5 py-1.5 text-left">Время (UTC)</th>
+                        <th className="px-2.5 py-1.5 text-left">Символ</th>
+                        <th className="px-2.5 py-1.5 text-left">Сторона</th>
+                        <th className="px-2.5 py-1.5 text-right">Лот</th>
+                        <th className="px-2.5 py-1.5 text-right">Цена</th>
+                        <th className="px-2.5 py-1.5 text-right">Комиссия/Своп ($)</th>
+                        <th className="px-2.5 py-1.5 text-right">Net PnL ($)</th>
+                        <th className="px-2.5 py-1.5 text-right">Magic</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
+                      {detail.closed_deals.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-3 py-4 text-center font-sans text-[var(--text-muted)]">
+                            История закрытых сделок пуста
+                          </td>
+                        </tr>
+                      ) : (
+                        detail.closed_deals.map((d) => (
+                          <tr key={d.id}>
+                            <td className="px-2.5 py-1.5 text-[var(--text-muted)]">
+                              {new Date(d.time_msc).toISOString().slice(0, 19).replace("T", " ")}
+                            </td>
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--text-primary)]">{d.symbol}</td>
+                            <td className="px-2.5 py-1.5">{d.side}</td>
+                            <td className="px-2.5 py-1.5 text-right">{d.volume.toFixed(2)}</td>
+                            <td className="px-2.5 py-1.5 text-right">{d.price}</td>
+                            <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
+                              {fmtSignedUsd(d.commission_usd + d.swap_usd)}
+                            </td>
+                            <td
+                              className={`px-2.5 py-1.5 text-right font-semibold ${
+                                d.net_profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                              }`}
+                            >
+                              {fmtSignedUsd(d.net_profit_usd)}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
+                              {d.magic_number > 0 ? `#${d.magic_number}` : "Ручная"}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : detail && detailTab === "robots" ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-2.5 py-1.5 text-left">Робот</th>
+                        <th className="px-2.5 py-1.5 text-right">Magic</th>
+                        <th className="px-2.5 py-1.5 text-left">Символ / ТФ</th>
+                        <th className="px-2.5 py-1.5 text-left">Статус</th>
+                        <th className="px-2.5 py-1.5 text-right">Задержка</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {detail.robots.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-3 py-4 text-center text-[var(--text-muted)]">
+                            К этому счёту не привязаны торговые роботы
+                          </td>
+                        </tr>
+                      ) : (
+                        detail.robots.map((r) => (
+                          <tr key={r.id}>
+                            <td className="px-2.5 py-1.5 font-medium text-[var(--text-primary)]">{r.name}</td>
+                            <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">#{r.magic_number}</td>
+                            <td className="px-2.5 py-1.5 font-mono">
+                              {r.symbol || "—"} {r.timeframe ? `· ${r.timeframe}` : ""}
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-semibold">
+                                {localizeRobotStatus(r.live_status)}
+                              </span>
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">
+                              {r.last_execution_ms} ms
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      )}
+
+      {/* Modal: Brokers CRUD */}
+      <TerminalModal
+        open={brokersModalOpen}
+        onClose={() => setBrokersModalOpen(false)}
+        title="Универсальные Брокеры MT5"
+        size="lg"
+      >
+        <div className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 md:grid-cols-12">
+            <input
+              type="text"
+              placeholder="Название (напр. IC Markets, Exness, FTMO)"
+              value={brokerForm.name}
+              onChange={(e) => setBrokerForm((f) => ({ ...f, name: e.target.value }))}
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] md:col-span-4"
+            />
+            <input
+              type="text"
+              placeholder="Короткий тег (ICM)"
+              value={brokerForm.short_tag}
+              onChange={(e) => setBrokerForm((f) => ({ ...f, short_tag: e.target.value.toUpperCase() }))}
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)] md:col-span-2"
+            />
+            <div className="flex items-center gap-1.5 md:col-span-2">
+              <input
+                type="color"
+                value={brokerForm.color}
+                onChange={(e) => setBrokerForm((f) => ({ ...f, color: e.target.value }))}
+                className="h-8 w-10 cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-0.5"
+              />
+              <span className="font-mono text-[11px] text-[var(--text-muted)]">{brokerForm.color}</span>
+            </div>
+            <input
+              type="text"
+              placeholder="Заметка"
+              value={brokerForm.notes}
+              onChange={(e) => setBrokerForm((f) => ({ ...f, notes: e.target.value }))}
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] md:col-span-4"
+            />
+            <div className="flex items-center justify-end gap-2 md:col-span-12">
+              {editingBroker ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBroker(null);
+                    setBrokerForm({ name: "", short_tag: "", color: "#3B82F6", notes: "" });
+                  }}
+                  className="h-7 rounded-[4px] border border-[var(--border-subtle)] px-2.5 text-xs text-[var(--text-secondary)]"
+                >
+                  Отмена
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={savingBroker}
+                onClick={() => void handleSaveBroker()}
+                className="h-7 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white disabled:opacity-50"
+              >
+                {editingBroker ? "Сохранить брокера" : "Добавить брокера"}
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-[300px] overflow-auto rounded-[4px] border border-[var(--border-subtle)]">
+            <table className="w-full border-collapse text-xs">
+              <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+                <tr>
+                  <th className="px-2.5 py-2 text-left">Брокер</th>
+                  <th className="px-2.5 py-2 text-left">Тег</th>
+                  <th className="px-2.5 py-2 text-left">Заметка</th>
+                  <th className="px-2.5 py-2 text-right">Счетов</th>
+                  <th className="px-2.5 py-2 text-right">Действия</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {accounts.map((acc) => {
-                  const isCent = acc.currency.toUpperCase() === "USC";
-                  const age = formatAge(acc.last_seen_at, nowMs);
-                  const dotColor = !acc.terminal_connected
-                    ? "var(--bear)"
-                    : age.sec > 5
-                      ? "var(--accent-amber)"
-                      : "var(--bull)";
-                  const statusLabel = !acc.terminal_connected
-                    ? "OFFLINE"
-                    : age.sec > 5
-                      ? "STALE"
-                      : "CONNECTED";
-                  const eqDelta = acc.last_equity_usd - acc.last_balance_usd;
-                  const isSelected = selectedId === acc.id;
-
-                  return (
-                    <tr
-                      key={acc.id}
-                      onClick={() => openAccountDrawer(acc, "positions")}
-                      className={`h-[44px] cursor-pointer transition-colors ${
-                        isSelected
-                          ? "bg-[var(--accent-blue)]/10"
-                          : "hover:bg-[var(--bg-elevated)]/60"
-                      }`}
-                    >
-                      <td className="px-3 py-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-[var(--text-primary)]">
-                            {acc.name}
-                          </span>
-                          <span
-                            className={`rounded-[3px] border px-1 py-0.2 text-[9px] font-semibold uppercase ${
-                              acc.is_demo
-                                ? "border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]"
-                                : isCent
-                                  ? "border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]"
-                                  : "border-[var(--bull)]/40 bg-[var(--bull)]/10 text-[var(--bull)]"
-                            }`}
-                          >
-                            {acc.is_demo ? "DEMO" : isCent ? "CENT" : "REAL"}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          #{acc.mt5_login} · {acc.mt5_server}
-                        </div>
-                      </td>
-
-                      <td className="px-2.5 py-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="h-2 w-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: dotColor }}
-                            title={statusLabel}
-                          />
-                          <span className="text-[11px] font-medium text-[var(--text-primary)]">
-                            {acc.platform === "MT5" ? "MT5 Bridge" : acc.platform}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {statusLabel}
-                          {acc.profile_has_api ? " · Exness API" : ""}
-                        </div>
-                      </td>
-
-                      <td className="px-2.5 py-1.5 text-right">
-                        <div className="font-semibold text-[var(--text-primary)]">
-                          {mask(formatUsd(acc.last_balance_usd))}
-                        </div>
-                        {isCent && (
-                          <div className="text-[10px] text-[var(--text-muted)]">
-                            {mask(`${Math.round(acc.last_balance).toLocaleString("ru-RU")} USC`)}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="px-2.5 py-1.5 text-right">
-                        <div className="font-semibold text-[var(--text-primary)]">
-                          {mask(formatUsd(acc.last_equity_usd))}
-                        </div>
-                        <div
-                          className="text-[10px] font-medium"
-                          style={{
-                            color:
-                              eqDelta > 0
-                                ? "var(--bull)"
-                                : eqDelta < 0
-                                  ? "var(--bear)"
-                                  : "var(--text-muted)",
+                {brokers.map((b) => (
+                  <tr key={b.id}>
+                    <td className="px-2.5 py-2 font-medium text-[var(--text-primary)]">
+                      <div className="flex items-center gap-2">
+                        <span className="size-2.5 rounded-[2px]" style={{ backgroundColor: b.color || "#3B82F6" }} />
+                        {b.name}
+                      </div>
+                    </td>
+                    <td className="px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)]">{b.short_tag}</td>
+                    <td className="px-2.5 py-2 text-[var(--text-muted)]">{b.notes || "—"}</td>
+                    <td className="px-2.5 py-2 text-right font-mono tabular-nums">{b.accounts_count}</td>
+                    <td className="px-2.5 py-2 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingBroker(b);
+                            setBrokerForm({
+                              name: b.name,
+                              short_tag: b.short_tag,
+                              color: b.color || "#3B82F6",
+                              notes: b.notes || "",
+                            });
                           }}
+                          className="rounded-[4px] border border-[var(--border-subtle)] p-1 hover:bg-[var(--bg-elevated)]"
                         >
-                          {mask(formatSignedUsd(eqDelta))}
-                        </div>
-                      </td>
-
-                      <td className="px-2.5 py-1.5 text-right">
-                        <div className="text-[11px] text-[var(--text-secondary)]">
-                          {mask(formatUsd(acc.margin_usd))} / {mask(formatUsd(acc.free_margin_usd))}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          ML: {acc.last_margin_level > 0 ? `${acc.last_margin_level.toFixed(0)}%` : "—"}
-                        </div>
-                      </td>
-
-                      <td className="px-2.5 py-1.5 text-right">
-                        <div className="font-medium text-[var(--text-primary)]">
-                          {acc.open_positions_count}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {acc.open_volume_lots.toFixed(2)} lot
-                        </div>
-                      </td>
-
-                      <td className="px-2.5 py-1.5 text-right text-[11px] text-[var(--text-secondary)]">
-                        {acc.leverage > 0 ? `1:${acc.leverage}` : "1:Unlimited"}
-                      </td>
-
-                      <td className="px-2.5 py-1.5 text-right text-[11px] text-[var(--text-muted)]">
-                        {age.label}
-                      </td>
-
-                      <td
-                        className="px-3 py-1.5 text-right"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openAccountDrawer(acc, "positions")}
-                            className="rounded-[3px] border border-[var(--border-subtle)] px-1.5 py-1 text-[10px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-                            title="Открыть детали и позиции"
-                          >
-                            Открыть
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === `set:${acc.id}`}
-                            onClick={() => void handleDownloadSet(acc)}
-                            className="rounded-[3px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                            title="Скачать bridge.set"
-                          >
-                            <Download className="size-3.5" />
-                          </button>
-                          <Link
-                            to="/dashboard/accounts/$accountId/edit"
-                            params={{ accountId: acc.id }}
-                            className="rounded-[3px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                            title="Настроить счёт"
-                          >
-                            <Pencil className="size-3.5" />
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(acc)}
-                            className="rounded-[3px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear)]/10"
-                            title="Удалить счёт"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                          <Pencil className="size-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteBrokerTarget(b)}
+                          className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                        >
+                          <Trash2 className="size-3" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
-          )}
+          </div>
         </div>
+      </TerminalModal>
 
-        {/* Right Split-Panel Drawer for Selected Account */}
-        {selectedId && (
-          <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] xl:col-span-5">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
-                    {detail?.name ?? "Загрузка..."}
-                  </span>
-                  {detail && (
-                    <Link
-                      to="/dashboard/accounts/$accountId"
-                      params={{ accountId: detail.id }}
-                      className="inline-flex items-center gap-0.5 text-[10px] text-[var(--accent-blue)] hover:underline"
-                    >
-                      Карточка <ExternalLink className="size-2.5" />
-                    </Link>
-                  )}
-                </div>
-                {detail && (
-                  <div className="text-[10px] tabular-nums text-[var(--text-muted)]">
-                    #{detail.mt5_login} · {detail.mt5_server} · {detail.currency}
-                  </div>
-                )}
-              </div>
+      {/* Modal: Create / Edit Account */}
+      <TerminalModal
+        open={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+        title={editingAccount ? `Редактировать счёт #${editingAccount.mt5_login}` : "Новый торговый счёт MT5"}
+        size="md"
+      >
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Брокер</label>
+            <DropSelect
+              value={accForm.profile_id}
+              onValueChange={(v) => setAccForm((f) => ({ ...f, profile_id: v }))}
+              placeholder="Выберите брокера"
+              options={brokers.map((b) => ({ value: b.id, label: b.name }))}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Название счёта</label>
+            <input
+              type="text"
+              value={accForm.name}
+              onChange={(e) => setAccForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="Напр. Gold Pro USD"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">MT5 Логин</label>
+            <input
+              type="text"
+              disabled={Boolean(editingAccount)}
+              value={accForm.mt5_login}
+              onChange={(e) => setAccForm((f) => ({ ...f, mt5_login: e.target.value }))}
+              placeholder="253752700"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">MT5 Сервер</label>
+            <input
+              type="text"
+              value={accForm.mt5_server}
+              onChange={(e) => setAccForm((f) => ({ ...f, mt5_server: e.target.value }))}
+              placeholder="ICMarketsSC-MT5"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Валюта</label>
+            <DropSelect
+              value={accForm.currency}
+              onValueChange={(v) => setAccForm((f) => ({ ...f, currency: v }))}
+              options={[
+                { value: "USD", label: "USD (Доллары)" },
+                { value: "USC", label: "USC (Центы ÷ 100)" },
+                { value: "EUR", label: "EUR" },
+                { value: "GBP", label: "GBP" },
+              ]}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Тип счёта</label>
+            <DropSelect
+              value={accForm.account_type}
+              onValueChange={(v) => setAccForm((f) => ({ ...f, account_type: v }))}
+              options={[
+                { value: "PRO", label: "PRO" },
+                { value: "RAW_SPREAD", label: "RAW SPREAD" },
+                { value: "STANDARD", label: "STANDARD" },
+                { value: "STANDARD_CENT", label: "STANDARD CENT" },
+                { value: "ZERO", label: "ZERO" },
+              ]}
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-2 sm:col-span-2">
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(false)}
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] px-3 text-xs text-[var(--text-secondary)]"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={savingAccount}
+              onClick={() => void handleSaveAccount()}
+              className="h-8 rounded-[4px] bg-[var(--accent-blue)] px-3.5 text-xs font-medium text-white disabled:opacity-50"
+            >
+              {editingAccount ? "Сохранить" : "Создать счёт"}
+            </button>
+          </div>
+        </div>
+      </TerminalModal>
+
+      {/* Modal: Revealed Bridge Key (60s TTL) */}
+      <TerminalModal
+        open={Boolean(revealedKey)}
+        onClose={() => setRevealedKey(null)}
+        title={`Ключ подключения моста MT5 #${revealedKey?.mt5_login ?? ""}`}
+        size="md"
+      >
+        {revealedKey ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="size-4 text-[var(--bull)]" />
+                Окно закроется автоматически через{" "}
+                <strong className="font-mono text-[var(--text-primary)]">{revealedKey.secondsLeft}s</strong>
+              </span>
+            </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 font-mono text-xs break-all text-[var(--text-primary)]">
+              {revealedKey.api_key}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedId(null);
-                  setDetail(null);
+                  void navigator.clipboard.writeText(revealedKey.api_key);
+                  setCopiedKey(true);
+                  setTimeout(() => setCopiedKey(false), 1200);
                 }}
-                className="rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)]"
               >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            {/* Tabs */}
-            <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5">
-              <button
-                type="button"
-                onClick={() => setDrawerTab("positions")}
-                className={`rounded-[3px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  drawerTab === "positions"
-                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                Открытые позиции ({detail?.open_positions.length ?? 0})
+                {copiedKey ? <Check className="size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
+                {copiedKey ? "Скопировано" : "Копировать ключ"}
               </button>
               <button
                 type="button"
-                onClick={() => setDrawerTab("gateway")}
-                className={`rounded-[3px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  drawerTab === "gateway"
-                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
+                onClick={() => {
+                  const acc = accounts.find((a) => a.id === revealedKey.account_id);
+                  if (acc) setTwoFaAction({ kind: "download_set", account: acc });
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white"
               >
-                Exness Gateway (API)
+                <Download className="size-3.5" />
+                Скачать готовый .set для MT5
               </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-3">
-              {detailLoading && !detail ? (
-                <TableSkeleton rows={4} cols={5} />
-              ) : drawerTab === "positions" ? (
-                (detail?.open_positions.length ?? 0) === 0 ? (
-                  <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-                    Нет открытых позиций по этому счёту
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                      <thead>
-                        <tr className="border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
-                          <th className="py-1.5 pr-2">Тикет / Символ</th>
-                          <th className="py-1.5 px-1.5">Вход / Тек.</th>
-                          <th className="py-1.5 px-1.5">SL / TP</th>
-                          <th className="py-1.5 px-1.5 text-right">MAE / MFE</th>
-                          <th className="py-1.5 pl-1.5 text-right">PnL (USD)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-subtle)]">
-                        {detail?.open_positions.map((p) => (
-                          <tr key={p.position_ticket} className="hover:bg-[var(--bg-elevated)]/40">
-                            <td className="py-1.5 pr-2">
-                              <div className="flex items-center gap-1">
-                                <span
-                                  className="rounded-[2px] px-1 text-[9px] font-semibold"
-                                  style={{
-                                    backgroundColor:
-                                      p.side === "BUY"
-                                        ? "rgba(0,212,136,0.14)"
-                                        : "rgba(255,71,87,0.14)",
-                                    color: p.side === "BUY" ? "var(--bull)" : "var(--bear)",
-                                  }}
-                                >
-                                  {p.side}
-                                </span>
-                                <span className="font-semibold text-[var(--text-primary)]">
-                                  {p.symbol}
-                                </span>
-                                <span className="text-[10px] text-[var(--text-muted)]">
-                                  {p.volume.toFixed(2)}
-                                </span>
-                              </div>
-                              <div className="text-[10px] text-[var(--text-muted)]">
-                                #{p.position_ticket} · M:{p.magic_number}
-                              </div>
-                            </td>
-                            <td className="py-1.5 px-1.5 text-[var(--text-secondary)]">
-                              <div>{p.open_price}</div>
-                              <div className="text-[10px] text-[var(--text-muted)]">
-                                {p.current_price}
-                              </div>
-                            </td>
-                            <td className="py-1.5 px-1.5 text-[10px] text-[var(--text-muted)]">
-                              <div>SL: {p.sl || "—"}</div>
-                              <div>TP: {p.tp || "—"}</div>
-                            </td>
-                            <td className="py-1.5 px-1.5 text-right text-[10px]">
-                              <div className="text-[var(--bear)]">{formatSignedUsd(p.mae_usd)}</div>
-                              <div className="text-[var(--bull)]">{formatSignedUsd(p.mfe_usd)}</div>
-                            </td>
-                            <td className="py-1.5 pl-1.5 text-right">
-                              <div
-                                className="font-semibold"
-                                style={{
-                                  color: p.profit_usd >= 0 ? "var(--bull)" : "var(--bear)",
-                                }}
-                              >
-                                {formatSignedUsd(p.profit_usd)}
-                              </div>
-                              <div className="text-[9px] text-[var(--text-muted)]">
-                                Swap {formatSignedUsd(p.swap_usd)}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )
-              ) : (
-                /* Tab 2: Exness Gateway Settings (Ed25519 + EXN-API-KEY, masked storage) */
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px]">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="size-4 text-[var(--accent-blue)]" />
-                      <div>
-                        <div className="font-semibold text-[var(--text-primary)]">
-                          Профиль: {detail?.profile?.name || "Exness Main"}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          Ключи хранятся в зашифрованном Vault и не возвращаются в открытом виде.
-                        </div>
-                      </div>
-                    </div>
-                    {detail?.profile?.has_external_api && (
-                      <span className="rounded-[3px] border border-[var(--bull)]/40 bg-[var(--bull)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--bull)]">
-                        {detail.profile.external_api_key_mask || "••••••"}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-[11px] text-[var(--text-secondary)]">
-                        Exness Gateway URL
-                      </Label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!gwUrl.trim()) setGwUrl("https://api.exness.com");
-                        }}
-                        className="text-[10px] text-[var(--accent-blue)] hover:underline"
-                      >
-                        Автозаполнить (если пусто)
-                      </button>
-                    </div>
-                    <Input
-                      value={gwUrl}
-                      onChange={(e) => setGwUrl(e.target.value)}
-                      placeholder="https://api.exness.com"
-                      className="h-8 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-[var(--text-secondary)]">
-                      EXN-API-KEY{" "}
-                      {detail?.profile?.external_api_key_mask
-                        ? `(сохранён: ${detail.profile.external_api_key_mask})`
-                        : ""}
-                    </Label>
-                    <Input
-                      type="password"
-                      value={gwApiKey}
-                      onChange={(e) => setGwApiKey(e.target.value)}
-                      placeholder="Оставьте пустым, чтобы не перезаписывать"
-                      className="h-8 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-[var(--text-secondary)]">
-                      Ed25519 Private Key (PEM / base64 / hex){" "}
-                      {detail?.profile?.has_external_secret ? "(сохранён: ••••••Ed25519)" : ""}
-                    </Label>
-                    <textarea
-                      rows={3}
-                      value={gwPrivKey}
-                      onChange={(e) => setGwPrivKey(e.target.value)}
-                      placeholder="-----BEGIN PRIVATE KEY----- (оставьте пустым, чтобы не менять)"
-                      className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-                    />
-                  </div>
-
-                  {gwTestResult && (
-                    <div
-                      className="flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1.5 text-[11px]"
-                      style={{
-                        borderColor: gwTestResult.ok ? "var(--bull)" : "var(--bear)",
-                        color: gwTestResult.ok ? "var(--bull)" : "var(--bear)",
-                      }}
-                    >
-                      <CheckCircle2 className="size-3.5 shrink-0" />
-                      <span>{gwTestResult.msg}</span>
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <AsyncButton
-                      size="sm"
-                      loading={gwSaving}
-                      loadingText="Сохранение..."
-                      onClick={() => void handleSaveGateway()}
-                    >
-                      Сохранить Gateway
-                    </AsyncButton>
-                    <AsyncButton
-                      size="sm"
-                      variant="outline"
-                      loading={gwTesting}
-                      loadingText="Проверка..."
-                      onClick={() => void handleTestGateway()}
-                    >
-                      Проверить подключение
-                    </AsyncButton>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
-        )}
-      </div>
+        ) : null}
+      </TerminalModal>
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title="Удалить торговый счёт?"
-        description={
-          deleteTarget
-            ? `Счёт «${deleteTarget.name}» (#${deleteTarget.mt5_login}) будет удалён вместе со связанными сделками.`
-            : ""
-        }
-        confirmLabel="Удалить"
-        destructive
-        loading={deleteTarget !== null && busyId === `del:${deleteTarget.id}`}
-        onConfirm={() => void handleDelete()}
-        onOpenChange={(o) => {
-          if (!o) setDeleteTarget(null);
+      {/* Unified 2FA Challenge */}
+      <TwoFactorChallenge
+        open={Boolean(twoFaAction)}
+        onClose={() => {
+          setTwoFaAction(null);
+          setTwoFaError(null);
         }}
+        title={
+          twoFaAction?.kind === "reveal"
+            ? "Показать ключ моста MT5"
+            : twoFaAction?.kind === "download_set"
+              ? "Скачать .set файл для MT5 (UTF-16LE)"
+              : "Перевыпустить ключ моста MT5"
+        }
+        description="Критическая операция безопасности (записывается в Audit Log). Подтвердите действие через 2FA или Touch ID."
+        loading={twoFaBusy}
+        error={twoFaError}
+        onVerify={execute2faAction}
       />
-    </TerminalPageShell>
+
+      {/* Confirm Delete Account */}
+      <ConfirmDialog
+        open={Boolean(deleteAccTarget)}
+        onClose={() => setDeleteAccTarget(null)}
+        title="Удалить торговый счёт?"
+        description={`Счёт ${deleteAccTarget?.display_label ?? ""} и его привязанные роботы будут удалены.`}
+        confirmLabel="Удалить счёт"
+        destructive
+        onConfirm={handleDeleteAccount}
+      />
+
+      {/* Confirm Delete Broker */}
+      <ConfirmDialog
+        open={Boolean(deleteBrokerTarget)}
+        onClose={() => setDeleteBrokerTarget(null)}
+        title="Удалить брокера?"
+        description={`Брокер «${deleteBrokerTarget?.name ?? ""}» и связанные с ним счета будут удалены.`}
+        confirmLabel="Удалить брокера"
+        destructive
+        onConfirm={handleDeleteBroker}
+      />
+    </div>
   );
 }

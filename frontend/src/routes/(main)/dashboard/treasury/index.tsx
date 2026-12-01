@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Plus, Search, Trash2 } from "lucide-react";
 
+import { DropSelect } from "@/components/core";
 import { OnchainWalletsPanel } from "@/components/institutional/OnchainWalletsPanel";
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import {
@@ -60,11 +61,11 @@ interface TreasuryReport {
 }
 
 const KIND_BADGE: Record<string, { label: string; color: string }> = {
-  DEPOSIT: { label: "DEPOSIT", color: "var(--bull)" },
-  WITHDRAWAL: { label: "WITHDRAWAL", color: "var(--bear)" },
-  INTERNAL_TRANSFER: { label: "INTERNAL (ALLINT)", color: "var(--text-muted)" },
-  EXNESS_VAULT: { label: "EXNESS VAULT", color: "var(--accent-blue)" },
-  REBATE: { label: "REBATE", color: "var(--accent-amber)" },
+  DEPOSIT: { label: "Пополнение", color: "var(--bull)" },
+  WITHDRAWAL: { label: "Вывод", color: "var(--bear)" },
+  INTERNAL_TRANSFER: { label: "Внутренний перевод", color: "var(--text-muted)" },
+  EXNESS_VAULT: { label: "Внутреннее хранилище", color: "var(--accent-blue)" },
+  REBATE: { label: "Рибейт", color: "var(--accent-amber)" },
 };
 
 function TreasuryListPage() {
@@ -73,7 +74,11 @@ function TreasuryListPage() {
   const [activeTab, setActiveTab] = useState<"mt5" | "wallets">("mt5");
   const [onchainUsd, setOnchainUsd] = useState<number>(0);
   const [report, setReport] = useState<TreasuryReport | null>(null);
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([]);
+  const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
+  const [brokerFilter, setBrokerFilter] = useState(() =>
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("broker") ?? "" : "",
+  );
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; display_label?: string }>>([]);
   const [accountFilter, setAccountFilter] = useState("");
   const [kindFilter, setKindFilter] = useState<
     "ALL" | "DEPOSIT" | "WITHDRAWAL" | "INTERNAL_TRANSFER" | "REBATE"
@@ -85,7 +90,10 @@ function TreasuryListPage() {
   const [deleteTarget, setDeleteTarget] = useState<TreasuryOp | null>(null);
 
   useEffect(() => {
-    apiRequest<Array<{ id: string; name: string }>>("/accounts")
+    apiRequest<Array<{ id: string; name: string }>>("/brokers")
+      .then((rows) => setBrokers(Array.isArray(rows) ? rows : []))
+      .catch(() => {});
+    apiRequest<Array<{ id: string; name: string; display_label?: string }>>("/accounts")
       .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
       .catch(() => {});
     apiRequest<{ summary?: { total_usd?: number } }>("/institutional/wallets")
@@ -97,7 +105,10 @@ function TreasuryListPage() {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const qs = accountFilter ? `?account_id=${encodeURIComponent(accountFilter)}` : "";
+        const params = new URLSearchParams();
+        if (brokerFilter) params.set("broker", brokerFilter);
+        if (accountFilter) params.set("account_id", accountFilter);
+        const qs = params.toString() ? `?${params.toString()}` : "";
         const res = await apiRequest<TreasuryReport>(`/analytics/treasury${qs}`);
         setReport(res);
       } catch (err) {
@@ -106,7 +117,7 @@ function TreasuryListPage() {
         if (!silent) setLoading(false);
       }
     },
-    [accountFilter],
+    [brokerFilter, accountFilter],
   );
 
   useEffect(() => {
@@ -210,23 +221,13 @@ function TreasuryListPage() {
             </button>
           </div>
           {activeTab === "mt5" ? (
-            <>
-              <button
-                type="button"
-                onClick={() => void loadReport(false)}
-                className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-              >
-                <RefreshCw className="mr-1.5 size-3.5" />
-                Обновить
-              </button>
-              <Link
-                to="/dashboard/treasury/new"
-                className="inline-flex h-8 items-center rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white hover:opacity-90"
-              >
-                <Plus className="mr-1.5 size-3.5" />
-                Добавить операцию
-              </Link>
-            </>
+            <Link
+              to="/dashboard/treasury/new"
+              className="inline-flex h-8 items-center rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white hover:opacity-90"
+            >
+              <Plus className="mr-1.5 size-3.5" />
+              Добавить операцию
+            </Link>
           ) : null}
         </div>
       }
@@ -361,6 +362,25 @@ function TreasuryListPage() {
                 {tab.label}
               </button>
             ))}
+          </div>
+
+          <div className="w-40">
+            <DropSelect
+              className="h-7 text-xs"
+              value={brokerFilter}
+              onValueChange={(v) => {
+                setBrokerFilter(v);
+                setPage(1);
+                if (typeof window !== "undefined") {
+                  const u = new URL(window.location.href);
+                  if (v) u.searchParams.set("broker", v);
+                  else u.searchParams.delete("broker");
+                  window.history.replaceState(null, "", u.toString());
+                }
+              }}
+              placeholder="Все брокеры"
+              options={[{ value: "", label: "Все брокеры" }, ...brokers.map((b) => ({ value: b.id, label: b.name }))]}
+            />
           </div>
 
           <div className="w-44">

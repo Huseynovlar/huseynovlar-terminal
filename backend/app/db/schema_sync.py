@@ -22,14 +22,49 @@ COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
     ("assets", "category", "VARCHAR(32) NOT NULL DEFAULT 'macro'", "VARCHAR(32) NOT NULL DEFAULT 'macro'"),
     ("deals", "notes", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
     ("deals", "tags", "JSON NOT NULL DEFAULT '[]'", "JSON NOT NULL DEFAULT '[]'"),
+    ("deals", "requested_price", "DOUBLE PRECISION NOT NULL DEFAULT 0.0", "REAL NOT NULL DEFAULT 0.0"),
+    ("deals", "slippage_pts", "DOUBLE PRECISION NOT NULL DEFAULT 0.0", "REAL NOT NULL DEFAULT 0.0"),
+    ("deals", "slippage_usd", "DOUBLE PRECISION NOT NULL DEFAULT 0.0", "REAL NOT NULL DEFAULT 0.0"),
+    ("deals", "spread_pts", "DOUBLE PRECISION NOT NULL DEFAULT 0.0", "REAL NOT NULL DEFAULT 0.0"),
+    ("deals", "exec_latency_ms", "INTEGER NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 0"),
     ("balance_operations", "is_manual", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
     ("balance_operations", "notes", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
     ("exness_profiles", "external_gateway_url", "TEXT NULL", "TEXT NULL"),
+    ("exness_profiles", "short_tag", "VARCHAR(24) NOT NULL DEFAULT ''", "VARCHAR(24) NOT NULL DEFAULT ''"),
+    ("exness_profiles", "color", "VARCHAR(16) NOT NULL DEFAULT '#3B82F6'", "VARCHAR(16) NOT NULL DEFAULT '#3B82F6'"),
+    ("exness_profiles", "logo_url", "TEXT NULL", "TEXT NULL"),
+    ("robots", "robot_type", "VARCHAR(16) NOT NULL DEFAULT 'EA'", "VARCHAR(16) NOT NULL DEFAULT 'EA'"),
+    ("robots", "timeframe", "VARCHAR(24) NOT NULL DEFAULT ''", "VARCHAR(24) NOT NULL DEFAULT ''"),
 ]
+
+PHANTOM_ROBOTS_CLEANUP_SQL = """
+DELETE FROM robots
+WHERE name IS NULL
+   OR LOWER(TRIM(name)) IN ('', '(null)', 'null', 'none', 'unknown')
+   OR LOWER(TRIM(version)) = 'vauto'
+   OR UPPER(TRIM(COALESCE(timeframe, ''))) = 'PERIOD_CURRENT'
+"""
+
+PG_ROBOTS_CHECK_SQL = """
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'ck_robots_no_phantom'
+    ) THEN
+        ALTER TABLE robots ADD CONSTRAINT ck_robots_no_phantom
+        CHECK (
+            name IS NOT NULL
+            AND LOWER(TRIM(name)) NOT IN ('', '(null)', 'null', 'none', 'unknown')
+            AND LOWER(TRIM(COALESCE(version, ''))) <> 'vauto'
+            AND UPPER(TRIM(COALESCE(timeframe, ''))) <> 'PERIOD_CURRENT'
+        );
+    END IF;
+END $$;
+"""
 
 
 async def reconcile_schema(engine: AsyncEngine) -> None:
-    """Idempotently create missing tables and add missing columns on startup.
+    """Idempotently create missing tables, add missing columns, and clean phantom robots on startup.
 
     Uses pg_advisory_xact_lock(884210) on PostgreSQL to prevent concurrent multi-worker
     DDL races, and falls back to PRAGMA table_info inspection on SQLite.
@@ -45,6 +80,11 @@ async def reconcile_schema(engine: AsyncEngine) -> None:
             for table_name, col_name, pg_ddl, _sqlite_ddl in COLUMN_MIGRATIONS:
                 stmt = f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {pg_ddl}"
                 await conn.execute(text(stmt))
+            # One-time idempotent cleanup of phantom (null)/vauto/PERIOD_CURRENT robots (deals stay intact)
+            res = await conn.execute(text(PHANTOM_ROBOTS_CLEANUP_SQL))
+            if res.rowcount:
+                logger.info("schema_sync: cleaned up %d phantom robot rows", res.rowcount)
+            await conn.execute(text(PG_ROBOTS_CHECK_SQL))
         elif dialect == "sqlite":
             table_cols_cache: dict[str, set[str]] = {}
             for table_name, col_name, _pg_ddl, sqlite_ddl in COLUMN_MIGRATIONS:
@@ -55,5 +95,6 @@ async def reconcile_schema(engine: AsyncEngine) -> None:
                     stmt = f"ALTER TABLE {table_name} ADD COLUMN {col_name} {sqlite_ddl}"
                     await conn.execute(text(stmt))
                     table_cols_cache[table_name].add(col_name)
+            await conn.execute(text(PHANTOM_ROBOTS_CLEANUP_SQL))
         else:
             logger.warning("schema_sync: unsupported dialect %s; ran create_all only", dialect)

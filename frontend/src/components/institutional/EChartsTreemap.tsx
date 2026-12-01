@@ -34,7 +34,7 @@ function useIsLightTheme(): boolean {
   return light;
 }
 
-/** Discrete institutional Bloomberg color scale synchronized with dark/light theme */
+/** Discrete institutional color scale synchronized with dark/light theme */
 function getDiscreteTileColor(pct: number, isLight: boolean): string {
   if (pct <= -5) return "#B91C1C";
   if (pct <= -2) return "#DC2626";

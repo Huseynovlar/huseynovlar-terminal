@@ -9,7 +9,6 @@ import {
   registerIndicator,
 } from "klinecharts";
 import {
-  ChevronsRight,
   Eye,
   EyeOff,
   GitBranch,
@@ -31,6 +30,7 @@ import {
 
 import { apiRequest } from "@/framework/api-client";
 import { TerminalDropdown } from "@/framework/templates";
+import { useLiveEvents } from "@/framework/use-live-socket";
 import {
   formatProviderLabel,
   type MarketFeedHealth,
@@ -460,6 +460,8 @@ export function KLineChartPro({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
   const liveCallbackRef = useRef<((data: KLineData) => void) | null>(null);
+  const scrolledAwayRef = useRef<boolean>(false);
+  const yAutoPausedRef = useRef<boolean>(false);
   const lastBarRef = useRef<KLineData | null>(null);
   const overlayStackRef = useRef<string[]>([]);
   const redoStackRef = useRef<Array<{ name: string; points: unknown[] }>>([]);
@@ -505,21 +507,39 @@ export function KLineChartPro({
     chartRef.current = chart;
     chart.setTimezone("UTC");
 
-    // Protect against dragging too far forward into empty future space or past oldest bar
-    chart.setOffsetRightDistance(64);
-    chart.setMaxOffsetRightDistance(120);
+    // Smart Auto-Follow: keep 8-12 empty bars on the right edge
+    chart.setOffsetRightDistance(96);
+    chart.setMaxOffsetRightDistance(160);
     chart.setMaxOffsetLeftDistance(80);
 
     const handleVisibleRangeChange = (range: unknown) => {
       const r = range as { from?: number; to?: number } | null;
       const total = chart.getDataList().length;
       if (!r || typeof r.to !== "number" || total === 0) {
+        scrolledAwayRef.current = false;
         setScrolledAway(false);
         return;
       }
-      setScrolledAway(r.to < total - 3);
+      // 1-2 bar tolerance at right edge
+      const away = r.to < total - 2;
+      scrolledAwayRef.current = away;
+      setScrolledAway(away);
     };
     chart.subscribeAction("onVisibleRangeChange", handleVisibleRangeChange);
+
+    // Hotkeys R / End -> return to current price and re-enable Smart Auto-Follow (X & Y)
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "End" || (e.key.toLowerCase() === "r" && !e.metaKey && !e.ctrlKey && !e.altKey)) {
+        chart.scrollToRealTime(160);
+        chart.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+        scrolledAwayRef.current = false;
+        yAutoPausedRef.current = false;
+        setScrolledAway(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
 
     const saved = loadSavedIndicators();
     for (const name of saved) {
@@ -533,6 +553,7 @@ export function KLineChartPro({
     ro.observe(el);
 
     return () => {
+      window.removeEventListener("keydown", onKeyDown);
       chart.unsubscribeAction("onVisibleRangeChange", handleVisibleRangeChange);
       ro.disconnect();
       liveCallbackRef.current = null;
@@ -701,9 +722,85 @@ export function KLineChartPro({
       return;
     }
 
+    const isNewBar = !prev || bucketMs > prev.timestamp;
     lastBarRef.current = nextBar;
     liveCallbackRef.current(nextBar);
+
+    // Smart Auto-Follow (X & Y) strictly when user is on the right edge (disabled when viewing history)
+    if (!scrolledAwayRef.current) {
+      if (isNewBar) {
+        chartRef.current?.scrollToRealTime(120);
+      }
+      if (!yAutoPausedRef.current) {
+        chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+      }
+    }
   }, [latestTick, timeframe]);
+
+  // Persistent Chart Drawings (PostgreSQL + cross-window sync via /ws/account)
+  const saveDrawingsToServer = useCallback(() => {
+    const chart = chartRef.current;
+    if (!chart || !symbol) return;
+    const saved: Array<{ name: string; points: unknown[] }> = [];
+    for (const id of overlayStackRef.current) {
+      const ov = chart.getOverlays({ id })?.[0];
+      if (ov && Array.isArray(ov.points) && ov.points.length > 0) {
+        saved.push({ name: ov.name, points: ov.points });
+      }
+    }
+    void apiRequest(`/charts/state/${encodeURIComponent(symbol)}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        timeframe,
+        indicators_json: {},
+        drawings_json: saved,
+        filters_json: {},
+      }),
+    }).catch(() => {});
+  }, [symbol, timeframe]);
+
+  const loadDrawingsFromServer = useCallback(() => {
+    const chart = chartRef.current;
+    if (!chart || !symbol) return;
+    void apiRequest<{ drawings_json?: Array<{ name: string; points: Array<{ timestamp?: number; value?: number }> }> }>(
+      `/charts/state/${encodeURIComponent(symbol)}`,
+    )
+      .then((st) => {
+        const list = Array.isArray(st?.drawings_json) ? st.drawings_json : [];
+        if (list.length === 0) return;
+        for (const id of overlayStackRef.current) {
+          chart.removeOverlay({ id });
+        }
+        overlayStackRef.current = [];
+        for (const item of list) {
+          const id = chart.createOverlay({
+            name: item.name,
+            points: item.points,
+            lock: drawingsLocked,
+            visible: !drawingsHidden,
+          });
+          if (typeof id === "string") overlayStackRef.current.push(id);
+        }
+      })
+      .catch(() => {});
+  }, [symbol, drawingsLocked, drawingsHidden]);
+
+  useEffect(() => {
+    loadDrawingsFromServer();
+  }, [loadDrawingsFromServer]);
+
+  useLiveEvents(
+    ["entity.changed"],
+    useCallback(
+      (evt) => {
+        const d = (evt.data ?? {}) as Record<string, unknown>;
+        if (d.entity === "chart_state" && String(d.entity_id ?? "").toUpperCase() === symbol.toUpperCase()) {
+          loadDrawingsFromServer();
+        }
+      },
+      [symbol, loadDrawingsFromServer],
+    ),
+  );
 
   // Sync MT5 Zones custom indicator in portfolio mode (supports both continuous series & scalar levels)
   useEffect(() => {
@@ -736,7 +833,7 @@ export function KLineChartPro({
     }
   }, [mode, showMt5Zones, mt5Zones, mt5ZonesSeries, bundleZoneSeries]);
 
-  // Drawing tool actions
+  // Drawing tool actions (auto-persisted to PostgreSQL onDrawEnd)
   const activateDrawingTool = useCallback(
     (tool: DrawingToolId) => {
       setActiveTool(tool);
@@ -749,6 +846,7 @@ export function KLineChartPro({
         visible: !drawingsHidden,
         onDrawEnd: () => {
           setActiveTool("cursor");
+          saveDrawingsToServer();
         },
       });
       if (typeof id === "string") {
@@ -756,7 +854,7 @@ export function KLineChartPro({
         redoStackRef.current = [];
       }
     },
-    [magnetMode, drawingsLocked, drawingsHidden],
+    [magnetMode, drawingsLocked, drawingsHidden, saveDrawingsToServer],
   );
 
   // Keyboard shortcuts: Esc (cursor), Alt+H (horizontal), Alt+T (trend), Alt+F (fib)
@@ -1194,14 +1292,17 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => {
-                chartRef.current?.scrollToRealTime(200);
+                chartRef.current?.scrollToRealTime(160);
+                chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+                scrolledAwayRef.current = false;
+                yAutoPausedRef.current = false;
                 setScrolledAway(false);
               }}
-              className="absolute right-[72px] bottom-10 z-20 inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)]/95 px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
-              title="Вернуться к последней live-свече"
+              className="absolute right-[72px] bottom-10 z-20 inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+              title="Вернуться к текущей цене и включить Smart Auto-Follow (R / End)"
             >
-              <span>К текущим</span>
-              <ChevronsRight className="size-3.5" />
+              <span>→ К текущей цене</span>
+              <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] text-[var(--text-muted)]">R</span>
             </button>
           ) : null}
         </div>

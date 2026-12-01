@@ -300,7 +300,7 @@ async def test_users_rbac_profile_preferences_and_audit_detail(client: AsyncClie
     p = prefs_get.json()["preferences"]
     assert p["theme_preset"] == "tangerine"
     assert p["sidebar_variant"] == "floating"
-    assert p["density"] == "bloomberg"
+    assert p["density"] == "compact"
     assert p["language"] == "ru"
     assert p["timezone"] == "UTC"
 

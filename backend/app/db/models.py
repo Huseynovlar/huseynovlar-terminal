@@ -115,12 +115,15 @@ class AuditLog(Base):
 
 
 class ExnessProfile(Base):
-    """Logical grouping for an Exness Personal Area (ЛК Exness) with optional encrypted external API keys."""
+    """Universal MT5 Broker entity (Exness, IC Markets, Pepperstone, FTMO, Roboforex, etc.)."""
 
     __tablename__ = "exness_profiles"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    short_tag: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+    color: Mapped[str] = mapped_column(String(16), nullable=False, default="#3B82F6")
+    logo_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     external_api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     external_api_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -128,6 +131,9 @@ class ExnessProfile(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     accounts: Mapped[list[TradingAccount]] = relationship(back_populates="profile", cascade="all, delete-orphan")
+
+
+Broker = ExnessProfile
 
 
 class DockerContainer(Base):
@@ -232,7 +238,9 @@ class Robot(Base):
     )
     magic_number: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+    robot_type: Mapped[str] = mapped_column(String(16), nullable=False, default="EA")  # BRIDGE | EA
     symbol: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    timeframe: Mapped[str] = mapped_column(String(24), nullable=False, default="")
     program_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0")
     strategy_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -278,6 +286,11 @@ class Deal(Base):
     entry_type: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 0=IN, 1=OUT, 2=INOUT
     volume: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    requested_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    slippage_pts: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    slippage_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    spread_pts: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    exec_latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     commission: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     swap: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     profit: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
@@ -566,6 +579,112 @@ class UserDashboardLayout(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
+
+
+class DiscoveredRobot(Base):
+    """Staging queue for valid unknown EAs reported by MT5 Bridge (prevents phantom auto-insert into robots)."""
+
+    __tablename__ = "discovered_robots"
+    __table_args__ = (UniqueConstraint("account_id", "magic_number", name="uq_discovered_robot_account_magic"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    magic_number: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    ea_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    timeframe: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+    discovery_source: Mapped[str] = mapped_column(String(32), nullable=False, default="ep_ipc")
+    sample_state_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class IgnoredRobotMagic(Base):
+    """Permanently ignored (account_id, magic_number) pairs that will never be suggested again."""
+
+    __tablename__ = "ignored_robot_magics"
+    __table_args__ = (UniqueConstraint("account_id", "magic_number", name="uq_ignored_magic_account_magic"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    magic_number: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    reason: Mapped[str] = mapped_column(String(120), nullable=False, default="user_ignored")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class RobotBacktest(Base):
+    """Parsed MT5 Strategy Tester backtest baseline for Live vs Backtest Drift and Portfolio Combiner."""
+
+    __tablename__ = "robot_backtests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    robot_id: Mapped[str | None] = mapped_column(
+        ForeignKey("robots.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    label: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    filename: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    source_format: Mapped[str] = mapped_column(String(16), nullable=False, default="html")
+    metrics_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    equity_curve_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    daily_returns_json: Mapped[dict[str, float]] = mapped_column(JSON, nullable=False, default=dict)
+    drift_thresholds_json: Mapped[dict[str, float]] = mapped_column(JSON, nullable=False, default=dict)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, index=True)
+
+
+class ManualPortfolio(Base):
+    """External / Paper trading portfolios outside MT5 (Manual, IBKR, Paper)."""
+
+    __tablename__ = "manual_portfolios"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="MANUAL")  # MANUAL | PAPER | IBKR
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
+    initial_cash_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class ManualPosition(Base):
+    """Positions inside an external/manual or paper portfolio (stocks, ETFs, bonds, crypto)."""
+
+    __tablename__ = "manual_positions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    portfolio_id: Mapped[str] = mapped_column(
+        ForeignKey("manual_portfolios.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    asset_class: Mapped[str] = mapped_column(String(32), nullable=False, default="equity")  # equity|etf|bond|crypto
+    quantity: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    avg_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    current_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    commission_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    realized_pnl_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class ManualCashflow(Base):
+    """Dated cashflows (deposits/withdrawals/dividends) for exact XIRR and TWR calculation."""
+
+    __tablename__ = "manual_cashflows"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    portfolio_id: Mapped[str] = mapped_column(
+        ForeignKey("manual_portfolios.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="DEPOSIT")  # DEPOSIT|WITHDRAWAL|DIVIDEND
+    amount_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    flow_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, index=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
 Index("ix_audit_logs_action_created", AuditLog.action, AuditLog.created_at)

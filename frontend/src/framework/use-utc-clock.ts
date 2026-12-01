@@ -32,7 +32,6 @@ export function useUtcClock(intervalMs = 1000): Date {
 
 const VALID_TIMEZONE_MAP: Record<string, string> = {
   UTC: "UTC",
-  Exness: "UTC",
   "Asia/Baku": "Asia/Baku",
   "America/New_York": "America/New_York",
   "Europe/London": "Europe/London",

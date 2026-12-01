@@ -1,0 +1,317 @@
+import { useEffect, useState } from "react";
+
+import { AlertOctagon, CheckCircle2, Play, ShieldAlert } from "lucide-react";
+
+import { DropSelect, TerminalModal, TwoFactorChallenge, type TwoFactorResult } from "@/components/core";
+import { notify } from "@/components/ui/toast";
+import { apiRequest } from "@/framework/api-client";
+import { soundEngine } from "@/framework/sound-engine";
+import { useLiveSocket } from "@/framework/use-live-socket";
+
+export type KillSwitchMode = "PAUSE_EA" | "PAUSE_AND_BE" | "EMERGENCY_CLOSE_ALL";
+export type KillSwitchScope = "all" | "broker" | "account" | "robot";
+
+interface KillSwitchModalProps {
+  open: boolean;
+  onClose: () => void;
+  brokers: Array<{ id: string; name: string }>;
+  accounts: Array<{ id: string; display_label: string; mt5_login: string }>;
+  robots: Array<{ id: string; name: string; magic_number: number }>;
+  defaultScope?: KillSwitchScope;
+  defaultTargetId?: string;
+}
+
+interface DispatchedItem {
+  command_id: string;
+  account_id: string;
+  mt5_login: string;
+  account_name: string;
+  status: string;
+  latency_ms?: number;
+}
+
+export function KillSwitchModal({
+  open,
+  onClose,
+  brokers,
+  accounts,
+  robots,
+  defaultScope = "all",
+  defaultTargetId = "",
+}: KillSwitchModalProps) {
+  const { lastEvent } = useLiveSocket();
+  const [mode, setMode] = useState<KillSwitchMode>("PAUSE_EA");
+  const [scope, setScope] = useState<KillSwitchScope>(defaultScope);
+  const [targetId, setTargetId] = useState(defaultTargetId);
+  const [reason, setReason] = useState("");
+  const [flatConfirmed, setFlatConfirmed] = useState(false);
+
+  const [pendingAction, setPendingAction] = useState<"trigger" | "resume" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dispatched, setDispatched] = useState<DispatchedItem[]>([]);
+
+  useEffect(() => {
+    if (open) {
+      setScope(defaultScope);
+      setTargetId(defaultTargetId);
+      setFlatConfirmed(false);
+      setError(null);
+    }
+  }, [open, defaultScope, defaultTargetId]);
+
+  // Listen for real-time bridge ACK over /ws/account
+  useEffect(() => {
+    if (!lastEvent || lastEvent.type !== "kill_switch.ack") return;
+    const d = lastEvent.data as Record<string, unknown>;
+    const accId = String(d.account_id ?? "");
+    const latency = Number(d.latency_ms ?? 0);
+    setDispatched((prev) =>
+      prev.map((item) =>
+        item.account_id === accId
+          ? { ...item, status: "CONFIRMED", latency_ms: latency }
+          : item,
+      ),
+    );
+  }, [lastEvent]);
+
+  const handleVerify2FA = async (res: TwoFactorResult) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const authPayload = {
+        totp_code: res.method === "totp" ? res.code : undefined,
+        biometric_signature: res.method === "biometric" ? res.biometricSignature : undefined,
+      };
+      const scopePayload = {
+        scope,
+        robot_id: scope === "robot" ? targetId : undefined,
+        account_id: scope === "account" ? targetId : undefined,
+        broker_id: scope === "broker" ? targetId : undefined,
+      };
+
+      if (pendingAction === "trigger") {
+        const resp = await apiRequest<{ dispatched: DispatchedItem[]; scope_label: string }>("/robots/kill-switch", {
+          method: "POST",
+          body: JSON.stringify({ mode, reason, ...scopePayload, ...authPayload }),
+        });
+        soundEngine.play("marginWarning");
+        setDispatched(resp.dispatched || []);
+        notify.error(`Kill Switch активирован (${mode}): ${resp.scope_label}`);
+      } else if (pendingAction === "resume") {
+        const resp = await apiRequest<{ scope_label: string }>("/robots/resume", {
+          method: "POST",
+          body: JSON.stringify({ ...scopePayload, ...authPayload }),
+        });
+        notify.success(`Торговля возобновлена: ${resp.scope_label}`);
+        setDispatched([]);
+      }
+      setPendingAction(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Ошибка выполнения Kill Switch");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <TerminalModal
+        open={open}
+        onClose={onClose}
+        title="Аварийный Kill Switch (Экстренное управление роботами MT5)"
+        size="lg"
+      >
+        <div className="flex flex-col gap-3">
+          {/* 3 Modes */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {(
+              [
+                {
+                  id: "PAUSE_EA",
+                  title: "Пауза новых входов",
+                  code: "PAUSE_EA",
+                  desc: "Запрещает новые сделки через MT5 Bridge; открытые позиции продолжают сопровождаться.",
+                },
+                {
+                  id: "PAUSE_AND_BE",
+                  title: "Пауза + Безубыток",
+                  code: "PAUSE_AND_BE",
+                  desc: "Ставит паузу и переводит SL всех плюсовых позиций в безубыток.",
+                },
+                {
+                  id: "EMERGENCY_CLOSE_ALL",
+                  title: "Аварийный Flat",
+                  code: "EMERGENCY_CLOSE_ALL",
+                  desc: "Ставит паузу и немедленно закрывает все открытые позиции выбранного контура.",
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setMode(opt.id)}
+                className={`flex flex-col gap-1 rounded-[4px] border p-2.5 text-left transition-colors ${
+                  mode === opt.id
+                    ? opt.id === "EMERGENCY_CLOSE_ALL"
+                      ? "border-[var(--bear)] bg-[var(--bear-bg)]"
+                      : "border-[var(--accent-blue)] bg-[var(--bg-elevated)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">{opt.title}</span>
+                  <span className="font-mono text-[9px] text-[var(--text-muted)]">{opt.code}</span>
+                </div>
+                <p className="text-[11px] leading-snug text-[var(--text-secondary)]">{opt.desc}</p>
+              </button>
+            ))}
+          </div>
+
+          {/* Scope selector */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Область действия</label>
+              <DropSelect
+                value={scope}
+                onValueChange={(v) => {
+                  setScope(v as KillSwitchScope);
+                  setTargetId("");
+                }}
+                options={[
+                  { value: "all", label: "Все роботы и счета" },
+                  { value: "broker", label: "Конкретный брокер" },
+                  { value: "account", label: "Конкретный счёт MT5" },
+                  { value: "robot", label: "Конкретный робот (Magic)" },
+                ]}
+              />
+            </div>
+
+            {scope !== "all" ? (
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Цель</label>
+                <DropSelect
+                  value={targetId}
+                  onValueChange={setTargetId}
+                  placeholder="Выберите цель"
+                  options={
+                    scope === "broker"
+                      ? brokers.map((b) => ({ value: b.id, label: b.name }))
+                      : scope === "account"
+                        ? accounts.map((a) => ({ value: a.id, label: a.display_label }))
+                        : robots.map((r) => ({ value: r.id, label: `${r.name} (Magic #${r.magic_number})` }))
+                  }
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Причина (для Audit Log / Telegram)</label>
+                <input
+                  type="text"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Напр. Аномальная волатильность на FOMC"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+                />
+              </div>
+            )}
+          </div>
+
+          {mode === "EMERGENCY_CLOSE_ALL" ? (
+            <label className="flex cursor-pointer items-center gap-2 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-3 py-2 text-xs text-[var(--bear)]">
+              <input
+                type="checkbox"
+                checked={flatConfirmed}
+                onChange={(e) => setFlatConfirmed(e.target.checked)}
+                className="accent-[var(--bear)]"
+              />
+              <span>Я подтверждаю немедленное закрытие всех открытых позиций по рынку (Аварийный Flat)</span>
+            </label>
+          ) : null}
+
+          {/* Real-Time Bridge Feedback */}
+          {dispatched.length > 0 ? (
+            <div className="flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Статус исполнения мостами MT5 (/ws/account)
+              </div>
+              {dispatched.map((d) => (
+                <div key={d.command_id} className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                  <span>
+                    Мост #{d.mt5_login} ({d.account_name})
+                  </span>
+                  {d.status === "CONFIRMED" ? (
+                    <span className="inline-flex items-center gap-1 text-[var(--bull)]">
+                      <CheckCircle2 className="size-3" /> Подтверждено за {d.latency_ms ?? 0}ms
+                    </span>
+                  ) : (
+                    <span className="text-[var(--accent-amber)]">Отправлено мосту · ожидание ACK...</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+            <button
+              type="button"
+              onClick={() => setPendingAction("resume")}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--bull)] bg-[var(--bull-bg)] px-3 text-xs font-medium text-[var(--bull)] hover:opacity-90"
+            >
+              <Play className="size-3.5" />
+              Возобновить торговлю (2FA)
+            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-8 rounded-[4px] border border-[var(--border-subtle)] px-3 text-xs text-[var(--text-secondary)]"
+              >
+                Закрыть
+              </button>
+              <button
+                type="button"
+                disabled={
+                  (scope !== "all" && !targetId) || (mode === "EMERGENCY_CLOSE_ALL" && !flatConfirmed)
+                }
+                onClick={() => setPendingAction("trigger")}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--bear)] px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                <AlertOctagon className="size-3.5" />
+                Активировать Kill Switch (2FA)
+              </button>
+            </div>
+          </div>
+        </div>
+      </TerminalModal>
+
+      <TwoFactorChallenge
+        open={Boolean(pendingAction)}
+        onClose={() => {
+          setPendingAction(null);
+          setError(null);
+        }}
+        title={pendingAction === "resume" ? "Возобновить торговлю роботов" : `Подтверждение Kill Switch (${mode})`}
+        description="Действие записывается в Audit Log и отправляется в Telegram. Подтвердите через 2FA или Touch ID."
+        loading={busy}
+        error={error}
+        onVerify={handleVerify2FA}
+      />
+    </>
+  );
+}
+
+export function RiskAlertsOnlyBanner() {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11px]">
+      <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+        <ShieldAlert className="size-3.5 shrink-0 text-[var(--accent-amber)]" />
+        <span>
+          <strong className="text-[var(--text-primary)]">Risk Alerts Only:</strong> мониторинг Daily DD, аномального спреда и
+          событий CPI / FOMC / NFP работает только в режиме информационных алертов (UI + Telegram). Терминал{" "}
+          <strong>никогда</strong> не останавливает роботов автоматически.
+        </span>
+      </div>
+    </div>
+  );
+}

@@ -14,6 +14,7 @@ import { useI18n } from "@/framework/i18n";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalDataPanel, TerminalPageShell } from "@/framework/templates";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
+import { localizeMarketStatus } from "@/lib/status-labels";
 
 export const Route = createFileRoute("/(main)/dashboard/tickers/")({
   component: MarketTickersPage,
@@ -537,7 +538,7 @@ function MarketTickersPage() {
                                         : "var(--accent-amber)",
                                 }}
                               >
-                                {tk.market_session.replace("_", "-")}
+                                {localizeMarketStatus(tk.market_session)}
                               </span>
                             ) : null}
                           </div>

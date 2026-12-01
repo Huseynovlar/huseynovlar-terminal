@@ -1,67 +1,90 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import * as echarts from "echarts";
 import {
-  Activity,
+  AlertOctagon,
+  Bot,
+  Check,
+  Copy,
   Download,
-  ExternalLink,
+  KeyRound,
+  Layers,
   Pencil,
   Plus,
+  Radio,
   RefreshCw,
-  Search,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 
-import { formatSignedUsd } from "@/components/m5/chart-indicators";
 import {
-  RobotEquityMiniChart,
-  type RobotEquityPoint,
-} from "@/components/robots/RobotEquityMiniChart";
-import { AsyncButton } from "@/components/ui/async-button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/input";
-import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
-import { SearchSelect } from "@/components/ui/search-select";
-import { TableSkeleton } from "@/components/ui/skeleton";
+  ChartSkeleton,
+  ConfirmDialog,
+  type ContextMenuItem,
+  DropSelect,
+  KpiGridSkeleton,
+  PageHeader,
+  TableSkeleton,
+  TerminalModal,
+  TwoFactorChallenge,
+  type TwoFactorResult,
+  useContextMenu,
+} from "@/components/core";
+import { KillSwitchModal, RiskAlertsOnlyBanner } from "@/components/robots/KillSwitchModal";
+import { MultiBacktestCombinerModal, RobotDriftTab } from "@/components/robots/RobotBacktestAndCombiner";
 import { notify } from "@/components/ui/toast";
-import { apiDownload, apiRequest, apiRequestPaged } from "@/framework/api-client";
-import { AssetLogo } from "@/framework/components/AssetLogo";
-import { useI18n } from "@/framework/i18n";
-import { canonicalMarketSymbol } from "@/framework/open-market-ws";
-import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
-import { useLiveEvents } from "@/framework/use-live-socket";
-import { useUtcClock } from "@/framework/use-utc-clock";
+import { apiRequest, getAccessToken } from "@/framework/api-client";
+import { useLiveSocket } from "@/framework/use-live-socket";
+import { getEChartsBaseTheme } from "@/lib/chart-theme";
+import { exportFile } from "@/lib/export-file";
+import { localizeRobotStatus } from "@/lib/status-labels";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
-export const Route = createFileRoute("/(main)/dashboard/robots/")({
-  component: RobotsListPage,
-});
+interface BrokerItem {
+  id: string;
+  name: string;
+}
 
-export interface RobotItem {
+interface AccountItem {
+  id: string;
+  mt5_login: string;
+  name: string;
+  broker_id: string;
+  broker_name: string;
+  display_label: string;
+  terminal_connected: boolean;
+  last_ping_ms: number;
+}
+
+interface RobotRow {
   id: string;
   account_id: string;
   account_name: string;
   account_login: string;
-  account_currency: string;
-  account_type?: string;
-  asset_id: string | null;
+  account_display: string;
+  broker_id: string;
+  broker_name: string;
+  broker_color: string;
+  account_ping_ms: number;
+  account_connected: boolean;
   magic_number: number;
   name: string;
+  robot_type: "BRIDGE" | "EA";
+  is_bridge: boolean;
   symbol: string;
+  timeframe: string;
   program_name: string;
   version: string;
   strategy_notes: string;
-  params_json: Record<string, unknown>;
   live_status: string;
-  session_state?: string | null;
-  status_reason?: string | null;
   live_state_json: Record<string, unknown>;
-  last_execution_ms: number | null;
-  last_heartbeat_at: string | null;
-  heartbeat_age_sec: number | null;
+  last_execution_ms: number;
   is_online: boolean;
   is_active: boolean;
-  stats?: {
+  stats: {
     open_positions_count: number;
     open_volume_lots: number;
     floating_pnl_usd: number;
@@ -71,610 +94,1211 @@ export interface RobotItem {
     win_rate_pct: number;
     profit_factor: number;
   };
-  created_at: string;
 }
 
-interface RobotDetailResponse extends RobotItem {
-  equity_curve: RobotEquityPoint[];
+interface RobotDetail extends RobotRow {
+  equity_curve: Array<{ time_sec: number; date: string; cum_pnl_usd: number; trade_pnl_usd?: number }>;
+  open_positions: Array<{
+    position_ticket: number;
+    symbol: string;
+    side: string;
+    volume: number;
+    open_price: number;
+    current_price: number;
+    profit_usd: number;
+  }>;
+  recent_deals: Array<{
+    id: string;
+    mt5_deal_ticket: number;
+    symbol: string;
+    side: string;
+    entry: string;
+    volume: number;
+    price: number;
+    net_profit_usd: number;
+    time_msc: number;
+  }>;
 }
 
-function buildHudSummary(state: Record<string, unknown>): string {
-  const parts: string[] = [];
-  const zones = state.zones as Record<string, unknown> | undefined;
-  if (zones && typeof zones === "object" && zones.fair != null) {
-    parts.push(`Fair: ${Number(zones.fair).toFixed(2)}`);
-  } else if (state.fair_price != null) {
-    parts.push(`Fair: ${Number(state.fair_price).toFixed(2)}`);
-  }
-  if (state.regime) parts.push(`Regime: ${String(state.regime)}`);
-  if (state.rsi_m5 != null) parts.push(`RSI: ${Number(state.rsi_m5).toFixed(1)}`);
-  if (state.er_h1 != null) parts.push(`ER: ${Number(state.er_h1).toFixed(2)}`);
-  if (state.spread_pts != null) parts.push(`Spr: ${Number(state.spread_pts).toFixed(0)} pts`);
-  if (state.signal_bias) parts.push(`Bias: ${String(state.signal_bias)}`);
-  return parts.length > 0 ? parts.slice(0, 3).join(" · ") : "—";
+interface DiscoveredItem {
+  id: string;
+  account_id: string;
+  account_login: string;
+  account_display: string;
+  magic_number: number;
+  ea_name: string;
+  symbol: string;
+  timeframe: string;
+  discovery_source: string;
+  last_seen_at: string;
 }
 
-function formatAgeSec(iso: string | null, nowMs: number): { label: string; sec: number } {
-  if (!iso) return { label: "—", sec: 99999 };
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return { label: "—", sec: 99999 };
-  const sec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-  if (sec < 60) return { label: `${sec}s`, sec };
-  if (sec < 3600) return { label: `${Math.floor(sec / 60)}m`, sec };
-  return { label: `${Math.floor(sec / 3600)}h`, sec };
+export const Route = createFileRoute("/(main)/dashboard/robots/")({
+  component: RobotsAndBridgesPage,
+});
+
+function fmtSignedUsd(v: number): string {
+  const n = Number(v || 0);
+  const sign = n > 0 ? "+" : n < 0 ? "-" : "";
+  return `${sign}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function RobotsListPage() {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  const now = useUtcClock(1000);
-  const nowMs = now.getTime();
+function readParam(key: string): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get(key) ?? "";
+}
 
-  const [robots, setRobots] = useState<RobotItem[]>([]);
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; mt5_login: string }>>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [query, setQuery] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
-  const [accountFilter, setAccountFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"" | "IN_MARKET" | "IDLE" | "PAUSED" | "OFFLINE">("");
+function setParam(key: string, val: string): void {
+  if (typeof window === "undefined") return;
+  const u = new URL(window.location.href);
+  if (val) u.searchParams.set(key, val);
+  else u.searchParams.delete(key);
+  window.history.replaceState(null, "", u.toString());
+}
+
+function RobotsAndBridgesPage() {
+  const { lastEvent } = useLiveSocket();
+  const theme = usePreferencesStore((s) => s.resolvedThemeMode);
+  const ctxMenu = useContextMenu();
+
+  const [brokerFilter, setBrokerFilter] = useState(() => readParam("broker"));
+  const [accountFilter, setAccountFilter] = useState(() => readParam("account"));
+  const [search, setSearch] = useState(() => readParam("q"));
+
+  const [brokers, setBrokers] = useState<BrokerItem[]>([]);
+  const [accounts, setAccounts] = useState<AccountItem[]>([]);
+  const [robots, setRobots] = useState<RobotRow[]>([]);
+  const [discovered, setDiscovered] = useState<DiscoveredItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<RobotItem | null>(null);
 
-  // Selected robot detail panel
+  // Selected robot inline inspector (Overview + Equity Curve | Backtest & Drift)
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<RobotDetailResponse | null>(null);
+  const [detail, setDetail] = useState<RobotDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailTab, setDetailTab] = useState<"equity" | "drift">("equity");
+  const equityChartRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    apiRequest<Array<{ id: string; name: string; mt5_login: string }>>("/accounts")
-      .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
-      .catch(() => {});
+  // Create / Edit Robot or Bridge Modal
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingRobot, setEditingRobot] = useState<RobotRow | null>(null);
+  const [form, setForm] = useState({
+    account_id: "",
+    robot_type: "EA" as "BRIDGE" | "EA",
+    magic_number: "",
+    name: "",
+    symbol: "",
+    timeframe: "M5",
+    version: "1.0",
+    strategy_notes: "",
+  });
+  const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<RobotRow | null>(null);
+
+  // Kill Switch & Combiner Modals
+  const [killSwitchOpen, setKillSwitchOpen] = useState(false);
+  const [combinerOpen, setCombinerOpen] = useState(false);
+
+  // Bridge Key 2FA actions
+  const [twoFaAction, setTwoFaAction] = useState<{
+    kind: "reveal" | "download_set" | "rotate";
+    accountId: string;
+    accountLogin: string;
+  } | null>(null);
+  const [twoFaBusy, setTwoFaBusy] = useState(false);
+  const [twoFaError, setTwoFaError] = useState<string | null>(null);
+  const [revealedKey, setRevealedKey] = useState<{
+    accountId: string;
+    mt5Login: string;
+    apiKey: string;
+    secondsLeft: number;
+  } | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  const loadMeta = useCallback(async () => {
+    try {
+      const [bRes, aRes, dRes] = await Promise.all([
+        apiRequest<BrokerItem[]>("/brokers"),
+        apiRequest<AccountItem[]>("/accounts"),
+        apiRequest<DiscoveredItem[]>("/robots/discovered"),
+      ]);
+      setBrokers(Array.isArray(bRes) ? bRes : []);
+      setAccounts(Array.isArray(aRes) ? aRes : []);
+      setDiscovered(Array.isArray(dRes) ? dRes : []);
+    } catch {
+      // ignore
+    }
   }, []);
 
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      setDebouncedQ(query.trim());
-      setPage(1);
-    }, 250);
-    return () => window.clearTimeout(id);
-  }, [query]);
+  const loadRobots = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({ include_bridges: "true" });
+      if (brokerFilter) qs.set("broker", brokerFilter);
+      if (accountFilter) qs.set("account_id", accountFilter);
+      if (search.trim()) qs.set("q", search.trim());
+      const res = await apiRequest<RobotRow[]>(`/robots?${qs.toString()}`);
+      setRobots(Array.isArray(res) ? res : []);
+    } catch {
+      setRobots([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [brokerFilter, accountFilter, search]);
 
-  const loadRobots = useCallback(
-    async (silent = false) => {
-      if (!silent) setLoading(true);
-      try {
-        const params = new URLSearchParams();
-        if (debouncedQ) params.set("q", debouncedQ);
-        if (accountFilter) params.set("account_id", accountFilter);
-        if (statusFilter) params.set("status", statusFilter);
-        const qs = params.toString() ? `?${params.toString()}` : "";
-        const res = await apiRequestPaged<RobotItem>(`/robots${qs}`, page, DEFAULT_PAGE_SIZE);
-        setRobots(res.items);
-        setTotal(res.total);
-      } catch (err) {
-        if (!silent) notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
-      } finally {
-        if (!silent) setLoading(false);
-      }
-    },
-    [debouncedQ, accountFilter, statusFilter, page, t.common.errorTitle],
-  );
-
-  const loadRobotDetail = useCallback(async (robotId: string) => {
+  const loadDetail = useCallback(async (id: string) => {
     setDetailLoading(true);
     try {
-      const res = await apiRequest<RobotDetailResponse>(`/robots/${encodeURIComponent(robotId)}`);
+      const res = await apiRequest<RobotDetail>(`/robots/${id}`);
       setDetail(res);
-    } catch (err) {
-      notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
+    } catch {
+      setDetail(null);
     } finally {
       setDetailLoading(false);
     }
-  }, [t.common.errorTitle]);
+  }, []);
 
   useEffect(() => {
-    void loadRobots(false);
+    void loadMeta();
+  }, [loadMeta]);
+
+  useEffect(() => {
+    void loadRobots();
   }, [loadRobots]);
 
-  // Zero REST polling — live updates strictly via /ws/account
-  useLiveEvents(
-    ["robot_state", "robot_telemetry", "snapshot"],
-    useCallback(
-      (evt) => {
-        const d = (evt.data ?? {}) as Record<string, unknown>;
-        const robotId = String(d.robot_id ?? d.id ?? "");
-        if ((evt.type === "robot_state" || evt.type === "robot_telemetry") && robotId) {
-          const nowIso = new Date().toISOString();
-          setRobots((prev) =>
-            prev.map((r) =>
-              r.id === robotId
-                ? {
-                    ...r,
-                    live_status: d.live_status ? String(d.live_status) : r.live_status,
-                    live_state_json:
-                      d.live_state_json && typeof d.live_state_json === "object"
-                        ? (d.live_state_json as Record<string, unknown>)
-                        : { ...r.live_state_json, ...d },
-                    last_heartbeat_at: nowIso,
-                    is_online: true,
-                  }
-                : r,
-            ),
-          );
-          return;
-        }
-        void loadRobots(true);
-      },
-      [loadRobots],
-    ),
-  );
+  useEffect(() => {
+    if (selectedId) void loadDetail(selectedId);
+    else setDetail(null);
+  }, [selectedId, loadDetail]);
 
-  async function handleDownload(path: string, fallback: string, key: string) {
-    setBusyKey(key);
-    try {
-      const fn = await apiDownload(path, fallback);
-      notify.success(t.common.download, fn);
-    } catch (err) {
-      notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyKey(null);
+  // Listen for global KILL SWITCH event from Command Bar
+  useEffect(() => {
+    const onOpenKs = () => setKillSwitchOpen(true);
+    window.addEventListener("ht:open-kill-switch", onOpenKs);
+    return () => window.removeEventListener("ht:open-kill-switch", onOpenKs);
+  }, []);
+
+  // 60s countdown for revealed Bridge key
+  useEffect(() => {
+    if (!revealedKey) return;
+    if (revealedKey.secondsLeft <= 0) {
+      setRevealedKey(null);
+      return;
     }
-  }
+    const t = window.setTimeout(() => {
+      setRevealedKey((prev) => (prev ? { ...prev, secondsLeft: prev.secondsLeft - 1 } : null));
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [revealedKey]);
 
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setBusyKey(`del:${deleteTarget.id}`);
-    try {
-      await apiRequest(`/robots/${encodeURIComponent(deleteTarget.id)}`, { method: "DELETE" });
-      notify.success(t.common.deletedSuccess, deleteTarget.name);
-      if (selectedId === deleteTarget.id) {
-        setSelectedId(null);
-        setDetail(null);
+  // Zero-Reload live updates via /ws/account
+  useEffect(() => {
+    if (!lastEvent) return;
+    if (lastEvent.type === "robot_state") {
+      const d = lastEvent.data as Record<string, unknown>;
+      const rid = String(d.robot_id ?? "");
+      if (rid) {
+        setRobots((prev) =>
+          prev.map((r) =>
+            r.id === rid
+              ? {
+                  ...r,
+                  live_status: String(d.live_status ?? r.live_status),
+                  last_execution_ms: Number(d.last_execution_ms ?? r.last_execution_ms),
+                  is_online: true,
+                  live_state_json: (d.live_state_json as Record<string, unknown>) ?? r.live_state_json,
+                }
+              : r,
+          ),
+        );
       }
-      setDeleteTarget(null);
-      await loadRobots(false);
-    } catch (err) {
-      notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyKey(null);
+    } else if (lastEvent.type === "entity.changed") {
+      const ent = String((lastEvent.data as Record<string, unknown>)?.entity ?? "");
+      if (ent === "robot" || ent === "discovered_robot" || ent === "account" || ent === "broker") {
+        void loadRobots();
+        void loadMeta();
+        if (selectedId) void loadDetail(selectedId);
+      }
+    } else if (lastEvent.type === "trade_event") {
+      void loadRobots();
+      if (selectedId) void loadDetail(selectedId);
     }
-  }
+  }, [lastEvent, loadRobots, loadMeta, loadDetail, selectedId]);
 
-  const telemetryEntries = useMemo(() => {
-    const st = detail?.live_state_json ?? {};
-    return Object.entries(st).filter(([, v]) => v !== null && v !== undefined && v !== "");
-  }, [detail?.live_state_json]);
+  // ECharts Equity Curve by Magic (USD with $ sign)
+  useEffect(() => {
+    if (!equityChartRef.current || !detail || detailTab !== "equity") return;
+    const inst = echarts.init(equityChartRef.current);
+    const pts = detail.equity_curve ?? [];
+    const base = getEChartsBaseTheme(theme === "light" ? "light" : "dark");
+    const lastVal = pts.length > 0 ? pts[pts.length - 1].cum_pnl_usd : 0;
+    const color = lastVal >= 0 ? "#10B981" : "#F43F5E";
+
+    inst.setOption({
+      ...base,
+      backgroundColor: "transparent",
+      tooltip: {
+        ...base.tooltip,
+        trigger: "axis",
+        formatter: (params: unknown) => {
+          const arr = Array.isArray(params) ? params : [params];
+          const p = arr[0] as { name?: string; value?: number } | undefined;
+          if (!p) return "";
+          return `<div style="font-family:'IBM Plex Mono';font-size:11px"><div>${p.name ?? ""}</div><div><b>${fmtSignedUsd(Number(p.value ?? 0))}</b></div></div>`;
+        },
+      },
+      grid: { left: 60, right: 16, top: 14, bottom: 24 },
+      xAxis: {
+        type: "category",
+        data: pts.map((p) => p.date),
+        axisLabel: { fontSize: 10, fontFamily: "IBM Plex Mono" },
+      },
+      yAxis: {
+        type: "value",
+        axisLabel: {
+          fontSize: 10,
+          fontFamily: "IBM Plex Mono",
+          formatter: (v: number) => `$${v.toLocaleString("en-US")}`,
+        },
+      },
+      series: [
+        {
+          name: `Magic #${detail.magic_number} (USD)`,
+          type: "line",
+          smooth: true,
+          showSymbol: pts.length <= 25,
+          data: pts.map((p) => p.cum_pnl_usd),
+          lineStyle: { width: 2, color },
+          areaStyle: { color: lastVal >= 0 ? "rgba(16,185,129,0.12)" : "rgba(244,63,94,0.12)" },
+        },
+      ],
+    });
+    const onResize = () => inst.resize();
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      inst.dispose();
+    };
+  }, [detail, detailTab, theme]);
+
+  // Group EAs under their Account + Bridge
+  const grouped = useMemo(() => {
+    const byAcc = new Map<string, { account?: AccountItem; bridge?: RobotRow; eas: RobotRow[] }>();
+    for (const r of robots) {
+      const entry = byAcc.get(r.account_id) ?? {
+        account: accounts.find((a) => a.id === r.account_id),
+        eas: [],
+      };
+      if (r.is_bridge || r.robot_type === "BRIDGE") {
+        entry.bridge = r;
+      } else {
+        entry.eas.push(r);
+      }
+      byAcc.set(r.account_id, entry);
+    }
+    return Array.from(byAcc.entries()).map(([accountId, g]) => ({
+      accountId,
+      account: g.account,
+      bridge: g.bridge,
+      eas: g.eas,
+      displayLabel:
+        g.bridge?.account_display ||
+        g.eas[0]?.account_display ||
+        g.account?.display_label ||
+        accountId,
+      login: g.bridge?.account_login || g.eas[0]?.account_login || g.account?.mt5_login || "",
+      connected: g.bridge?.account_connected ?? g.account?.terminal_connected ?? false,
+      pingMs: g.bridge?.account_ping_ms ?? g.account?.last_ping_ms ?? 0,
+      seq: Number((g.bridge?.live_state_json as Record<string, unknown>)?.seq ?? 0),
+    }));
+  }, [robots, accounts]);
+
+  const eaOnly = useMemo(() => robots.filter((r) => !r.is_bridge && r.robot_type !== "BRIDGE"), [robots]);
+  const bridgesOnly = useMemo(() => robots.filter((r) => r.is_bridge || r.robot_type === "BRIDGE"), [robots]);
+
+  const totals = useMemo(() => {
+    const todayPnl = eaOnly.reduce((s, r) => s + (r.stats?.today_pnl_usd || 0), 0);
+    const totalPnl = eaOnly.reduce((s, r) => s + (r.stats?.total_pnl_usd || 0), 0);
+    const openPos = eaOnly.reduce((s, r) => s + (r.stats?.open_positions_count || 0), 0);
+    const onlineEas = eaOnly.filter((r) => r.is_online).length;
+    return { todayPnl, totalPnl, openPos, onlineEas };
+  }, [eaOnly]);
+
+  const openCreateModal = (preset?: Partial<typeof form>) => {
+    setEditingRobot(null);
+    setForm({
+      account_id: preset?.account_id ?? accounts[0]?.id ?? "",
+      robot_type: preset?.robot_type ?? "EA",
+      magic_number: preset?.magic_number ?? "",
+      name: preset?.name ?? "",
+      symbol: preset?.symbol ?? "",
+      timeframe: preset?.timeframe ?? "M5",
+      version: preset?.version ?? "1.0",
+      strategy_notes: preset?.strategy_notes ?? "",
+    });
+    setFormOpen(true);
+  };
+
+  const openEditModal = (r: RobotRow) => {
+    setEditingRobot(r);
+    setForm({
+      account_id: r.account_id,
+      robot_type: r.is_bridge ? "BRIDGE" : "EA",
+      magic_number: String(r.magic_number),
+      name: r.name,
+      symbol: r.symbol,
+      timeframe: r.timeframe || "M5",
+      version: r.version || "1.0",
+      strategy_notes: r.strategy_notes || "",
+    });
+    setFormOpen(true);
+  };
+
+  const handleSaveRobot = async () => {
+    if (!form.account_id || !form.name.trim()) {
+      notify.error("Укажите счёт и название");
+      return;
+    }
+    const magic = form.robot_type === "BRIDGE" ? Number(form.magic_number || 0) : Number(form.magic_number);
+    if (!Number.isFinite(magic) || magic < 0) {
+      notify.error("Укажите корректный Magic Number");
+      return;
+    }
+    setSaving(true);
+    try {
+      if (editingRobot) {
+        await apiRequest(`/robots/${editingRobot.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: form.name.trim(),
+            robot_type: form.robot_type,
+            symbol: form.symbol.trim().toUpperCase(),
+            timeframe: form.timeframe.trim().toUpperCase(),
+            version: form.version.trim() || "1.0",
+            strategy_notes: form.strategy_notes.trim(),
+          }),
+        });
+        notify.success("Запись обновлена");
+      } else {
+        const created = await apiRequest<RobotRow & { bridge_api_key?: string }>("/robots", {
+          method: "POST",
+          body: JSON.stringify({
+            account_id: form.account_id,
+            magic_number: magic,
+            name: form.name.trim(),
+            robot_type: form.robot_type,
+            symbol: form.symbol.trim().toUpperCase(),
+            timeframe: form.timeframe.trim().toUpperCase(),
+            version: form.version.trim() || "1.0",
+            strategy_notes: form.strategy_notes.trim(),
+          }),
+        });
+        notify.success(form.robot_type === "BRIDGE" ? "Мост MT5 создан" : "Торговый робот добавлен");
+        // Immediately show Bridge Ingest Key + .set download modal when creating a new Bridge
+        if (form.robot_type === "BRIDGE" && created.bridge_api_key) {
+          setRevealedKey({
+            accountId: created.account_id,
+            mt5Login: created.account_login,
+            apiKey: created.bridge_api_key,
+            secondsLeft: 60,
+          });
+        }
+      }
+      setFormOpen(false);
+      await loadRobots();
+      await loadMeta();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Ошибка сохранения");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteRobot = async () => {
+    if (!deleteTarget) return;
+    try {
+      await apiRequest(`/robots/${deleteTarget.id}`, { method: "DELETE" });
+      notify.success(`Удалено: ${deleteTarget.name}`);
+      if (selectedId === deleteTarget.id) setSelectedId(null);
+      setDeleteTarget(null);
+      await loadRobots();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Ошибка удаления");
+    }
+  };
+
+  const handleIgnoreDiscovered = async (item: DiscoveredItem) => {
+    try {
+      await apiRequest(`/robots/discovered/${item.id}/ignore`, { method: "POST" });
+      notify.success(`Magic #${item.magic_number} добавлен в игнор`);
+      await loadMeta();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Ошибка");
+    }
+  };
+
+  const execute2faBridgeAction = async (res: TwoFactorResult) => {
+    if (!twoFaAction) return;
+    setTwoFaBusy(true);
+    setTwoFaError(null);
+    const { kind, accountId, accountLogin } = twoFaAction;
+    try {
+      const payload = {
+        totp_code: res.method === "totp" ? res.code : undefined,
+        biometric_signature: res.method === "biometric" ? res.biometricSignature : undefined,
+      };
+      if (kind === "reveal") {
+        const data = await apiRequest<{ account_id: string; mt5_login: string; api_key: string; expires_in_sec: number }>(
+          `/accounts/${accountId}/reveal-key`,
+          { method: "POST", body: JSON.stringify(payload) },
+        );
+        setTwoFaAction(null);
+        setRevealedKey({
+          accountId: data.account_id,
+          mt5Login: data.mt5_login,
+          apiKey: data.api_key,
+          secondsLeft: data.expires_in_sec || 60,
+        });
+      } else if (kind === "download_set") {
+        const token = getAccessToken();
+        const resp = await fetch(`/api/v1/accounts/${accountId}/bridge-set`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify(payload),
+        });
+        if (!resp.ok) throw new Error("Не удалось скачать .set файл (проверьте 2FA)");
+        const blob = await resp.blob();
+        await exportFile(blob, `MT5Bridge_${accountLogin}.set`, "application/octet-stream");
+        notify.success(`Файл MT5Bridge_${accountLogin}.set сохранён (UTF-16LE)`);
+        setTwoFaAction(null);
+      } else if (kind === "rotate") {
+        const rot = await apiRequest<{ id: string; mt5_login: string; api_key?: string }>(
+          `/accounts/${accountId}/rotate-key`,
+          { method: "POST", body: JSON.stringify(payload) },
+        );
+        notify.success("Ключ моста перевыпущен");
+        setTwoFaAction(null);
+        if (rot.api_key) {
+          setRevealedKey({
+            accountId: rot.id,
+            mt5Login: rot.mt5_login,
+            apiKey: rot.api_key,
+            secondsLeft: 60,
+          });
+        }
+      }
+    } catch (e) {
+      setTwoFaError(e instanceof Error ? e.message : "Ошибка 2FA");
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const buildContextMenuItems = (kind: "bridge" | "ea", row: RobotRow): ContextMenuItem[] => {
+    const base: ContextMenuItem[] = [
+      { id: "edit", label: "Редактировать", onSelect: () => openEditModal(row) },
+    ];
+    if (kind === "bridge") {
+      base.push(
+        {
+          id: "reveal",
+          label: "Показать ключ моста (2FA)",
+          onSelect: () => setTwoFaAction({ kind: "reveal", accountId: row.account_id, accountLogin: row.account_login }),
+        },
+        {
+          id: "set",
+          label: "Скачать .set для MT5 (UTF-16LE)",
+          onSelect: () => setTwoFaAction({ kind: "download_set", accountId: row.account_id, accountLogin: row.account_login }),
+        },
+        {
+          id: "rotate",
+          label: "Перевыпустить ключ (2FA)",
+          onSelect: () => setTwoFaAction({ kind: "rotate", accountId: row.account_id, accountLogin: row.account_login }),
+        },
+      );
+    } else {
+      base.push({
+        id: "drift",
+        label: "Бэктест и Дрифт",
+        onSelect: () => {
+          setSelectedId(row.id);
+          setDetailTab("drift");
+        },
+      });
+    }
+    base.push({ id: "del", label: "Удалить", danger: true, onSelect: () => setDeleteTarget(row) });
+    return base;
+  };
 
   return (
-    <TerminalPageShell
-      title="Торговые роботы"
-      subtitle="Советники MT5 (EA) · живая телеметрия ep_ipc · статистика по Magic Number (без ExnessPanelBridge)"
-      badge={`${total} EA`}
-      actions={
-        <>
-          <AsyncButton
-            size="sm"
-            variant="outline"
-            loading={busyKey === "mq5"}
-            loadingText={t.common.loading}
-            onClick={() =>
-              void handleDownload("/ops/downloads/ExnessPanelBridge.mq5", "ExnessPanelBridge.mq5", "mq5")
-            }
-          >
-            <Download className="mr-1.5 size-3.5" />
-            Bridge .mq5
-          </AsyncButton>
-          <AsyncButton
-            size="sm"
-            variant="outline"
-            loading={busyKey === "mqh"}
-            loadingText={t.common.loading}
-            onClick={() =>
-              void handleDownload("/ops/downloads/ExnessPanelHook.mqh", "ExnessPanelHook.mqh", "mqh")
-            }
-          >
-            <Download className="mr-1.5 size-3.5" />
-            Hook .mqh
-          </AsyncButton>
-          <button
-            type="button"
-            onClick={() => void loadRobots(false)}
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            <RefreshCw className="mr-1.5 size-3.5" />
-            Обновить
-          </button>
-          <Link
-            to="/dashboard/robots/new"
-            className="inline-flex h-8 items-center rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white hover:opacity-90"
-          >
-            <Plus className="mr-1.5 size-3.5" />
-            Зарегистрировать EA
-          </Link>
-        </>
-      }
-    >
-      {/* Compact Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+    <div className="flex flex-col gap-2 p-2">
+      <PageHeader
+        title="Торговые роботы и Мосты MT5"
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCombinerOpen(true)}
+              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+            >
+              <Layers className="size-3.5 text-[var(--accent-blue)]" />
+              Склейка бэктестов
+            </button>
+            <button
+              type="button"
+              onClick={() => setKillSwitchOpen(true)}
+              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] bg-[var(--bear)] px-2.5 text-xs font-semibold text-white hover:opacity-90 active:scale-[0.985]"
+            >
+              <AlertOctagon className="size-3.5" />
+              Kill Switch
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateModal({ robot_type: "EA" })}
+              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-medium text-white hover:opacity-90 active:scale-[0.985]"
+            >
+              <Plus className="size-3.5" />
+              Добавить Робот / Мост
+            </button>
+          </div>
+        }
+      />
+
+      {/* Risk Alerts Only Notice (strictly NO auto-stop) */}
+      <RiskAlertsOnlyBanner />
+
+      {/* Discovered EAs Staging Banner (No phantom auto-insert) */}
+      {discovered.length > 0 ? (
+        <div className="flex flex-col gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] p-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+            <Sparkles className="size-3.5 text-[var(--accent-blue)]" />
+            <span>Обнаружены новые EA: {discovered.length}</span>
+            <span className="text-[11px] font-normal text-[var(--text-muted)]">
+              (Подтвердите добавление или проигнорируйте — автосоздание фантомов отключено)
+            </span>
+          </div>
+          <div className="flex flex-col gap-1">
+            {discovered.map((d) => (
+              <div
+                key={d.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
+                  <span className="font-sans font-semibold text-[var(--text-primary)]">{d.ea_name}</span>
+                  <span className="text-[var(--accent-blue)]">Magic #{d.magic_number}</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {d.symbol || "—"} {d.timeframe ? `· ${d.timeframe}` : ""}
+                  </span>
+                  <span className="text-[var(--text-muted)]">{d.account_display}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openCreateModal({
+                        account_id: d.account_id,
+                        robot_type: "EA",
+                        magic_number: String(d.magic_number),
+                        name: d.ea_name,
+                        symbol: d.symbol,
+                        timeframe: d.timeframe || "M5",
+                      })
+                    }
+                    className="h-6 rounded-[4px] bg-[var(--bull)] px-2.5 text-[11px] font-medium text-white hover:opacity-90"
+                  >
+                    Добавить
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleIgnoreDiscovered(d)}
+                    className="h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--bear)]"
+                  >
+                    Игнорировать
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Filters Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Фильтр: XAUUSD, USTEC, Magic, EA..."
-              className="h-8 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-8 text-xs"
+          <div className="w-[170px]">
+            <DropSelect
+              className="h-7 text-xs"
+              value={brokerFilter}
+              onValueChange={(v) => {
+                setBrokerFilter(v);
+                setParam("broker", v);
+              }}
+              placeholder="Все брокеры"
+              options={[{ value: "", label: "Все брокеры" }, ...brokers.map((b) => ({ value: b.id, label: b.name }))]}
             />
           </div>
-
-          <div className="w-52">
-            <SearchSelect
+          <div className="w-[210px]">
+            <DropSelect
+              className="h-7 text-xs"
               value={accountFilter}
               onValueChange={(v) => {
                 setAccountFilter(v);
-                setPage(1);
+                setParam("account", v);
               }}
-              className="h-8 text-xs"
-            >
-              <option value="">Все счета</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} (#{a.mt5_login})
-                </option>
-              ))}
-            </SearchSelect>
+              placeholder="Все счета"
+              options={[
+                { value: "", label: "Все счета" },
+                ...accounts.map((a) => ({ value: a.id, label: a.display_label || `#${a.mt5_login}` })),
+              ]}
+            />
           </div>
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setParam("q", e.target.value);
+            }}
+            placeholder="Поиск по имени, Magic, символу..."
+            className="h-7 w-[210px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+          />
         </div>
-
-        {/* Status Filter Pills */}
-        <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
-          {(
-            [
-              { id: "", label: "Все" },
-              { id: "IN_MARKET", label: "В рынке" },
-              { id: "IDLE", label: "Ожидание" },
-              { id: "PAUSED", label: "Пауза" },
-              { id: "OFFLINE", label: "Офлайн" },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id || "all"}
-              type="button"
-              onClick={() => {
-                setStatusFilter(tab.id);
-                setPage(1);
-              }}
-              className={`rounded-[3px] px-2.5 py-1 font-medium transition-colors ${
-                statusFilter === tab.id
-                  ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          Мостов: {bridgesOnly.length} · Торговых роботов (EA): {eaOnly.length}
         </div>
       </div>
 
-      {/* Main Table + Detail Split */}
-      <div className={`grid grid-cols-1 gap-3 ${selectedId ? "xl:grid-cols-12" : ""}`}>
-        <div
-          className={`overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
-            selectedId ? "xl:col-span-7" : ""
-          }`}
-        >
-          {loading ? (
-            <div className="p-3">
-              <TableSkeleton rows={6} cols={8} />
-            </div>
-          ) : robots.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-              Нет торговых роботов по выбранному фильтру
-            </div>
-          ) : (
-            <table className="w-full border-collapse text-left text-[12px] tabular-nums">
-              <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
-                  <th className="px-3">Робот / Версия</th>
-                  <th className="px-2">Magic</th>
-                  <th className="px-2">Символ / ТФ</th>
-                  <th className="px-2">Счёт</th>
-                  <th className="px-2">Статус EA</th>
-                  <th className="px-2 text-right">Открыто сейчас</th>
-                  <th className="px-2 text-right">День / Всего (USD)</th>
-                  <th className="px-3">Телеметрия HUD</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {robots.map((r) => {
-                  const age = formatAgeSec(r.last_heartbeat_at, nowMs);
-                  const isStale = age.sec > 15 || !r.is_online;
-                  const stUp = (r.session_state || r.status_reason || r.live_status || "IDLE").toUpperCase();
-                  const statusBadge = isStale
-                    ? { label: `STALE · ${age.label}`, color: "var(--bear)" }
-                    : stUp.includes("OFF SESSION") || stUp.includes("OFF_SESSION")
-                      ? { label: "OFF SESSION", color: "var(--accent-amber)" }
-                      : stUp.includes("NEWS FILTER") || stUp.includes("NEWS_FILTER")
-                        ? { label: "NEWS FILTER", color: "var(--accent-amber)" }
-                        : stUp.includes("SPREAD FILTER") || stUp.includes("SPREAD_FILTER")
-                          ? { label: "SPREAD FILTER", color: "var(--accent-amber)" }
-                          : stUp.includes("PAUSE")
-                            ? { label: "PAUSED", color: "var(--accent-amber)" }
-                            : (r.stats?.open_positions_count ?? 0) > 0 || stUp.includes("RUN")
-                              ? { label: `RUNNING · ${age.label}`, color: "var(--bull)" }
-                              : { label: `IDLE · ${age.label}`, color: "var(--text-secondary)" };
-                  const cleanSym = canonicalMarketSymbol(r.symbol);
-                  const tf = String(r.live_state_json?.timeframe ?? r.live_state_json?.tf ?? "M5");
-                  const isSelected = selectedId === r.id;
-
-                  return (
-                    <tr
-                      key={r.id}
-                      onClick={() => {
-                        setSelectedId(r.id);
-                        void loadRobotDetail(r.id);
-                      }}
-                      className={`h-[44px] cursor-pointer transition-colors ${
-                        isSelected
-                          ? "bg-[var(--accent-blue)]/10"
-                          : "hover:bg-[var(--bg-elevated)]/60"
-                      }`}
-                    >
-                      <td className="px-3 py-1.5">
-                        <div className="font-semibold text-[var(--text-primary)]">{r.name}</div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          v{r.version || "1.0"} {r.program_name ? `· ${r.program_name}` : ""}
-                        </div>
-                      </td>
-
-                      <td className="px-2 py-1.5">
-                        <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--text-primary)]">
-                          {r.magic_number}
-                        </span>
-                      </td>
-
-                      <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-                        <Link
-                          to="/dashboard/hubs/$code"
-                          params={{ code: cleanSym || r.symbol }}
-                          className="inline-flex items-center gap-1.5 rounded-[3px] px-1 py-0.5 hover:bg-[var(--bg-elevated)]"
-                          title="Открыть в AssetTerminalView (Зоны MT5)"
-                        >
-                          <AssetLogo symbol={cleanSym || r.symbol} size={16} />
-                          <span className="font-semibold text-[var(--accent-blue)]">
-                            {r.symbol || "—"}
-                          </span>
-                          <span className="text-[10px] text-[var(--text-muted)]">· {tf}</span>
-                        </Link>
-                      </td>
-
-                      <td className="px-2 py-1.5">
-                        <div className="text-[11px] font-medium text-[var(--text-primary)]">
-                          #{r.account_login}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {r.account_currency === "USC" ? "CENT (USC→USD)" : r.account_currency}
-                        </div>
-                      </td>
-
-                      <td className="px-2 py-1.5">
-                        <span
-                          className="inline-flex items-center rounded-[3px] border px-1.5 py-0.5 text-[10px] font-semibold"
-                          style={{
-                            borderColor: statusBadge.color,
-                            color: statusBadge.color,
-                          }}
-                        >
-                          {statusBadge.label}
-                        </span>
-                      </td>
-
-                      <td className="px-2 py-1.5 text-right">
-                        <div className="text-[11px] font-medium text-[var(--text-primary)]">
-                          {r.stats?.open_positions_count ?? 0} ·{" "}
-                          {(r.stats?.open_volume_lots ?? 0).toFixed(2)} lot
-                        </div>
-                        <div
-                          className="text-[10px] font-semibold"
-                          style={{
-                            color:
-                              (r.stats?.floating_pnl_usd ?? 0) > 0
-                                ? "var(--bull)"
-                                : (r.stats?.floating_pnl_usd ?? 0) < 0
-                                  ? "var(--bear)"
-                                  : "var(--text-muted)",
-                          }}
-                        >
-                          {formatSignedUsd(r.stats?.floating_pnl_usd ?? 0)}
-                        </div>
-                      </td>
-
-                      <td className="px-2 py-1.5 text-right">
-                        <div className="text-[11px] font-semibold">
-                          <span
-                            style={{
-                              color:
-                                (r.stats?.today_pnl_usd ?? 0) >= 0 ? "var(--bull)" : "var(--bear)",
-                            }}
-                          >
-                            {formatSignedUsd(r.stats?.today_pnl_usd ?? 0)}
-                          </span>
-                          <span className="mx-1 text-[var(--text-muted)]">/</span>
-                          <span
-                            style={{
-                              color:
-                                (r.stats?.total_pnl_usd ?? 0) >= 0 ? "var(--bull)" : "var(--bear)",
-                            }}
-                          >
-                            {formatSignedUsd(r.stats?.total_pnl_usd ?? 0)}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          WR {(r.stats?.win_rate_pct ?? 0).toFixed(0)}% · PF{" "}
-                          {(r.stats?.profit_factor ?? 0).toFixed(2)}
-                        </div>
-                      </td>
-
-                      <td className="px-3 py-1.5">
-                        <div className="max-w-[200px] truncate text-[10px] text-[var(--text-secondary)]">
-                          {buildHudSummary(r.live_state_json || {})}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-
-          {total > DEFAULT_PAGE_SIZE && (
-            <div className="border-t border-[var(--border-subtle)] px-3 py-2">
-              <PagerBar
-                page={page}
-                pageSize={DEFAULT_PAGE_SIZE}
-                total={total}
-                onPage={setPage}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Right Detail Panel (ep_ipc Inspector + ECharts Mini-Chart + Open on Chart) */}
-        {selectedId && (
-          <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] xl:col-span-5">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <Activity className="size-3.5 text-[var(--accent-blue)]" />
-                  <span className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
-                    {detail?.name ?? "Загрузка..."}
-                  </span>
-                  {detail && (
-                    <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--text-secondary)]">
-                      Magic #{detail.magic_number}
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center gap-1">
-                {detail && (
-                  <>
-                    <Link
-                      to="/dashboard/robots/$robotId/edit"
-                      params={{ robotId: detail.id }}
-                      className="rounded-[3px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
-                      title="Редактировать"
-                    >
-                      <Pencil className="size-3.5" />
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(detail)}
-                      className="rounded-[3px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear)]/10"
-                      title="Удалить"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedId(null);
-                    setDetail(null);
-                  }}
-                  className="rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 space-y-3 overflow-y-auto p-3">
-              {detailLoading && !detail ? (
-                <TableSkeleton rows={5} cols={2} />
-              ) : detail ? (
-                <>
-                  {/* Primary Action: Open on Chart with MT5 Zones */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] tabular-nums text-[var(--text-secondary)]">
-                      Сделок: <strong>{detail.stats?.total_trades ?? 0}</strong> · WR{" "}
-                      <strong>{(detail.stats?.win_rate_pct ?? 0).toFixed(1)}%</strong> · PF{" "}
-                      <strong>{(detail.stats?.profit_factor ?? 0).toFixed(2)}</strong>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void navigate({
-                          to: "/dashboard/hubs/$code",
-                          params: { code: canonicalMarketSymbol(detail.symbol) || detail.symbol },
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-2.5 py-1.5 text-[11px] font-medium text-white hover:opacity-90"
-                    >
-                      Открыть на графике (Зоны MT5)
-                      <ExternalLink className="size-3" />
-                    </button>
-                  </div>
-
-                  {/* Mini-Equity Chart per Magic Number (Apache ECharts v6) */}
-                  <div>
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                      Кривая доходности Magic #{detail.magic_number} (USD)
-                    </div>
-                    <RobotEquityMiniChart
-                      points={detail.equity_curve || []}
-                      magicNumber={detail.magic_number}
-                    />
-                  </div>
-
-                  {/* Full ep_ipc KV/JSON Inspector */}
-                  <div>
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                      Живая телеметрия ep_ipc ({telemetryEntries.length} полей)
-                    </div>
-                    {telemetryEntries.length > 0 ? (
-                      <div className="max-h-[240px] divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] tabular-nums">
-                        {telemetryEntries.map(([k, v]) => (
-                          <div key={k} className="flex items-start justify-between gap-3 px-2.5 py-1.5">
-                            <span className="shrink-0 font-medium text-[var(--text-muted)]">{k}</span>
-                            <span className="break-all text-right text-[var(--text-primary)]">
-                              {typeof v === "object" ? JSON.stringify(v) : String(v)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-center text-[11px] text-[var(--text-muted)]">
-                        Нет данных ep_ipc от ExnessPanelHook
-                      </div>
-                    )}
-                  </div>
-                </>
-              ) : null}
+      {/* KPI Strip */}
+      {loading && robots.length === 0 ? (
+        <KpiGridSkeleton count={4} />
+      ) : (
+        <div className="grid grid-cols-2 gap-1 md:grid-cols-4">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Торговые роботы онлайн</div>
+            <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+              {totals.onlineEas} / {eaOnly.length}
             </div>
           </div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">PnL сегодня (UTC)</div>
+            <div
+              className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
+                totals.todayPnl >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+              }`}
+            >
+              {fmtSignedUsd(totals.todayPnl)}
+            </div>
+          </div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Накопленный PnL</div>
+            <div
+              className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
+                totals.totalPnl >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+              }`}
+            >
+              {fmtSignedUsd(totals.totalPnl)}
+            </div>
+          </div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Открытых позиций EA</div>
+            <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+              {totals.openPos}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Grouped Hierarchy: Account + Bridge -> Trading Robots (EA) */}
+      <div className="flex flex-col gap-2">
+        {loading && robots.length === 0 ? (
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+            <TableSkeleton rows={5} columns={8} />
+          </div>
+        ) : grouped.length === 0 ? (
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-8 text-center text-xs text-[var(--text-muted)]">
+            Роботы и мосты не найдены. Нажмите «Добавить Робот / Мост», чтобы зарегистрировать Мост MT5 или торговый EA.
+          </div>
+        ) : (
+          grouped.map((g) => (
+            <div
+              key={g.accountId}
+              className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+            >
+              {/* Bridge / Account Group Header */}
+              <div
+                onContextMenu={(e) => {
+                  if (g.bridge) ctxMenu.openMenu(e, buildContextMenuItems("bridge", g.bridge), g.bridge.name);
+                }}
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <Radio className={`size-3.5 ${g.connected ? "text-[var(--bull)]" : "text-[var(--text-muted)]"}`} />
+                  <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
+                    Мост {g.displayLabel}
+                  </span>
+                  <span
+                    className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                      g.connected
+                        ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                        : "bg-[var(--bg-panel)] text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {g.connected ? `Подключён · seq ${g.seq} · ${g.pingMs}ms` : "Офлайн"}
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    → EA: {g.eas.length}
+                  </span>
+                </div>
+
+                {/* 1-Click 2FA Bridge Actions: Show Key / Download .set (UTF-16LE) / Rotate Key */}
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setTwoFaAction({ kind: "reveal", accountId: g.accountId, accountLogin: g.login })}
+                    className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  >
+                    <KeyRound className="size-3" /> Показать ключ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTwoFaAction({ kind: "download_set", accountId: g.accountId, accountLogin: g.login })}
+                    className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--border-strong)]"
+                  >
+                    <Download className="size-3" /> Скачать .set для MT5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTwoFaAction({ kind: "rotate", accountId: g.accountId, accountLogin: g.login })}
+                    className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-amber)] hover:border-[var(--border-strong)]"
+                  >
+                    <RefreshCw className="size-3" /> Перевыпустить
+                  </button>
+                  {g.bridge ? (
+                    <button
+                      type="button"
+                      title="Редактировать Мост"
+                      onClick={() => openEditModal(g.bridge!)}
+                      className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      <Pencil className="size-3" />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Trading Robots (EA) Table under this Bridge */}
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-xs">
+                  <thead className="bg-[var(--bg-panel)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    <tr className="border-b border-[var(--border-subtle)]">
+                      <th className="px-3 py-1.5 text-left">Торговый робот (EA)</th>
+                      <th className="px-2.5 py-1.5 text-right">Magic</th>
+                      <th className="px-2.5 py-1.5 text-left">Символ / ТФ</th>
+                      <th className="px-2.5 py-1.5 text-left">Статус</th>
+                      <th className="px-2.5 py-1.5 text-right">Позиции / Лот</th>
+                      <th className="px-2.5 py-1.5 text-right">Сегодня ($)</th>
+                      <th className="px-2.5 py-1.5 text-right">Всего ($)</th>
+                      <th className="px-2.5 py-1.5 text-right">WR% / PF</th>
+                      <th className="px-2.5 py-1.5 text-right">Действия</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {g.eas.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="px-3 py-3 text-center text-[11px] text-[var(--text-muted)]">
+                          Под этим мостом пока нет зарегистрированных торговых роботов (EA)
+                        </td>
+                      </tr>
+                    ) : (
+                      g.eas.map((r) => {
+                        const isSel = selectedId === r.id;
+                        const statusLabel = localizeRobotStatus(r.live_status);
+                        const isWarn = ["Вне сессии", "Фильтр новостей", "Фильтр спреда", "Пауза"].includes(statusLabel);
+                        const isErr = statusLabel === "Ошибка";
+                        return (
+                          <tr
+                            key={r.id}
+                            onClick={() => setSelectedId(isSel ? null : r.id)}
+                            onContextMenu={(e) => ctxMenu.openMenu(e, buildContextMenuItems("ea", r), r.name)}
+                            className={`cursor-pointer transition-colors ${
+                              isSel ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
+                            }`}
+                          >
+                            <td className="px-3 py-2">
+                              <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                                <Bot className="size-3.5 text-[var(--accent-blue)]" />
+                                <span>{r.name}</span>
+                                <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] font-mono text-[var(--text-muted)]">
+                                  v{r.version}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
+                              #{r.magic_number}
+                            </td>
+                            <td className="px-2.5 py-2 font-mono text-[var(--text-primary)]">
+                              {r.symbol || "—"} {r.timeframe ? `· ${r.timeframe}` : ""}
+                            </td>
+                            <td className="px-2.5 py-2">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  isErr
+                                    ? "bg-[var(--bear-bg)] text-[var(--bear)]"
+                                    : isWarn
+                                      ? "bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
+                                      : r.is_online
+                                        ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                                }`}
+                              >
+                                {statusLabel}
+                              </span>
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
+                              {r.stats.open_positions_count} / {r.stats.open_volume_lots.toFixed(2)}
+                            </td>
+                            <td
+                              className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
+                                r.stats.today_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                              }`}
+                            >
+                              {fmtSignedUsd(r.stats.today_pnl_usd)}
+                            </td>
+                            <td
+                              className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
+                                r.stats.total_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                              }`}
+                            >
+                              {fmtSignedUsd(r.stats.total_pnl_usd)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
+                              {r.stats.win_rate_pct.toFixed(0)}% / {r.stats.profit_factor.toFixed(2)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  title="Редактировать"
+                                  onClick={() => openEditModal(r)}
+                                  className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                                >
+                                  <Pencil className="size-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Удалить"
+                                  onClick={() => setDeleteTarget(r)}
+                                  className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))
         )}
       </div>
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title="Удалить торгового робота?"
-        description={
-          deleteTarget
-            ? `Робот «${deleteTarget.name}» (Magic #${deleteTarget.magic_number}) будет удалён из реестра.`
-            : ""
+      {/* Inline Robot Inspector: Equity Curve (Magic #... USD) & Backtest Drift */}
+      {selectedId ? (
+        <div className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-[var(--text-primary)]">{detail?.name ?? "Робот"}</span>
+              {detail ? (
+                <span className="font-mono text-xs text-[var(--text-muted)]">
+                  Magic #{detail.magic_number} · {detail.account_display} · {detail.symbol}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDetailTab("equity")}
+                className={`h-7 rounded-[4px] px-2.5 text-xs font-medium ${
+                  detailTab === "equity"
+                    ? "bg-[var(--accent-blue)] text-white"
+                    : "border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                }`}
+              >
+                Кривая доходности (USD)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailTab("drift")}
+                className={`h-7 rounded-[4px] px-2.5 text-xs font-medium ${
+                  detailTab === "drift"
+                    ? "bg-[var(--accent-blue)] text-white"
+                    : "border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                }`}
+              >
+                Бэктест и Дрифт
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedId(null)}
+                className="rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          </div>
+
+          {detailLoading ? (
+            <ChartSkeleton height={220} />
+          ) : detail && detailTab === "equity" ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  КРИВАЯ ДОХОДНОСТИ MAGIC #{detail.magic_number} (USD)
+                </span>
+                <span className="font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                  Сделок: {detail.stats.total_trades} · Win Rate: {detail.stats.win_rate_pct}% · PF:{" "}
+                  {detail.stats.profit_factor} · Net:{" "}
+                  <strong className={detail.stats.total_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                    {fmtSignedUsd(detail.stats.total_pnl_usd)}
+                  </strong>
+                </span>
+              </div>
+              {detail.equity_curve.length === 0 ? (
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-6 text-center text-xs text-[var(--text-muted)]">
+                  Нет закрытых сделок по Magic #{detail.magic_number} на этом счёте
+                </div>
+              ) : (
+                <div ref={equityChartRef} className="h-[220px] w-full" />
+              )}
+            </div>
+          ) : detail && detailTab === "drift" ? (
+            <RobotDriftTab robotId={detail.id} robotName={detail.name} />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Modal: Create / Edit Robot or Bridge (Explicit Type Switch) */}
+      <TerminalModal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={editingRobot ? `Редактировать: ${editingRobot.name}` : "Новый Мост (Bridge) или Торговый робот (EA)"}
+        size="md"
+      >
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {/* Explicit Type Toggle: Bridge vs Trading Robot */}
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Тип сущности</label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { id: "EA", label: "Торговый робот (EA)" },
+                  { id: "BRIDGE", label: "Мост (Bridge)" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      robot_type: opt.id,
+                      magic_number: opt.id === "BRIDGE" ? "0" : f.magic_number,
+                    }))
+                  }
+                  className={`h-8 rounded-[4px] border text-xs font-medium ${
+                    form.robot_type === opt.id
+                      ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Счёт MT5</label>
+            <DropSelect
+              disabled={Boolean(editingRobot)}
+              value={form.account_id}
+              onValueChange={(v) => setForm((f) => ({ ...f, account_id: v }))}
+              placeholder="Выберите счёт"
+              options={accounts.map((a) => ({ value: a.id, label: a.display_label || `#${a.mt5_login}` }))}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Название</label>
+            <input
+              type="text"
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder={form.robot_type === "BRIDGE" ? "MT5 Bridge #253752700" : "GoldScalper Pro"}
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Magic Number</label>
+            <input
+              type="number"
+              disabled={Boolean(editingRobot)}
+              value={form.magic_number}
+              onChange={(e) => setForm((f) => ({ ...f, magic_number: e.target.value }))}
+              placeholder="20268009"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Символ</label>
+            <input
+              type="text"
+              value={form.symbol}
+              onChange={(e) => setForm((f) => ({ ...f, symbol: e.target.value.toUpperCase() }))}
+              placeholder="XAUUSD"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Таймфрейм</label>
+            <DropSelect
+              value={form.timeframe}
+              onValueChange={(v) => setForm((f) => ({ ...f, timeframe: v }))}
+              options={["M1", "M5", "M15", "M30", "H1", "H4", "D1"].map((tf) => ({ value: tf, label: tf }))}
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Заметка по стратегии</label>
+            <input
+              type="text"
+              value={form.strategy_notes}
+              onChange={(e) => setForm((f) => ({ ...f, strategy_notes: e.target.value }))}
+              placeholder="Краткое описание логики"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 sm:col-span-2">
+            <button
+              type="button"
+              onClick={() => setFormOpen(false)}
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] px-3 text-xs text-[var(--text-secondary)]"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSaveRobot()}
+              className="h-8 rounded-[4px] bg-[var(--accent-blue)] px-3.5 text-xs font-medium text-white disabled:opacity-50"
+            >
+              {editingRobot ? "Сохранить" : "Создать"}
+            </button>
+          </div>
+        </div>
+      </TerminalModal>
+
+      {/* Bridge Ingest Key Modal (60s TTL + 1-click Copy & Download .set UTF-16LE) */}
+      <TerminalModal
+        open={Boolean(revealedKey)}
+        onClose={() => setRevealedKey(null)}
+        title={`Ключ подключения моста MT5 #${revealedKey?.mt5Login ?? ""}`}
+        size="md"
+      >
+        {revealedKey ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+              <ShieldCheck className="size-4 text-[var(--bull)]" />
+              <span>
+                Ключ скрывается автоматически через{" "}
+                <strong className="font-mono text-[var(--text-primary)]">{revealedKey.secondsLeft}s</strong>
+              </span>
+            </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 font-mono text-xs break-all text-[var(--text-primary)]">
+              {revealedKey.apiKey}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(revealedKey.apiKey);
+                  setCopiedKey(true);
+                  setTimeout(() => setCopiedKey(false), 1200);
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)]"
+              >
+                {copiedKey ? <Check className="size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
+                {copiedKey ? "Скопировано" : "Копировать ключ"}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setTwoFaAction({
+                    kind: "download_set",
+                    accountId: revealedKey.accountId,
+                    accountLogin: revealedKey.mt5Login,
+                  })
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white"
+              >
+                <Download className="size-3.5" />
+                Скачать готовый .set файл для MT5
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </TerminalModal>
+
+      <TwoFactorChallenge
+        open={Boolean(twoFaAction)}
+        onClose={() => {
+          setTwoFaAction(null);
+          setTwoFaError(null);
+        }}
+        title={
+          twoFaAction?.kind === "reveal"
+            ? "Показать ключ подключения моста MT5"
+            : twoFaAction?.kind === "download_set"
+              ? "Скачать .set для MT5 (UTF-16LE)"
+              : "Перевыпустить ключ моста MT5"
         }
+        description="Действие записывается в Audit Log. Подтвердите через 2FA или Touch ID."
+        loading={twoFaBusy}
+        error={twoFaError}
+        onVerify={execute2faBridgeAction}
+      />
+
+      <KillSwitchModal
+        open={killSwitchOpen}
+        onClose={() => setKillSwitchOpen(false)}
+        brokers={brokers}
+        accounts={accounts}
+        robots={eaOnly}
+      />
+
+      <MultiBacktestCombinerModal open={combinerOpen} onClose={() => setCombinerOpen(false)} />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Удалить запись?"
+        description={`Удалить «${deleteTarget?.name ?? ""}»? История сделок в Журнале сохранится.`}
         confirmLabel="Удалить"
         destructive
-        loading={deleteTarget !== null && busyKey === `del:${deleteTarget.id}`}
-        onConfirm={() => void handleDelete()}
-        onOpenChange={(o) => {
-          if (!o) setDeleteTarget(null);
-        }}
+        onConfirm={handleDeleteRobot}
       />
-    </TerminalPageShell>
+
+      {ctxMenu.contextMenuNode}
+    </div>
   );
 }

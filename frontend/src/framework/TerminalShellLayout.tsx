@@ -5,7 +5,7 @@ import { cn } from "cn";
 import { Calculator, PanelRight, ShieldCheck, Sun } from "lucide-react";
 
 import { KpiGridSkeleton, TerminalSkeleton } from "@/components/core";
-import { BloombergCommandBar } from "@/components/pro/BloombergCommandBar";
+import { TerminalCommandBar } from "@/components/pro/TerminalCommandBar";
 import { DesktopUpdateBanner } from "@/components/pro/DesktopUpdateBanner";
 import { HotkeysHelpModal } from "@/components/pro/HotkeysHelpModal";
 import { Mt5RiskCalcModal } from "@/components/pro/Mt5RiskCalcModal";
@@ -17,7 +17,7 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, authApi, clearAccessToken, getAccessToken } from "@/framework/api-client";
-import { BloombergTickerTape } from "@/framework/components/BloombergTickerTape";
+import { TerminalTickerTape } from "@/framework/components/TerminalTickerTape";
 import { HotkeyEngine } from "@/framework/components/HotkeyEngine";
 import { LockScreenOverlay } from "@/framework/components/LockScreenOverlay";
 import { HeaderUtcClock, TerminalHeaderControls } from "@/framework/components/TerminalHeaderControls";
@@ -343,7 +343,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
             "min-w-0 overflow-x-clip bg-[var(--bg-canvas)]",
           )}
         >
-          {!focusMode ? <BloombergTickerTape /> : null}
+          {!focusMode ? <TerminalTickerTape /> : null}
           <header
             data-tauri-drag-region
             className={cn(
@@ -358,7 +358,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   orientation="vertical"
                   className="shrink-0 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
                 />
-                <BloombergCommandBar
+                <TerminalCommandBar
                   onOpenCalc={(sym) => {
                     setCalcSymbol(sym);
                     setCalcOpen(true);

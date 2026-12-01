@@ -29,7 +29,7 @@ function fmtTapePrice(val?: number | null): string {
  * - Configurable in Settings -> Интерфейс и звук (mode, asset preset/custom list, speed).
  * - Mandatory Pause on Hover + 2-minute urgent HIGH IMPACT news interrupt in `mixed` mode.
  */
-export function BloombergTickerTape() {
+export function TerminalTickerTape() {
   const navigate = useNavigate();
   const tickerEnabled = useTerminalStore((s) => s.tickerEnabled);
   const [config, setConfig] = useState<TickerTapeConfig>(() => loadTickerTapeConfig());

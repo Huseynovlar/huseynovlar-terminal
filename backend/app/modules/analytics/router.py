@@ -29,6 +29,7 @@ from app.core.ws_hub import ws_hub
 from app.db.models import (
     AssetHub,
     BalanceOperation,
+    Broker,
     Deal,
     EconomicEvent,
     EquitySnapshot,
@@ -40,8 +41,11 @@ from app.db.models import (
     User,
     UserDashboardLayout,
 )
+from app.modules.accounts.bridge_tools import serialize_broker_badge
+from app.modules.analytics.execution_and_portfolios import ext_router
 
 router = APIRouter(tags=["analytics"])
+router.include_router(ext_router)
 
 
 def _deal_divisor(deal: Deal, acc_map: dict[str, TradingAccount]) -> float:
@@ -582,6 +586,8 @@ async def get_home_summary(
 
 @router.get("/analytics/overview")
 async def get_analytics_overview(
+    broker: str | None = Query(default=None),
+    broker_id: str | None = Query(default=None),
     account_id: str | None = None,
     symbol: str | None = None,
     magic_number: int | None = None,
@@ -592,10 +598,16 @@ async def get_analytics_overview(
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Comprehensive institutional analytics across all Exness USD & USC accounts, assets, and robots."""
+    """Comprehensive institutional analytics across all brokers, USD & USC accounts, assets, and robots."""
     all_accounts = (await db.execute(select(TradingAccount))).scalars().all()
-    accounts = [a for a in all_accounts if a.id == account_id] if account_id else list(all_accounts)
+    eff_broker = broker_id or broker
+    accounts = list(all_accounts)
+    if eff_broker:
+        accounts = [a for a in accounts if a.profile_id == eff_broker]
+    if account_id:
+        accounts = [a for a in accounts if a.id == account_id]
     acc_map = {a.id: a for a in all_accounts}
+    allowed_acc_ids = {a.id for a in accounts}
 
     from_msc = _parse_iso_to_msc(from_date) or int((datetime.now(UTC) - timedelta(days=days)).timestamp() * 1000)
     to_msc = _parse_iso_to_msc(to_date, end_of_day=True)
@@ -605,6 +617,11 @@ async def get_analytics_overview(
         deal_stmt = deal_stmt.where(Deal.time_msc <= to_msc)
     if account_id:
         deal_stmt = deal_stmt.where(Deal.account_id == account_id)
+    elif eff_broker:
+        if allowed_acc_ids:
+            deal_stmt = deal_stmt.where(Deal.account_id.in_(allowed_acc_ids))
+        else:
+            deal_stmt = deal_stmt.where(Deal.account_id == "__none__")
     if symbol:
         deal_stmt = deal_stmt.where(
             or_(Deal.symbol.ilike(f"%{symbol.strip()}%"), sql_symbol_match(Deal.symbol, symbol))
@@ -996,6 +1013,8 @@ async def update_journal_deal(
 @router.get("/journal/trades")
 async def list_journal_round_trip_trades(
     period: str = Query(default="30D", pattern="^(TODAY|7D|30D|90D|YTD|ALL)$"),
+    broker: str | None = Query(default=None),
+    broker_id: str | None = Query(default=None),
     account_id: str | None = None,
     symbol: str | None = None,
     robot: str | None = None,
@@ -1003,6 +1022,8 @@ async def list_journal_round_trip_trades(
     result: str | None = Query(default=None, pattern="^(WIN|LOSS)$"),
     tag: str | None = None,
     q: str | None = None,
+    sort_by: str = Query(default="close_time_msc"),
+    sort_dir: str = Query(default="desc", pattern="^(asc|desc|ASC|DESC)$"),
     from_date: str | None = Query(default=None, alias="from"),
     to_date: str | None = Query(default=None, alias="to"),
     _: User = Depends(get_current_user),
@@ -1024,14 +1045,33 @@ async def list_journal_round_trip_trades(
         elif period == "YTD":
             from_msc = int(now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
 
+    acc_map = {a.id: a for a in (await db.execute(select(TradingAccount))).scalars().all()}
+    broker_map = {b.id: b for b in (await db.execute(select(Broker))).scalars().all()}
+    eff_broker = broker_id or broker
+
     stmt = select(Deal).where(Deal.deal_type.in_([0, 1])).order_by(Deal.time_msc.asc())
     if account_id:
         stmt = stmt.where(Deal.account_id == account_id)
+    elif eff_broker:
+        b_acc_ids = [a.id for a in acc_map.values() if a.profile_id == eff_broker]
+        if not b_acc_ids:
+            return {
+                "summary": {
+                    "total_trades": 0,
+                    "net_pnl_usd": 0.0,
+                    "win_rate_pct": 0.0,
+                    "profit_factor": 0.0,
+                    "avg_win_usd": 0.0,
+                    "avg_loss_usd": 0.0,
+                    "avg_duration_sec": 0,
+                },
+                "trades": [],
+            }
+        stmt = stmt.where(Deal.account_id.in_(b_acc_ids))
     if symbol and symbol.strip():
         stmt = stmt.where(or_(Deal.symbol.ilike(f"%{symbol.strip()}%"), sql_symbol_match(Deal.symbol, symbol.strip())))
     all_deals = (await db.execute(stmt)).scalars().all()
 
-    acc_map = {a.id: a for a in (await db.execute(select(TradingAccount))).scalars().all()}
     robot_map = {
         (r.account_id, r.magic_number): r.name
         for r in (await db.execute(select(Robot))).scalars().all()
@@ -1064,12 +1104,11 @@ async def list_journal_round_trip_trades(
             return None
 
         acc = acc_map.get(last_out.account_id)
+        brk = broker_map.get(acc.profile_id) if acc else None
         div = _deal_divisor(last_out, acc_map)
-        # Side is determined by entry deal (BUY -> LONG, SELL -> SHORT)
         if ins:
             trade_side = "LONG" if first_in.deal_type == 0 else "SHORT"
         else:
-            # Closing deal has opposite direction to original position
             trade_side = "SHORT" if last_out.deal_type == 0 else "LONG"
 
         gross_usd = sum(x.profit / div for x in outs)
@@ -1095,12 +1134,20 @@ async def list_journal_round_trip_trades(
                 clean_tags.append(t)
 
         magic = int(last_out.magic_number or first_in.magic_number or 0)
-        rob_name = robot_map.get((last_out.account_id, magic), "Manual" if magic == 0 else f"EA #{magic}")
+        rob_name = robot_map.get((last_out.account_id, magic), "Ручная" if magic == 0 else f"EA #{magic}")
+        broker_name = brk.name if brk else ""
+        account_display = serialize_broker_badge(broker_name, acc.mt5_login if acc else "", acc.name if acc else "")
+        mae_usd = round(min(0.0, net_usd), 2)
+        mfe_usd = round(max(0.0, net_usd), 2)
 
         return {
             "id": last_out.id,
             "account_id": last_out.account_id,
             "account_name": acc.name if acc else last_out.account_id,
+            "account_login": acc.mt5_login if acc else "",
+            "broker_id": acc.profile_id if acc else "",
+            "broker_name": broker_name,
+            "account_display": account_display,
             "currency": acc.currency if acc else "USD",
             "position_id": int(last_out.position_id or last_out.mt5_deal_ticket),
             "symbol": last_out.symbol,
@@ -1112,9 +1159,13 @@ async def list_journal_round_trip_trades(
             "volume_lots": vol,
             "entry_price": first_in.price,
             "exit_price": last_out.price,
+            "mae_usd": mae_usd,
+            "mfe_usd": mfe_usd,
+            "r_multiple": 0.0,
             "gross_pnl_usd": round(gross_usd, 2),
             "commission_usd": round(comm_usd, 2),
             "swap_usd": round(swap_usd, 2),
+            "commission_swap_usd": round(comm_usd + swap_usd, 2),
             "net_pnl_usd": round(net_usd, 2),
             "magic_number": magic,
             "robot_name": rob_name,
@@ -1157,12 +1208,41 @@ async def list_journal_round_trip_trades(
             for t in trades
             if ql in t["symbol"].lower()
             or ql in t["robot_name"].lower()
+            or ql in t["broker_name"].lower()
+            or ql in t["account_display"].lower()
             or ql in t["notes"].lower()
             or ql in t["comment"].lower()
             or any(ql in x.lower() for x in t["tags"])
         ]
 
-    trades.sort(key=lambda x: x["close_time_msc"], reverse=True)
+    # Compute R-Multiple relative to average loss (1R)
+    loss_vals = [abs(t["net_pnl_usd"]) for t in trades if t["net_pnl_usd"] < 0]
+    avg_r_unit = (sum(loss_vals) / len(loss_vals)) if loss_vals else 10.0
+    for t in trades:
+        t["r_multiple"] = round(t["net_pnl_usd"] / avg_r_unit, 2) if avg_r_unit > 1e-6 else 0.0
+
+    # Server-side sorting across all columns (ASC / DESC)
+    reverse_sort = sort_dir.lower() == "desc"
+    valid_sort_keys = {
+        "close_time_msc",
+        "open_time_utc",
+        "account_display",
+        "broker_name",
+        "symbol",
+        "side",
+        "volume_lots",
+        "entry_price",
+        "exit_price",
+        "duration_sec",
+        "mae_usd",
+        "mfe_usd",
+        "r_multiple",
+        "commission_swap_usd",
+        "net_pnl_usd",
+        "robot_name",
+    }
+    sk = sort_by if sort_by in valid_sort_keys else "close_time_msc"
+    trades.sort(key=lambda x: x.get(sk) if x.get(sk) is not None else "", reverse=reverse_sort)
 
     # Server-computed summary bar
     pnls = [t["net_pnl_usd"] for t in trades]
@@ -1292,26 +1372,42 @@ def _serialize_treasury_op(o: BalanceOperation, acc_map: dict[str, TradingAccoun
 
 @router.get("/analytics/treasury")
 async def get_treasury_report(
+    broker: str | None = Query(default=None),
+    broker_id: str | None = Query(default=None),
     account_id: str | None = None,
     vault_target_usd: float = Query(default=500.0, gt=0),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Exness Treasury & Vault Ledger — strict ALLINT / 60s pair exclusion & Net Invested cashflow."""
+    """Treasury & Transfers Ledger — strict ALLINT / 60s pair exclusion & Net Invested cashflow."""
+    eff_broker = broker_id or broker
     acc_stmt = select(TradingAccount)
+    if eff_broker:
+        acc_stmt = acc_stmt.where(TradingAccount.profile_id == eff_broker)
     if account_id:
         acc_stmt = acc_stmt.where(TradingAccount.id == account_id)
     accounts = (await db.execute(acc_stmt)).scalars().all()
     acc_map = {a.id: a for a in accounts}
+    allowed_acc_ids = set(acc_map.keys())
 
     op_stmt = select(BalanceOperation).order_by(BalanceOperation.time_msc.desc())
     if account_id:
         op_stmt = op_stmt.where(BalanceOperation.account_id == account_id)
+    elif eff_broker:
+        op_stmt = op_stmt.where(
+            BalanceOperation.account_id.in_(allowed_acc_ids)
+            if allowed_acc_ids
+            else BalanceOperation.account_id == "__none__"
+        )
     ops = (await db.execute(op_stmt)).scalars().all()
 
     deal_stmt = select(Deal).where(Deal.entry_type.in_([1, 2]), Deal.deal_type.in_([0, 1]))
     if account_id:
         deal_stmt = deal_stmt.where(Deal.account_id == account_id)
+    elif eff_broker:
+        deal_stmt = deal_stmt.where(
+            Deal.account_id.in_(allowed_acc_ids) if allowed_acc_ids else Deal.account_id == "__none__"
+        )
     deals = [d for d in (await db.execute(deal_stmt)).scalars().all() if not _is_internal_transfer_deal(d)]
 
     # Detect paired opposite operations within 60 seconds across user's accounts (same USD amount)
@@ -2174,12 +2270,16 @@ async def list_dashboard_layouts(
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     rows = (
-        await db.execute(
-            select(UserDashboardLayout)
-            .where(UserDashboardLayout.user_id == current_user.id)
-            .order_by(UserDashboardLayout.is_default.desc(), UserDashboardLayout.updated_at.desc())
+        (
+            await db.execute(
+                select(UserDashboardLayout)
+                .where(UserDashboardLayout.user_id == current_user.id)
+                .order_by(UserDashboardLayout.is_default.desc(), UserDashboardLayout.updated_at.desc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if not rows:
         default_row = UserDashboardLayout(
             user_id=current_user.id,
@@ -2204,8 +2304,10 @@ async def create_dashboard_layout(
 ) -> dict[str, Any]:
     if body.is_active:
         existing = (
-            await db.execute(select(UserDashboardLayout).where(UserDashboardLayout.user_id == current_user.id))
-        ).scalars().all()
+            (await db.execute(select(UserDashboardLayout).where(UserDashboardLayout.user_id == current_user.id)))
+            .scalars()
+            .all()
+        )
         for r in existing:
             r.is_active = False
 
@@ -2270,8 +2372,10 @@ async def activate_dashboard_layout(
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     rows = (
-        await db.execute(select(UserDashboardLayout).where(UserDashboardLayout.user_id == current_user.id))
-    ).scalars().all()
+        (await db.execute(select(UserDashboardLayout).where(UserDashboardLayout.user_id == current_user.id)))
+        .scalars()
+        .all()
+    )
     target: UserDashboardLayout | None = None
     for r in rows:
         is_target = r.id == layout_id
@@ -2293,8 +2397,10 @@ async def reset_default_dashboard_layout(
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     rows = (
-        await db.execute(select(UserDashboardLayout).where(UserDashboardLayout.user_id == current_user.id))
-    ).scalars().all()
+        (await db.execute(select(UserDashboardLayout).where(UserDashboardLayout.user_id == current_user.id)))
+        .scalars()
+        .all()
+    )
     default_row: UserDashboardLayout | None = None
     for r in rows:
         if r.is_default:
@@ -2319,4 +2425,3 @@ async def reset_default_dashboard_layout(
     serialized = _serialize_layout(default_row)
     await ws_hub.broadcast_entity_changed("dashboard_layout", "reset", serialized)
     return serialized
-

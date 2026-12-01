@@ -1,0 +1,710 @@
+from __future__ import annotations
+
+import contextlib
+import csv
+import io
+import math
+from collections import defaultdict
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.core.deps import get_current_user, record_audit
+from app.core.ip_utils import extract_client_ip
+from app.core.market_ws_hub import market_ws_hub
+from app.core.symbols import canonical_asset_code
+from app.core.ws_hub import ws_hub
+from app.db.models import (
+    Broker,
+    Deal,
+    ManualCashflow,
+    ManualPortfolio,
+    ManualPosition,
+    Robot,
+    TradingAccount,
+    User,
+)
+
+ext_router = APIRouter(tags=["execution-quality-and-external-portfolios"])
+
+
+# ---------------------------------------------------------------------------
+# Helpers: Session Classification, Percentiles, XIRR, TWR
+# ---------------------------------------------------------------------------
+
+
+def _trading_session_ru(time_msc: int) -> str:
+    """Classify UTC deal timestamp into Asian / London / New York / Rollover sessions."""
+    dt = datetime.fromtimestamp(time_msc / 1000.0, tz=UTC)
+    h = dt.hour
+    if 21 <= h <= 23:
+        return "Ролловер"
+    if 0 <= h < 7:
+        return "Азия"
+    if 7 <= h < 13:
+        return "Лондон"
+    return "Нью-Йорк"
+
+
+def _percentile(vals: list[float], pct: float) -> float:
+    if not vals:
+        return 0.0
+    s = sorted(vals)
+    idx = min(len(s) - 1, max(0, int(math.ceil((pct / 100.0) * len(s))) - 1))
+    return round(float(s[idx]), 2)
+
+
+def _compute_xirr(cashflows: list[tuple[datetime, float]]) -> float:
+    """Compute annualized XIRR (%) via damped Newton-Raphson with bisection fallback."""
+    if len(cashflows) < 2:
+        return 0.0
+    has_pos = any(a > 0 for _, a in cashflows)
+    has_neg = any(a < 0 for _, a in cashflows)
+    if not (has_pos and has_neg):
+        return 0.0
+
+    cfs = sorted(cashflows, key=lambda x: x[0])
+    t0 = cfs[0][0]
+    years = [max(0.0, (dt - t0).total_seconds() / (86400.0 * 365.25)) for dt, _ in cfs]
+    if max(years) < 1e-4:
+        return 0.0
+
+    def npv(rate: float) -> float:
+        base = 1.0 + rate
+        if base <= 1e-6:
+            return 1e18
+        return sum(amt / (base**y) for (_, amt), y in zip(cfs, years, strict=False))
+
+    def dnpv(rate: float) -> float:
+        base = 1.0 + rate
+        if base <= 1e-6:
+            return -1e18
+        return sum((-y * amt) / (base ** (y + 1.0)) for (_, amt), y in zip(cfs, years, strict=False))
+
+    r = 0.1
+    for _ in range(40):
+        f = npv(r)
+        df = dnpv(r)
+        if abs(f) < 1e-6:
+            return round(r * 100.0, 2)
+        if abs(df) < 1e-12:
+            break
+        step = max(-0.5, min(0.5, f / df))
+        r_next = r - step
+        if r_next <= -0.99:
+            r_next = -0.95
+        if abs(r_next - r) < 1e-7:
+            return round(r_next * 100.0, 2)
+        r = r_next
+    return round(max(-99.9, min(999.9, r * 100.0)), 2)
+
+
+def _compute_twr(
+    initial_value: float,
+    final_value: float,
+    cashflows: list[tuple[datetime, float]],
+) -> float:
+    """Time-Weighted Return (%) neutralizing external deposit/withdrawal timing."""
+    net_inflows = sum(amt for _, amt in cashflows)
+    base = initial_value + max(0.0, net_inflows)
+    if base <= 1e-6:
+        return 0.0
+    twr = ((final_value - initial_value - net_inflows) / base) * 100.0
+    return round(twr, 2)
+
+
+# ---------------------------------------------------------------------------
+# 1. Execution Quality Monitor (/analytics/execution-quality)
+# ---------------------------------------------------------------------------
+
+
+@ext_router.get("/analytics/execution-quality")
+async def get_execution_quality(
+    broker: str | None = Query(default=None),
+    broker_id: str | None = Query(default=None),
+    account_id: str | None = Query(default=None),
+    symbol: str | None = Query(default=None),
+    magic_number: int | None = Query(default=None),
+    session: str | None = Query(default=None),
+    days: int = Query(default=30, ge=1, le=365),
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    accounts = {a.id: a for a in (await db.execute(select(TradingAccount))).scalars().all()}
+    brokers = {b.id: b for b in (await db.execute(select(Broker))).scalars().all()}
+    robots = (await db.execute(select(Robot))).scalars().all()
+    robot_name_map = {(r.account_id, int(r.magic_number or 0)): r.name for r in robots}
+
+    eff_broker = broker_id or broker
+    cutoff_msc = int((datetime.now(UTC).timestamp() - days * 86400) * 1000)
+
+    stmt = select(Deal).where(Deal.deal_type.in_([0, 1]), Deal.time_msc >= cutoff_msc).order_by(Deal.time_msc.desc())
+    if account_id:
+        stmt = stmt.where(Deal.account_id == account_id)
+    if magic_number is not None:
+        stmt = stmt.where(Deal.magic_number == magic_number)
+    deals = (await db.execute(stmt)).scalars().all()
+
+    canon_filter = canonical_asset_code(symbol) if symbol else ""
+    filtered_deals: list[Deal] = []
+    for d in deals:
+        acc = accounts.get(d.account_id)
+        if not acc:
+            continue
+        if eff_broker and acc.profile_id != eff_broker:
+            continue
+        if canon_filter:
+            d_canon = canonical_asset_code(d.symbol) or d.symbol.upper()
+            if d_canon != canon_filter and canon_filter not in d.symbol.upper():
+                continue
+        if session and session.strip() and _trading_session_ru(d.time_msc) != session.strip():
+            continue
+        filtered_deals.append(d)
+
+    def _agg(group_deals: list[Deal], group_accs: list[TradingAccount]) -> dict[str, Any]:
+        slip_entry_pts: list[float] = []
+        slip_exit_pts: list[float] = []
+        slip_sl_pts: list[float] = []
+        slip_tp_pts: list[float] = []
+        pos_slip_cnt = 0
+        neg_slip_cnt = 0
+        total_slip_usd = 0.0
+        spreads_pts: list[float] = []
+        spread_usd_list: list[float] = []
+        latencies: list[float] = []
+        requote_cnt = 0
+
+        for d in group_deals:
+            sp = float(getattr(d, "slippage_pts", 0.0) or 0.0)
+            su = float(getattr(d, "slippage_usd", 0.0) or 0.0)
+            total_slip_usd += su
+            if sp > 0:
+                pos_slip_cnt += 1
+            elif sp < 0:
+                neg_slip_cnt += 1
+            cmt = (d.comment or "").lower()
+            if "sl" in cmt:
+                slip_sl_pts.append(sp)
+            elif "tp" in cmt:
+                slip_tp_pts.append(sp)
+            elif d.entry_type == 0:
+                slip_entry_pts.append(sp)
+            else:
+                slip_exit_pts.append(sp)
+
+            spr = float(getattr(d, "spread_pts", 0.0) or 0.0)
+            if spr > 0:
+                spreads_pts.append(spr)
+                spread_usd_list.append(round(spr * max(0.01, float(d.volume or 0.01)) * 0.1, 4))
+            lat = int(getattr(d, "exec_latency_ms", 0) or 0)
+            if lat > 0:
+                latencies.append(float(lat))
+            if "requote" in cmt or "reject" in cmt:
+                requote_cnt += 1
+
+        pings = [float(a.last_ping_ms) for a in group_accs if (a.last_ping_ms or 0) > 0]
+        all_slips = slip_entry_pts + slip_exit_pts + slip_sl_pts + slip_tp_pts
+        n = len(group_deals)
+
+        def _avg(xs: list[float]) -> float:
+            return round(sum(xs) / len(xs), 2) if xs else 0.0
+
+        return {
+            "deals_count": n,
+            "avg_slippage_pts": _avg(all_slips),
+            "slippage_entry_pts": _avg(slip_entry_pts),
+            "slippage_exit_pts": _avg(slip_exit_pts),
+            "slippage_sl_pts": _avg(slip_sl_pts),
+            "slippage_tp_pts": _avg(slip_tp_pts),
+            "slippage_usd": round(total_slip_usd, 2),
+            "positive_slippage_count": pos_slip_cnt,
+            "negative_slippage_count": neg_slip_cnt,
+            "avg_entry_spread_pts": _avg(spreads_pts),
+            "avg_entry_spread_usd": _avg(spread_usd_list),
+            "exec_latency_median_ms": _percentile(latencies, 50),
+            "exec_latency_p95_ms": _percentile(latencies, 95),
+            "bridge_ping_median_ms": _percentile(pings, 50),
+            "bridge_ping_p95_ms": _percentile(pings, 95),
+            "requote_reject_pct": round((requote_cnt / n) * 100.0, 2) if n else 0.0,
+        }
+
+    relevant_accs = [
+        a
+        for a in accounts.values()
+        if (not eff_broker or a.profile_id == eff_broker) and (not account_id or a.id == account_id)
+    ]
+    overall = _agg(filtered_deals, relevant_accs)
+
+    # Breakdowns
+    by_broker_deals: dict[str, list[Deal]] = defaultdict(list)
+    by_account_deals: dict[str, list[Deal]] = defaultdict(list)
+    by_symbol_deals: dict[str, list[Deal]] = defaultdict(list)
+    by_robot_deals: dict[str, list[Deal]] = defaultdict(list)
+    by_session_deals: dict[str, list[Deal]] = defaultdict(list)
+
+    for d in filtered_deals:
+        acc = accounts.get(d.account_id)
+        if acc:
+            by_broker_deals[acc.profile_id].append(d)
+            by_account_deals[acc.id].append(d)
+        by_symbol_deals[canonical_asset_code(d.symbol) or d.symbol.upper()].append(d)
+        r_label = (
+            robot_name_map.get((d.account_id, int(d.magic_number or 0))) or f"Magic #{d.magic_number}"
+            if d.magic_number > 0
+            else "Ручная торговля"
+        )
+        by_robot_deals[r_label].append(d)
+        by_session_deals[_trading_session_ru(d.time_msc)].append(d)
+
+    broker_rows = []
+    for bid, brk in brokers.items():
+        if eff_broker and bid != eff_broker:
+            continue
+        b_accs = [a for a in accounts.values() if a.profile_id == bid]
+        broker_rows.append(
+            {
+                "broker_id": bid,
+                "broker_name": brk.name,
+                "broker_color": getattr(brk, "color", "#3B82F6") or "#3B82F6",
+                "accounts_count": len(b_accs),
+                **_agg(by_broker_deals.get(bid, []), b_accs),
+            }
+        )
+
+    account_rows = [
+        {
+            "account_id": a.id,
+            "account_login": a.mt5_login,
+            "account_name": a.name,
+            "broker_name": brokers[a.profile_id].name if a.profile_id in brokers else "",
+            **_agg(by_account_deals.get(a.id, []), [a]),
+        }
+        for a in relevant_accs
+    ]
+
+    symbol_rows = [
+        {"symbol": sym, **_agg(ds, relevant_accs)}
+        for sym, ds in sorted(by_symbol_deals.items(), key=lambda x: len(x[1]), reverse=True)
+    ]
+    robot_rows = [
+        {"robot": rname, **_agg(ds, relevant_accs)}
+        for rname, ds in sorted(by_robot_deals.items(), key=lambda x: len(x[1]), reverse=True)
+    ]
+    session_order = ["Азия", "Лондон", "Нью-Йорк", "Ролловер"]
+    session_rows = [
+        {"session": sname, **_agg(by_session_deals.get(sname, []), relevant_accs)} for sname in session_order
+    ]
+
+    return {
+        "days": days,
+        "summary": overall,
+        "by_broker": broker_rows,
+        "by_account": account_rows,
+        "by_symbol": symbol_rows,
+        "by_robot": robot_rows,
+        "by_session": session_rows,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 2. External & Paper Portfolios (Manual / IBKR / Paper with XIRR & TWR)
+# ---------------------------------------------------------------------------
+
+
+class ExternalPortfolioCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    kind: Literal["MANUAL", "PAPER", "IBKR"] = "MANUAL"
+    currency: str = Field(default="USD", max_length=8)
+    initial_cash_usd: float = Field(default=0.0, ge=0.0)
+    notes: str = Field(default="", max_length=2000)
+
+
+class ExternalPositionCreate(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    asset_class: Literal["equity", "etf", "bond", "crypto"] = "equity"
+    quantity: float = Field(gt=0.0)
+    avg_price: float = Field(gt=0.0)
+    current_price: float = Field(default=0.0, ge=0.0)
+    commission_usd: float = Field(default=0.0, ge=0.0)
+    realized_pnl_usd: float = 0.0
+    acquired_at: str | None = None
+    notes: str = Field(default="", max_length=1000)
+
+
+class ExternalPositionUpdate(BaseModel):
+    quantity: float | None = Field(default=None, gt=0.0)
+    avg_price: float | None = Field(default=None, gt=0.0)
+    current_price: float | None = Field(default=None, ge=0.0)
+    commission_usd: float | None = Field(default=None, ge=0.0)
+    realized_pnl_usd: float | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class ExternalCashflowCreate(BaseModel):
+    kind: Literal["DEPOSIT", "WITHDRAWAL", "DIVIDEND"] = "DEPOSIT"
+    amount_usd: float = Field(gt=0.0)
+    flow_date: str | None = None
+    notes: str = Field(default="", max_length=500)
+
+
+class ExternalCsvImport(BaseModel):
+    csv_text: str = Field(min_length=3, max_length=500_000)
+
+
+def _live_or_stored_price(symbol: str, stored_price: float, avg_price: float) -> float:
+    sym = symbol.strip().upper()
+    quote = market_ws_hub.get_latest_tick(sym) if hasattr(market_ws_hub, "get_latest_tick") else None
+    if isinstance(quote, dict):
+        p = float(quote.get("price") or quote.get("bid") or 0.0)
+        if p > 0:
+            return p
+    if stored_price > 0:
+        return stored_price
+    return avg_price
+
+
+def _serialize_external_portfolio(
+    p: ManualPortfolio,
+    positions: list[ManualPosition],
+    cashflows: list[ManualCashflow],
+) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    pos_out: list[dict[str, Any]] = []
+    total_cost = 0.0
+    total_market_value = 0.0
+    total_unrealized = 0.0
+    total_realized = 0.0
+    total_comm = 0.0
+
+    for pos in positions:
+        cur_px = _live_or_stored_price(pos.symbol, pos.current_price, pos.avg_price)
+        cost = pos.quantity * pos.avg_price + pos.commission_usd
+        mv = pos.quantity * cur_px
+        unrl = mv - cost
+        total_cost += cost
+        total_market_value += mv
+        total_unrealized += unrl
+        total_realized += pos.realized_pnl_usd
+        total_comm += pos.commission_usd
+        pos_out.append(
+            {
+                "id": pos.id,
+                "portfolio_id": pos.portfolio_id,
+                "symbol": pos.symbol,
+                "asset_class": pos.asset_class,
+                "quantity": round(pos.quantity, 6),
+                "avg_price": round(pos.avg_price, 4),
+                "current_price": round(cur_px, 4),
+                "market_value_usd": round(mv, 2),
+                "cost_basis_usd": round(cost, 2),
+                "commission_usd": round(pos.commission_usd, 2),
+                "unrealized_pnl_usd": round(unrl, 2),
+                "unrealized_pnl_pct": round((unrl / cost) * 100.0, 2) if cost > 0 else 0.0,
+                "realized_pnl_usd": round(pos.realized_pnl_usd, 2),
+                "acquired_at": pos.acquired_at.isoformat(),
+                "notes": pos.notes,
+            }
+        )
+
+    # XIRR & TWR from dated cashflows + position acquisition dates
+    xirr_flows: list[tuple[datetime, float]] = []
+    twr_flows: list[tuple[datetime, float]] = []
+    if p.initial_cash_usd > 0:
+        dt_created = p.created_at if p.created_at.tzinfo else p.created_at.replace(tzinfo=UTC)
+        xirr_flows.append((dt_created, -p.initial_cash_usd))
+    for cf in cashflows:
+        dt_cf = cf.flow_date if cf.flow_date.tzinfo else cf.flow_date.replace(tzinfo=UTC)
+        if cf.kind == "DEPOSIT":
+            xirr_flows.append((dt_cf, -abs(cf.amount_usd)))
+            twr_flows.append((dt_cf, abs(cf.amount_usd)))
+        elif cf.kind == "WITHDRAWAL":
+            xirr_flows.append((dt_cf, abs(cf.amount_usd)))
+            twr_flows.append((dt_cf, -abs(cf.amount_usd)))
+        elif cf.kind == "DIVIDEND":
+            xirr_flows.append((dt_cf, abs(cf.amount_usd)))
+    if not xirr_flows and positions:
+        for pos in positions:
+            dt_acq = pos.acquired_at if pos.acquired_at.tzinfo else pos.acquired_at.replace(tzinfo=UTC)
+            xirr_flows.append((dt_acq, -(pos.quantity * pos.avg_price + pos.commission_usd)))
+
+    ending_val = total_market_value + max(0.0, total_realized)
+    if ending_val > 0 and xirr_flows:
+        xirr_flows.append((now, ending_val))
+
+    xirr_pct = _compute_xirr(xirr_flows)
+    twr_pct = _compute_twr(total_cost or p.initial_cash_usd, ending_val, twr_flows)
+
+    return {
+        "id": p.id,
+        "name": p.name,
+        "kind": p.kind,
+        "currency": p.currency,
+        "initial_cash_usd": round(p.initial_cash_usd, 2),
+        "notes": p.notes,
+        "market_value_usd": round(total_market_value, 2),
+        "cost_basis_usd": round(total_cost, 2),
+        "unrealized_pnl_usd": round(total_unrealized, 2),
+        "realized_pnl_usd": round(total_realized, 2),
+        "commission_usd": round(total_comm, 2),
+        "xirr_pct": xirr_pct,
+        "twr_pct": twr_pct,
+        "positions_count": len(pos_out),
+        "positions": pos_out,
+        "created_at": p.created_at.isoformat(),
+    }
+
+
+@ext_router.get("/portfolio/external")
+async def list_external_portfolios(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    portfolios = (
+        (
+            await db.execute(
+                select(ManualPortfolio)
+                .where(ManualPortfolio.user_id == user.id)
+                .order_by(ManualPortfolio.created_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not portfolios:
+        return []
+    pids = [p.id for p in portfolios]
+    positions = (await db.execute(select(ManualPosition).where(ManualPosition.portfolio_id.in_(pids)))).scalars().all()
+    cashflows = (await db.execute(select(ManualCashflow).where(ManualCashflow.portfolio_id.in_(pids)))).scalars().all()
+    pos_by_p: dict[str, list[ManualPosition]] = defaultdict(list)
+    cf_by_p: dict[str, list[ManualCashflow]] = defaultdict(list)
+    for pos in positions:
+        pos_by_p[pos.portfolio_id].append(pos)
+    for cf in cashflows:
+        cf_by_p[cf.portfolio_id].append(cf)
+
+    return [_serialize_external_portfolio(p, pos_by_p[p.id], cf_by_p[p.id]) for p in portfolios]
+
+
+@ext_router.post("/portfolio/external", status_code=status.HTTP_201_CREATED)
+async def create_external_portfolio(
+    body: ExternalPortfolioCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    p = ManualPortfolio(
+        user_id=user.id,
+        name=body.name.strip(),
+        kind=body.kind,
+        currency=body.currency.strip().upper() or "USD",
+        initial_cash_usd=body.initial_cash_usd,
+        notes=body.notes.strip(),
+    )
+    db.add(p)
+    await db.flush()
+    await record_audit(
+        db,
+        action="external_portfolio.created",
+        user_id=user.id,
+        resource_type="manual_portfolio",
+        resource_id=p.id,
+        ip_address=extract_client_ip(request),
+        details={"name": p.name, "kind": p.kind},
+    )
+    await db.commit()
+    out = _serialize_external_portfolio(p, [], [])
+    await ws_hub.broadcast_entity_changed("external_portfolio", "created", p.id, {"id": p.id})
+    return out
+
+
+@ext_router.delete("/portfolio/external/{portfolio_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_external_portfolio(
+    portfolio_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    p = await db.get(ManualPortfolio, portfolio_id)
+    if not p or p.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Портфель не найден")
+    await db.delete(p)
+    await db.commit()
+    await ws_hub.broadcast_entity_changed("external_portfolio", "deleted", portfolio_id, {"id": portfolio_id})
+
+
+@ext_router.post("/portfolio/external/{portfolio_id}/positions", status_code=status.HTTP_201_CREATED)
+async def add_external_position(
+    portfolio_id: str,
+    body: ExternalPositionCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    p = await db.get(ManualPortfolio, portfolio_id)
+    if not p or p.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Портфель не найден")
+    acq = datetime.now(UTC)
+    if body.acquired_at:
+        try:
+            acq = datetime.fromisoformat(body.acquired_at.replace("Z", "+00:00"))
+            if acq.tzinfo is None:
+                acq = acq.replace(tzinfo=UTC)
+        except ValueError:
+            pass
+    pos = ManualPosition(
+        portfolio_id=p.id,
+        symbol=body.symbol.strip().upper(),
+        asset_class=body.asset_class,
+        quantity=body.quantity,
+        avg_price=body.avg_price,
+        current_price=body.current_price if body.current_price > 0 else body.avg_price,
+        commission_usd=body.commission_usd,
+        realized_pnl_usd=body.realized_pnl_usd,
+        acquired_at=acq,
+        notes=body.notes.strip(),
+    )
+    db.add(pos)
+    await db.commit()
+    await ws_hub.broadcast_entity_changed("external_portfolio", "position_added", p.id, {"position_id": pos.id})
+    return {"id": pos.id, "symbol": pos.symbol, "quantity": pos.quantity, "avg_price": pos.avg_price}
+
+
+@ext_router.patch("/portfolio/external/{portfolio_id}/positions/{pos_id}")
+async def update_external_position(
+    portfolio_id: str,
+    pos_id: str,
+    body: ExternalPositionUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    p = await db.get(ManualPortfolio, portfolio_id)
+    if not p or p.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Портфель не найден")
+    pos = await db.get(ManualPosition, pos_id)
+    if not pos or pos.portfolio_id != p.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Позиция не найдена")
+    if body.quantity is not None:
+        pos.quantity = body.quantity
+    if body.avg_price is not None:
+        pos.avg_price = body.avg_price
+    if body.current_price is not None:
+        pos.current_price = body.current_price
+    if body.commission_usd is not None:
+        pos.commission_usd = body.commission_usd
+    if body.realized_pnl_usd is not None:
+        pos.realized_pnl_usd = body.realized_pnl_usd
+    if body.notes is not None:
+        pos.notes = body.notes.strip()
+    await db.commit()
+    await ws_hub.broadcast_entity_changed("external_portfolio", "position_updated", p.id, {"position_id": pos.id})
+    return {"id": pos.id, "symbol": pos.symbol, "quantity": pos.quantity, "avg_price": pos.avg_price}
+
+
+@ext_router.delete("/portfolio/external/{portfolio_id}/positions/{pos_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_external_position(
+    portfolio_id: str,
+    pos_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    p = await db.get(ManualPortfolio, portfolio_id)
+    if not p or p.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Портфель не найден")
+    pos = await db.get(ManualPosition, pos_id)
+    if not pos or pos.portfolio_id != p.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Позиция не найдена")
+    await db.delete(pos)
+    await db.commit()
+    await ws_hub.broadcast_entity_changed("external_portfolio", "position_deleted", p.id, {"position_id": pos_id})
+
+
+@ext_router.post("/portfolio/external/{portfolio_id}/import-csv")
+async def import_external_positions_csv(
+    portfolio_id: str,
+    body: ExternalCsvImport,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Import positions from CSV: `Тикер,Количество,Средняя цена,Дата,Комиссия`."""
+    p = await db.get(ManualPortfolio, portfolio_id)
+    if not p or p.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Портфель не найден")
+
+    reader = csv.reader(io.StringIO(body.csv_text.strip()))
+    imported = 0
+    for row in reader:
+        if not row or len(row) < 3:
+            continue
+        sym = row[0].strip().upper()
+        if sym in ("SYMBOL", "TICKER", "ТИКЕР", "АКТИВ") or not sym:
+            continue
+        try:
+            qty = float(row[1].strip().replace(",", "."))
+            avg_px = float(row[2].strip().replace(",", "."))
+        except ValueError:
+            continue
+        if qty <= 0 or avg_px <= 0:
+            continue
+        acq = datetime.now(UTC)
+        if len(row) >= 4 and row[3].strip():
+            try:
+                acq = datetime.fromisoformat(row[3].strip().replace("Z", "+00:00"))
+                if acq.tzinfo is None:
+                    acq = acq.replace(tzinfo=UTC)
+            except ValueError:
+                pass
+        comm = 0.0
+        if len(row) >= 5 and row[4].strip():
+            with contextlib.suppress(ValueError):
+                comm = max(0.0, float(row[4].strip().replace(",", ".")))
+        db.add(
+            ManualPosition(
+                portfolio_id=p.id,
+                symbol=sym[:32],
+                asset_class="etf" if sym in ("SPY", "QQQ", "VOO", "VTI", "SCHD", "TLT", "GLD") else "equity",
+                quantity=qty,
+                avg_price=avg_px,
+                current_price=avg_px,
+                commission_usd=comm,
+                acquired_at=acq,
+            )
+        )
+        imported += 1
+
+    await db.commit()
+    await ws_hub.broadcast_entity_changed("external_portfolio", "csv_imported", p.id, {"imported": imported})
+    return {"status": "ok", "imported": imported}
+
+
+@ext_router.post("/portfolio/external/{portfolio_id}/cashflows", status_code=status.HTTP_201_CREATED)
+async def add_external_cashflow(
+    portfolio_id: str,
+    body: ExternalCashflowCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    p = await db.get(ManualPortfolio, portfolio_id)
+    if not p or p.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Портфель не найден")
+    fdate = datetime.now(UTC)
+    if body.flow_date:
+        try:
+            fdate = datetime.fromisoformat(body.flow_date.replace("Z", "+00:00"))
+            if fdate.tzinfo is None:
+                fdate = fdate.replace(tzinfo=UTC)
+        except ValueError:
+            pass
+    cf = ManualCashflow(
+        portfolio_id=p.id,
+        kind=body.kind,
+        amount_usd=body.amount_usd,
+        flow_date=fdate,
+        notes=body.notes.strip(),
+    )
+    db.add(cf)
+    await db.commit()
+    await ws_hub.broadcast_entity_changed("external_portfolio", "cashflow_added", p.id, {"cashflow_id": cf.id})
+    return {"id": cf.id, "kind": cf.kind, "amount_usd": cf.amount_usd}

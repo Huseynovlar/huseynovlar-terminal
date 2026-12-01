@@ -25,6 +25,7 @@ import {
   formatDynamicVolume,
   MicrostructurePanel,
 } from "@/components/terminal/MicrostructurePanel";
+import { TerminalModal } from "@/components/core";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
@@ -211,7 +212,7 @@ export interface AssetTerminalViewProps {
 }
 
 /**
- * Universal institutional Bloomberg-grade Asset Terminal View (`100vh` Cockpit Grid).
+ * Universal institutional Asset Terminal View (`100vh` Cockpit Grid).
  * Reused across both:
  * - "Мои активы" (`mode="portfolio"`): server-computed USD KPIs, MT5 Zones, active MT5 robots strip & personal dock tabs.
  * - "Справочник рынков" (`mode="market"`): 24h market statistics, clean market chart & "★ Добавить в Мои активы" action.
@@ -264,6 +265,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   // UI controls
   const [selectedRobotId, setSelectedRobotId] = useState<string | null>(null);
+  const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
+  const [epIpcOpen, setEpIpcOpen] = useState(false);
+  const [mtfConfluence, setMtfConfluence] = useState<{
+    overall: string;
+    timeframes: Array<{ timeframe: string; bias: string; rsi: number; adx: number; ema_trend: string; supertrend: string }>;
+  } | null>(null);
   const [dockTab, setDockTab] = useState<DockTab>(mode === "portfolio" ? "robots" : "news");
   const [menuOpen, setMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -273,6 +280,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [deleting, setDeleting] = useState(false);
   const [addingPortfolio, setAddingPortfolio] = useState(false);
   const [inPortfolio, setInPortfolio] = useState(mode === "portfolio");
+  const effectiveMode: "portfolio" | "market" = mode === "portfolio" || inPortfolio ? "portfolio" : "market";
 
   // Load quick switcher options when opened
   useEffect(() => {
@@ -390,14 +398,33 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         setTickerMeta(exact);
         setMarketNews(Array.isArray(nRes) ? nRes : []);
         setMarketCalendar(Array.isArray(cRes.items) ? cRes.items : []);
-        // Check if already in portfolio silently
+        // Auto-detect portfolio asset when navigating from anywhere (Markets, Command Bar, Treemap, News)
         apiRequest<AssetHubDetail>(`/assets/${encodeURIComponent(canonSym)}`)
-          .then(() => setInPortfolio(true))
+          .then((foundHub) => {
+            if (foundHub && foundHub.id) {
+              setHub(foundHub);
+              setInPortfolio(true);
+              void apiRequestPaged<DealRow>(`/journal/deals?symbol=${encodeURIComponent(canonSym)}`, 1, 50)
+                .then((dRes) => setDeals(dRes.items ?? []))
+                .catch(() => {});
+            } else {
+              setInPortfolio(false);
+            }
+          })
           .catch(() => setInPortfolio(false));
       } catch {
         // ignore
       }
     }
+    // Load MTF Confluence (M5 | M15 | H1 | H4 | D1)
+    apiRequest<{
+      overall: string;
+      timeframes: Array<{ timeframe: string; bias: string; rsi: number; adx: number; ema_trend: string; supertrend: string }>;
+    }>(`/charts/mtf-confluence/${encodeURIComponent(canonSym)}`)
+      .then((res) => {
+        if (res && Array.isArray(res.timeframes)) setMtfConfluence(res);
+      })
+      .catch(() => {});
   }, [mode, symbol, canonSym]);
 
   useEffect(() => {
@@ -1006,17 +1033,138 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         ) : null
       }
       mainPane={
-        <KLineChartPro
-          symbol={displayCode}
-          mode={mode}
-          mt5Zones={mt5Zones}
-          mt5ZonesSeries={liveZoneSeries}
-          latestTick={latestTick}
-          feedHealth={feedHealth}
-          feedProvider={feedProvider}
-          feedLatencyMs={feedLatencyMs}
-          onBundleLoaded={handleBundleLoaded}
-        />
+        <div className="flex h-full min-h-0 flex-col">
+          {/* N×M Account Context Switcher + Live MTF Confluence Strip (M5 | M15 | H1 | H4 | D1) */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1">
+              {effectiveMode === "portfolio" && hub && hub.accounts.length > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAccountId("ALL");
+                      setSelectedRobotId(null);
+                    }}
+                    className={`h-6 rounded-[3px] px-2 font-mono text-[10px] font-semibold transition-colors ${
+                      selectedAccountId === "ALL"
+                        ? "bg-[var(--accent-blue)] text-white"
+                        : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    Все счета ({hub.accounts.length})
+                  </button>
+                  {hub.accounts.map((acc) => {
+                    const accRobot = hub.robots.find((r) => r.account_id === acc.id);
+                    const isAct = selectedAccountId === acc.id;
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAccountId(acc.id);
+                          setSelectedRobotId(accRobot?.id ?? null);
+                        }}
+                        className={`h-6 rounded-[3px] px-2 font-mono text-[10px] font-medium transition-colors ${
+                          isAct
+                            ? "bg-[var(--accent-blue)] text-white"
+                            : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        #{acc.mt5_login} ({acc.name}){accRobot ? ` · EA #${accRobot.magic_number}` : ""}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setEpIpcOpen(true)}
+                    className="ml-1 h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[10px] text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                    title="Открыть полный инспектор телеметрии ep_ipc"
+                  >
+                    ep_ipc HUD
+                  </button>
+                </>
+              ) : (
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  MTF Confluence
+                </span>
+              )}
+            </div>
+
+            {mtfConfluence && mtfConfluence.timeframes.length > 0 ? (
+              <div className="flex items-center gap-1 font-mono text-[10px] tabular-nums">
+                <span className="text-[var(--text-muted)]">MTF:</span>
+                {mtfConfluence.timeframes.map((tf) => {
+                  const isBull = tf.bias === "BULL";
+                  const isBear = tf.bias === "BEAR";
+                  return (
+                    <span
+                      key={tf.timeframe}
+                      title={`${tf.timeframe}: EMA ${tf.ema_trend} · RSI ${tf.rsi} · ADX ${tf.adx} · ST ${tf.supertrend}`}
+                      className={`inline-flex items-center gap-0.5 rounded-[2px] border px-1.5 py-0.5 font-semibold ${
+                        isBull
+                          ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                          : isBear
+                            ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      {tf.timeframe} {isBull ? "▲" : isBear ? "▼" : "•"}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="min-h-0 flex-1">
+            <KLineChartPro
+              symbol={displayCode}
+              mode={effectiveMode}
+              mt5Zones={mt5Zones}
+              mt5ZonesSeries={liveZoneSeries}
+              latestTick={latestTick}
+              feedHealth={feedHealth}
+              feedProvider={feedProvider}
+              feedLatencyMs={feedLatencyMs}
+              onBundleLoaded={handleBundleLoaded}
+            />
+          </div>
+
+          {/* Full ep_ipc Inspector Modal */}
+          <TerminalModal
+            open={epIpcOpen}
+            onClose={() => setEpIpcOpen(false)}
+            title={`Полный ep_ipc инспектор — ${displayCode}`}
+            size="lg"
+          >
+            {hub && hub.robots.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                {hub.robots
+                  .filter((r) => selectedAccountId === "ALL" || r.account_id === selectedAccountId)
+                  .map((r) => (
+                    <div
+                      key={r.id}
+                      className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 font-mono text-[11px] tabular-nums"
+                    >
+                      <div className="mb-1.5 flex items-center justify-between border-b border-[var(--border-subtle)] pb-1">
+                        <span className="font-sans font-semibold text-[var(--text-primary)]">
+                          {r.name} (Magic #{r.magic_number}) · #{r.account_login}
+                        </span>
+                        <span className="text-[var(--accent-blue)]">{r.live_status}</span>
+                      </div>
+                      <pre className="max-h-[240px] overflow-auto whitespace-pre-wrap text-[10px] text-[var(--text-secondary)]">
+                        {JSON.stringify(r.live_state_json || {}, null, 2)}
+                      </pre>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+                Нет активной телеметрии ep_ipc по этому активу
+              </div>
+            )}
+          </TerminalModal>
+        </div>
       }
       sidePane={
         <MicrostructurePanel
@@ -1031,7 +1179,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         />
       }
       strip={
-        mode === "portfolio" ? (
+        effectiveMode === "portfolio" ? (
           <div className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 font-mono text-[11px] tabular-nums">
             <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               MT5 EA ({robots.length})

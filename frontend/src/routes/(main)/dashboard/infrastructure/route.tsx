@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Activity, Cpu, Pause, Play, Radio, RefreshCw, Server, Terminal } from "lucide-react";
+import { Activity, Cpu, Pause, Play, Radio, Server, Terminal } from "lucide-react";
 
 import { InfraEtcAndWikiPanel } from "@/components/pro/InfraEtcAndWikiPanel";
-import { Mt5BridgesPanel } from "@/components/pro/Mt5BridgesPanel";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
@@ -113,24 +112,22 @@ function InfrastructureHubPage() {
   return (
     <TerminalPageShell
       title="Инфраструктура MT5 и Сервис"
-      subtitle="Единый хаб телеметрии: мост ExnessPanelBridge v2.33+, Docker-контейнеры, WebSocket-шлюзы и системные логи"
-      badge={data ? `BRIDGE: ${data.bridge.status}` : "SYNC"}
+      subtitle="Телеметрия Docker-контейнеров, WebSocket-шлюзов, бэкапов и системных логов"
+      badge={data ? `МОСТ: ${data.bridge.status}` : "WSS"}
       actions={
         <div className="flex items-center gap-2">
+          <Link
+            to="/robots"
+            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+          >
+            Роботы и Мосты →
+          </Link>
           <Link
             to="/dashboard/containers"
             className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             Управление MT5-контейнерами
           </Link>
-          <button
-            type="button"
-            onClick={() => void loadOverview(false)}
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            <RefreshCw className="mr-1.5 size-3.5" />
-            Обновить
-          </button>
         </div>
       }
     >
@@ -138,7 +135,7 @@ function InfrastructureHubPage() {
         <PageSkeleton />
       ) : data ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          {/* TILE 1: ExnessPanelBridge.mq5 (v2.33+) */}
+          {/* TILE 1: MT5 Bridge Telemetry */}
           <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-6">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
@@ -371,7 +368,6 @@ function InfrastructureHubPage() {
           </div>
         </div>
       ) : null}
-      <Mt5BridgesPanel />
       <InfraEtcAndWikiPanel />
     </TerminalPageShell>
   );

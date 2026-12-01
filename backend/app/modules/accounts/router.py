@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -14,15 +14,23 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
 from app.core.pagination import Page
-from app.core.symbols import sql_symbol_match
-from app.db.models import Deal, ExnessProfile, OpenPositionLive, Robot, TradingAccount, User
+from app.core.symbols import canonical_asset_code, sql_symbol_match
+from app.core.ws_hub import ws_hub
+from app.db.models import Deal, DiscoveredRobot, ExnessProfile, OpenPositionLive, Robot, TradingAccount, User
+from app.modules.accounts.bridge_tools import serialize_broker_badge
+from app.modules.accounts.robots_extra import extra_router
 from app.modules.brokers import ExnessApiAdapter
 
 router = APIRouter(tags=["accounts"])
+router.include_router(extra_router)
+
+_INVALID_ROBOT_NAMES = {"", "null", "(null)", "none", "unknown"}
 
 
 class ExnessProfileCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+    short_tag: str = Field(default="", max_length=24)
+    color: str = Field(default="#3B82F6", max_length=16)
     notes: str = Field(default="", max_length=2000)
     external_api_key: str | None = None
     external_api_secret: str | None = None
@@ -31,6 +39,8 @@ class ExnessProfileCreate(BaseModel):
 
 class ExnessProfileUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
+    short_tag: str | None = Field(default=None, max_length=24)
+    color: str | None = Field(default=None, max_length=16)
     notes: str | None = Field(default=None, max_length=2000)
     external_api_key: str | None = None
     external_api_secret: str | None = None
@@ -54,7 +64,7 @@ class AccountCreate(BaseModel):
     mt5_login: str = Field(min_length=2, max_length=64)
     mt5_server: str = Field(min_length=2, max_length=128)
     account_type: str = Field(default="PRO", max_length=32)
-    currency: str = Field(default="USD", pattern="^(USD|USC|EUR)$")
+    currency: str = Field(default="USD", pattern="^(USD|USC|EUR|GBP|JPY|AZN)$")
     leverage: int = Field(default=2000, ge=0)
     is_demo: bool = False
 
@@ -67,7 +77,7 @@ class AccountUpdate(BaseModel):
     platform: str | None = Field(default=None, max_length=32)
     mt5_server: str | None = Field(default=None, min_length=2, max_length=128)
     account_type: str | None = Field(default=None, max_length=32)
-    currency: str | None = Field(default=None, pattern="^(USD|USC|EUR)$")
+    currency: str | None = Field(default=None, pattern="^(USD|USC|EUR|GBP|JPY|AZN)$")
     leverage: int | None = Field(default=None, ge=0)
     is_demo: bool | None = None
     is_active: bool | None = None
@@ -78,23 +88,69 @@ class RobotCreate(BaseModel):
     asset_id: str | None = None
     magic_number: int = Field(ge=0)
     name: str = Field(min_length=2, max_length=120)
+    robot_type: Literal["BRIDGE", "EA"] = "EA"
     symbol: str = Field(default="", max_length=32)
+    timeframe: str = Field(default="", max_length=24)
     program_name: str = Field(default="", max_length=120)
     version: str = Field(default="1.0", max_length=32)
     strategy_notes: str = Field(default="", max_length=2000)
     params_json: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("name")
+    @classmethod
+    def _reject_phantom_name(cls, v: str) -> str:
+        if v.strip().lower() in _INVALID_ROBOT_NAMES:
+            raise ValueError("Недопустимое имя робота (запрещены null / (null) / unknown)")
+        return v.strip()
+
+    @field_validator("version")
+    @classmethod
+    def _reject_vauto(cls, v: str) -> str:
+        if v.strip().lower() == "vauto":
+            raise ValueError("Версия 'vauto' запрещена")
+        return v.strip()
+
+    @field_validator("timeframe")
+    @classmethod
+    def _reject_period_current(cls, v: str) -> str:
+        if v.strip().upper() == "PERIOD_CURRENT":
+            raise ValueError("Таймфрейм 'PERIOD_CURRENT' запрещён")
+        return v.strip().upper()
+
 
 class RobotUpdate(BaseModel):
     asset_id: str | None = None
     name: str | None = Field(default=None, min_length=2, max_length=120)
+    robot_type: Literal["BRIDGE", "EA"] | None = None
     symbol: str | None = Field(default=None, max_length=32)
+    timeframe: str | None = Field(default=None, max_length=24)
     program_name: str | None = Field(default=None, max_length=120)
     version: str | None = Field(default=None, max_length=32)
     strategy_notes: str | None = Field(default=None, max_length=2000)
     params_json: dict[str, Any] | None = None
     live_status: str | None = Field(default=None, max_length=64)
     is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _reject_phantom_name(cls, v: str | None) -> str | None:
+        if v is not None and v.strip().lower() in _INVALID_ROBOT_NAMES:
+            raise ValueError("Недопустимое имя робота")
+        return v.strip() if v is not None else None
+
+    @field_validator("version")
+    @classmethod
+    def _reject_vauto(cls, v: str | None) -> str | None:
+        if v is not None and v.strip().lower() == "vauto":
+            raise ValueError("Версия 'vauto' запрещена")
+        return v.strip() if v is not None else None
+
+    @field_validator("timeframe")
+    @classmethod
+    def _reject_period_current(cls, v: str | None) -> str | None:
+        if v is not None and v.strip().upper() == "PERIOD_CURRENT":
+            raise ValueError("Таймфрейм 'PERIOD_CURRENT' запрещён")
+        return v.strip().upper() if v is not None else None
 
 
 def _as_utc(dt: datetime | None) -> datetime | None:
@@ -115,20 +171,22 @@ async def _resolve_account(db: AsyncSession, id_or_login: str) -> TradingAccount
 
 
 def _is_bridge_robot(r: Robot) -> bool:
+    if (getattr(r, "robot_type", None) or "").strip().upper() == "BRIDGE":
+        return True
+    if (getattr(r, "robot_type", None) or "").strip().upper() == "EA" and not bool(
+        (r.params_json or {}).get("is_bridge")
+    ):
+        name_l = (r.name or "").strip().lower()
+        prog_l = (r.program_name or "").strip().lower()
+        if "bridge" not in name_l and "bridge" not in prog_l:
+            return False
     if bool((r.params_json or {}).get("is_bridge")):
         return True
     name_l = (r.name or "").strip().lower()
     prog_l = (r.program_name or "").strip().lower()
     st = r.live_state_json or {}
     ea_l = str(st.get("ea_name") or "").strip().lower()
-    if "bridge" in name_l or "bridge" in prog_l or "bridge" in ea_l:
-        return True
-    has_strat = any(
-        st.get(k) is not None for k in ("rsi_m5", "er_h1", "regime", "signal_bias", "bb_upper", "zones", "risk_mode")
-    )
-    if not has_strat and int(r.magic_number or 0) == 0 and st.get("discovery_source") == "sibling_chart":
-        return True
-    return not has_strat and name_l.startswith("ea #") and int(r.magic_number or 0) < 1_000_000
+    return bool("bridge" in name_l or "bridge" in prog_l or "bridge" in ea_l)
 
 
 def _is_internal_transfer_deal(d: Deal) -> bool:
@@ -157,9 +215,13 @@ def _serialize_profile(
     *,
     master_key: str | None = None,
 ) -> dict[str, Any]:
+    tag = (getattr(p, "short_tag", "") or "").strip() or (p.name[:6].upper() if p.name else "")
     return {
         "id": p.id,
         "name": p.name,
+        "short_tag": tag,
+        "color": getattr(p, "color", "#3B82F6") or "#3B82F6",
+        "logo_url": getattr(p, "logo_url", None) or "",
         "notes": p.notes,
         "has_external_api": bool(p.external_api_key_enc),
         "has_external_secret": bool(p.external_api_secret_enc),
@@ -188,14 +250,19 @@ def _serialize_account(
     ml = round(a.last_margin_level, 2)
     margin_usd = round(eq_usd / (ml / 100.0), 2) if ml > 0 and open_positions_count > 0 else 0.0
     free_margin_usd = round(max(0.0, eq_usd - margin_usd), 2)
+    broker_name = profile.name if profile else ""
+    broker_tag = ((getattr(profile, "short_tag", "") or "").strip() or broker_name[:6].upper()) if profile else ""
+    broker_color = (getattr(profile, "color", "#3B82F6") or "#3B82F6") if profile else "#3B82F6"
 
     data: dict[str, Any] = {
         "id": a.id,
         "profile_id": a.profile_id,
-        "profile_name": profile.name if profile else "",
-        "profile_gateway_url": (profile.external_gateway_url or "") if profile else "",
-        "profile_has_api": bool(profile and profile.external_api_key_enc),
-        "profile_api_key_mask": _mask_encrypted_key(profile.external_api_key_enc, master_key) if profile else None,
+        "broker_id": a.profile_id,
+        "profile_name": broker_name,
+        "broker_name": broker_name,
+        "broker_tag": broker_tag,
+        "broker_color": broker_color,
+        "display_label": serialize_broker_badge(broker_name, a.mt5_login, a.name),
         "primary_asset_id": a.primary_asset_id,
         "container_id": a.container_id,
         "name": a.name,
@@ -288,6 +355,7 @@ def _serialize_robot(
     r: Robot,
     account: TradingAccount | None = None,
     *,
+    broker: ExnessProfile | None = None,
     stats: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     hb = _as_utc(r.last_heartbeat_at)
@@ -298,17 +366,31 @@ def _serialize_robot(
     effective_status = (
         session_state if session_state in {"OFF SESSION", "NEWS FILTER", "SPREAD FILTER"} else (r.live_status or "IDLE")
     )
+    is_bridge = _is_bridge_robot(r)
+    eff_type = "BRIDGE" if is_bridge else ((getattr(r, "robot_type", None) or "EA").strip().upper() or "EA")
+    broker_name = broker.name if broker else ""
+    login_str = account.mt5_login if account else ""
     return {
         "id": r.id,
         "account_id": r.account_id,
         "account_name": account.name if account else "",
-        "account_login": account.mt5_login if account else "",
+        "account_login": login_str,
+        "account_display": serialize_broker_badge(broker_name, login_str, account.name if account else ""),
+        "broker_id": account.profile_id if account else "",
+        "broker_name": broker_name,
+        "broker_tag": ((getattr(broker, "short_tag", "") or "").strip() or broker_name[:6].upper()) if broker else "",
+        "broker_color": (getattr(broker, "color", "#3B82F6") or "#3B82F6") if broker else "#3B82F6",
         "account_currency": account.currency if account else "USD",
         "account_type": account.account_type if account else "PRO",
+        "account_ping_ms": account.last_ping_ms if account else 0,
+        "account_connected": bool(account.terminal_connected) if account else False,
         "asset_id": r.asset_id,
         "magic_number": r.magic_number,
         "name": r.name,
+        "robot_type": eff_type,
+        "is_bridge": is_bridge,
         "symbol": r.symbol,
+        "timeframe": getattr(r, "timeframe", "") or str((r.live_state_json or {}).get("timeframe") or ""),
         "program_name": r.program_name,
         "version": r.version,
         "strategy_notes": r.strategy_notes,
@@ -626,6 +708,8 @@ async def delete_exness_profile(
 async def list_accounts(
     q: str | None = Query(default=None),
     profile_id: str | None = None,
+    broker: str | None = Query(default=None),
+    broker_id: str | None = Query(default=None),
     asset_id: str | None = None,
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -633,8 +717,9 @@ async def list_accounts(
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
     stmt = select(TradingAccount).order_by(TradingAccount.created_at.asc())
-    if profile_id:
-        stmt = stmt.where(TradingAccount.profile_id == profile_id)
+    eff_broker = broker_id or broker or profile_id
+    if eff_broker:
+        stmt = stmt.where(TradingAccount.profile_id == eff_broker)
     if asset_id:
         stmt = stmt.where(TradingAccount.primary_asset_id == asset_id)
     if q and q.strip():
@@ -688,11 +773,11 @@ async def create_account(
     if body.profile_id:
         profile = await db.get(ExnessProfile, body.profile_id)
         if not profile:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exness profile not found")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Брокер не найден")
     else:
         profile = (await db.execute(select(ExnessProfile).order_by(ExnessProfile.created_at.asc()))).scalars().first()
         if not profile:
-            profile = ExnessProfile(name="Exness Main", notes="Auto-created default broker profile")
+            profile = ExnessProfile(name="Default MT5 Broker", short_tag="MT5", notes="Auto-created default broker")
             db.add(profile)
             await db.flush()
 
@@ -736,10 +821,12 @@ async def create_account(
         resource_type="trading_account",
         resource_id=account.id,
         ip_address=extract_client_ip(request),
-        details={"mt5_login": account.mt5_login, "currency": account.currency},
+        details={"mt5_login": account.mt5_login, "currency": account.currency, "broker": profile.name},
     )
     await db.commit()
-    return _serialize_account(account, plaintext_api_key=plaintext_key, robots_count=0)
+    out = _serialize_account(account, plaintext_api_key=plaintext_key, robots_count=0, profile=profile)
+    await ws_hub.broadcast_entity_changed("account", "created", account.id, {"id": account.id})
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -752,8 +839,11 @@ async def create_account(
 @router.get("/accounts/robots")
 async def list_robots(
     q: str | None = Query(default=None),
+    broker: str | None = Query(default=None),
+    broker_id: str | None = Query(default=None),
     account_id: str | None = None,
     asset_id: str | None = None,
+    symbol: str | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
     include_bridges: bool = Query(default=False),
     _: User = Depends(get_current_user),
@@ -762,12 +852,21 @@ async def list_robots(
 ) -> list[dict[str, Any]]:
     accounts_list = (await db.execute(select(TradingAccount))).scalars().all()
     accounts = {a.id: a for a in accounts_list}
+    brokers = {b.id: b for b in (await db.execute(select(ExnessProfile))).scalars().all()}
 
     stmt = select(Robot).order_by(Robot.created_at.asc())
+    eff_broker = broker_id or broker
+    if eff_broker:
+        broker_acc_ids = [a.id for a in accounts_list if a.profile_id == eff_broker]
+        if not broker_acc_ids:
+            return []
+        stmt = stmt.where(Robot.account_id.in_(broker_acc_ids))
     if account_id:
         stmt = stmt.where(Robot.account_id == account_id)
     if asset_id:
         stmt = stmt.where(Robot.asset_id == asset_id)
+    if symbol and symbol.strip():
+        stmt = stmt.where(sql_symbol_match(Robot.symbol, symbol.strip()))
     if q and q.strip():
         q_clean = q.strip()
         pat = f"%{q_clean}%"
@@ -809,6 +908,7 @@ async def list_robots(
     serialized: list[dict[str, Any]] = []
     for r in rows:
         acc = accounts.get(r.account_id)
+        brk = brokers.get(acc.profile_id) if acc else None
         div = acc.currency_divisor if acc and acc.currency_divisor else 1.0
         key = (r.account_id, int(r.magic_number or 0))
         r_pos = pos_by_key.get(key, [])
@@ -833,6 +933,7 @@ async def list_robots(
         item = _serialize_robot(
             r,
             acc,
+            broker=brk,
             stats={
                 "open_positions_count": len(r_pos),
                 "open_volume_lots": vol_lots,
@@ -871,6 +972,7 @@ async def create_robot(
     request: Request,
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     account = await _resolve_account(db, body.account_id)
     if not account:
@@ -882,18 +984,31 @@ async def create_robot(
     if dup:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="MagicNumber already exists on this account")
 
+    params = dict(body.params_json or {})
+    if body.robot_type == "BRIDGE":
+        params["is_bridge"] = True
+
     robot = Robot(
         account_id=account.id,
         asset_id=body.asset_id or account.primary_asset_id,
         magic_number=body.magic_number,
         name=body.name.strip(),
+        robot_type=body.robot_type,
         symbol=body.symbol.strip().upper(),
+        timeframe=body.timeframe.strip().upper(),
         program_name=body.program_name.strip(),
         version=body.version.strip(),
         strategy_notes=body.strategy_notes.strip(),
-        params_json=body.params_json,
+        params_json=params,
     )
     db.add(robot)
+    # Remove from discovered_robots staging queue if it was pending approval
+    await db.execute(
+        delete(DiscoveredRobot).where(
+            DiscoveredRobot.account_id == account.id,
+            DiscoveredRobot.magic_number == body.magic_number,
+        )
+    )
     await db.flush()
     await record_audit(
         db,
@@ -902,10 +1017,19 @@ async def create_robot(
         resource_type="robot",
         resource_id=robot.id,
         ip_address=extract_client_ip(request),
-        details={"magic_number": robot.magic_number, "symbol": robot.symbol},
+        details={"magic_number": robot.magic_number, "symbol": robot.symbol, "robot_type": robot.robot_type},
     )
     await db.commit()
-    return _serialize_robot(robot, account)
+
+    broker = await db.get(ExnessProfile, account.profile_id)
+    out = _serialize_robot(robot, account, broker=broker)
+    # Immediately include Bridge Ingest Key when creating a BRIDGE so the UI can show the 1-click modal
+    if body.robot_type == "BRIDGE":
+        if account.api_key_enc:
+            out["bridge_api_key"] = decrypt_secret(account.api_key_enc, settings.vault_master_key)
+        out["bridge_api_key_prefix"] = account.api_key_prefix
+    await ws_hub.broadcast_entity_changed("robot", "created", robot.id, {"id": robot.id})
+    return out
 
 
 @router.get("/robots/{robot_id}")
@@ -919,14 +1043,16 @@ async def get_robot(
     if not robot:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Robot not found")
     account = await db.get(TradingAccount, robot.account_id)
+    broker = await db.get(ExnessProfile, account.profile_id) if account else None
     div = account.currency_divisor if account and account.currency_divisor else 1.0
+    magic_int = int(robot.magic_number or 0)
 
     open_positions = (
         (
             await db.execute(
                 select(OpenPositionLive).where(
                     OpenPositionLive.account_id == robot.account_id,
-                    OpenPositionLive.magic_number == robot.magic_number,
+                    OpenPositionLive.magic_number == magic_int,
                 )
             )
         )
@@ -939,18 +1065,19 @@ async def get_robot(
                 select(Deal)
                 .where(
                     Deal.account_id == robot.account_id,
-                    Deal.magic_number == robot.magic_number,
+                    Deal.magic_number == magic_int,
                     Deal.deal_type.in_([0, 1]),
                 )
                 .order_by(Deal.time_msc.asc())
-                .limit(500)
+                .limit(2000)
             )
         )
         .scalars()
         .all()
     )
     clean_deals = [d for d in all_deals if not _is_internal_transfer_deal(d)]
-    closed_deals = [d for d in clean_deals if d.entry_type in (1, 2)]
+    # Include closed deals (entry_type 1=OUT, 2=INOUT) and fallback to any deal with non-zero realized profit
+    closed_deals = [d for d in clean_deals if d.entry_type in (1, 2) or (d.entry_type == 0 and abs(d.profit) > 1e-6)]
 
     def _d_usd(d: Deal) -> float:
         if d.net_profit_usd != 0.0:
@@ -974,10 +1101,12 @@ async def get_robot(
                 "time_sec": d.time_msc // 1000,
                 "date": datetime.fromtimestamp(d.time_msc / 1000, tz=UTC).strftime("%m-%d %H:%M"),
                 "cum_pnl_usd": round(cum, 2),
+                "trade_pnl_usd": round(_d_usd(d), 2),
+                "symbol": canonical_asset_code(d.symbol) or d.symbol,
             }
         )
 
-    recent_deals = list(reversed(clean_deals[-25:]))
+    recent_deals = list(reversed(clean_deals[-50:]))
     flt_usd = round(sum(float(p.profit_usd or (p.profit / div)) for p in open_positions), 2)
     vol_lots = round(sum(float(p.volume or 0.0) for p in open_positions), 2)
 
@@ -985,6 +1114,7 @@ async def get_robot(
         **_serialize_robot(
             robot,
             account,
+            broker=broker,
             stats={
                 "open_positions_count": len(open_positions),
                 "open_volume_lots": vol_lots,
@@ -1051,8 +1181,15 @@ async def update_robot(
         robot.asset_id = body.asset_id
     if body.name is not None:
         robot.name = body.name.strip()
+    if body.robot_type is not None:
+        robot.robot_type = body.robot_type
+        params = dict(robot.params_json or {})
+        params["is_bridge"] = body.robot_type == "BRIDGE"
+        robot.params_json = params
     if body.symbol is not None:
         robot.symbol = body.symbol.strip().upper()
+    if body.timeframe is not None:
+        robot.timeframe = body.timeframe.strip().upper()
     if body.program_name is not None:
         robot.program_name = body.program_name.strip()
     if body.version is not None:
@@ -1073,11 +1210,14 @@ async def update_robot(
         resource_type="robot",
         resource_id=robot.id,
         ip_address=extract_client_ip(request),
-        details={"name": robot.name, "symbol": robot.symbol},
+        details={"name": robot.name, "symbol": robot.symbol, "robot_type": robot.robot_type},
     )
     await db.commit()
     account = await db.get(TradingAccount, robot.account_id)
-    return _serialize_robot(robot, account)
+    broker = await db.get(ExnessProfile, account.profile_id) if account else None
+    out = _serialize_robot(robot, account, broker=broker)
+    await ws_hub.broadcast_entity_changed("robot", "updated", robot.id, {"id": robot.id})
+    return out
 
 
 @router.delete("/robots/{robot_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -1103,6 +1243,7 @@ async def delete_robot(
         details={"name": name},
     )
     await db.commit()
+    await ws_hub.broadcast_entity_changed("robot", "deleted", robot_id, {"id": robot_id})
 
 
 # ---------------------------------------------------------------------------
@@ -1140,10 +1281,107 @@ async def get_account(
         .scalars()
         .all()
     )
+    deals_rows = (
+        (
+            await db.execute(
+                select(Deal)
+                .where(Deal.account_id == account.id, Deal.deal_type.in_([0, 1]))
+                .order_by(Deal.time_msc.desc())
+                .limit(200)
+            )
+        )
+        .scalars()
+        .all()
+    )
     deals_cnt = int(
         (await db.execute(select(func.count(Deal.id)).where(Deal.account_id == account.id))).scalar_one() or 0
     )
     open_vol = sum(float(p.volume or 0.0) for p in open_positions)
+
+    # Scenario B (Many-to-Many): breakdown by symbols & robots on this account
+    sym_map: dict[str, dict[str, Any]] = {}
+    for p in open_positions:
+        code = canonical_asset_code(p.symbol) or p.symbol.upper()
+        entry = sym_map.setdefault(
+            code,
+            {
+                "symbol": code,
+                "open_positions": 0,
+                "open_lots": 0.0,
+                "floating_pnl_usd": 0.0,
+                "realized_pnl_usd": 0.0,
+                "robots": set(),
+            },
+        )
+        entry["open_positions"] += 1
+        entry["open_lots"] = round(entry["open_lots"] + float(p.volume or 0.0), 2)
+        entry["floating_pnl_usd"] = round(entry["floating_pnl_usd"] + float(p.profit_usd or (p.profit / div)), 2)
+    for r in robots:
+        code = canonical_asset_code(r.symbol) or (r.symbol.upper() if r.symbol else "")
+        if code:
+            entry = sym_map.setdefault(
+                code,
+                {
+                    "symbol": code,
+                    "open_positions": 0,
+                    "open_lots": 0.0,
+                    "floating_pnl_usd": 0.0,
+                    "realized_pnl_usd": 0.0,
+                    "robots": set(),
+                },
+            )
+            entry["robots"].add(f"{r.name} (#{r.magic_number})")
+    closed_deals_list: list[dict[str, Any]] = []
+    for d in deals_rows:
+        if _is_internal_transfer_deal(d):
+            continue
+        net_u = (
+            float(d.net_profit_usd)
+            if d.net_profit_usd != 0.0
+            else round((d.profit + d.commission + d.swap + d.fee) / div, 2)
+        )
+        if d.entry_type in (1, 2):
+            code = canonical_asset_code(d.symbol) or d.symbol.upper()
+            entry = sym_map.setdefault(
+                code,
+                {
+                    "symbol": code,
+                    "open_positions": 0,
+                    "open_lots": 0.0,
+                    "floating_pnl_usd": 0.0,
+                    "realized_pnl_usd": 0.0,
+                    "robots": set(),
+                },
+            )
+            entry["realized_pnl_usd"] = round(entry["realized_pnl_usd"] + net_u, 2)
+            closed_deals_list.append(
+                {
+                    "id": d.id,
+                    "mt5_deal_ticket": d.mt5_deal_ticket,
+                    "symbol": d.symbol,
+                    "magic_number": d.magic_number,
+                    "side": "BUY" if d.deal_type == 0 else "SELL",
+                    "volume": d.volume,
+                    "price": d.price,
+                    "commission_usd": round(d.commission / div, 2),
+                    "swap_usd": round(d.swap / div, 2),
+                    "net_profit_usd": round(net_u, 2),
+                    "comment": d.comment,
+                    "time_msc": d.time_msc,
+                }
+            )
+
+    symbol_breakdown = [
+        {
+            "symbol": v["symbol"],
+            "open_positions": v["open_positions"],
+            "open_lots": v["open_lots"],
+            "floating_pnl_usd": v["floating_pnl_usd"],
+            "realized_pnl_usd": v["realized_pnl_usd"],
+            "robots": sorted(v["robots"]),
+        }
+        for v in sorted(sym_map.values(), key=lambda x: x["symbol"])
+    ]
 
     return {
         **_serialize_account(
@@ -1156,6 +1394,7 @@ async def get_account(
         ),
         "profile": _serialize_profile(profile, master_key=settings.vault_master_key) if profile else None,
         "deals_count": deals_cnt,
+        "symbol_breakdown": symbol_breakdown,
         "open_positions": [
             {
                 "position_ticket": p.position_ticket,
@@ -1176,7 +1415,8 @@ async def get_account(
             }
             for p in open_positions
         ],
-        "robots": [_serialize_robot(r, account) for r in robots],
+        "closed_deals": closed_deals_list[:100],
+        "robots": [_serialize_robot(r, account, broker=profile) for r in robots],
     }
 
 
@@ -1195,7 +1435,7 @@ async def update_account(
     if body.profile_id is not None:
         profile = await db.get(ExnessProfile, body.profile_id)
         if not profile:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exness profile not found")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Брокер не найден")
         account.profile_id = body.profile_id
     if body.primary_asset_id is not None:
         account.primary_asset_id = body.primary_asset_id or None
@@ -1229,7 +1469,10 @@ async def update_account(
         details={"mt5_login": account.mt5_login, "currency": account.currency},
     )
     await db.commit()
-    return _serialize_account(account)
+    profile = await db.get(ExnessProfile, account.profile_id)
+    out = _serialize_account(account, profile=profile)
+    await ws_hub.broadcast_entity_changed("account", "updated", account.id, {"id": account.id})
+    return out
 
 
 @router.delete("/accounts/{id_or_login}", status_code=status.HTTP_204_NO_CONTENT)
@@ -1255,6 +1498,7 @@ async def delete_account(
         details={"mt5_login": login},
     )
     await db.commit()
+    await ws_hub.broadcast_entity_changed("account", "deleted", acc_id, {"id": acc_id})
 
 
 @router.post("/accounts/{id_or_login}/rotate-key")
@@ -1282,4 +1526,7 @@ async def rotate_account_key(
         ip_address=extract_client_ip(request),
     )
     await db.commit()
-    return _serialize_account(account, plaintext_api_key=plaintext_key)
+    profile = await db.get(ExnessProfile, account.profile_id)
+    out = _serialize_account(account, plaintext_api_key=plaintext_key, profile=profile)
+    await ws_hub.broadcast_entity_changed("account", "key_rotated", account.id, {"id": account.id})
+    return out
