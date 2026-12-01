@@ -133,17 +133,97 @@ class Mt5Watchdog:
                     actions.append({"container": container.container_name, "action": "restarted"})
         return actions
 
-    async def start(self, settings: Settings) -> None:
-        if self._task is not None:
+    async def broadcast_container_stats_once(self, settings: Settings) -> None:
+        from app.core.ws_hub import ws_hub
+        from app.modules.ops.docker_drop import docker_drop_hub
+        from app.modules.ops.router import _compute_docker_stats
+
+        if ws_hub.connection_count <= 0:
             return
 
-        async def _loop() -> None:
-            while True:
-                await asyncio.sleep(60)
-                with contextlib.suppress(Exception):
-                    await self.check_once(settings)
+        docker_url = os.getenv("DOCKER_HOST", "http://docker-proxy:2375").rstrip("/")
+        factory = get_session_factory()
+        async with factory() as db:
+            db_rows = (await db.execute(select(DockerContainer))).scalars().all()
 
-        self._task = asyncio.create_task(_loop())
+        allowed = {x.strip() for x in (settings.allowed_mt5_containers or "").split(",") if x.strip()}
+        db_by_name = {c.container_name: c for c in db_rows}
+        target_names = set(db_by_name.keys()) | allowed
+        if not target_names:
+            return
+
+        async with httpx.AsyncClient(timeout=4.0) as http:
+            resp = await http.get(f"{docker_url}/containers/json", params={"all": "1"})
+            if resp.status_code != 200 or not isinstance(resp.json(), list):
+                return
+            docker_map: dict[str, dict] = {}
+            for raw in resp.json():
+                names = raw.get("Names") or []
+                cname = (names[0] if names else str(raw.get("Id") or "")[:12]).lstrip("/")
+                if cname in target_names:
+                    docker_map[cname] = raw
+
+            async def _probe(cname: str) -> dict | None:
+                raw = docker_map.get(cname)
+                db_row = db_by_name.get(cname)
+                if raw is None and db_row is None:
+                    return None
+                state_str = str((raw or {}).get("State") or "unknown").lower()
+                status_text = str((raw or {}).get("Status") or "")
+                uptime_label = (
+                    status_text.replace("Up ", "", 1).strip()
+                    if status_text.startswith("Up ")
+                    else (status_text or "—")
+                )
+                stats_data = {
+                    "cpu_percent": 0.0,
+                    "memory_mb": 0.0,
+                    "memory_limit_mb": 0.0,
+                    "memory_pct": 0.0,
+                    "net_io_label": "0.0 MB / 0.0 MB",
+                }
+                if state_str == "running":
+                    with contextlib.suppress(Exception):
+                        st = await http.get(f"{docker_url}/containers/{cname}/stats", params={"stream": "false"})
+                        if st.status_code == 200:
+                            stats_data = _compute_docker_stats(st.json())
+                cid = db_row.id if db_row else cname
+                return {
+                    "id": cid,
+                    "container_name": cname,
+                    "status": state_str,
+                    "cpu_percent": stats_data.get("cpu_percent", 0.0),
+                    "memory_mb": stats_data.get("memory_mb", 0.0),
+                    "memory_limit_mb": stats_data.get("memory_limit_mb", 0.0),
+                    "memory_pct": stats_data.get("memory_pct", 0.0),
+                    "net_io_label": stats_data.get("net_io_label", "0.0 MB / 0.0 MB"),
+                    "uptime_label": uptime_label,
+                    "drop_connected": docker_drop_hub.is_connected(cid),
+                }
+
+            probed = await asyncio.gather(*[_probe(name) for name in sorted(target_names)])
+            items = [item for item in probed if item is not None]
+            if items:
+                await ws_hub.broadcast("containers.stats", {"items": items, "ts": datetime.now(UTC).isoformat()})
+
+    async def start(self, settings: Settings) -> None:
+        if self._task is None:
+            async def _loop() -> None:
+                while True:
+                    await asyncio.sleep(60)
+                    with contextlib.suppress(Exception):
+                        await self.check_once(settings)
+
+            self._task = asyncio.create_task(_loop())
+
+        if getattr(self, "_stats_task", None) is None:
+            async def _stats_loop() -> None:
+                while True:
+                    await asyncio.sleep(5)
+                    with contextlib.suppress(Exception):
+                        await self.broadcast_container_stats_once(settings)
+
+            self._stats_task = asyncio.create_task(_stats_loop())
 
     async def stop(self) -> None:
         if self._task is not None:
@@ -151,6 +231,12 @@ class Mt5Watchdog:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
             self._task = None
+        stats_task = getattr(self, "_stats_task", None)
+        if stats_task is not None:
+            stats_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await stats_task
+            self._stats_task = None
 
 
 mt5_watchdog = Mt5Watchdog()

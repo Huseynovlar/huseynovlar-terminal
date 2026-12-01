@@ -72,6 +72,15 @@ function ContainersListPage() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ContainerItem | null>(null);
 
+  // Selected container detail view (beautiful institutional view + live WSS sparklines)
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [statsHistory, setStatsHistory] = useState<Record<string, Array<{ cpu: number; ram: number }>>>({});
+  const [lastWssAt, setLastWssAt] = useState<string | null>(null);
+  const [detailLogs, setDetailLogs] = useState("");
+  const [detailLogsTail, setDetailLogsTail] = useState<100 | 300 | 500>(300);
+  const [detailLogFilter, setDetailLogFilter] = useState("");
+  const [detailLogsLoading, setDetailLogsLoading] = useState(false);
+
   // Logs modal
   const [logsTarget, setLogsTarget] = useState<string | null>(null);
   const [logsText, setLogsText] = useState("");
@@ -108,6 +117,18 @@ function ContainersListPage() {
           apiRequest<AccountOption[]>("/accounts?env=all").catch(() => [] as AccountOption[]),
         ]);
         setContainers(cRes.items);
+        setStatsHistory((prev) => {
+          const next = { ...prev };
+          for (const item of cRes.items) {
+            const key = item.container_name || item.name;
+            const list = next[key] ? [...next[key]] : [];
+            if (list.length === 0) {
+              list.push({ cpu: Number(item.cpu_pct ?? 0), ram: Number(item.mem_pct ?? 0) });
+              next[key] = list;
+            }
+          }
+          return next;
+        });
         const accs = Array.isArray(aList) ? aList : [];
         setAccounts(accs);
         setSysAccountId((prev) => prev || accs[0]?.id || "");
@@ -118,12 +139,92 @@ function ContainersListPage() {
     [search],
   );
 
+  const loadDetailLogs = useCallback(async (cname: string, tail: number) => {
+    setDetailLogsLoading(true);
+    try {
+      const res = await apiRequest<{ logs: string }>(
+        `/ops/containers/${encodeURIComponent(cname)}/logs?tail=${tail}`,
+      );
+      setDetailLogs(res.logs || "(логи пусты)");
+    } catch (err) {
+      setDetailLogs(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDetailLogsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadAll(false);
   }, [loadAll]);
 
-  // Zero-Reload updates via /ws/account
+  useEffect(() => {
+    if (selectedName) {
+      void loadDetailLogs(selectedName, detailLogsTail);
+    }
+  }, [selectedName, detailLogsTail, loadDetailLogs]);
+
+  // Zero-Reload updates via /ws/account: live container stats every 5s + instant drop.status
   useLiveEvents(["container_event", "entity.changed"], () => void loadAll(true));
+  useLiveEvents("drop.status", (ev) => {
+    const d = (ev?.data ?? {}) as { container_id?: string; connected?: boolean };
+    if (!d.container_id) return;
+    setContainers((prev) =>
+      prev.map((c) =>
+        c.id === d.container_id || c.name === d.container_id || c.container_name === d.container_id
+          ? { ...c, drop_connected: Boolean(d.connected) }
+          : c,
+      ),
+    );
+  });
+  useLiveEvents("containers.stats", (ev) => {
+    const d = (ev?.data ?? {}) as {
+      ts?: string;
+      items?: Array<{
+        id?: string;
+        container_name: string;
+        status?: string;
+        cpu_percent?: number;
+        memory_mb?: number;
+        memory_limit_mb?: number;
+        memory_pct?: number;
+        net_io_label?: string;
+        uptime_label?: string;
+        drop_connected?: boolean;
+      }>;
+    };
+    const items = Array.isArray(d.items) ? d.items : [];
+    if (items.length === 0) return;
+    if (d.ts) setLastWssAt(d.ts);
+    const byName = new Map(items.map((it) => [it.container_name, it]));
+    setContainers((prev) =>
+      prev.map((c) => {
+        const key = c.container_name || c.name;
+        const live = byName.get(key);
+        if (!live) return c;
+        return {
+          ...c,
+          state: live.status ?? c.state,
+          cpu_pct: live.cpu_percent ?? c.cpu_pct,
+          mem_mb: live.memory_mb ?? c.mem_mb,
+          mem_limit_mb: live.memory_limit_mb ?? c.mem_limit_mb,
+          mem_pct: live.memory_pct ?? c.mem_pct,
+          net_io_label: live.net_io_label ?? c.net_io_label,
+          uptime_label: live.uptime_label ?? c.uptime_label,
+          drop_connected: live.drop_connected ?? c.drop_connected,
+        };
+      }),
+    );
+    setStatsHistory((prev) => {
+      const next = { ...prev };
+      for (const live of items) {
+        const arr = next[live.container_name] ? [...next[live.container_name]] : [];
+        arr.push({ cpu: Number(live.cpu_percent ?? 0), ram: Number(live.memory_pct ?? 0) });
+        if (arr.length > 30) arr.splice(0, arr.length - 30);
+        next[live.container_name] = arr;
+      }
+      return next;
+    });
+  });
 
   const runAction = async (name: string, action: "start" | "stop" | "restart") => {
     setBusyKey(`${name}:${action}`);
@@ -300,90 +401,448 @@ function ContainersListPage() {
     }
   };
 
+  const selectedContainer = selectedName
+    ? containers.find((c) => (c.container_name || c.name) === selectedName) ?? null
+    : null;
+
+  const renderSparkline = (values: number[], stroke: string) => {
+    const pts = values.length >= 2 ? values : [values[0] ?? 0, values[0] ?? 0];
+    const maxV = Math.max(1, ...pts);
+    const minV = Math.min(0, ...pts);
+    const span = Math.max(0.5, maxV - minV);
+    const w = 120;
+    const h = 28;
+    const coords = pts
+      .map((v, i) => {
+        const x = (i / Math.max(1, pts.length - 1)) * w;
+        const y = h - 2 - ((v - minV) / span) * (h - 4);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+    return (
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-7 w-28 shrink-0 overflow-visible">
+        <polyline fill="none" stroke={stroke} strokeWidth="1.5" points={coords} />
+      </svg>
+    );
+  };
+
   return (
     <div className="space-y-3">
-      <PageHeader
-        title="Docker-контейнеры MT5 и Docker Drop"
-        badge={`${containers.length}`}
-        showBack
-        backTo="/infrastructure"
-        actions={
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Поиск контейнера…"
-              className="h-7 w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-            />
-            <Link
-              to="/dashboard/containers/new"
-              className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
-            >
-              <Plus className="size-3.5" />
-              Добавить контейнер
-            </Link>
-          </div>
-        }
-      />
+      {selectedContainer ? (
+        (() => {
+          const cname = selectedContainer.container_name || selectedContainer.name;
+          const isRunning =
+            (selectedContainer.state || "").toLowerCase() === "running" ||
+            (selectedContainer.status || "").toLowerCase().startsWith("up");
+          const hist = statsHistory[cname] ?? [];
+          const cpuSeries = hist.map((p) => p.cpu);
+          const ramSeries = hist.map((p) => p.ram);
+          const filteredLogs = detailLogFilter.trim()
+            ? detailLogs
+                .split("\n")
+                .filter((line) => line.toLowerCase().includes(detailLogFilter.trim().toLowerCase()))
+                .join("\n")
+            : detailLogs;
 
-      {twoFactorModal}
+          return (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedName(null)}
+                    className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    ← Назад к контейнерам
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <Server className="size-4 text-[var(--accent-blue)]" />
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--text-primary)]">
+                          {selectedContainer.display_name || cname}
+                        </span>
+                        <span
+                          className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
+                          style={{
+                            backgroundColor: isRunning ? "var(--bull-bg)" : "var(--bg-elevated)",
+                            color: isRunning ? "var(--bull)" : "var(--text-muted)",
+                          }}
+                        >
+                          {isRunning ? "RUNNING" : selectedContainer.state || "STOPPED"}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--bull)]">
+                          ● WSS Live
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                        {cname} · {selectedContainer.host_label || "huseynovlar-main"}
+                        {selectedContainer.image ? ` · ${selectedContainer.image}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
-      <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-        {loading && containers.length === 0 ? (
-          <div className="p-3">
-            <TableSkeleton rows={4} columns={8} />
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
-              <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10.5px] uppercase text-[var(--text-muted)]">
-                <tr className="h-8">
-                  <th className="px-3 text-left font-medium">Имя</th>
-                  <th className="px-2 text-left font-medium">Статус</th>
-                  <th className="px-2 text-right font-medium">CPU %</th>
-                  <th className="px-2 text-right font-medium">RAM (MB / %)</th>
-                  <th className="px-2 text-right font-medium">Net I/O</th>
-                  <th className="px-2 text-right font-medium">Uptime</th>
-                  <th className="px-2 text-center font-medium">Auto-Heal</th>
-                  <th className="px-2 text-left font-medium">Docker Drop</th>
-                  <th className="px-3 text-right font-medium">Действия</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {containers.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="py-8 text-center text-xs text-[var(--text-muted)]">
-                      Контейнеры MT5 не зарегистрированы
-                    </td>
-                  </tr>
-                ) : (
-                  containers.map((c) => {
-                    const cname = c.container_name || c.name;
-                    const isRunning =
-                      (c.state || "").toLowerCase() === "running" || (c.status || "").toLowerCase().startsWith("up");
-                    return (
-                      <tr
-                        key={c.id || cname}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setDragOverId(c.id || cname);
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDropTarget(selectedContainer);
+                      setDropTab("system");
+                    }}
+                    className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                  >
+                    <Send className="size-3.5" />
+                    Передать в контейнер
+                  </button>
+                  {!isRunning ? (
+                    <button
+                      type="button"
+                      disabled={busyKey === `${cname}:start`}
+                      onClick={() => void runAction(cname, "start")}
+                      className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] px-2.5 text-[11px] font-medium text-[var(--bull)]"
+                    >
+                      <Play className="size-3" />
+                      Запустить
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={busyKey === `${cname}:restart`}
+                    onClick={() => void runAction(cname, "restart")}
+                    className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+                  >
+                    <RotateCcw className="size-3" />
+                    Перезапустить
+                  </button>
+                  {isRunning ? (
+                    <button
+                      type="button"
+                      disabled={busyKey === `${cname}:stop`}
+                      onClick={() => void runAction(cname, "stop")}
+                      className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)]"
+                    >
+                      <Square className="size-3" />
+                      Стоп
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* 4 Live KPI Cards */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                      CPU Load (WSS)
+                    </span>
+                    <span className="font-mono text-[10px] text-[var(--text-muted)]">{hist.length} тик.</span>
+                  </div>
+                  <div className="mt-1.5 flex items-end justify-between gap-2">
+                    <div className="font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+                      {(selectedContainer.cpu_pct ?? 0).toFixed(1)}%
+                    </div>
+                    {renderSparkline(cpuSeries, "var(--accent-blue)")}
+                  </div>
+                </div>
+
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                      RAM (MB / %)
+                    </span>
+                    <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                      {selectedContainer.mem_limit_mb ? `/ ${Math.round(selectedContainer.mem_limit_mb)} MB` : ""}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex items-end justify-between gap-2">
+                    <div>
+                      <div className="font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+                        {Math.round(selectedContainer.mem_mb ?? 0)} MB
+                      </div>
+                      <div className="font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
+                        {(selectedContainer.mem_pct ?? 0).toFixed(1)}% лимита
+                      </div>
+                    </div>
+                    {renderSparkline(ramSeries, "var(--bull)")}
+                  </div>
+                </div>
+
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Сетевой I/O (RX / TX)
+                  </span>
+                  <div className="mt-2 font-mono text-base font-semibold tabular-nums text-[var(--text-primary)]">
+                    {selectedContainer.net_io_label || "0.0 MB / 0.0 MB"}
+                  </div>
+                  <div className="mt-1 font-mono text-[10px] text-[var(--text-muted)]">
+                    Сеть: exness_mt5_ingest {selectedContainer.connected_to_ingest ? "· OK" : ""}
+                  </div>
+                </div>
+
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                      Uptime & Auto-Heal
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void toggleAutoHeal(selectedContainer)}
+                      className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                        selectedContainer.auto_heal_enabled
+                          ? "border-[var(--bull)]/50 bg-[var(--bull-bg)] text-[var(--bull)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      <Shield className="size-2.5" />
+                      {selectedContainer.auto_heal_enabled ? "ВКЛ" : "ВЫКЛ"}
+                    </button>
+                  </div>
+                  <div className="mt-2 font-mono text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+                    {selectedContainer.uptime_label || "—"}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                    Порог Watchdog: {selectedContainer.watchdog_threshold_sec || 180} сек
+                  </div>
+                </div>
+              </div>
+
+              {/* 2-Column Body: Profile & Docker Drop (Left 4) + Live Logs Console (Right 8) */}
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                <div className="space-y-3 lg:col-span-4">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                    <div className="border-b border-[var(--border-subtle)] pb-2 text-xs font-semibold text-[var(--text-primary)]">
+                      Huseynovlar Docker Drop
+                    </div>
+                    <div className="mt-2.5 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--text-muted)]">Статус клиента</span>
+                        <span
+                          className="font-mono text-[11px] font-semibold"
+                          style={{
+                            color: selectedContainer.drop_connected ? "var(--bull)" : "var(--text-muted)",
+                          }}
+                        >
+                          ● {selectedContainer.drop_connected ? "Drop: Подключён" : "Офлайн"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--text-muted)]">Токен</span>
+                        <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                          {selectedContainer.drop_token_prefix || "не выпущен"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--text-muted)]">Входящая папка</span>
+                        <span className="font-mono text-[11px] text-[var(--text-secondary)]">/home/trader/_inbox</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleRevealDropToken(selectedContainer, false)}
+                          className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+                        >
+                          <KeyRound className="size-3" />
+                          Drop Token
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cmd =
+                              selectedContainer.drop_install_cmd ||
+                              `curl -fsSL ${window.location.origin}/downloads/tools/install-docker-drop.sh | bash`;
+                            void navigator.clipboard?.writeText(cmd);
+                            notify.success("Docker Drop", "Команда установки скопирована");
+                          }}
+                          className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        >
+                          <Copy className="size-3" />
+                          Установщик
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDropTarget(selectedContainer);
+                            setDropTab("snippets");
+                          }}
+                          className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)]"
+                        >
+                          <Send className="size-3" />
+                          Сниппеты
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                    <div className="border-b border-[var(--border-subtle)] pb-2 text-xs font-semibold text-[var(--text-primary)]">
+                      Телеметрия и параметры узла
+                    </div>
+                    <div className="mt-2.5 space-y-1.5 font-mono text-[11px]">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[var(--text-muted)]">Docker Name</span>
+                        <span className="text-[var(--text-primary)]">{cname}</span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[var(--text-muted)]">Узел / Хост</span>
+                        <span className="text-[var(--text-primary)]">
+                          {selectedContainer.host_label || "huseynovlar-main"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[var(--text-muted)]">Последний WSS</span>
+                        <span className="tabular-nums text-[var(--text-secondary)]">
+                          {lastWssAt ? new Date(lastWssAt).toLocaleTimeString("ru-RU") : "ожидание…"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-8">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                      <Terminal className="size-3.5 text-[var(--accent-blue)]" />
+                      <span>Логи контейнера</span>
+                      {detailLogsLoading ? (
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">загрузка…</span>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={detailLogFilter}
+                        onChange={(e) => setDetailLogFilter(e.target.value)}
+                        placeholder="Фильтр по строкам…"
+                        className="h-6 w-40 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                      />
+                      {([100, 300, 500] as const).map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setDetailLogsTail(n)}
+                          className={`h-6 rounded-[3px] border px-2 font-mono text-[10px] ${
+                            detailLogsTail === n
+                              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(filteredLogs);
+                          notify.success("Логи", "Скопировано в буфер обмена");
                         }}
-                        onDragLeave={() => setDragOverId(null)}
-                        onDrop={(e) => handleRowDrop(e, c)}
-                        className={`h-10 transition-colors hover:bg-[var(--bg-elevated)]/60 ${
-                          dragOverId === (c.id || cname) ? "bg-[var(--accent-blue)]/15" : ""
-                        }`}
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 font-mono text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
-                        <td className="px-3 text-left">
-                          <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-                            <Server className="size-3.5 text-[var(--accent-blue)]" />
-                            <span>{c.display_name || cname}</span>
-                          </div>
-                          <div className="font-mono text-[10px] text-[var(--text-muted)]">
-                            {cname} · {c.host_label || "vps-main"}
-                          </div>
+                        <Copy className="size-3" />
+                        Копировать
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="h-[380px] overflow-auto bg-[var(--bg-canvas)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                    {filteredLogs || "(логи пусты)"}
+                  </pre>
+                </div>
+              </div>
+            </>
+          );
+        })()
+      ) : (
+        <>
+          <PageHeader
+            title="Docker-контейнеры MT5 и Docker Drop"
+            badge={`${containers.length}`}
+            showBack
+            backTo="/infrastructure"
+            actions={
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-2 font-mono text-[10px] font-semibold text-[var(--bull)]">
+                  ● WSS Live
+                </span>
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Поиск контейнера…"
+                  className="h-7 w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                />
+                <Link
+                  to="/dashboard/containers/new"
+                  className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                >
+                  <Plus className="size-3.5" />
+                  Добавить контейнер
+                </Link>
+              </div>
+            }
+          />
+
+          <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            {loading && containers.length === 0 ? (
+              <div className="p-3">
+                <TableSkeleton rows={4} columns={8} />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-xs">
+                  <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10.5px] uppercase text-[var(--text-muted)]">
+                    <tr className="h-8">
+                      <th className="px-3 text-left font-medium">Имя</th>
+                      <th className="px-2 text-left font-medium">Статус</th>
+                      <th className="px-2 text-right font-medium">CPU %</th>
+                      <th className="px-2 text-right font-medium">RAM (MB / %)</th>
+                      <th className="px-2 text-right font-medium">Net I/O</th>
+                      <th className="px-2 text-right font-medium">Uptime</th>
+                      <th className="px-2 text-center font-medium">Auto-Heal</th>
+                      <th className="px-2 text-left font-medium">Docker Drop</th>
+                      <th className="px-3 text-right font-medium">Действия</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {containers.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-8 text-center text-xs text-[var(--text-muted)]">
+                          Контейнеры MT5 не зарегистрированы
                         </td>
+                      </tr>
+                    ) : (
+                      containers.map((c) => {
+                        const cname = c.container_name || c.name;
+                        const isRunning =
+                          (c.state || "").toLowerCase() === "running" ||
+                          (c.status || "").toLowerCase().startsWith("up");
+                        return (
+                          <tr
+                            key={c.id || cname}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              setDragOverId(c.id || cname);
+                            }}
+                            onDragLeave={() => setDragOverId(null)}
+                            onDrop={(e) => handleRowDrop(e, c)}
+                            className={`h-10 transition-colors hover:bg-[var(--bg-elevated)]/60 ${
+                              dragOverId === (c.id || cname) ? "bg-[var(--accent-blue)]/15" : ""
+                            }`}
+                          >
+                            <td className="px-3 text-left">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedName(cname)}
+                                className="group text-left"
+                              >
+                                <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-blue)]">
+                                  <Server className="size-3.5 text-[var(--accent-blue)]" />
+                                  <span>{c.display_name || cname}</span>
+                                </div>
+                                <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                                  {cname} · {c.host_label || "vps-main"}
+                                </div>
+                              </button>
+                            </td>
                         <td className="px-2 text-left">
                           <span
                             className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
@@ -527,6 +986,10 @@ function ContainersListPage() {
           </div>
         )}
       </div>
+        </>
+      )}
+
+      {twoFactorModal}
 
       {/* Logs Modal */}
       <TerminalModal

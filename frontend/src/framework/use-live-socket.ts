@@ -20,6 +20,8 @@ export type LiveWsEventType =
   | "breaking_news"
   | "calendar_alert"
   | "container_event"
+  | "containers.stats"
+  | "drop.status"
   | "macro_quotes"
   | "mt5_zones.update"
   | "entity.changed"
