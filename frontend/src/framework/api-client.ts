@@ -63,8 +63,10 @@ async function performSingleFlightRefresh(): Promise<string | null> {
 
   refreshInFlight = (async () => {
     try {
+      const headers = await attachDesktopHeaders(new Headers(), "/auth/refresh");
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: "POST",
+        headers,
         credentials: "include",
       });
       if (!res.ok) {

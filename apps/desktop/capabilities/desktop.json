@@ -3,6 +3,9 @@
   "identifier": "desktop-main-capability",
   "description": "Strict least-privilege ACL for Huseynovlar Terminal Desktop across main, monitor, popover, and PiP windows.",
   "windows": ["main", "monitor-*", "popout-*", "pip", "menubar-popover"],
+  "remote": {
+    "urls": ["https://terminal.huseynovlar.org/*"]
+  },
   "permissions": [
     "core:default",
     "core:event:default",
