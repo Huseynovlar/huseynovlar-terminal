@@ -38,6 +38,7 @@ import { KillSwitchModal, RiskAlertsOnlyBanner } from "@/components/robots/KillS
 import { MultiBacktestCombinerModal, RobotDriftTab } from "@/components/robots/RobotBacktestAndCombiner";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
+import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { getEChartsBaseTheme } from "@/lib/chart-theme";
 import { exportFile } from "@/lib/export-file";
@@ -215,11 +216,13 @@ function RobotsAndBridgesPage() {
   } | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
 
+  const envMode = useTerminalStore((s) => s.envMode);
+
   const loadMeta = useCallback(async () => {
     try {
       const [bRes, aRes, dRes] = await Promise.all([
         apiRequest<BrokerItem[]>("/brokers"),
-        apiRequest<AccountItem[]>("/accounts"),
+        apiRequest<AccountItem[]>(`/accounts?env=${encodeURIComponent(envMode)}`),
         apiRequest<DiscoveredItem[]>("/robots/discovered"),
       ]);
       setBrokers(Array.isArray(bRes) ? bRes : []);
@@ -228,12 +231,12 @@ function RobotsAndBridgesPage() {
     } catch {
       // ignore
     }
-  }, []);
+  }, [envMode]);
 
   const loadRobots = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ include_bridges: "true" });
+      const qs = new URLSearchParams({ include_bridges: "true", env: envMode });
       if (brokerFilter) qs.set("broker", brokerFilter);
       if (accountFilter) qs.set("account_id", accountFilter);
       if (search.trim()) qs.set("q", search.trim());
@@ -244,7 +247,7 @@ function RobotsAndBridgesPage() {
     } finally {
       setLoading(false);
     }
-  }, [brokerFilter, accountFilter, search]);
+  }, [brokerFilter, accountFilter, envMode, search]);
 
   const loadDetail = useCallback(async (id: string) => {
     setDetailLoading(true);

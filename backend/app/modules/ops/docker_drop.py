@@ -110,7 +110,7 @@ class DockerDropHub:
             with contextlib.suppress(Exception):
                 await old.close()
         self._connections[container_id] = ws
-        await ws_hub.broadcast({"type": "drop.status", "container_id": container_id, "connected": True})
+        await ws_hub.broadcast("drop.status", {"container_id": container_id, "connected": True})
 
         # Deliver queued files & active snippets on reconnect
         queued_files = self._pending_files.pop(container_id, [])
@@ -122,7 +122,7 @@ class DockerDropHub:
     async def unregister(self, container_id: str, ws: WebSocket) -> None:
         if self._connections.get(container_id) is ws:
             self._connections.pop(container_id, None)
-            await ws_hub.broadcast({"type": "drop.status", "container_id": container_id, "connected": False})
+            await ws_hub.broadcast("drop.status", {"container_id": container_id, "connected": False})
 
     async def push_file(self, container_id: str, file_payload: dict[str, Any]) -> bool:
         ws = self._connections.get(container_id)

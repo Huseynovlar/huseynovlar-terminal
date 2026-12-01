@@ -286,6 +286,24 @@ export function TerminalCommandBar({
       const trimmed = raw.trim();
       if (!trimmed) return;
 
+      const upper = trimmed.toUpperCase();
+      if (upper === "AI" || upper === "AI BRIEF" || upper === "AI SUMMARY") {
+        setHistory(pushCommandHistory(trimmed));
+        setValue("");
+        setFocused(false);
+        inputRef.current?.blur();
+        useTerminalStore.getState().openAiDrawer(undefined, "chat");
+        return;
+      }
+      if (upper === "AI HISTORY" || upper === "AI ИСТОРИЯ") {
+        setHistory(pushCommandHistory(trimmed));
+        setValue("");
+        setFocused(false);
+        inputRef.current?.blur();
+        useTerminalStore.getState().openAiDrawer(undefined, "history");
+        return;
+      }
+
       const parsed = parseTerminalCommand(trimmed);
       setHistory(pushCommandHistory(trimmed));
       setValue("");

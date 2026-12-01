@@ -32,6 +32,7 @@ import {
 } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
+import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { exportFile } from "@/lib/export-file";
 import { localizeRobotStatus } from "@/lib/status-labels";
@@ -230,20 +231,23 @@ function AccountsAndBrokersPage() {
     }
   }, []);
 
+  const envMode = useTerminalStore((s) => s.envMode);
+
   const loadAccounts = useCallback(async () => {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
+      qs.set("env", envMode);
       if (brokerFilter) qs.set("broker", brokerFilter);
       if (search.trim()) qs.set("q", search.trim());
-      const res = await apiRequest<AccountRow[]>(`/accounts${qs.toString() ? `?${qs.toString()}` : ""}`);
+      const res = await apiRequest<AccountRow[]>(`/accounts?${qs.toString()}`);
       setAccounts(Array.isArray(res) ? res : []);
     } catch {
       setAccounts([]);
     } finally {
       setLoading(false);
     }
-  }, [brokerFilter, search]);
+  }, [brokerFilter, envMode, search]);
 
   const loadDetail = useCallback(async (accId: string) => {
     setDetailLoading(true);

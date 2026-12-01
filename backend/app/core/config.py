@@ -138,6 +138,7 @@ class Settings(BaseSettings):
             self.alerts_bot_webhook_url = os.getenv("TELEGRAM_WEBHOOK_URL", "").strip()
         elif (
             self.environment == "test"
+            and "alerts_bot_webhook_url" not in self.model_fields_set
             and not os.getenv("ALERTS_BOT_WEBHOOK_URL", "").strip()
             and self.alerts_bot_webhook_url == "http://huseynovlar-core:8080/internal/webhooks/trading"
         ):

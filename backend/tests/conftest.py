@@ -32,6 +32,11 @@ async def client(test_settings: Settings) -> AsyncGenerator[AsyncClient, None]:
 
     session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
+    import app.core.database as db_mod
+
+    prev_factory = db_mod._session_factory
+    db_mod._session_factory = session_factory
+
     app = create_app()
 
     async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -41,7 +46,9 @@ async def client(test_settings: Settings) -> AsyncGenerator[AsyncClient, None]:
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_settings] = lambda: test_settings
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
-        yield ac
-
-    await engine.dispose()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
+            yield ac
+    finally:
+        db_mod._session_factory = prev_factory
+        await engine.dispose()

@@ -108,6 +108,9 @@ function WikiListPage() {
       badge={`${total}`}
       actions={
         <>
+          <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/infrastructure" />}>
+            ← Назад
+          </Button>
           <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/dashboard/wiki/categories" />}>
             <FolderKanban className="mr-1.5 size-3.5" />
             {t.wiki.category}
@@ -128,7 +131,7 @@ function WikiListPage() {
               setQuery(e.target.value);
               setPage(1);
             }}
-            placeholder="Search by ID, title, category, slug..."
+            placeholder="Поиск по ID, заголовку, категории, slug..."
             className="pl-8 font-mono text-xs"
           />
         </div>

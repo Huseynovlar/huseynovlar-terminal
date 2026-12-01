@@ -127,7 +127,8 @@ async def test_chunk3_ws_ai_and_history_crud(client: AsyncClient):
     tok, auth = await _bootstrap_admin(client)
     asgi_app = client._transport.app  # type: ignore[attr-defined]
 
-    with TestClient(asgi_app) as sync_client, sync_client.websocket_connect(f"/api/v1/ws/ai?token={tok}") as ws:
+    sync_client = TestClient(asgi_app)
+    with sync_client.websocket_connect(f"/api/v1/ws/ai?token={tok}") as ws:
         welcome = ws.receive_json()
         assert welcome["type"] == "welcome"
         assert welcome["channel"] == "ai"
@@ -216,10 +217,8 @@ async def test_chunk3_watchdog_backup_tools_and_docker_drop(client: AsyncClient)
     assert bad_file.status_code == 400
 
     # Valid .set accepted + delivered over /ws/docker-drop
-    with (
-        TestClient(asgi_app) as sync_client,
-        sync_client.websocket_connect(f"/api/v1/ws/docker-drop?token={drop_tok}") as dws,
-    ):
+    sync_client = TestClient(asgi_app)
+    with sync_client.websocket_connect(f"/api/v1/ws/docker-drop?token={drop_tok}") as dws:
         wmsg = dws.receive_json()
         assert wmsg["type"] == "drop.welcome"
         assert wmsg["container_id"] == cid
