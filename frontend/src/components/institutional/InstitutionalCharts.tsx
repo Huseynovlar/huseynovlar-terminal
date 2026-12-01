@@ -457,8 +457,9 @@ export function NetLiquidityChart({
         backgroundColor: "transparent",
         textStyle: { fontFamily: font, color: textMuted },
         legend: {
-          top: 0,
-          right: 8,
+          top: 2,
+          left: 8,
+          itemGap: 12,
           textStyle: { color: textMuted, fontSize: 10, fontFamily: font },
         },
         tooltip: {
@@ -468,7 +469,7 @@ export function NetLiquidityChart({
           borderWidth: 1,
           textStyle: { color: isDark ? "#E8EDF5" : "#0F172A", fontSize: 11, fontFamily: font },
         },
-        grid: { left: 46, right: 44, top: 26, bottom: 22 },
+        grid: { left: 50, right: 56, top: 48, bottom: 24 },
         xAxis: {
           type: "category",
           data: dates,
@@ -479,6 +480,8 @@ export function NetLiquidityChart({
           {
             type: "value",
             name: "$T",
+            nameGap: 10,
+            nameTextStyle: { color: textMuted, fontSize: 10, align: "right" },
             scale: true,
             splitLine: { lineStyle: { color: gridColor, type: "dashed" } },
             axisLabel: { color: textMuted, fontSize: 10 },
@@ -486,6 +489,8 @@ export function NetLiquidityChart({
           {
             type: "value",
             name: "TGA/RRP $T",
+            nameGap: 10,
+            nameTextStyle: { color: textMuted, fontSize: 10, align: "left", padding: [0, 0, 0, -24] },
             scale: true,
             splitLine: { show: false },
             axisLabel: { color: textMuted, fontSize: 10 },

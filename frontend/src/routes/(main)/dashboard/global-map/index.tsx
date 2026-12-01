@@ -2,14 +2,31 @@ import "maplibre-gl/dist/maplibre-gl.css";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createFileRoute } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Compass, ExternalLink, Radio, ShieldAlert, Ship } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Compass,
+  ExternalLink,
+  Globe,
+  Plane,
+  Radio,
+  Search,
+  ShieldAlert,
+  Ship,
+  X,
+} from "lucide-react";
 import { setWorkerUrl } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
+import { TerminalSkeleton } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
+import { useBmapStream } from "@/framework/use-bmap-stream";
+import { useMarketListStream } from "@/framework/use-market-list-stream";
 import { type LiveNewsItem, stripHtmlSafe, useNewsStream } from "@/framework/use-news-stream";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -31,16 +48,60 @@ interface Chokepoint {
 
 interface VesselItem {
   mmsi: string;
+  imo?: string;
   name: string;
   flag: string;
-  cargo_type: "Tanker" | "LNG" | "Cargo" | string;
+  cargo_type: string;
+  cargo_category?: "oil" | "gas" | "cargo" | "military" | string;
+  tonnage_dwt?: number;
+  draught_m?: number;
   lat: number;
   lon: number;
   speed_knots: number;
   course: number;
+  origin?: string;
   destination: string;
+  eta?: string;
   chokepoint: string;
+  track?: Array<[number, number]>;
+  destination_coords?: [number, number] | null;
+  linked_commodities?: string[];
   updated_at_utc: string;
+}
+
+interface AircraftItem {
+  icao24: string;
+  callsign: string;
+  registration?: string;
+  model?: string;
+  operator?: string;
+  country?: string;
+  category: "military" | "business" | "cargo" | "commercial" | string;
+  lat: number;
+  lon: number;
+  altitude_ft: number;
+  speed_knots: number;
+  course: number;
+  squawk?: string;
+  track?: Array<[number, number]>;
+  linked_markets?: string[];
+  updated_at_utc: string;
+}
+
+interface AdsbdbDetail {
+  icao24: string;
+  callsign: string;
+  registration: string;
+  model: string;
+  manufacturer?: string;
+  operator: string;
+  country: string;
+  url_photo_thumbnail?: string | null;
+  origin?: { iata?: string; icao?: string; municipality?: string; name?: string; lat?: number; lon?: number } | null;
+  destination?: { iata?: string; icao?: string; municipality?: string; name?: string; lat?: number; lon?: number } | null;
+  route_hidden: boolean;
+  route_label: string;
+  source: string;
 }
 
 interface GdeltEventItem {
@@ -54,41 +115,89 @@ interface GdeltEventItem {
   domain: string;
 }
 
+interface MaritimeAlertItem {
+  id: string;
+  title: string;
+  source: string;
+  sentiment: string;
+  published_at: string;
+  affected_assets?: string[];
+}
+
 interface BmapResponse {
   updated_at_utc: string;
   chokepoints: Chokepoint[];
   vessels: VesselItem[];
-  alert_banner: {
-    id: string;
-    title: string;
-    source: string;
-    sentiment: string;
-    published_at: string;
-  } | null;
+  aircraft: AircraftItem[];
+  alert_banner: MaritimeAlertItem | null;
+  alerts?: MaritimeAlertItem[];
 }
 
 const DARK_STYLE = "https://tiles.openfreemap.org/styles/dark";
 const LIGHT_STYLE = "https://tiles.openfreemap.org/styles/positron";
 
-function vesselColor(cargoType: string): string {
-  if (cargoType === "Tanker") return "#F59E0B"; // amber
-  if (cargoType === "LNG") return "#38BDF8"; // cyan/blue
-  return "#94A3B8"; // slate/gray
+const VESSEL_CATEGORIES = [
+  { id: "all", label: "Все" },
+  { id: "oil", label: "Нефть" },
+  { id: "gas", label: "Газ (LNG/LPG)" },
+  { id: "cargo", label: "Груз" },
+  { id: "military", label: "Военные / Патруль" },
+] as const;
+
+const AIRCRAFT_CATEGORIES = [
+  { id: "all", label: "Все борта" },
+  { id: "military", label: "Военные / Разведка" },
+  { id: "business", label: "Бизнес-джеты" },
+  { id: "cargo", label: "Грузовая (Cargo)" },
+] as const;
+
+function vesselColor(cat?: string, cargoType?: string): string {
+  const c = (cat || cargoType || "").toLowerCase();
+  if (c === "oil" || c.includes("tanker") || c.includes("crude")) return "#F59E0B";
+  if (c === "gas" || c.includes("lng") || c.includes("lpg")) return "#38BDF8";
+  if (c === "military" || c.includes("naval") || c.includes("patrol")) return "#EF4444";
+  return "#94A3B8";
 }
 
+function aircraftColor(cat?: string): string {
+  if (cat === "military") return "#EF4444";
+  if (cat === "business") return "#A855F7";
+  if (cat === "cargo") return "#10B981";
+  return "#38BDF8";
+}
+
+const TRACK_SRC_ID = "bmap-active-track-src";
+const TRACK_LAYER_ID = "bmap-active-track-layer";
+const ROUTE_SRC_ID = "bmap-active-route-src";
+const ROUTE_LAYER_ID = "bmap-active-route-layer";
+
 function GlobalBmapPage() {
+  const navigate = useNavigate();
   const isDark = usePreferencesStore((s) => s.resolvedThemeMode) !== "light";
 
-  const [data, setData] = useState<BmapResponse | null>(null);
+  const [chokepoints, setChokepoints] = useState<Chokepoint[]>([]);
+  const [vessels, setVessels] = useState<VesselItem[]>([]);
+  const [aircraft, setAircraft] = useState<AircraftItem[]>([]);
   const [gdeltEvents, setGdeltEvents] = useState<GdeltEventItem[]>([]);
-  const [activeChokepoint, setActiveChokepoint] = useState<string>("hormuz");
-  const [selectedVessel, setSelectedVessel] = useState<VesselItem | null>(null);
-  const [selectedGdelt, setSelectedGdelt] = useState<GdeltEventItem | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [bannerNews, setBannerNews] = useState<BmapResponse["alert_banner"]>(null);
+  const [alerts, setAlerts] = useState<MaritimeAlertItem[]>([]);
 
-  // Layer toggles per spec
+  const [activeChokepoint, setActiveChokepoint] = useState<string>("all");
+  const [vesselCategory, setVesselCategory] = useState<string>("all");
+  const [aircraftCategory, setAircraftCategory] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+
+  const [selectedVessel, setSelectedVessel] = useState<VesselItem | null>(null);
+  const [selectedAircraft, setSelectedAircraft] = useState<AircraftItem | null>(null);
+  const [adsbdbDetail, setAdsbdbDetail] = useState<AdsbdbDetail | null>(null);
+  const [adsbdbLoading, setAdsbdbLoading] = useState(false);
+  const [selectedGdelt, setSelectedGdelt] = useState<GdeltEventItem | null>(null);
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [alertsExpanded, setAlertsExpanded] = useState(true);
+
+  // Layer toggles
   const [showVessels, setShowVessels] = useState(true);
+  const [showAircraft, setShowAircraft] = useState(false);
   const [showGdelt, setShowGdelt] = useState(true);
   const [showChokepoints, setShowChokepoints] = useState(true);
 
@@ -96,11 +205,14 @@ function GlobalBmapPage() {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
 
+  // Initial snapshot load
   useEffect(() => {
-    apiRequest<BmapResponse>("/institutional/bmap")
+    apiRequest<BmapResponse>("/institutional/bmap?include_aircraft=true")
       .then((res) => {
-        setData(res);
-        setBannerNews(res.alert_banner);
+        setChokepoints(res.chokepoints || []);
+        setVessels(res.vessels || []);
+        setAircraft(res.aircraft || []);
+        setAlerts(res.alerts || (res.alert_banner ? [res.alert_banner] : []));
       })
       .catch((err) => {
         notify.error("Ошибка загрузки BMAP", err instanceof Error ? err.message : String(err));
@@ -113,21 +225,209 @@ function GlobalBmapPage() {
       });
   }, []);
 
-  // Subscribe to /ws/news for live High-Impact shipping/oil banner updates (auto-unsubscribes on unmount)
-  const handleNews = useCallback((item: LiveNewsItem) => {
-    const tl = item.title.toLowerCase();
-    const kws = ["oil", "eia", "opec", "hormuz", "red sea", "suez", "tanker", "lng", "shipping", "brent", "wti"];
-    if (kws.some((k) => tl.includes(k))) {
-      setBannerNews({
-        id: item.id,
-        title: stripHtmlSafe(item.title),
-        source: item.source,
-        sentiment: item.sentiment,
-        published_at: item.published_at,
-      });
+  // Dedicated /ws/bmap real-time vessel & aircraft coordinate deltas (auto-unsubscribes on unmount)
+  useBmapStream(
+    useCallback((delta) => {
+      if (Array.isArray(delta.vessels) && delta.vessels.length > 0) {
+        const incomingMap = new Map<string, VesselItem>();
+        for (const raw of delta.vessels) {
+          const v = raw as unknown as VesselItem;
+          if (v.mmsi) incomingMap.set(v.mmsi, v);
+        }
+        setVessels((prev) => {
+          const next = prev.map((item) => incomingMap.get(item.mmsi) ?? item);
+          const existingIds = new Set(prev.map((x) => x.mmsi));
+          for (const [mmsi, v] of incomingMap) {
+            if (!existingIds.has(mmsi)) next.push(v);
+          }
+          return next;
+        });
+        setSelectedVessel((cur) => (cur && incomingMap.has(cur.mmsi) ? incomingMap.get(cur.mmsi)! : cur));
+      }
+      if (Array.isArray(delta.aircraft) && delta.aircraft.length > 0) {
+        const acMap = new Map<string, AircraftItem>();
+        for (const raw of delta.aircraft) {
+          const a = raw as unknown as AircraftItem;
+          if (a.icao24) acMap.set(a.icao24, a);
+        }
+        setAircraft((prev) => {
+          const next = prev.map((item) => acMap.get(item.icao24) ?? item);
+          const existingIds = new Set(prev.map((x) => x.icao24));
+          for (const [icao, a] of acMap) {
+            if (!existingIds.has(icao)) next.push(a);
+          }
+          return next;
+        });
+        setSelectedAircraft((cur) => (cur && acMap.has(cur.icao24) ? acMap.get(cur.icao24)! : cur));
+      }
+    }, []),
+  );
+
+  // Subscribe to /ws/news for live High-Impact maritime/geopolitical alerts inside right sidebar
+  useNewsStream(
+    useCallback((item: LiveNewsItem) => {
+      const tl = item.title.toLowerCase();
+      const kws = ["oil", "eia", "opec", "hormuz", "red sea", "suez", "tanker", "lng", "shipping", "brent", "wti", "нефт"];
+      if (kws.some((k) => tl.includes(k))) {
+        setAlerts((prev) => {
+          if (prev.some((x) => x.id === item.id)) return prev;
+          return [
+            {
+              id: item.id,
+              title: stripHtmlSafe(item.title),
+              source: item.source,
+              sentiment: item.sentiment,
+              published_at: item.published_at,
+              affected_assets: item.affected_assets,
+            },
+            ...prev,
+          ].slice(0, 15);
+        });
+      }
+    }, []),
+  );
+
+  // Fetch ADSBDB enrichment whenever an aircraft is selected
+  useEffect(() => {
+    if (!selectedAircraft) {
+      setAdsbdbDetail(null);
+      return;
     }
-  }, []);
-  useNewsStream(handleNews);
+    let alive = true;
+    setAdsbdbLoading(true);
+    const qs = selectedAircraft.callsign ? `?callsign=${encodeURIComponent(selectedAircraft.callsign)}` : "";
+    apiRequest<AdsbdbDetail>(`/institutional/bmap/aircraft/${encodeURIComponent(selectedAircraft.icao24)}${qs}`)
+      .then((res) => {
+        if (alive) setAdsbdbDetail(res);
+      })
+      .catch(() => {
+        if (alive) setAdsbdbDetail(null);
+      })
+      .finally(() => {
+        if (alive) setAdsbdbLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selectedAircraft?.icao24, selectedAircraft?.callsign]);
+
+  // Filtered vessels & aircraft
+  const filteredVessels = useMemo(() => {
+    const ql = searchQuery.trim().toLowerCase();
+    return vessels.filter((v) => {
+      if (activeChokepoint !== "all" && v.chokepoint !== activeChokepoint) return false;
+      if (vesselCategory !== "all" && (v.cargo_category || "cargo") !== vesselCategory) return false;
+      if (ql) {
+        const hit =
+          v.mmsi.toLowerCase().includes(ql) ||
+          (v.imo || "").toLowerCase().includes(ql) ||
+          v.name.toLowerCase().includes(ql) ||
+          v.flag.toLowerCase().includes(ql) ||
+          v.destination.toLowerCase().includes(ql);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [vessels, activeChokepoint, vesselCategory, searchQuery]);
+
+  const filteredAircraft = useMemo(() => {
+    const ql = searchQuery.trim().toLowerCase();
+    return aircraft.filter((a) => {
+      if (aircraftCategory !== "all" && a.category !== aircraftCategory) return false;
+      if (ql) {
+        const hit =
+          a.icao24.toLowerCase().includes(ql) ||
+          a.callsign.toLowerCase().includes(ql) ||
+          (a.registration || "").toLowerCase().includes(ql) ||
+          (a.operator || "").toLowerCase().includes(ql) ||
+          (a.country || "").toLowerCase().includes(ql);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [aircraft, aircraftCategory, searchQuery]);
+
+  // Helper to sync GeoJSON track & route line on MapLibre canvas (safe across theme switches)
+  const syncTrackAndRouteLayers = useCallback(
+    (map: maplibregl.Map) => {
+      if (!map.isStyleLoaded()) return;
+
+      const trackCoords: Array<[number, number]> =
+        selectedVessel?.track && selectedVessel.track.length >= 2
+          ? selectedVessel.track
+          : selectedAircraft?.track && selectedAircraft.track.length >= 2
+            ? selectedAircraft.track
+            : [];
+
+      const routeCoords: Array<[number, number]> = [];
+      if (selectedVessel?.destination_coords) {
+        routeCoords.push([selectedVessel.lon, selectedVessel.lat], selectedVessel.destination_coords);
+      } else if (
+        selectedAircraft &&
+        adsbdbDetail?.origin?.lon != null &&
+        adsbdbDetail?.origin?.lat != null &&
+        adsbdbDetail?.destination?.lon != null &&
+        adsbdbDetail?.destination?.lat != null
+      ) {
+        routeCoords.push(
+          [adsbdbDetail.origin.lon, adsbdbDetail.origin.lat],
+          [selectedAircraft.lon, selectedAircraft.lat],
+          [adsbdbDetail.destination.lon, adsbdbDetail.destination.lat],
+        );
+      }
+
+      const trackGeo = {
+        type: "FeatureCollection" as const,
+        features:
+          trackCoords.length >= 2
+            ? [{ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: trackCoords } }]
+            : [],
+      };
+      const routeGeo = {
+        type: "FeatureCollection" as const,
+        features:
+          routeCoords.length >= 2
+            ? [{ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: routeCoords } }]
+            : [],
+      };
+
+      const existingTrackSrc = map.getSource(TRACK_SRC_ID) as maplibregl.GeoJSONSource | undefined;
+      if (existingTrackSrc) {
+        existingTrackSrc.setData(trackGeo);
+      } else {
+        map.addSource(TRACK_SRC_ID, { type: "geojson", data: trackGeo });
+        map.addLayer({
+          id: TRACK_LAYER_ID,
+          type: "line",
+          source: TRACK_SRC_ID,
+          paint: {
+            "line-color": selectedAircraft ? "#A855F7" : "#F59E0B",
+            "line-width": 2.5,
+            "line-opacity": 0.9,
+          },
+        });
+      }
+
+      const existingRouteSrc = map.getSource(ROUTE_SRC_ID) as maplibregl.GeoJSONSource | undefined;
+      if (existingRouteSrc) {
+        existingRouteSrc.setData(routeGeo);
+      } else {
+        map.addSource(ROUTE_SRC_ID, { type: "geojson", data: routeGeo });
+        map.addLayer({
+          id: ROUTE_LAYER_ID,
+          type: "line",
+          source: ROUTE_SRC_ID,
+          paint: {
+            "line-color": "#38BDF8",
+            "line-width": 2,
+            "line-dasharray": [3, 2],
+            "line-opacity": 0.85,
+          },
+        });
+      }
+    },
+    [selectedVessel, selectedAircraft, adsbdbDetail],
+  );
 
   // Initialize MapLibre GL JS canvas
   useEffect(() => {
@@ -137,8 +437,8 @@ function GlobalBmapPage() {
     const map = new maplibregl.Map({
       container: el,
       style: isDark ? DARK_STYLE : LIGHT_STYLE,
-      center: [56.25, 26.56],
-      zoom: 6.5,
+      center: [24, 24],
+      zoom: 2.0,
       attributionControl: false,
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-left");
@@ -157,53 +457,93 @@ function GlobalBmapPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch MapLibre style seamlessly when Dark/Light theme changes
+  // Switch OpenFreeMap dark <-> positron seamlessly on theme toggle & re-attach track/route layers
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     map.setStyle(isDark ? DARK_STYLE : LIGHT_STYLE);
-  }, [isDark]);
+    const onStyleLoad = () => syncTrackAndRouteLayers(map);
+    map.once("style.load", onStyleLoad);
+    return () => {
+      map.off("style.load", onStyleLoad);
+    };
+  }, [isDark, syncTrackAndRouteLayers]);
 
-  // Render AIS Vessels + GDELT Geopolitics + Chokepoint markers on MapLibre canvas
+  // Update GeoJSON track & route whenever selection changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (map.isStyleLoaded()) {
+      syncTrackAndRouteLayers(map);
+    } else {
+      map.once("load", () => syncTrackAndRouteLayers(map));
+    }
+  }, [syncTrackAndRouteLayers]);
+
+  // Render AIS Vessels + ADS-B Aircraft + GDELT + Chokepoint markers
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     for (const mk of markersRef.current) mk.remove();
     markersRef.current = [];
 
-    if (showChokepoints && data?.chokepoints) {
-      for (const cp of data.chokepoints) {
+    if (showChokepoints && chokepoints.length > 0) {
+      for (const cp of chokepoints) {
         const ring = document.createElement("button");
         ring.type = "button";
         ring.title = `Пролив: ${cp.name}`;
-        ring.style.width = "18px";
-        ring.style.height = "18px";
+        ring.style.width = "16px";
+        ring.style.height = "16px";
         ring.style.borderRadius = "9999px";
         ring.style.border = "2px dashed #3B82F6";
-        ring.style.backgroundColor = "rgba(59,130,246,0.15)";
+        ring.style.backgroundColor = "rgba(59,130,246,0.16)";
         ring.style.cursor = "pointer";
         ring.onclick = () => flyToChokepoint(cp);
         markersRef.current.push(new maplibregl.Marker({ element: ring }).setLngLat([cp.lon, cp.lat]).addTo(map));
       }
     }
 
-    if (showVessels && data?.vessels) {
-      for (const v of data.vessels) {
+    if (showVessels) {
+      for (const v of filteredVessels) {
+        const isSel = selectedVessel?.mmsi === v.mmsi;
         const dot = document.createElement("button");
         dot.type = "button";
         dot.title = `${v.name} (${v.cargo_type}) · ${v.speed_knots} kn`;
-        dot.style.width = "12px";
-        dot.style.height = "12px";
+        dot.style.width = isSel ? "14px" : "10px";
+        dot.style.height = isSel ? "14px" : "10px";
         dot.style.borderRadius = "9999px";
-        dot.style.backgroundColor = vesselColor(v.cargo_type);
-        dot.style.border = "2px solid #0B0E14";
+        dot.style.backgroundColor = vesselColor(v.cargo_category, v.cargo_type);
+        dot.style.border = isSel ? "2px solid #FFFFFF" : "1.5px solid #0B0E14";
         dot.style.cursor = "pointer";
         dot.onclick = () => {
           setSelectedGdelt(null);
+          setSelectedAircraft(null);
           setSelectedVessel(v);
           setSidebarOpen(true);
         };
         markersRef.current.push(new maplibregl.Marker({ element: dot }).setLngLat([v.lon, v.lat]).addTo(map));
+      }
+    }
+
+    if (showAircraft) {
+      for (const a of filteredAircraft) {
+        const isSel = selectedAircraft?.icao24 === a.icao24;
+        const el = document.createElement("button");
+        el.type = "button";
+        el.title = `[ADS-B] ${a.callsign} (${a.model || a.category}) · ${a.altitude_ft} ft`;
+        el.style.width = isSel ? "15px" : "11px";
+        el.style.height = isSel ? "15px" : "11px";
+        el.style.clipPath = "polygon(50% 0%, 100% 100%, 50% 75%, 0% 100%)";
+        el.style.backgroundColor = aircraftColor(a.category);
+        el.style.transform = `rotate(${Math.round(a.course || 0)}deg)`;
+        el.style.cursor = "pointer";
+        el.onclick = () => {
+          setSelectedGdelt(null);
+          setSelectedVessel(null);
+          setSelectedAircraft(a);
+          setSidebarOpen(true);
+        };
+        markersRef.current.push(new maplibregl.Marker({ element: el }).setLngLat([a.lon, a.lat]).addTo(map));
       }
     }
 
@@ -212,111 +552,257 @@ function GlobalBmapPage() {
         const pin = document.createElement("button");
         pin.type = "button";
         pin.title = `[GDELT] ${ev.title}`;
-        pin.style.width = "13px";
-        pin.style.height = "13px";
+        pin.style.width = "12px";
+        pin.style.height = "12px";
         pin.style.transform = "rotate(45deg)";
         pin.style.backgroundColor = ev.severity === "high" ? "#F43F5E" : "#F59E0B";
         pin.style.border = "1.5px solid #FFFFFF";
         pin.style.cursor = "pointer";
         pin.onclick = () => {
           setSelectedVessel(null);
+          setSelectedAircraft(null);
           setSelectedGdelt(ev);
           setSidebarOpen(true);
         };
         markersRef.current.push(new maplibregl.Marker({ element: pin }).setLngLat([ev.lon, ev.lat]).addTo(map));
       }
     }
-  }, [data?.vessels, data?.chokepoints, gdeltEvents, showVessels, showGdelt, showChokepoints]);
+  }, [
+    filteredVessels,
+    filteredAircraft,
+    chokepoints,
+    gdeltEvents,
+    showVessels,
+    showAircraft,
+    showGdelt,
+    showChokepoints,
+    selectedVessel?.mmsi,
+    selectedAircraft?.icao24,
+  ]);
+
+  function flyToWorld() {
+    setActiveChokepoint("all");
+    mapRef.current?.flyTo({ center: [24, 24], zoom: 1.9, duration: 900 });
+  }
 
   function flyToChokepoint(cp: Chokepoint) {
     setActiveChokepoint(cp.id);
-    mapRef.current?.flyTo({
-      center: [cp.lon, cp.lat],
-      zoom: cp.zoom,
-      duration: 1100,
-    });
+    mapRef.current?.flyTo({ center: [cp.lon, cp.lat], zoom: cp.zoom, duration: 950 });
   }
 
-  const zoneVessels = useMemo(() => {
-    const list = data?.vessels ?? [];
-    const inZone = list.filter((v) => v.chokepoint === activeChokepoint);
-    return inZone.length > 0 ? inZone : list;
-  }, [data?.vessels, activeChokepoint]);
+  // Live market quotes for selected vessel or selected aircraft
+  const linkedSymbols = useMemo(() => {
+    if (selectedVessel) return selectedVessel.linked_commodities ?? ["USOIL", "BRENT"];
+    if (selectedAircraft) return selectedAircraft.linked_markets ?? ["XAUUSD", "USOIL", "BRENT"];
+    return [];
+  }, [selectedVessel, selectedAircraft]);
+  const liveQuotes = useMarketListStream(linkedSymbols);
 
   const zoneStats = useMemo(() => {
-    const tankers = zoneVessels.filter((v) => v.cargo_type === "Tanker" || v.cargo_type === "LNG").length;
-    const anchored = zoneVessels.filter((v) => v.speed_knots < 0.5).length;
+    const tankers = filteredVessels.filter((v) => v.cargo_category === "oil" || v.cargo_category === "gas").length;
+    const anchored = filteredVessels.filter((v) => v.speed_knots < 0.5).length;
     const avgSpeed =
-      zoneVessels.length > 0
-        ? zoneVessels.reduce((s, v) => s + v.speed_knots, 0) / zoneVessels.length
+      filteredVessels.length > 0
+        ? filteredVessels.reduce((s, v) => s + v.speed_knots, 0) / filteredVessels.length
         : 0;
-    return { total: zoneVessels.length, tankers, anchored, avgSpeed };
-  }, [zoneVessels]);
+    return { total: filteredVessels.length, tankers, anchored, avgSpeed };
+  }, [filteredVessels]);
 
   return (
     <div
       data-content-padding="false"
       className="relative flex h-[calc(100vh-52px)] w-full flex-col overflow-hidden bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)]"
     >
-      {/* Top Chokepoint Teleport & Layer Toggle Bar */}
-      <div className="z-20 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1">
-        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
-          <span className="mr-1 hidden items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)] md:inline-flex">
-            <Compass className="size-3.5 text-[var(--accent-blue)]" />
-            BMAP:
-          </span>
-          {(data?.chokepoints ?? []).map((cp) => (
+      {/* Top Bar: World Reset + Chokepoints + Layer Toggles (AIS / ADS-B / GDELT) */}
+      <div className="z-20 flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Chokepoints + Весь мир (Все) */}
+          <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+            <span className="mr-1 hidden items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)] md:inline-flex">
+              <Compass className="size-3.5 text-[var(--accent-blue)]" />
+              BMAP:
+            </span>
             <button
-              key={cp.id}
               type="button"
-              onClick={() => flyToChokepoint(cp)}
-              className={`shrink-0 rounded-[4px] border px-2 py-1 text-[11px] font-medium transition-colors ${
-                activeChokepoint === cp.id
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
+              onClick={flyToWorld}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                activeChokepoint === "all"
+                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
                   : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              {cp.name}
+              <Globe className="size-3" />
+              Весь мир (Все)
             </button>
-          ))}
+            {chokepoints.map((cp) => (
+              <button
+                key={cp.id}
+                type="button"
+                onClick={() => flyToChokepoint(cp)}
+                className={`shrink-0 rounded-[4px] border px-2 py-1 text-[11px] font-medium transition-colors ${
+                  activeChokepoint === cp.id
+                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {cp.name}
+              </button>
+            ))}
+          </div>
+
+          {/* Layer Toggles */}
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[10.5px]">
+            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
+              <input type="checkbox" checked={showVessels} onChange={(e) => setShowVessels(e.target.checked)} />
+              <span>Суда AIS ({filteredVessels.length})</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
+              <input type="checkbox" checked={showAircraft} onChange={(e) => setShowAircraft(e.target.checked)} />
+              <Plane className="size-3 text-[var(--accent-blue)]" />
+              <span>Авиация (ADS-B · {filteredAircraft.length})</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
+              <input type="checkbox" checked={showGdelt} onChange={(e) => setShowGdelt(e.target.checked)} />
+              <span className="text-[var(--bear)]">GDELT ({gdeltEvents.length})</span>
+            </label>
+            <label className="hidden cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)] xl:flex">
+              <input type="checkbox" checked={showChokepoints} onChange={(e) => setShowChokepoints(e.target.checked)} />
+              <span>Проливы</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+            >
+              {sidebarOpen ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
+              Инспектор
+            </button>
+          </div>
         </div>
 
-        {/* 3 Layer Toggles + Sidebar Toggle */}
-        <div className="flex shrink-0 flex-wrap items-center gap-2 text-[10.5px]">
-          <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
-            <input type="checkbox" checked={showVessels} onChange={(e) => setShowVessels(e.target.checked)} />
-            <span>Танкеры и суда (AIS)</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
-            <input type="checkbox" checked={showGdelt} onChange={(e) => setShowGdelt(e.target.checked)} />
-            <span className="text-[var(--bear)]">Геополитика (GDELT {gdeltEvents.length})</span>
-          </label>
-          <label className="hidden cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)] lg:flex">
-            <input type="checkbox" checked={showChokepoints} onChange={(e) => setShowChokepoints(e.target.checked)} />
-            <span>Ключевые проливы</span>
-          </label>
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((v) => !v)}
-            className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            {sidebarOpen ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
-            Инспектор
-          </button>
+        {/* Row 2: Search (MMSI/IMO/Flag/Callsign) + Vessel Categories + Aviation Subfilters */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="relative w-56">
+              <Search className="pointer-events-none absolute top-1.5 left-2 size-3.5 text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="MMSI, IMO, судно, флаг, позывной..."
+                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pr-6 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Очистить"
+                  className="absolute top-1.5 right-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="size-3.5" />
+                </button>
+              ) : null}
+            </div>
+
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+              {VESSEL_CATEGORIES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setVesselCategory(c.id)}
+                  className={`rounded-[3px] px-2 py-0.5 font-medium transition-colors ${
+                    vesselCategory === c.id
+                      ? "bg-[var(--accent-blue)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {showAircraft ? (
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+              {AIRCRAFT_CATEGORIES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setAircraftCategory(c.id)}
+                  className={`rounded-[3px] px-2 py-0.5 font-medium transition-colors ${
+                    aircraftCategory === c.id
+                      ? "bg-[var(--accent-blue)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
 
-      {/* Main Map Canvas + Right Collapsible 320px Sidebar */}
-      <div className="relative flex min-h-[calc(100vh-110px)] flex-1">
-        <div
-          ref={mapContainerRef}
-          className="h-full min-h-[calc(100vh-110px)] w-full flex-1"
-          style={{ minHeight: "calc(100vh - 110px)" }}
-        />
+      {/* Main Map Canvas + Right Collapsible 340px Sidebar (zero clipped bottom alert!) */}
+      <div className="relative flex min-h-0 flex-1">
+        <div ref={mapContainerRef} className="h-full w-full flex-1" />
 
-        {/* Collapsible Right Inspector Sidebar (320px) */}
         {sidebarOpen && (
-          <aside className="z-10 flex w-[320px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <aside className="z-10 flex w-[340px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            {/* Traffic Summary */}
+            <div className="grid grid-cols-3 gap-px border-b border-[var(--border-subtle)] bg-[var(--border-subtle)] text-center font-mono tabular-nums">
+              <div className="bg-[var(--bg-panel)] p-2">
+                <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">Нефть / Газ</div>
+                <div className="text-[14px] font-semibold text-[var(--accent-amber)]">{zoneStats.tankers}</div>
+              </div>
+              <div className="bg-[var(--bg-panel)] p-2">
+                <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">Ср. узлы</div>
+                <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                  {zoneStats.avgSpeed.toFixed(1)}
+                </div>
+              </div>
+              <div className="bg-[var(--bg-panel)] p-2">
+                <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">На якоре</div>
+                <div className="text-[14px] font-semibold text-[var(--text-secondary)]">{zoneStats.anchored}</div>
+              </div>
+            </div>
+
+            {/* Collapsible Maritime & Geopolitical Alerts (moved from bottom of map so never clipped) */}
+            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+              <button
+                type="button"
+                onClick={() => setAlertsExpanded((v) => !v)}
+                className="flex w-full items-center justify-between px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--accent-amber)] hover:bg-[var(--bg-elevated)]/60"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Radio className="size-3.5" />
+                  Морские и Гео-алерты ({alerts.length})
+                </span>
+                {alertsExpanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+              </button>
+              {alertsExpanded ? (
+                <div className="max-h-32 divide-y divide-[var(--border-subtle)] overflow-y-auto border-t border-[var(--border-subtle)]">
+                  {alerts.length === 0 ? (
+                    <div className="px-3 py-2 text-[10.5px] text-[var(--text-muted)]">Нет активных алертов</div>
+                  ) : (
+                    alerts.slice(0, 6).map((al) => (
+                      <div key={al.id} className="px-3 py-1.5 text-[10.5px]">
+                        <div className="line-clamp-2 font-medium leading-snug text-[var(--text-primary)]">
+                          {stripHtmlSafe(al.title)}
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-between text-[9.5px] text-[var(--text-muted)]">
+                          <span>{al.source}</span>
+                          <span className="font-mono tabular-nums">
+                            {formatTerminalDateTime(al.published_at, { timezone: "UTC" })}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+
             {/* Selected GDELT Incident Card */}
             {selectedGdelt && (
               <div className="border-b border-[var(--bear)]/40 bg-[var(--bear)]/10 p-2.5 text-[11px]">
@@ -351,72 +837,221 @@ function GlobalBmapPage() {
               </div>
             )}
 
-            {/* Traffic Summary */}
-            <div className="grid grid-cols-3 gap-px border-b border-[var(--border-subtle)] bg-[var(--border-subtle)] text-center tabular-nums">
-              <div className="bg-[var(--bg-panel)] p-2">
-                <div className="text-[9px] uppercase text-[var(--text-muted)]">Танкеров</div>
-                <div className="text-[14px] font-semibold text-[var(--accent-amber)]">
-                  {zoneStats.tankers}
-                </div>
-              </div>
-              <div className="bg-[var(--bg-panel)] p-2">
-                <div className="text-[9px] uppercase text-[var(--text-muted)]">Ср. узлы</div>
-                <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                  {zoneStats.avgSpeed.toFixed(1)}
-                </div>
-              </div>
-              <div className="bg-[var(--bg-panel)] p-2">
-                <div className="text-[9px] uppercase text-[var(--text-muted)]">На якоре</div>
-                <div className="text-[14px] font-semibold text-[var(--text-secondary)]">
-                  {zoneStats.anchored}
-                </div>
-              </div>
-            </div>
-
-            {/* Selected Vessel Detail Card */}
+            {/* Selected Vessel Detail Card + Route + Linked Live Commodity Quotes */}
             {selectedVessel && (
-              <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11px] tabular-nums">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Ship className="size-3.5" style={{ color: vesselColor(selectedVessel.cargo_type) }} />
-                    <span className="font-semibold text-[var(--text-primary)]">
-                      {selectedVessel.name}
-                    </span>
+              <div className="space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <Ship
+                      className="size-3.5 shrink-0"
+                      style={{ color: vesselColor(selectedVessel.cargo_category, selectedVessel.cargo_type) }}
+                    />
+                    <span className="truncate font-semibold text-[var(--text-primary)]">{selectedVessel.name}</span>
                   </div>
-                  <span className="rounded-[3px] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[9px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedVessel(null)}
+                    className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    Закрыть
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-y-1 font-mono text-[10px] tabular-nums">
+                  <span className="font-sans text-[var(--text-muted)]">Маршрут</span>
+                  <span className="text-right font-semibold text-[var(--accent-blue)]">
+                    {selectedVessel.origin || "AIS"} → {selectedVessel.destination}
+                  </span>
+                  <span className="font-sans text-[var(--text-muted)]">MMSI / IMO / Флаг</span>
+                  <span className="text-right text-[var(--text-primary)]">
+                    {selectedVessel.mmsi}
+                    {selectedVessel.imo ? ` / ${selectedVessel.imo}` : ""} · {selectedVessel.flag}
+                  </span>
+                  <span className="font-sans text-[var(--text-muted)]">Груз / Тоннаж</span>
+                  <span className="text-right text-[var(--text-primary)]">
                     {selectedVessel.cargo_type}
+                    {selectedVessel.tonnage_dwt ? ` · ${(selectedVessel.tonnage_dwt / 1000).toFixed(0)}k DWT` : ""}
+                  </span>
+                  <span className="font-sans text-[var(--text-muted)]">Осадка / ETA</span>
+                  <span className="text-right text-[var(--text-primary)]">
+                    {selectedVessel.draught_m ? `${selectedVessel.draught_m} м` : "—"} · {selectedVessel.eta || "—"}
+                  </span>
+                  <span className="font-sans text-[var(--text-muted)]">Скорость / Курс</span>
+                  <span className="text-right text-[var(--text-primary)]">
+                    {selectedVessel.speed_knots.toFixed(1)} kn · {Math.round(selectedVessel.course)}°
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-y-1 text-[10px]">
-                  <span className="text-[var(--text-muted)]">MMSI / Флаг</span>
-                  <span className="text-right text-[var(--text-primary)]">
-                    {selectedVessel.mmsi} · {selectedVessel.flag}
-                  </span>
-                  <span className="text-[var(--text-muted)]">Скорость / Курс</span>
-                  <span className="text-right text-[var(--text-primary)]">
-                    {selectedVessel.speed_knots.toFixed(1)} kn · {selectedVessel.course}°
-                  </span>
-                  <span className="text-[var(--text-muted)]">Назначение</span>
-                  <span className="text-right font-medium text-[var(--accent-blue)]">
-                    {selectedVessel.destination}
-                  </span>
-                  <span className="text-[var(--text-muted)]">Обновлено (UTC)</span>
-                  <span className="text-right text-[var(--text-secondary)]">
-                    {formatTerminalDateTime(selectedVessel.updated_at_utc, { timezone: "UTC" })}
-                  </span>
-                </div>
+
+                {/* Linked Commodity Market Quotes (WTI / BRENT / NG) */}
+                {linkedSymbols.length > 0 ? (
+                  <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                    <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                      Связанные рынки (клик → график)
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {linkedSymbols.map((sym) => {
+                        const q = liveQuotes[sym];
+                        return (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
+                            className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--accent-blue)]"
+                          >
+                            <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
+                            <span className="text-[var(--text-primary)]">
+                              {q ? `$${q.price.toFixed(2)}` : "—"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
               </div>
             )}
 
-            {/* Vessels List in Zone */}
+            {/* Selected Aircraft Detail Card (ADSBDB Origin -> Destination + Thumbnail + Markets) */}
+            {selectedAircraft && (
+              <div className="space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <Plane className="size-3.5 shrink-0" style={{ color: aircraftColor(selectedAircraft.category) }} />
+                    <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+                      {selectedAircraft.callsign} ({selectedAircraft.icao24.toUpperCase()})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAircraft(null)}
+                    className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    Закрыть
+                  </button>
+                </div>
+
+                {adsbdbLoading ? (
+                  <TerminalSkeleton className="h-16 w-full" />
+                ) : (
+                  <>
+                    {adsbdbDetail?.url_photo_thumbnail ? (
+                      <img
+                        src={adsbdbDetail.url_photo_thumbnail}
+                        alt={adsbdbDetail.model}
+                        className="h-24 w-full rounded-[3px] border border-[var(--border-subtle)] object-cover"
+                      />
+                    ) : null}
+                    <div className="grid grid-cols-2 gap-y-1 font-mono text-[10px] tabular-nums">
+                      <span className="font-sans text-[var(--text-muted)]">Маршрут</span>
+                      <span
+                        className="text-right font-sans font-semibold"
+                        style={{ color: adsbdbDetail?.route_hidden ? "var(--accent-amber)" : "var(--accent-blue)" }}
+                      >
+                        {adsbdbDetail?.route_label || "Маршрут скрыт (Военный/Частный)"}
+                      </span>
+                      <span className="font-sans text-[var(--text-muted)]">Регистрация</span>
+                      <span className="text-right text-[var(--text-primary)]">
+                        {adsbdbDetail?.registration || selectedAircraft.registration || "—"}
+                      </span>
+                      <span className="font-sans text-[var(--text-muted)]">Модель ВС</span>
+                      <span className="truncate text-right font-sans text-[var(--text-primary)]">
+                        {adsbdbDetail?.model || selectedAircraft.model || "—"}
+                      </span>
+                      <span className="font-sans text-[var(--text-muted)]">Оператор / Страна</span>
+                      <span className="truncate text-right font-sans text-[var(--text-primary)]">
+                        {adsbdbDetail?.operator || selectedAircraft.operator || "—"} ({adsbdbDetail?.country || selectedAircraft.country || "—"})
+                      </span>
+                      <span className="font-sans text-[var(--text-muted)]">Высота / Скорость / Курс</span>
+                      <span className="text-right text-[var(--text-primary)]">
+                        {selectedAircraft.altitude_ft.toLocaleString("en-US")} ft · {selectedAircraft.speed_knots} kn ·{" "}
+                        {Math.round(selectedAircraft.course)}°
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                {/* Geopolitical Linked Markets */}
+                {linkedSymbols.length > 0 ? (
+                  <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                    <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                      Геополитика и рынки (клик → график)
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {linkedSymbols.map((sym) => {
+                        const q = liveQuotes[sym];
+                        return (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
+                            className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--accent-blue)]"
+                          >
+                            <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
+                            <span className="text-[var(--text-primary)]">
+                              {q ? `$${q.price.toFixed(2)}` : "—"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {/* Fleet / Aircraft List */}
             <div className="flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
-              {zoneVessels.map((v) => (
+              {showAircraft && filteredAircraft.length > 0 ? (
+                <>
+                  <div className="bg-[var(--bg-canvas)] px-3 py-1 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Авиация ADS-B ({filteredAircraft.length})
+                  </div>
+                  {filteredAircraft.slice(0, 25).map((a) => (
+                    <button
+                      key={a.icao24}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVessel(null);
+                        setSelectedAircraft(a);
+                        mapRef.current?.flyTo({ center: [a.lon, a.lat], zoom: 6.5, duration: 700 });
+                      }}
+                      className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
+                        selectedAircraft?.icao24 === a.icao24 ? "bg-[var(--accent-blue)]/10" : ""
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: aircraftColor(a.category) }}
+                          />
+                          <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+                            {a.callsign}
+                          </span>
+                        </div>
+                        <div className="truncate text-[10px] text-[var(--text-muted)]">
+                          {a.model || a.category} · {a.operator || a.country}
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
+                        {a.altitude_ft.toLocaleString("en-US")} ft
+                      </span>
+                    </button>
+                  ))}
+                </>
+              ) : null}
+
+              <div className="bg-[var(--bg-canvas)] px-3 py-1 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Суда AIS ({filteredVessels.length})
+              </div>
+              {filteredVessels.map((v) => (
                 <button
                   key={v.mmsi}
                   type="button"
                   onClick={() => {
+                    setSelectedAircraft(null);
                     setSelectedVessel(v);
-                    mapRef.current?.flyTo({ center: [v.lon, v.lat], zoom: 8.5, duration: 700 });
+                    mapRef.current?.flyTo({ center: [v.lon, v.lat], zoom: 8.2, duration: 700 });
                   }}
                   className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
                     selectedVessel?.mmsi === v.mmsi ? "bg-[var(--accent-blue)]/10" : ""
@@ -426,39 +1061,22 @@ function GlobalBmapPage() {
                     <div className="flex items-center gap-1.5">
                       <span
                         className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: vesselColor(v.cargo_type) }}
+                        style={{ backgroundColor: vesselColor(v.cargo_category, v.cargo_type) }}
                       />
-                      <span className="truncate font-semibold text-[var(--text-primary)]">
-                        {v.name}
-                      </span>
+                      <span className="truncate font-semibold text-[var(--text-primary)]">{v.name}</span>
                     </div>
-                    <div className="text-[10px] text-[var(--text-muted)]">
-                      {v.cargo_type} · {v.destination}
+                    <div className="truncate text-[10px] text-[var(--text-muted)]">
+                      {v.cargo_type} · {v.origin ? `${v.origin} → ` : ""}
+                      {v.destination}
                     </div>
                   </div>
-                  <span className="shrink-0 tabular-nums text-[10px] font-medium text-[var(--text-secondary)]">
+                  <span className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
                     {v.speed_knots.toFixed(1)} kn
                   </span>
                 </button>
               ))}
             </div>
           </aside>
-        )}
-
-        {/* Bottom High-Impact Maritime / Oil News Banner */}
-        {bannerNews && (
-          <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex max-w-2xl items-center gap-2 rounded-[4px] border border-[var(--accent-amber)]/50 bg-[var(--bg-panel)]/95 px-3 py-1.5 text-[11px]">
-            <Radio className="size-3.5 shrink-0 text-[var(--accent-amber)]" />
-            <span className="shrink-0 rounded-[2px] bg-[var(--accent-amber)]/15 px-1 py-0.2 text-[9px] font-semibold uppercase text-[var(--accent-amber)]">
-              MARITIME ALERT
-            </span>
-            <span className="truncate font-medium text-[var(--text-primary)]">
-              {stripHtmlSafe(bannerNews.title)}
-            </span>
-            <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
-              · {bannerNews.source}
-            </span>
-          </div>
         )}
       </div>
     </div>

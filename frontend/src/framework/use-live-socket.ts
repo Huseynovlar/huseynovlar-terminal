@@ -226,6 +226,41 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
               }
             } else if (evt.type === "breaking_news") {
               soundEngine.breakingNews(soundEnabled);
+              const payload = evt.data ?? {};
+              const newsId = String(payload.id ?? "");
+              const rawTitle = String(payload.title ?? "Важная новость (HIGH IMPACT)");
+              const tickers = Array.isArray(payload.affected_assets)
+                ? (payload.affected_assets as unknown[]).map(String).slice(0, 3)
+                : [];
+              const tickerPrefix = tickers.length > 0 ? `[${tickers.join(", ")}] ` : "";
+              const sourceLabel = String(payload.source ?? "Лента новостей");
+              const openNews = () => {
+                const targetUrl = newsId ? `/news?selected=${encodeURIComponent(newsId)}` : "/news";
+                window.dispatchEvent(new CustomEvent("ht:open-news-toast", { detail: { id: newsId, url: targetUrl } }));
+                window.history.pushState({}, "", targetUrl);
+                window.dispatchEvent(new PopStateEvent("popstate"));
+              };
+              void import("@/components/ui/toast").then(({ notify }) => {
+                notify.highImpactNews(
+                  `HIGH IMPACT · ${tickerPrefix}${sourceLabel}`,
+                  rawTitle,
+                  openNews,
+                );
+              });
+              // Native desktop notification (Tauri / Browser) if permission granted
+              if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+                try {
+                  const n = new Notification(`HIGH IMPACT · ${tickerPrefix}${sourceLabel}`, {
+                    body: rawTitle,
+                  });
+                  n.onclick = () => {
+                    window.focus();
+                    openNews();
+                  };
+                } catch {
+                  // ignore native notification error
+                }
+              }
             } else if (evt.type === "alert" || evt.type === "calendar_alert") {
               soundEngine.alertWarn(soundEnabled);
             }

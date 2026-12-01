@@ -16,9 +16,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.core.config import Settings, get_settings
 from app.core.database import build_engine, get_session_factory
 from app.core.ws_hub import ws_hub
@@ -30,6 +27,8 @@ from app.modules.intelligence.router import (
     run_calendar_refresh,
     run_news_refresh,
 )
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [worker] %(levelname)s %(message)s")
 logger = logging.getLogger("terminal.worker")
@@ -339,6 +338,8 @@ async def run_worker_loop() -> None:
     last_cal = 0.0
     last_mkt = 0.0
     last_tickers = 0.0
+    last_bmap_sync = 0.0
+    last_bmap_tick = 0.0
 
     try:
         while True:
@@ -368,6 +369,30 @@ async def run_worker_loop() -> None:
                     logger.warning("Market cycle error: %s", exc)
                 last_mkt = now_mono
 
+            if now_mono - last_bmap_sync >= 120:
+                try:
+                    from app.modules.institutional.bmap_service import (
+                        ensure_aisstream_ingestor,
+                        refresh_adsb_sources,
+                        refresh_ais_sources,
+                    )
+
+                    ensure_aisstream_ingestor()
+                    await refresh_ais_sources()
+                    await refresh_adsb_sources()
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("BMAP upstream sync error: %s", exc)
+                last_bmap_sync = now_mono
+
+            if now_mono - last_bmap_tick >= 15:
+                try:
+                    from app.modules.institutional.bmap_service import broadcast_bmap_tick
+
+                    await broadcast_bmap_tick()
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("BMAP tick broadcast error: %s", exc)
+                last_bmap_tick = now_mono
+
             if now_mono - last_tickers >= 3600:
                 try:
                     from app.modules.assets.router import sync_market_tickers
@@ -385,7 +410,7 @@ async def run_worker_loop() -> None:
             except Exception as exc:  # noqa: BLE001 - worker loop must survive any failure
                 logger.warning("Alert evaluation error: %s", exc)
 
-            await asyncio.sleep(30)
+            await asyncio.sleep(15)
     finally:
         await ws_hub.stop_redis_bridge()
 

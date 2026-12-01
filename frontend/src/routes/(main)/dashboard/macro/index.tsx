@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { createFileRoute } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
+import { ChartSkeleton, DropSelect, KpiGridSkeleton, TableSkeleton } from "@/components/core";
 import {
   MacroDualChart,
   type MacroDualSeries,
@@ -11,11 +11,11 @@ import {
   type YieldCurvePoint,
 } from "@/components/institutional/InstitutionalCharts";
 import { PolymarketMacroCard } from "@/components/institutional/PolymarketMacroCard";
-import { SearchSelect } from "@/components/ui/search-select";
-import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
+import { useQuantStream } from "@/framework/use-quant-stream";
+import { useUrlTableState } from "@/framework/use-url-table-state";
 
 export const Route = createFileRoute("/(main)/dashboard/macro/")({
   component: MacroYieldPage,
@@ -23,6 +23,7 @@ export const Route = createFileRoute("/(main)/dashboard/macro/")({
 
 interface MacroOverviewResponse {
   updated_at_utc: string;
+  horizon?: string;
   kpis: {
     fed_funds_rate: number;
     us10y_yield: number;
@@ -35,6 +36,14 @@ interface MacroOverviewResponse {
     real_yield_10y_tips: number;
     us_unemployment: number;
     dxy_index: number;
+  };
+  real_yields_summary?: {
+    real_yield_10y_tips: number;
+    breakeven_10y_inflation: number;
+    spread_10y_3m: number;
+    spread_10y_2y: number;
+    real_fed_funds_rate: number;
+    recession_signal: string;
   };
   yield_curve: YieldCurvePoint[];
   macro_chart: MacroDualSeries;
@@ -72,21 +81,55 @@ interface MacroOverviewResponse {
     debt_to_gdp_pct: number;
     next_meeting: string;
   }>;
+  cot_summary?: Array<{
+    contract: string;
+    linked_symbol: string;
+    mm_net: number;
+    mm_net_delta_1w: number;
+    open_interest: number;
+    cot_index_52w: number;
+    date: string;
+  }>;
 }
 
 const FRED_SERIES_OPTIONS = [
-  { id: "CPI_FED", label: "CPI YoY vs Fed Funds Rate" },
-  { id: "M2_DXY", label: "M2 Money Supply vs DXY Index" },
-  { id: "TGA_LIQ", label: "TGA Treasury Cash vs Fed Funds" },
-] as const;
+  { value: "CPI_FED", label: "CPI YoY vs Fed Funds Rate" },
+  { value: "M2_DXY", label: "M2 Money Supply vs DXY Index" },
+  { value: "TGA_LIQ", label: "TGA Treasury Cash vs Fed Funds" },
+];
 
 const HORIZON_OPTIONS = ["1Y", "5Y", "10Y", "MAX"] as const;
 
+function MacroLayoutSkeleton() {
+  return (
+    <div className="space-y-3">
+      <KpiGridSkeleton count={5} />
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <ChartSkeleton height={270} />
+        <ChartSkeleton height={270} />
+      </div>
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <ChartSkeleton height={250} />
+        </div>
+        <div className="lg:col-span-5">
+          <TableSkeleton rows={6} columns={4} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function MacroYieldPage() {
+  const navigate = useNavigate();
+  const { params, setParams } = useUrlTableState({ period: "5Y" });
+  const horizon = HORIZON_OPTIONS.includes((params.period ?? "5Y") as (typeof HORIZON_OPTIONS)[number])
+    ? (params.period as (typeof HORIZON_OPTIONS)[number])
+    : "5Y";
+
   const [data, setData] = useState<MacroOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [series, setSeries] = useState<string>("CPI_FED");
-  const [horizon, setHorizon] = useState<string>("5Y");
   const [showToday, setShowToday] = useState(true);
   const [show1m, setShow1m] = useState(true);
   const [show1y, setShow1y] = useState(true);
@@ -112,64 +155,126 @@ function MacroYieldPage() {
     void loadMacro(false);
   }, [loadMacro]);
 
+  // Live /ws/quant stream (auto-unsubscribes on unmount, zero manual refresh button)
+  useQuantStream((evt) => {
+    if (evt.type === "quant_signal" && evt.data?.domain === "macro") {
+      void loadMacro(true);
+    }
+  });
+
   const k = data?.kpis;
+  const ry = data?.real_yields_summary;
 
   return (
     <TerminalPageShell
-      title="Макроэкономика и доходности"
-      subtitle="U.S. Treasury Yield Curve · FRED Macro · US Net Liquidity (WALCL - TGA - RRP) · 11 Economies Matrix"
-      badge={k?.is_inverted ? "10Y-2Y INVERTED" : "FRED + TREASURY"}
+      title="Макро, Облигации и COT"
+      badge={k?.is_inverted ? "ИНВЕРСИЯ 10Y-2Y" : "FRED · TREASURY · COT"}
       actions={
-        <button
-          type="button"
-          onClick={() => void loadMacro(false)}
-          className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-        >
-          <RefreshCw className="mr-1.5 size-3.5" />
-          Обновить
-        </button>
+        <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px] tabular-nums">
+          {HORIZON_OPTIONS.map((h) => (
+            <button
+              key={h}
+              type="button"
+              onClick={() => setParams({ period: h })}
+              className={`rounded-[3px] px-2.5 py-1 font-semibold transition-colors ${
+                horizon === h
+                  ? "bg-[var(--accent-blue)] text-white"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {h}
+            </button>
+          ))}
+        </div>
       }
     >
-      {loading && !data ? (
-        <PageSkeleton />
+      {loading ? (
+        <MacroLayoutSkeleton />
       ) : data && k ? (
-        <div className="space-y-3">
-          {/* Expanded 10-Cell Institutional KPI Strip */}
+        <div className="min-w-0 space-y-3">
+          {/* 10-Cell Institutional KPI Strip */}
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-5">
             {[
-              { label: "Fed Funds Rate", val: `${k.fed_funds_rate.toFixed(2)}%`, color: "var(--text-primary)" },
-              { label: "US 10Y Yield", val: `${k.us10y_yield.toFixed(2)}%`, color: "var(--text-primary)" },
-              { label: "US 2Y Yield", val: `${k.us2y_yield.toFixed(2)}%`, color: "var(--text-primary)" },
+              { label: "Ставка ФРС (EFFR)", val: `${k.fed_funds_rate.toFixed(2)}%`, color: "var(--text-primary)" },
+              { label: "Доходность US 10Y", val: `${k.us10y_yield.toFixed(2)}%`, color: "var(--text-primary)" },
+              { label: "Доходность US 2Y", val: `${k.us2y_yield.toFixed(2)}%`, color: "var(--text-primary)" },
               {
-                label: "10Y-2Y Spread",
+                label: "Спред 10Y-2Y",
                 val: `${k.spread_10y_2y >= 0 ? "+" : ""}${k.spread_10y_2y.toFixed(2)}%`,
                 color: k.spread_10y_2y < 0 ? "var(--bear)" : "var(--bull)",
               },
               {
-                label: "10Y-3M Spread",
+                label: "Спред 10Y-3M",
                 val: `${k.spread_10y_3m >= 0 ? "+" : ""}${k.spread_10y_3m.toFixed(2)}%`,
                 color: k.spread_10y_3m < 0 ? "var(--bear)" : "var(--bull)",
               },
-              { label: "US CPI YoY", val: `${k.us_cpi_yoy.toFixed(2)}%`, color: "var(--accent-amber)" },
+              { label: "Инфляция CPI YoY", val: `${k.us_cpi_yoy.toFixed(2)}%`, color: "var(--accent-amber)" },
               { label: "Core PCE YoY", val: `${k.core_pce_yoy.toFixed(2)}%`, color: "var(--accent-amber)" },
-              { label: "Real Yield 10Y (TIPS)", val: `${k.real_yield_10y_tips.toFixed(2)}%`, color: "var(--text-primary)" },
-              { label: "US Unemployment", val: `${k.us_unemployment.toFixed(1)}%`, color: "var(--text-primary)" },
-              { label: "DXY Index", val: k.dxy_index.toFixed(2), color: "var(--accent-blue)" },
+              { label: "Реальная 10Y (TIPS)", val: `${k.real_yield_10y_tips.toFixed(2)}%`, color: "var(--text-primary)" },
+              { label: "Безработица США", val: `${k.us_unemployment.toFixed(1)}%`, color: "var(--text-primary)" },
+              { label: "Индекс DXY", val: k.dxy_index.toFixed(2), color: "var(--accent-blue)" },
             ].map((cell) => (
               <div key={cell.label} className="flex h-[52px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-                <span className="text-[9px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <span className="text-[9.5px] font-medium uppercase tracking-[0.05em] text-[var(--text-muted)]">
                   {cell.label}
                 </span>
-                <span className="text-[15px] font-semibold tabular-nums" style={{ color: cell.color }}>
+                <span className="font-mono text-[15px] font-semibold tabular-nums" style={{ color: cell.color }}>
                   {cell.val}
                 </span>
               </div>
             ))}
           </div>
 
-          {/* Row 1: Yield Curve + FRED Dual Series (with custom SearchSelect, zero native <select>) */}
+          {/* Real Yields, 10Y-3M & Inflation Expectations Summary Strip */}
+          {ry ? (
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-5">
+              <div className="bg-[var(--bg-panel)] px-3 py-2">
+                <div className="text-[9.5px] uppercase text-[var(--text-muted)]">Реальная ставка ФРС</div>
+                <div
+                  className="font-mono text-[13px] font-semibold tabular-nums"
+                  style={{ color: ry.real_fed_funds_rate >= 0 ? "var(--bull)" : "var(--bear)" }}
+                >
+                  {ry.real_fed_funds_rate >= 0 ? "+" : ""}
+                  {ry.real_fed_funds_rate.toFixed(2)}%
+                </div>
+              </div>
+              <div className="bg-[var(--bg-panel)] px-3 py-2">
+                <div className="text-[9.5px] uppercase text-[var(--text-muted)]">Инфляционные ожидания 10Y</div>
+                <div className="font-mono text-[13px] font-semibold tabular-nums text-[var(--accent-amber)]">
+                  {ry.breakeven_10y_inflation.toFixed(2)}%
+                </div>
+              </div>
+              <div className="bg-[var(--bg-panel)] px-3 py-2">
+                <div className="text-[9.5px] uppercase text-[var(--text-muted)]">10Y TIPS Реальная</div>
+                <div className="font-mono text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
+                  {ry.real_yield_10y_tips.toFixed(2)}%
+                </div>
+              </div>
+              <div className="bg-[var(--bg-panel)] px-3 py-2">
+                <div className="text-[9.5px] uppercase text-[var(--text-muted)]">Спред 10Y-3M</div>
+                <div
+                  className="font-mono text-[13px] font-semibold tabular-nums"
+                  style={{ color: ry.spread_10y_3m < 0 ? "var(--bear)" : "var(--bull)" }}
+                >
+                  {ry.spread_10y_3m >= 0 ? "+" : ""}
+                  {ry.spread_10y_3m.toFixed(2)}%
+                </div>
+              </div>
+              <div className="bg-[var(--bg-panel)] px-3 py-2">
+                <div className="text-[9.5px] uppercase text-[var(--text-muted)]">Сигнал кривой</div>
+                <div
+                  className="text-[12px] font-semibold"
+                  style={{ color: ry.spread_10y_3m < 0 ? "var(--bear)" : "var(--bull)" }}
+                >
+                  {ry.recession_signal}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Row 1: Yield Curve + FRED Dual Series */}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                   Кривая доходности США (1M → 30Y)
@@ -192,49 +297,33 @@ function MacroYieldPage() {
               <YieldCurveChart points={data.yield_curve} showToday={showToday} showM1={show1m} showY1={show1y} />
             </div>
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
-                <div className="w-56">
-                  <SearchSelect
+                <div className="w-60">
+                  <DropSelect
                     value={series}
-                    onChange={(e) => setSeries(e.target.value)}
-                    className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] font-medium text-[var(--text-primary)]"
-                  >
-                    {FRED_SERIES_OPTIONS.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </SearchSelect>
+                    onValueChange={(v) => setSeries(v)}
+                    options={FRED_SERIES_OPTIONS}
+                    aria-label="Выбор макросерии FRED"
+                  />
                 </div>
-                <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10px]">
-                  {HORIZON_OPTIONS.map((h) => (
-                    <button
-                      key={h}
-                      type="button"
-                      onClick={() => setHorizon(h)}
-                      className={`rounded-[3px] px-2 py-0.5 font-semibold ${
-                        horizon === h ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {h}
-                    </button>
-                  ))}
-                </div>
+                <span className="font-mono text-[10.5px] font-semibold tabular-nums text-[var(--text-muted)]">
+                  Период: {horizon}
+                </span>
               </div>
               <MacroDualChart data={data.macro_chart} />
             </div>
           </div>
 
-          {/* Row 2: US Net Liquidity Chart + Implied Fed Policy Path + Inflation & Labor Components */}
+          {/* Row 2: US Net Liquidity + Implied Fed Policy Path + Inflation & Labor */}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="space-y-3 lg:col-span-7">
+            <div className="min-w-0 space-y-3 lg:col-span-7">
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
                 <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
                   <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                    Чистая ликвидность США (Net Liquidity = WALCL − TGA − RRP)
+                    Чистая ликвидность США (WALCL − TGA − RRP · {horizon})
                   </span>
-                  <span className="text-xs font-bold tabular-nums text-[var(--bull)]">
+                  <span className="font-mono text-xs font-bold tabular-nums text-[var(--bull)]">
                     ${data.net_liquidity.latest_t.toFixed(2)}T
                   </span>
                 </div>
@@ -247,22 +336,21 @@ function MacroYieldPage() {
                 />
               </div>
 
-              {/* Implied Fed Policy Path */}
               <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-4">
-                <div className="bg-[var(--bg-panel)] p-2.5 tabular-nums">
-                  <div className="text-[9px] uppercase text-[var(--text-muted)]">Текущая EFFR</div>
+                <div className="bg-[var(--bg-panel)] p-2.5 font-mono tabular-nums">
+                  <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Текущая EFFR</div>
                   <div className="text-[14px] font-semibold text-[var(--text-primary)]">
                     {data.fed_policy_path.effr_pct.toFixed(2)}%
                   </div>
                 </div>
-                <div className="bg-[var(--bg-panel)] p-2.5 tabular-nums">
-                  <div className="text-[9px] uppercase text-[var(--text-muted)]">Рынок (US 2Y)</div>
+                <div className="bg-[var(--bg-panel)] p-2.5 font-mono tabular-nums">
+                  <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Рынок (US 2Y)</div>
                   <div className="text-[14px] font-semibold text-[var(--accent-blue)]">
                     {data.fed_policy_path.us2y_pct.toFixed(2)}%
                   </div>
                 </div>
-                <div className="bg-[var(--bg-panel)] p-2.5 tabular-nums">
-                  <div className="text-[9px] uppercase text-[var(--text-muted)]">Ожидание (bps)</div>
+                <div className="bg-[var(--bg-panel)] p-2.5 font-mono tabular-nums">
+                  <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Ожидание (bps)</div>
                   <div
                     className="text-[14px] font-semibold"
                     style={{ color: data.fed_policy_path.implied_delta_bps < 0 ? "var(--bull)" : "var(--bear)" }}
@@ -272,7 +360,7 @@ function MacroYieldPage() {
                   </div>
                 </div>
                 <div className="bg-[var(--bg-panel)] p-2.5">
-                  <div className="text-[9px] uppercase text-[var(--text-muted)]">Implied Policy Bias</div>
+                  <div className="text-[9.5px] uppercase text-[var(--text-muted)]">Траектория ФРС</div>
                   <div className="text-[12px] font-semibold text-[var(--accent-amber)]">
                     {data.fed_policy_path.bias}
                   </div>
@@ -280,12 +368,11 @@ function MacroYieldPage() {
               </div>
             </div>
 
-            {/* Inflation & Labor Components Table */}
-            <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-5">
+            <div className="min-w-0 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-5">
               <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                 Компоненты инфляции и рынка труда (FRED)
               </div>
-              <table className="w-full border-collapse text-left text-[11px] tabular-nums">
+              <table className="w-full border-collapse text-left text-[11px]">
                 <thead>
                   <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
                     <th className="px-3">Показатель</th>
@@ -298,10 +385,14 @@ function MacroYieldPage() {
                   {data.inflation_labor.map((row) => (
                     <tr key={row.name} className="h-8 hover:bg-[var(--bg-elevated)]/40">
                       <td className="px-3 font-medium text-[var(--text-primary)]">{row.name}</td>
-                      <td className="px-2 text-right font-semibold text-[var(--text-primary)]">{row.latest}</td>
-                      <td className="px-2 text-right text-[var(--text-muted)]">{row.previous}</td>
+                      <td className="px-2 text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+                        {row.latest}
+                      </td>
+                      <td className="px-2 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                        {row.previous}
+                      </td>
                       <td
-                        className="px-3 text-right font-semibold"
+                        className="px-3 text-right font-mono font-semibold tabular-nums"
                         style={{ color: row.delta.startsWith("-") ? "var(--bull)" : "var(--accent-amber)" }}
                       >
                         {row.delta}
@@ -313,12 +404,73 @@ function MacroYieldPage() {
             </div>
           </div>
 
-          {/* Row 3: Expanded 11-Economy Macro Matrix */}
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          {/* Row 3: COT Summary Table */}
+          {data.cot_summary && data.cot_summary.length > 0 ? (
+            <div className="min-w-0 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                  Сводка CFTC COT (Managed Money Net · 52W Percentile)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void navigate({ to: "/ownership" })}
+                  className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+                >
+                  Подробно в «Владение и фонды» →
+                </button>
+              </div>
+              <table className="w-full border-collapse text-left text-[11px]">
+                <thead>
+                  <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
+                    <th className="px-3">Контракт / Тикер</th>
+                    <th className="px-2 text-right">Managed Money Net</th>
+                    <th className="px-2 text-right">Δ 1 нед.</th>
+                    <th className="px-2 text-right">Open Interest</th>
+                    <th className="px-2 text-right">52W COT Index</th>
+                    <th className="px-3 text-right">Дата отчёта</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {data.cot_summary.map((c) => (
+                    <tr key={c.contract} className="h-8 hover:bg-[var(--bg-elevated)]/40">
+                      <td className="px-3 font-semibold text-[var(--text-primary)]">
+                        {c.contract}{" "}
+                        <span className="font-mono text-[10px] text-[var(--accent-blue)]">({c.linked_symbol})</span>
+                      </td>
+                      <td
+                        className="px-2 text-right font-mono font-semibold tabular-nums"
+                        style={{ color: c.mm_net >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      >
+                        {c.mm_net >= 0 ? "+" : ""}
+                        {c.mm_net.toLocaleString("en-US")}
+                      </td>
+                      <td
+                        className="px-2 text-right font-mono font-semibold tabular-nums"
+                        style={{ color: c.mm_net_delta_1w >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      >
+                        {c.mm_net_delta_1w >= 0 ? "+" : ""}
+                        {c.mm_net_delta_1w.toLocaleString("en-US")}
+                      </td>
+                      <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                        {c.open_interest.toLocaleString("en-US")}
+                      </td>
+                      <td className="px-2 text-right font-mono font-semibold tabular-nums text-[var(--accent-amber)]">
+                        {c.cot_index_52w.toFixed(1)}%
+                      </td>
+                      <td className="px-3 text-right font-mono tabular-nums text-[var(--text-muted)]">{c.date}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+
+          {/* Row 4: 11-Economy Macro Matrix */}
+          <div className="min-w-0 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
             <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
               Глобальная матрица экономик и Центральных банков ({data.countries.length} стран)
             </div>
-            <table className="w-full border-collapse text-left text-[11px] tabular-nums">
+            <table className="w-full border-collapse text-left text-[11px]">
               <thead>
                 <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
                   <th className="px-3">Страна / ЦБ</th>
@@ -336,21 +488,31 @@ function MacroYieldPage() {
                 {data.countries.map((c) => (
                   <tr key={c.code} className="h-8 hover:bg-[var(--bg-elevated)]/40">
                     <td className="px-3 font-semibold text-[var(--text-primary)]">{c.country}</td>
-                    <td className="px-2 text-right font-semibold text-[var(--accent-blue)]">
+                    <td className="px-2 text-right font-mono font-semibold tabular-nums text-[var(--accent-blue)]">
                       {c.policy_rate_pct.toFixed(2)}%
                     </td>
-                    <td className="px-2 text-right text-[var(--text-secondary)]">{c.cpi_yoy_pct.toFixed(2)}%</td>
+                    <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      {c.cpi_yoy_pct.toFixed(2)}%
+                    </td>
                     <td
-                      className="px-2 text-right font-semibold"
+                      className="px-2 text-right font-mono font-semibold tabular-nums"
                       style={{ color: c.real_rate_pct >= 0 ? "var(--bull)" : "var(--bear)" }}
                     >
                       {c.real_rate_pct >= 0 ? "+" : ""}
                       {c.real_rate_pct.toFixed(2)}%
                     </td>
-                    <td className="px-2 text-right text-[var(--text-primary)]">{c.bond_10y_pct.toFixed(2)}%</td>
-                    <td className="px-2 text-right text-[var(--text-secondary)]">{c.gdp_yoy_pct.toFixed(1)}%</td>
-                    <td className="px-2 text-right text-[var(--text-secondary)]">{c.unemployment_pct.toFixed(1)}%</td>
-                    <td className="px-2 text-right text-[var(--text-muted)]">{c.debt_to_gdp_pct.toFixed(1)}%</td>
+                    <td className="px-2 text-right font-mono tabular-nums text-[var(--text-primary)]">
+                      {c.bond_10y_pct.toFixed(2)}%
+                    </td>
+                    <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      {c.gdp_yoy_pct.toFixed(1)}%
+                    </td>
+                    <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      {c.unemployment_pct.toFixed(1)}%
+                    </td>
+                    <td className="px-2 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                      {c.debt_to_gdp_pct.toFixed(1)}%
+                    </td>
                     <td className="px-3 text-right text-[var(--text-muted)]">{c.next_meeting}</td>
                   </tr>
                 ))}
@@ -358,7 +520,7 @@ function MacroYieldPage() {
             </table>
           </div>
 
-          <PolymarketMacroCard />
+          <PolymarketMacroCard horizon={horizon} />
         </div>
       ) : null}
     </TerminalPageShell>

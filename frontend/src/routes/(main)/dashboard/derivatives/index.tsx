@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, Bell, ExternalLink, RefreshCw } from "lucide-react";
+import { AlertTriangle, Bell, ExternalLink } from "lucide-react";
 
+import { ChartSkeleton, KpiGridSkeleton, TableSkeleton } from "@/components/core";
 import { CexNetFlowChart, StablecoinsMcapChart } from "@/components/institutional/InstitutionalCharts";
-import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { soundEngine } from "@/framework/sound-engine";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
+import { useQuantStream } from "@/framework/use-quant-stream";
+import { useUrlTableState } from "@/framework/use-url-table-state";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 
 export const Route = createFileRoute("/(main)/dashboard/derivatives/")({
@@ -137,6 +139,7 @@ interface OnchainResponse {
 }
 
 type OnchainTab = "overview" | "cex" | "bridges" | "whales";
+const ONCHAIN_PERIODS = ["24H", "7D", "30D", "90D", "1Y"] as const;
 
 function fmtCompact(usd: number): string {
   if (!Number.isFinite(usd) || usd <= 0) return "—";
@@ -148,28 +151,44 @@ function fmtCompact(usd: number): string {
 
 function OnchainDerivativesPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<OnchainTab>("overview");
+  const { params, setParams } = useUrlTableState({ period: "90D", tab: "overview" });
+  const period = ONCHAIN_PERIODS.includes((params.period ?? "90D") as (typeof ONCHAIN_PERIODS)[number])
+    ? (params.period as (typeof ONCHAIN_PERIODS)[number])
+    : "90D";
+  const tab = (["overview", "cex", "bridges", "whales"].includes(params.tab ?? "overview")
+    ? params.tab
+    : "overview") as OnchainTab;
+
   const [data, setData] = useState<OnchainResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [mempoolWsLive, setMempoolWsLive] = useState(false);
   const [whaleSoundOn, setWhaleSoundOn] = useState(true);
   const lastWsPatchRef = useRef(0);
 
-  const loadData = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const res = await apiRequest<OnchainResponse>("/institutional/onchain");
-      setData(res);
-    } catch (err) {
-      if (!silent) notify.error("Ошибка загрузки ончейн-данных", err instanceof Error ? err.message : String(err));
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const res = await apiRequest<OnchainResponse>(`/institutional/onchain?period=${encodeURIComponent(period)}`);
+        setData(res);
+      } catch (err) {
+        if (!silent) notify.error("Ошибка загрузки ончейн-данных", err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [period],
+  );
 
   useEffect(() => {
     void loadData(false);
   }, [loadData]);
+
+  // Dedicated /ws/quant stream for live OI, Funding, Mark Price, Liquidations, Deribit Options (auto-unsubscribes on unmount)
+  useQuantStream((evt) => {
+    if (evt.type === "quant_signal" || evt.type === "gex_update") {
+      void loadData(true);
+    }
+  });
 
   // Live Mempool.space WebSocket — fixed medianFee + feeRange + totalFees BTC, 3s throttled silent patches
   useEffect(() => {
@@ -183,7 +202,6 @@ function OnchainDerivativesPage() {
           ws?.close();
           return;
         }
-        setMempoolWsLive(true);
         ws?.send(JSON.stringify({ action: "want", data: ["mempool-blocks", "stats"] }));
       };
       ws.onmessage = (ev) => {
@@ -239,8 +257,6 @@ function OnchainDerivativesPage() {
           // ignore malformed frames
         }
       };
-      ws.onclose = () => setMempoolWsLive(false);
-      ws.onerror = () => setMempoolWsLive(false);
     } catch {
       // ignore ws init failure
     }
@@ -264,11 +280,26 @@ function OnchainDerivativesPage() {
 
   return (
     <TerminalPageShell
-      title="Ончейн и потоки"
-      subtitle="DefiLlama CEX / Bridges / Top-25 DeFi / Hacks · Deribit Options · Binance Futures · Whale Tracker · Mempool.space WS"
-      badge={mempoolWsLive ? "● MEMPOOL WS" : "CACHED"}
+      title="Деривативы и Ончейн"
+      badge={`DERIBIT · DEFILLAMA · ${period}`}
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[10.5px] tabular-nums">
+            {ONCHAIN_PERIODS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setParams({ period: p })}
+                className={`rounded-[3px] px-2 py-1 font-semibold transition-colors ${
+                  period === p
+                    ? "bg-[var(--accent-blue)] text-white"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
           <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
             {[
               { id: "overview", label: "Обзор и Деривативы" },
@@ -279,8 +310,8 @@ function OnchainDerivativesPage() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTab(t.id as OnchainTab)}
-                className={`rounded-[3px] px-2.5 py-1 font-semibold ${
+                onClick={() => setParams({ tab: t.id })}
+                className={`rounded-[3px] px-2.5 py-1 font-semibold transition-colors ${
                   tab === t.id ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -288,18 +319,21 @@ function OnchainDerivativesPage() {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => void loadData(false)}
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            <RefreshCw className="size-3.5" />
-          </button>
         </div>
       }
     >
-      {loading && !data ? (
-        <PageSkeleton />
+      {loading ? (
+        <div className="space-y-3">
+          <KpiGridSkeleton count={4} />
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <ChartSkeleton height={240} />
+            </div>
+            <div className="lg:col-span-5">
+              <TableSkeleton rows={6} columns={4} />
+            </div>
+          </div>
+        </div>
       ) : data && k ? (
         <div className="space-y-3">
           {/* 8-Cell Institutional KPI Strip */}
@@ -499,10 +533,7 @@ function OnchainDerivativesPage() {
                 <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-4">
                   <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                      Bitcoin Mempool (Live)
-                    </span>
-                    <span className="text-[10px] font-semibold" style={{ color: mempoolWsLive ? "var(--bull)" : "var(--text-muted)" }}>
-                      {mempoolWsLive ? "● WS" : "○ REST"}
+                      Bitcoin Mempool
                     </span>
                   </div>
                   <div className="mb-2.5 grid grid-cols-3 gap-1.5 text-center tabular-nums">

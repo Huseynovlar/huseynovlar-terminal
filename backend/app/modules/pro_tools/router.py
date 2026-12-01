@@ -963,210 +963,234 @@ async def get_bmap_gdelt_events(
 # ---------------------------------------------------------------------------
 
 
+_NAGER_COUNTRIES: dict[str, tuple[str, str]] = {
+    "US": ("NYSE/NASDAQ/CME", "USD / SPX / USTEC / XAUUSD"),
+    "GB": ("LSE / ICE London", "GBP / FTSE / BRENT"),
+    "DE": ("EUREX / XETRA", "EUR / DAX"),
+    "JP": ("TSE (Tokyo)", "JPY / Nikkei 225"),
+    "CN": ("SSE / SZSE", "CNY / Commodities"),
+    "CH": ("SIX Swiss", "CHF / SMI"),
+    "AU": ("ASX Sydney", "AUD / Metals"),
+    "CA": ("TSX Toronto", "CAD / USOIL"),
+    "AZ": ("Baku Stock / CBAR", "AZN / Regional"),
+}
+_HOLIDAYS_CACHE: dict[int, tuple[float, list[dict[str, Any]]]] = {}
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> str:
+    """Return YYYY-MM-DD for the n-th weekday (0=Mon..4=Fri) of a month."""
+    import calendar as _cal
+
+    cal = _cal.monthcalendar(year, month)
+    days = [week[weekday] for week in cal if week[weekday] != 0]
+    day = days[n - 1] if n > 0 else days[-1]
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def _build_expirations_schedule(year: int) -> list[dict[str, Any]]:
+    """Generate institutional OPEX, Quadruple Witching, CME Futures Rollover & Deribit Options Expiry."""
+    out: list[dict[str, Any]] = []
+    for month in range(1, 13):
+        third_fri = _nth_weekday(year, month, 4, 3)
+        last_fri = _nth_weekday(year, month, 4, -1)
+        if month in (3, 6, 9, 12):
+            out.append(
+                {
+                    "id": f"qw-{year}-{month:02d}",
+                    "date": third_fri,
+                    "exchange": "CBOE / CME / NYSE",
+                    "country": "US",
+                    "kind": "expiration",
+                    "name": "Quadruple Witching (Экспирация опционов и фьючерсов)",
+                    "status": "EXPIRY",
+                    "impact": "SPX / USTEC / US Equities (высокая волатильность)",
+                }
+            )
+            second_thu = _nth_weekday(year, month, 3, 2)
+            out.append(
+                {
+                    "id": f"cme-roll-{year}-{month:02d}",
+                    "date": second_thu,
+                    "exchange": "CME Globex",
+                    "country": "US",
+                    "kind": "expiration",
+                    "name": "CME Quarterly Futures Rollover (ES / NQ / GC)",
+                    "status": "ROLLOVER",
+                    "impact": "SPX / USTEC / XAUUSD / FX Futures",
+                }
+            )
+        else:
+            out.append(
+                {
+                    "id": f"opex-{year}-{month:02d}",
+                    "date": third_fri,
+                    "exchange": "CBOE / OCC",
+                    "country": "US",
+                    "kind": "expiration",
+                    "name": "Monthly Equity Options Expiry (OPEX)",
+                    "status": "EXPIRY",
+                    "impact": "SPX / USTEC / US Stocks (Gamma Pinning)",
+                }
+            )
+        out.append(
+            {
+                "id": f"deribit-{year}-{month:02d}",
+                "date": last_fri,
+                "exchange": "Deribit",
+                "country": "GLOBAL",
+                "kind": "expiration",
+                "name": "Deribit Monthly BTC & ETH Options Expiry (08:00 UTC)",
+                "status": "EXPIRY",
+                "impact": "BTCUSD / ETHUSD (Max Pain / DVOL)",
+            }
+        )
+    return out
+
+
+async def _fetch_nager_holidays(year: int) -> list[dict[str, Any]]:
+    now_mono = time.monotonic()
+    hit = _HOLIDAYS_CACHE.get(year)
+    if hit and hit[0] > now_mono:
+        return hit[1]
+
+    fetched: list[dict[str, Any]] = []
+    try:
+        async with httpx.AsyncClient(timeout=4.5) as client:
+            tasks = [client.get(f"https://date.nager.at/api/v3/PublicHolidays/{year}/{cc}") for cc in _NAGER_COUNTRIES]
+            resps = await asyncio.gather(*tasks, return_exceptions=True)
+            for cc, resp in zip(_NAGER_COUNTRIES.keys(), resps, strict=False):
+                if isinstance(resp, httpx.Response) and resp.status_code == 200:
+                    exch, imp = _NAGER_COUNTRIES[cc]
+                    for idx, row in enumerate(resp.json() or []):
+                        dt = str(row.get("date") or "")[:10]
+                        name = str(row.get("name") or row.get("localName") or "").strip()
+                        if not dt or not name:
+                            continue
+                        fetched.append(
+                            {
+                                "id": f"nager-{cc}-{dt}-{idx}",
+                                "date": dt,
+                                "exchange": exch,
+                                "country": cc,
+                                "kind": "holiday",
+                                "name": f"{name} ({cc})",
+                                "status": "CLOSED",
+                                "impact": imp,
+                            }
+                        )
+    except Exception:  # noqa: BLE001
+        pass
+
+    if fetched:
+        _HOLIDAYS_CACHE[year] = (now_mono + 12 * 3600.0, fetched)
+    return fetched
+
+
 @router.get("/calendar/holidays")
 async def get_exchange_holidays(
     year: int = Query(default=2026, ge=2024, le=2030),
+    kind: str = Query(default="all", pattern="^(all|holiday|expiration)$"),
+    sort: str = Query(default="date", pattern="^(date|exchange|name|status)$"),
+    sort_dir: str = Query(default="desc", alias="dir", pattern="^(asc|desc)$"),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     del user
-    holidays = [
-        {
-            "id": "h1",
-            "date": f"{year}-01-01",
-            "exchange": "NYSE/NASDAQ",
-            "name": "New Year's Day",
-            "status": "CLOSED",
-            "impact": "XAUUSD / USTEC / US500",
-        },
-        {
-            "id": "h2",
-            "date": f"{year}-01-01",
-            "exchange": "CME/COMEX",
-            "name": "New Year's Day",
-            "status": "CLOSED",
-            "impact": "Gold / WTI / Indices",
-        },
-        {
-            "id": "h3",
-            "date": f"{year}-01-01",
-            "exchange": "LSE",
-            "name": "New Year's Day",
-            "status": "CLOSED",
-            "impact": "GBP / FTSE",
-        },
-        {
-            "id": "h4",
-            "date": f"{year}-01-02",
-            "exchange": "TSE",
-            "name": "Market Holiday (Japan)",
-            "status": "CLOSED",
-            "impact": "JPY / Nikkei",
-        },
-        {
-            "id": "h5",
-            "date": f"{year}-01-19",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Martin Luther King Jr. Day",
-            "status": "CLOSED",
-            "impact": "US Equities / Low Vol",
-        },
-        {
-            "id": "h6",
-            "date": f"{year}-02-16",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Presidents' Day",
-            "status": "CLOSED",
-            "impact": "USTEC / XAUUSD early close",
-        },
-        {
-            "id": "h7",
-            "date": f"{year}-04-03",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Good Friday",
-            "status": "CLOSED",
-            "impact": "Global Liquidity Drop",
-        },
-        {
-            "id": "h8",
-            "date": f"{year}-04-03",
-            "exchange": "EUREX",
-            "name": "Good Friday",
-            "status": "CLOSED",
-            "impact": "DAX / EuroStoxx",
-        },
-        {
-            "id": "h9",
-            "date": f"{year}-04-06",
-            "exchange": "LSE",
-            "name": "Easter Monday",
-            "status": "CLOSED",
-            "impact": "GBP / EUR",
-        },
-        {
-            "id": "h10",
-            "date": f"{year}-05-01",
-            "exchange": "EUREX",
-            "name": "Labour Day",
-            "status": "CLOSED",
-            "impact": "EUR / DAX",
-        },
-        {
-            "id": "h11",
-            "date": f"{year}-05-04",
-            "exchange": "TSE",
-            "name": "Greenery Day (Golden Week)",
-            "status": "CLOSED",
-            "impact": "JPY",
-        },
-        {
-            "id": "h12",
-            "date": f"{year}-05-25",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Memorial Day",
-            "status": "CLOSED",
-            "impact": "USTEC / XAUUSD",
-        },
-        {
-            "id": "h13",
-            "date": f"{year}-06-19",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Juneteenth National Independence Day",
-            "status": "CLOSED",
-            "impact": "US Equities",
-        },
-        {
-            "id": "h14",
-            "date": f"{year}-07-03",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Independence Day (Observed)",
-            "status": "CLOSED",
-            "impact": "US Equities / CME Early",
-        },
-        {
-            "id": "h15",
-            "date": f"{year}-08-31",
-            "exchange": "LSE",
-            "name": "Summer Bank Holiday",
-            "status": "CLOSED",
-            "impact": "London Session",
-        },
-        {
-            "id": "h16",
-            "date": f"{year}-09-07",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Labor Day",
-            "status": "CLOSED",
-            "impact": "US Equities / Metals",
-        },
-        {
-            "id": "h17",
-            "date": f"{year}-11-26",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Thanksgiving Day",
-            "status": "CLOSED",
-            "impact": "Низкий объём XAUUSD/USTEC",
-        },
-        {
-            "id": "h18",
-            "date": f"{year}-11-27",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Day After Thanksgiving",
-            "status": "EARLY_CLOSE 13:00 ET",
-            "impact": "Раннее закрытие US",
-        },
-        {
-            "id": "h19",
-            "date": f"{year}-11-27",
-            "exchange": "CME/COMEX",
-            "name": "Post-Thanksgiving Early Close",
-            "status": "EARLY_CLOSE 13:45 ET",
-            "impact": "Gold / Nasdaq Futures",
-        },
-        {
-            "id": "h20",
-            "date": f"{year}-12-24",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Christmas Eve",
-            "status": "EARLY_CLOSE 13:00 ET",
-            "impact": "Низкая ликвидность",
-        },
-        {
-            "id": "h21",
-            "date": f"{year}-12-25",
-            "exchange": "NYSE/NASDAQ",
-            "name": "Christmas Day",
-            "status": "CLOSED",
-            "impact": "Global Markets Closed",
-        },
-        {
-            "id": "h22",
-            "date": f"{year}-12-25",
-            "exchange": "LSE",
-            "name": "Christmas Day",
-            "status": "CLOSED",
-            "impact": "Global Markets Closed",
-        },
-        {
-            "id": "h23",
-            "date": f"{year}-12-25",
-            "exchange": "EUREX",
-            "name": "Christmas Day",
-            "status": "CLOSED",
-            "impact": "Global Markets Closed",
-        },
-        {
-            "id": "h24",
-            "date": f"{year}-12-31",
-            "exchange": "TSE",
-            "name": "Market Holiday (New Year's Eve)",
-            "status": "CLOSED",
-            "impact": "Tokyo Closed",
-        },
-    ]
+    nager_rows = await _fetch_nager_holidays(year)
+    if not nager_rows:
+        nager_rows = [
+            {
+                "id": "h1",
+                "date": f"{year}-01-01",
+                "exchange": "NYSE/NASDAQ/CME",
+                "country": "US",
+                "kind": "holiday",
+                "name": "New Year's Day (US)",
+                "status": "CLOSED",
+                "impact": "XAUUSD / USTEC / US500",
+            },
+            {
+                "id": "h2",
+                "date": f"{year}-01-19",
+                "exchange": "NYSE/NASDAQ/CME",
+                "country": "US",
+                "kind": "holiday",
+                "name": "Martin Luther King Jr. Day (US)",
+                "status": "CLOSED",
+                "impact": "US Equities / Thin Market",
+            },
+            {
+                "id": "h3",
+                "date": f"{year}-04-03",
+                "exchange": "NYSE/NASDAQ/EUREX",
+                "country": "US",
+                "kind": "holiday",
+                "name": "Good Friday (US/EU/GB)",
+                "status": "CLOSED",
+                "impact": "Global Liquidity Drop",
+            },
+            {
+                "id": "h4",
+                "date": f"{year}-05-01",
+                "exchange": "EUREX / XETRA",
+                "country": "DE",
+                "kind": "holiday",
+                "name": "Labour Day (DE/CN)",
+                "status": "CLOSED",
+                "impact": "EUR / DAX / CNY",
+            },
+            {
+                "id": "h5",
+                "date": f"{year}-05-28",
+                "exchange": "Baku Stock / CBAR",
+                "country": "AZ",
+                "kind": "holiday",
+                "name": "Independence Day (AZ)",
+                "status": "CLOSED",
+                "impact": "AZN / Regional",
+            },
+            {
+                "id": "h6",
+                "date": f"{year}-07-04",
+                "exchange": "NYSE/NASDAQ/CME",
+                "country": "US",
+                "kind": "holiday",
+                "name": "Independence Day (US)",
+                "status": "CLOSED",
+                "impact": "USD / SPX / Thin Market",
+            },
+            {
+                "id": "h7",
+                "date": f"{year}-11-26",
+                "exchange": "NYSE/NASDAQ/CME",
+                "country": "US",
+                "kind": "holiday",
+                "name": "Thanksgiving Day (US)",
+                "status": "CLOSED",
+                "impact": "USD / Thin Market",
+            },
+            {
+                "id": "h8",
+                "date": f"{year}-12-25",
+                "exchange": "NYSE/LSE/EUREX",
+                "country": "US",
+                "kind": "holiday",
+                "name": "Christmas Day (Global)",
+                "status": "CLOSED",
+                "impact": "Global Markets Closed",
+            },
+        ]
+
+    expirations = _build_expirations_schedule(year)
+    combined = [*nager_rows, *expirations]
+    if kind != "all":
+        combined = [x for x in combined if x.get("kind") == kind]
 
     now_utc = datetime.now(UTC)
+    today_str = now_utc.strftime("%Y-%m-%d")
+    thin_market_today = any(h["date"] == today_str and h.get("kind") == "holiday" for h in nager_rows)
+
     upcoming_48h: dict[str, Any] | None = None
-    for h in holidays:
+    for h in sorted(combined, key=lambda x: x["date"]):
         with contextlib.suppress(ValueError):
             h_dt = datetime.fromisoformat(f"{h['date']}T14:30:00+00:00")
             diff_h = (h_dt - now_utc).total_seconds() / 3600.0
@@ -1176,21 +1200,35 @@ async def get_exchange_holidays(
                     "hours_until": round(max(0.0, diff_h), 1),
                     "warning_text": (
                         f"Внимание: {h['exchange']} ({h['date']}) — {h['name']} ({h['status']}). "
-                        f"Возможен низкий объём по {h['impact']}."
+                        f"Тонкий рынок / повышенный риск по {h['impact']}."
                     ),
                 }
                 break
 
+    reverse = sort_dir == "desc"
+    if sort == "exchange":
+        combined.sort(key=lambda x: str(x.get("exchange") or "").lower(), reverse=reverse)
+    elif sort == "name":
+        combined.sort(key=lambda x: str(x.get("name") or "").lower(), reverse=reverse)
+    elif sort == "status":
+        combined.sort(key=lambda x: str(x.get("status") or "").lower(), reverse=reverse)
+    else:
+        combined.sort(key=lambda x: str(x.get("date") or ""), reverse=reverse)
+
     return {
         "year": year,
+        "source": "nager_date_and_opex",
+        "thin_market_today": thin_market_today,
         "upcoming_48h_alert": upcoming_48h,
-        "items": holidays,
+        "items": combined,
     }
 
 
 @router.get("/calendar/corporate")
 async def get_corporate_events(
     kind: str = Query(default="all", pattern="^(all|earnings|ipo|fda)$"),
+    sort: str = Query(default="date", pattern="^(date|symbol|company|exchange)$"),
+    sort_dir: str = Query(default="desc", alias="dir", pattern="^(asc|desc)$"),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     del user
@@ -1259,6 +1297,8 @@ async def get_corporate_events(
     ]
     if kind != "all":
         items = [x for x in items if x["kind"] == kind]
+    reverse = sort_dir == "desc"
+    items.sort(key=lambda x: str(x.get(sort) or ""), reverse=reverse)
     return {"kind": kind, "items": items}
 
 
@@ -1342,8 +1382,7 @@ async def get_desktop_latest_release() -> dict[str, Any]:
     return {
         "version": "2.0.0",
         "notes": (
-            "Huseynovlar Terminal v2.0.0 — Terminal Command Bar, Multi-Chart + Bar Replay, "
-            "Native Keep-Awake, VPN Gate."
+            "Huseynovlar Terminal v2.0.0 — Terminal Command Bar, Multi-Chart + Bar Replay, Native Keep-Awake, VPN Gate."
         ),
         "pub_date": datetime.now(UTC).isoformat(),
         "platforms": {},

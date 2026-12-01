@@ -717,13 +717,136 @@ _NEWS_CATEGORY_MATCHERS: dict[str, set[str]] = {
     "macro": {"central_banks", "macro", "forex", "rates", "fed", "ecb", "fomc", "cpi", "nfp", "inflation", "treasury"},
     "crypto": {"crypto", "btc", "eth", "sol", "bitcoin", "ethereum", "defi", "binance", "coinbase", "mempool"},
     "equities": {
-        "equities", "stocks", "indices", "nasdaq", "sp500", "ustec", "nvda", "aapl", "msft", "earnings", "alpaca",
+        "equities",
+        "stocks",
+        "indices",
+        "nasdaq",
+        "sp500",
+        "ustec",
+        "nvda",
+        "aapl",
+        "msft",
+        "earnings",
+        "alpaca",
     },
     "commodities": {
-        "commodities", "metals", "energy", "gold", "xauusd", "silver", "oil", "wti", "brent", "eia", "opec",
+        "commodities",
+        "metals",
+        "energy",
+        "gold",
+        "xauusd",
+        "silver",
+        "oil",
+        "wti",
+        "brent",
+        "eia",
+        "opec",
     },
     "sec": {"sec", "edgar", "13f", "form 4", "8-k", "10-k", "filing", "insider"},
 }
+
+
+async def _live_external_news_search(
+    db: AsyncSession,
+    query: str,
+    source_map: dict[str, NewsSource],
+) -> list[dict[str, Any]]:
+    """Live external search fallback (Google News RSS + GDELT 2.0 + SEC EDGAR EFTS) when local DB has 0 hits."""
+    q_clean = query.strip()
+    if len(q_clean) < 2:
+        return []
+    discovered: list[dict[str, Any]] = []
+    now = datetime.now(UTC)
+
+    async with httpx.AsyncClient(timeout=5.5, headers=_YAHOO_HEADERS, follow_redirects=True) as http:
+        # 1. Google News RSS search (covers Reuters/Bloomberg/CNBC/global tickers)
+        try:
+            g_resp = await http.get(
+                "https://news.google.com/rss/search",
+                params={"q": q_clean, "hl": "en-US", "gl": "US", "ceid": "US:en"},
+            )
+            if g_resp.status_code == 200 and g_resp.text:
+                parsed = parse_rss_xml(g_resp.text, "External Wire (RSS)", "global")
+                discovered.extend(parsed[:12])
+        except Exception:  # noqa: BLE001
+            pass
+
+        # 2. GDELT 2.0 Doc API fallback
+        if len(discovered) < 6:
+            try:
+                gd_resp = await http.get(
+                    "https://api.gdeltproject.org/api/v2/doc/doc",
+                    params={"query": q_clean, "mode": "ArtList", "maxrecords": "10", "format": "json"},
+                )
+                if gd_resp.status_code == 200:
+                    arts = (gd_resp.json() or {}).get("articles") or []
+                    for a in arts[:8]:
+                        title = _clean_html_text(str(a.get("title") or ""))
+                        url = str(a.get("url") or "")
+                        if title and url:
+                            discovered.append(
+                                {
+                                    "title": title,
+                                    "url": url,
+                                    "summary": f"GDELT live search match ({a.get('domain') or 'global'})",
+                                    "source": str(a.get("domain") or "GDELT 2.0")[:48],
+                                    "category": "global",
+                                    "published_at": now,
+                                }
+                            )
+            except Exception:  # noqa: BLE001
+                pass
+
+    if not discovered:
+        return []
+
+    assets = (await db.execute(select(AssetHub))).scalars().all()
+    existing_urls = set(
+        (await db.execute(select(NewsItem.url).where(NewsItem.url.in_([d["url"] for d in discovered if d.get("url")]))))
+        .scalars()
+        .all()
+    )
+    saved_items: list[NewsItem] = []
+    seen_titles: set[str] = set()
+    for d in discovered[:15]:
+        title = _clean_html_text(str(d.get("title") or ""))
+        url = str(d.get("url") or "").strip()
+        if not title or title.lower() in seen_titles or (url and url in existing_urls):
+            continue
+        seen_titles.add(title.lower())
+        summary = _clean_html_text(str(d.get("summary") or ""))
+        combined = f"{title} {summary}"
+        tagged = _tag_assets_from_text(
+            combined, list(assets), [q_clean.upper()] if q_clean.isalnum() and len(q_clean) <= 8 else []
+        )
+        pub = d.get("published_at")
+        if not isinstance(pub, datetime):
+            pub = now
+        row = NewsItem(
+            source=str(d.get("source") or "External Search")[:64],
+            category=str(d.get("category") or "global")[:32],
+            title=title[:500],
+            url=url[:1000] if url else f"https://news.google.com/search?q={q_clean}",
+            summary=summary[:2000],
+            affected_assets=tagged,
+            sentiment=_infer_sentiment(combined),
+            impact_score=6,
+            is_breaking=False,
+            published_at=pub,
+        )
+        db.add(row)
+        saved_items.append(row)
+
+    if saved_items:
+        try:
+            await db.commit()
+            for r in saved_items:
+                await db.refresh(r)
+        except Exception:  # noqa: BLE001
+            await db.rollback()
+            return []
+
+    return [_serialize_news_item(r, source_map) for r in saved_items]
 
 
 @router.get("/news")
@@ -735,18 +858,28 @@ async def list_news(
     verified_only: bool = False,
     high_impact: bool = False,
     portfolio_only: bool = False,
+    days: int = Query(default=90, ge=1, le=365),
+    sort: str = Query(default="published_at", pattern="^(published_at|impact_score|source|sentiment|title)$"),
+    sort_dir: str = Query(default="desc", alias="dir", pattern="^(asc|desc)$"),
+    external_fallback: bool = Query(default=True),
     sentiment: str | None = Query(default=None, pattern="^(bullish|bearish|neutral)$"),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
-    """Full news stream, newest first, paginated via ?limit=&offset= (X-Total-Count header)."""
+    """Full 90-day news stream with server-side sorting (ASC/DESC) and live external fallback search."""
     sources = await ensure_default_news_sources(db, settings)
     source_map = {s.name: s for s in sources}
     source_by_id = {s.id: s for s in sources}
 
-    stmt = select(NewsItem).order_by(NewsItem.published_at.desc()).limit(NEWS_STREAM_SCAN_CAP)
+    cutoff_90d = datetime.now(UTC) - timedelta(days=days)
+    stmt = (
+        select(NewsItem)
+        .where(NewsItem.published_at >= cutoff_90d)
+        .order_by(NewsItem.published_at.desc())
+        .limit(NEWS_STREAM_SCAN_CAP)
+    )
     if source_id and source_id in source_by_id:
         stmt = stmt.where(NewsItem.source == source_by_id[source_id].name)
     if sentiment:
@@ -791,6 +924,24 @@ async def list_news(
         if verified_only and item["verified_source_count"] == 0:
             continue
         out.append(item)
+
+    # Automatic live external search fallback if query returned 0 local DB hits
+    if not out and ql and external_fallback and not portfolio_only:
+        ext_items = await _live_external_news_search(db, q or "", source_map)
+        out.extend(ext_items)
+
+    reverse = sort_dir == "desc"
+    if sort == "impact_score":
+        out.sort(key=lambda x: (int(x.get("impact_score") or 0), str(x.get("published_at") or "")), reverse=reverse)
+    elif sort == "source":
+        out.sort(key=lambda x: str(x.get("source") or "").lower(), reverse=reverse)
+    elif sort == "sentiment":
+        out.sort(key=lambda x: str(x.get("sentiment") or "").lower(), reverse=reverse)
+    elif sort == "title":
+        out.sort(key=lambda x: str(x.get("title") or "").lower(), reverse=reverse)
+    else:
+        out.sort(key=lambda x: str(x.get("published_at") or ""), reverse=reverse)
+
     return page.apply(out)
 
 
@@ -1098,14 +1249,23 @@ async def list_economic_calendar(
     impact: str | None = None,
     currency: str | None = None,
     asset: str | None = None,
+    portfolio_only: bool = False,
     from_date: str | None = Query(default=None, alias="from"),
     to_date: str | None = Query(default=None, alias="to"),
+    sort: str = Query(default="event_time", pattern="^(event_time|currency|impact|title)$"),
+    sort_dir: str = Query(default="desc", alias="dir", pattern="^(asc|desc)$"),
     limit: int = Query(default=120, ge=1, le=500),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
-    stmt = select(EconomicEvent).order_by(EconomicEvent.event_time.asc())
+    order_col = {
+        "event_time": EconomicEvent.event_time,
+        "currency": EconomicEvent.currency,
+        "impact": EconomicEvent.impact,
+        "title": EconomicEvent.title,
+    }.get(sort, EconomicEvent.event_time)
+    stmt = select(EconomicEvent).order_by(order_col.desc() if sort_dir == "desc" else order_col.asc())
     if impact:
         impacts = [x.strip().title() for x in impact.split(",") if x.strip()]
         if impacts:
@@ -1118,6 +1278,16 @@ async def list_economic_calendar(
         mapped = _ASSET_CURRENCY_MAP.get(asset.strip().upper())
         if mapped:
             stmt = stmt.where(EconomicEvent.currency.in_(sorted(mapped)))
+    elif portfolio_only:
+        hub_codes = (await db.execute(select(AssetHub.code))).scalars().all()
+        pos_syms = (await db.execute(select(OpenPositionLive.symbol))).scalars().all()
+        currs_set: set[str] = set()
+        for raw_s in [*hub_codes, *pos_syms]:
+            sym = canonical_asset_code(str(raw_s))
+            if sym in _ASSET_CURRENCY_MAP:
+                currs_set.update(_ASSET_CURRENCY_MAP[sym])
+        if currs_set:
+            stmt = stmt.where(EconomicEvent.currency.in_(sorted(currs_set)))
     if from_date:
         dt_from = _parse_ff_datetime(from_date if "T" in from_date else f"{from_date}T00:00:00Z")
         if dt_from:
@@ -1151,9 +1321,13 @@ async def list_economic_calendar(
 
 
 @router.get("/calendar/unlocks")
-async def list_token_unlocks(_: User = Depends(get_current_user)) -> dict[str, Any]:
+async def list_token_unlocks(
+    sort: str = Query(default="date", pattern="^(date|unlock_usd|pct_circulating|token)$"),
+    sort_dir: str = Query(default="desc", alias="dir", pattern="^(asc|desc)$"),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
     """Upcoming crypto token unlocks & major protocol events (DefiLlama live + institutional schedule)."""
-    ck = "cal:unlocks"
+    ck = f"cal:unlocks:{sort}:{sort_dir}"
     cached = _cal_cache_get(ck)
     if cached is not None:
         return cached
@@ -1240,16 +1414,28 @@ async def list_token_unlocks(_: User = Depends(get_current_user)) -> dict[str, A
                 }
             )
 
+    reverse = sort_dir == "desc"
+    if sort == "unlock_usd":
+        items.sort(key=lambda x: float(x.get("unlock_usd") or 0.0), reverse=reverse)
+    elif sort == "pct_circulating":
+        items.sort(key=lambda x: float(x.get("pct_circulating") or 0.0), reverse=reverse)
+    elif sort == "token":
+        items.sort(key=lambda x: str(x.get("token") or "").lower(), reverse=reverse)
+    else:
+        items.sort(key=lambda x: str(x.get("date") or ""), reverse=reverse)
+
     return _cal_cache_set(ck, {"source": source, "items": items}, 1800.0)
 
 
 @router.get("/calendar/earnings")
 async def list_company_earnings(
+    sort: str = Query(default="date", pattern="^(date|symbol|eps_estimate|revenue_estimate_b)$"),
+    sort_dir: str = Query(default="desc", alias="dir", pattern="^(asc|desc)$"),
     _: User = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Upcoming US equities earnings calendar (Finnhub / Nasdaq API + SEC EDGAR links)."""
-    ck = "cal:earnings"
+    ck = f"cal:earnings:{sort}:{sort_dir}"
     cached = _cal_cache_get(ck)
     if cached is not None:
         return cached
@@ -1325,7 +1511,16 @@ async def list_company_earnings(
                     "sec_url": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&company={sym}&type=10-Q",
                 }
             )
-        items.sort(key=lambda x: x["date"])
+
+    reverse = sort_dir == "desc"
+    if sort == "symbol":
+        items.sort(key=lambda x: str(x.get("symbol") or ""), reverse=reverse)
+    elif sort == "eps_estimate":
+        items.sort(key=lambda x: float(x.get("eps_estimate") or 0.0), reverse=reverse)
+    elif sort == "revenue_estimate_b":
+        items.sort(key=lambda x: float(x.get("revenue_estimate_b") or 0.0), reverse=reverse)
+    else:
+        items.sort(key=lambda x: str(x.get("date") or ""), reverse=reverse)
 
     return _cal_cache_set(ck, {"source": source, "items": items}, 1800.0)
 
@@ -1730,8 +1925,7 @@ async def _build_asset_deep_context(db: AsyncSession, raw_symbol: str) -> tuple[
         .all()
     )
     bars_list = [
-        {"open": b.open, "high": b.high, "low": b.low, "close": b.close, "volume": b.volume}
-        for b in reversed(db_bars)
+        {"open": b.open, "high": b.high, "low": b.low, "close": b.close, "volume": b.volume} for b in reversed(db_bars)
     ]
     if len(bars_list) < 30:
         try:
@@ -1884,10 +2078,7 @@ async def _try_openai_compatible_llm(system_prompt: str, user_prompt: str) -> tu
             )
             if resp.status_code == 200:
                 data = resp.json()
-                txt = (
-                    ((data.get("choices") or [{}])[0].get("message") or {}).get("content")
-                    or ""
-                ).strip()
+                txt = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
                 if txt:
                     return txt, model
     except Exception:
@@ -1912,10 +2103,7 @@ async def _try_free_llm_fallback(system_prompt: str, user_prompt: str) -> tuple[
             )
             if resp.status_code == 200:
                 data = resp.json()
-                txt = (
-                    ((data.get("choices") or [{}])[0].get("message") or {}).get("content")
-                    or ""
-                ).strip()
+                txt = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
                 if txt:
                     return txt, "free-ai-gpt4o-mini"
     except Exception:
@@ -2029,10 +2217,7 @@ async def gemini_ai_copilot(
                         resp.raise_for_status()
                         data = resp.json()
                         cand_txt = (
-                            data.get("candidates", [{}])[0]
-                            .get("content", {})
-                            .get("parts", [{}])[0]
-                            .get("text", "")
+                            data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
                         )
                         if cand_txt:
                             text_out = cand_txt
@@ -2412,4 +2597,3 @@ async def get_symbol_derivatives_and_cot(
                 pass
 
     return result
-

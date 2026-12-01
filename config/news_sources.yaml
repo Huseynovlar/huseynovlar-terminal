@@ -207,6 +207,162 @@ rss_feeds:
     asset_tags: [XAUUSD, USTEC, SPX]
     poll_interval_sec: 300
 
+  # --- Additional Major Central Banks (BoJ, SNB, PBoC, RBA, BoC) ---
+  - id: boj_press
+    name: Bank of Japan Releases
+    domain: boj.or.jp
+    url: https://www.boj.or.jp/en/rss/whatsnew.xml
+    category: central_banks
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [USDJPY, XAUUSD]
+    asset_tags: [USDJPY, XAUUSD]
+    poll_interval_sec: 300
+
+  - id: snb_press
+    name: Swiss National Bank (SNB)
+    domain: snb.ch
+    url: https://www.snb.ch/public/en/rss/news
+    category: central_banks
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [USDCHF, EURUSD, XAUUSD]
+    asset_tags: [USDCHF, EURUSD, XAUUSD]
+    poll_interval_sec: 300
+
+  - id: rba_press
+    name: Reserve Bank of Australia (RBA)
+    domain: rba.gov.au
+    url: https://www.rba.gov.au/rss/rss-cb-media-releases.xml
+    category: central_banks
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [AUDUSD, XAUUSD]
+    asset_tags: [AUDUSD, XAUUSD]
+    poll_interval_sec: 300
+
+  - id: boc_press
+    name: Bank of Canada (BoC)
+    domain: bankofcanada.ca
+    url: https://www.bankofcanada.ca/content_type/press-releases/feed/
+    category: central_banks
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [USDCAD, USOIL]
+    asset_tags: [USDCAD, USOIL]
+    poll_interval_sec: 300
+
+  - id: pboc_macro_wire
+    name: PBoC & China Macro Wire
+    domain: news.google.com
+    url: https://news.google.com/rss/search?q=%22People%27s+Bank+of+China%22+OR+PBOC+OR+LPR+rate&hl=en-US&gl=US&ceid=US:en
+    category: central_banks
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_2
+    default_assets: [XAUUSD, USOIL, BTCUSD]
+    asset_tags: [XAUUSD, USOIL, BTCUSD]
+    poll_interval_sec: 300
+
+  # --- Energy (EIA), SEC EDGAR Filings, ForexLive, Crypto ---
+  - id: eia_energy
+    name: U.S. EIA Today in Energy
+    domain: eia.gov
+    url: https://www.eia.gov/rss/todayinenergy.xml
+    category: commodities
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [USOIL, BRENT, NG]
+    asset_tags: [USOIL, BRENT, NG]
+    poll_interval_sec: 300
+
+  - id: sec_edgar_filings
+    name: SEC EDGAR 8-K / Form 4 Live
+    domain: sec.gov
+    url: https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&start=0&count=40&output=atom
+    category: sec
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [SPX, USTEC]
+    asset_tags: [SPX, USTEC]
+    poll_interval_sec: 180
+
+  - id: forexlive_news
+    name: ForexLive Institutional Desk
+    domain: forexlive.com
+    url: https://www.forexlive.com/feed/news
+    category: forex_macro
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [EURUSD, GBPUSD, USDJPY, XAUUSD]
+    asset_tags: [EURUSD, GBPUSD, USDJPY, XAUUSD]
+    poll_interval_sec: 120
+
+  - id: theblock_crypto
+    name: The Block Crypto Wire
+    domain: theblock.co
+    url: https://www.theblock.co/rss.xml
+    category: crypto
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [BTCUSD, ETHUSD, SOLUSD]
+    asset_tags: [BTCUSD, ETHUSD, SOLUSD]
+    poll_interval_sec: 180
+
+  - id: cryptopanic_wire
+    name: CryptoPanic Aggregator
+    domain: cryptopanic.com
+    url: https://cryptopanic.com/news/rss/
+    category: crypto
+    priority: medium
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_2
+    default_assets: [BTCUSD, ETHUSD, SOLUSD]
+    asset_tags: [BTCUSD, ETHUSD, SOLUSD]
+    poll_interval_sec: 180
+
+  - id: reuters_bloomberg_wire
+    name: Reuters / Bloomberg Markets Wire
+    domain: news.google.com
+    url: https://news.google.com/rss/search?q=(site:reuters.com+OR+site:bloomberg.com)+(markets+OR+stocks+OR+oil+OR+fed+OR+gold)&hl=en-US&gl=US&ceid=US:en
+    category: global_markets
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [SPX, USTEC, XAUUSD, USOIL]
+    asset_tags: [SPX, USTEC, XAUUSD, USOIL]
+    poll_interval_sec: 150
+
 economic_calendar:
   primary_url: https://nfs.faireconomy.media/ff_calendar_thisweek.json
   fallback_url: https://nfs.faireconomy.media/ff_calendar_nextweek.json

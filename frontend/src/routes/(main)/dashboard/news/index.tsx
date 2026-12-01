@@ -1,24 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import {
-  ArrowUp,
-  CheckCircle2,
-  ExternalLink,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  TrendingUp,
-} from "lucide-react";
+import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { ArrowDown, ArrowUp, CheckCircle2, ExternalLink, Search, ShieldCheck, TrendingUp, X } from "lucide-react";
 
-import { AsyncButton } from "@/components/ui/async-button";
-import { TableSkeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/core";
 import { notify } from "@/components/ui/toast";
-import { apiRequest, apiRequestPaged } from "@/framework/api-client";
+import { apiRequestPaged } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
 import { type LiveNewsItem, stripHtmlSafe, useNewsStream } from "@/framework/use-news-stream";
+import { useUrlTableState } from "@/framework/use-url-table-state";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 
 export const Route = createFileRoute("/(main)/dashboard/news/")({
@@ -53,10 +45,14 @@ const CATEGORY_TABS = [
   { id: "sec", label: "SEC Filings" },
 ] as const;
 
-function formatUtcTimeOnly(iso: string): string {
+type NewsSortCol = "published_at" | "source" | "impact_score" | "title";
+
+function formatUtcDateTimeShort(iso: string): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "--:--:--";
-  return d.toISOString().slice(11, 19);
+  if (Number.isNaN(d.getTime())) return "--.-- --:--";
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  return `${dd}.${mm} ${d.toISOString().slice(11, 16)}`;
 }
 
 function formatLocalDateTime(iso: string): string {
@@ -74,30 +70,69 @@ function formatLocalDateTime(iso: string): string {
 
 function NewsWirePage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { params, setParams } = useUrlTableState({
+    tab: "all",
+    sort: "published_at",
+    dir: "desc",
+    q: "",
+  });
+
+  const category = params.tab ?? "all";
+  const sortField = (["published_at", "source", "impact_score", "title"].includes(params.sort ?? "")
+    ? params.sort
+    : "published_at") as NewsSortCol;
+  const sortDir = params.dir === "asc" ? "asc" : "desc";
+  const searchQuery = params.q ?? "";
+
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [pendingItems, setPendingItems] = useState<NewsArticle[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [category, setCategory] = useState<string>("all");
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    const sp = new URLSearchParams(location.searchStr ?? "");
+    return sp.get("selected");
+  });
   const [highImpactOnly, setHighImpactOnly] = useState(false);
   const [portfolioOnly, setPortfolioOnly] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchInput, setSearchInput] = useState(searchQuery);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
   const wireListRef = useRef<HTMLDivElement | null>(null);
+  const debounceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setSearchInput(searchQuery);
+  }, [searchQuery]);
+
+  // Listen to clickable High Impact Toast open events
+  useEffect(() => {
+    const sp = new URLSearchParams(location.searchStr ?? "");
+    const sel = sp.get("selected");
+    if (sel) setSelectedId(sel);
+  }, [location.searchStr]);
+
+  useEffect(() => {
+    const onToastOpen = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+      if (id) setSelectedId(id);
+    };
+    window.addEventListener("ht:open-news-toast", onToastOpen);
+    return () => window.removeEventListener("ht:open-news-toast", onToastOpen);
+  }, []);
 
   const loadNews = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
         const qs = new URLSearchParams();
+        qs.set("days", "90");
+        qs.set("sort", sortField);
+        qs.set("dir", sortDir);
         if (category && category !== "all") qs.set("category", category);
         if (highImpactOnly) qs.set("high_impact", "true");
         if (portfolioOnly) qs.set("portfolio_only", "true");
         if (searchQuery.trim()) qs.set("q", searchQuery.trim());
-        const suffix = qs.toString() ? `?${qs.toString()}` : "";
-        const res = await apiRequestPaged<NewsArticle>(`/intelligence/news${suffix}`, 1, 80);
+        const res = await apiRequestPaged<NewsArticle>(`/intelligence/news?${qs.toString()}`, 1, 100);
         setArticles(res.items);
         setTotal(res.total);
         setPendingItems([]);
@@ -111,14 +146,14 @@ function NewsWirePage() {
         if (!silent) setLoading(false);
       }
     },
-    [category, highImpactOnly, portfolioOnly, searchQuery],
+    [category, highImpactOnly, portfolioOnly, searchQuery, sortField, sortDir],
   );
 
   useEffect(() => {
     void loadNews(false);
   }, [loadNews]);
 
-  // Real-time /ws/news stream — zero setLoading, scroll-safe prepend or sticky pill
+  // Real-time /ws/news stream (explicitly unsubscribes on unmount, zero manual refresh button)
   const handleLiveNewsItem = useCallback((live: LiveNewsItem) => {
     const incoming: NewsArticle = {
       id: live.id,
@@ -143,88 +178,85 @@ function NewsWirePage() {
     } else {
       setArticles((prev) => {
         if (prev.some((x) => x.id === incoming.id || x.title === incoming.title)) return prev;
-        return [incoming, ...prev].slice(0, 120);
+        return [incoming, ...prev].slice(0, 150);
       });
       setTotal((n) => n + 1);
     }
   }, []);
 
-  const { connected: newsWsLive } = useNewsStream(handleLiveNewsItem);
+  useNewsStream(handleLiveNewsItem);
 
   const flushPendingToTop = () => {
     if (pendingItems.length === 0) return;
     setArticles((prev) => {
       const seen = new Set(prev.map((a) => a.id));
       const fresh = pendingItems.filter((p) => !seen.has(p.id));
-      return [...fresh, ...prev].slice(0, 120);
+      return [...fresh, ...prev].slice(0, 150);
     });
     setTotal((n) => n + pendingItems.length);
     setPendingItems([]);
     wireListRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  async function handleRefreshWire() {
-    setRefreshing(true);
-    try {
-      const res = await apiRequest<{ inserted?: number }>("/intelligence/news/refresh", { method: "POST" });
-      await loadNews(true);
-      notify.success("Лента обновлена", `+${res.inserted ?? 0} новых событий`);
-    } catch (err) {
-      notify.error("Ошибка обновления", err instanceof Error ? err.message : String(err));
-    } finally {
-      setRefreshing(false);
+  const toggleSort = (col: NewsSortCol) => {
+    if (sortField === col) {
+      setParams({ sort: col, dir: sortDir === "desc" ? "asc" : "desc" });
+    } else {
+      setParams({ sort: col, dir: "desc" });
     }
-  }
+  };
+
+  const handleSearchInputChange = (val: string) => {
+    setSearchInput(val);
+    if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+    debounceRef.current = window.setTimeout(() => {
+      setParams({ q: val.trim() || undefined });
+    }, 250);
+  };
 
   const selectedArticle = useMemo(
     () => articles.find((a) => a.id === selectedId) ?? articles[0] ?? null,
     [articles, selectedId],
   );
 
-  // Live mini-quotes for tickers attached to the currently inspected news article
   const inspectorSymbols = useMemo(
     () => (selectedArticle?.affected_assets ?? []).slice(0, 8),
     [selectedArticle],
   );
   const liveQuotes = useMarketListStream(inspectorSymbols);
 
+  const SortIndicator = ({ col }: { col: NewsSortCol }) =>
+    sortField === col ? (
+      sortDir === "desc" ? (
+        <ArrowDown className="inline size-3 text-[var(--accent-blue)]" />
+      ) : (
+        <ArrowUp className="inline size-3 text-[var(--accent-blue)]" />
+      )
+    ) : null;
+
   return (
     <TerminalPageShell
       title="Лента новостей"
-      subtitle="Реалтайм-агрегатор /ws/news · Tree News · Alpaca · SEC EDGAR · Fed · ECB · EIA"
-      badge={newsWsLive ? `● WS LIVE · ${total}` : `${total}`}
+      badge={`90 ДНЕЙ · ${total}`}
       actions={
-        <div className="flex items-center gap-2">
-          <Link
-            to="/dashboard/news/sources"
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            <ShieldCheck className="mr-1.5 size-3.5" />
-            Источники
-          </Link>
-          <AsyncButton
-            size="sm"
-            variant="outline"
-            loading={refreshing}
-            loadingText="Обновление..."
-            onClick={() => void handleRefreshWire()}
-            className="h-8 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs"
-          >
-            <RefreshCw className="mr-1.5 size-3.5" />
-            Обновить
-          </AsyncButton>
-        </div>
+        <Link
+          to="/dashboard/news/sources"
+          className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+        >
+          <ShieldCheck className="mr-1.5 size-3.5" />
+          Источники
+        </Link>
       }
     >
-      <div className="flex h-[calc(100vh-148px)] min-h-[560px] flex-col gap-2.5">
-        {/* Top Filter Bar (44px) */}
-        <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+      <div className="flex h-[calc(100vh-148px)] min-h-[560px] flex-col gap-2">
+        {/* Top Filter Bar */}
+        <div className="flex min-h-[42px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
           <div className="flex flex-wrap items-center gap-1">
             {CATEGORY_TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setCategory(tab.id)}
+                onClick={() => setParams({ tab: tab.id })}
                 className={`h-7 rounded-[4px] px-2.5 text-[11px] font-medium transition-colors ${
                   category === tab.id
                     ? "bg-[var(--accent-blue)] text-white"
@@ -237,7 +269,6 @@ function NewsWirePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Importance Toggle */}
             <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
               <button
                 type="button"
@@ -259,7 +290,6 @@ function NewsWirePage() {
               </button>
             </div>
 
-            {/* Portfolio Assets Only Toggle */}
             <label className="flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-secondary)]">
               <input
                 type="checkbox"
@@ -270,29 +300,74 @@ function NewsWirePage() {
               <span>Только мой портфель</span>
             </label>
 
-            {/* Search Input */}
-            <div className="relative w-48 sm:w-56">
+            {/* Search Input (triggers external live search fallback automatically if local DB has 0 matches) */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+                setParams({ q: searchInput.trim() || undefined });
+              }}
+              className="relative w-52 sm:w-64"
+            >
               <Search className="pointer-events-none absolute top-1.5 left-2 size-3.5 text-[var(--text-muted)]" />
               <input
                 type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="XAUUSD, NVDA, BTC, CPI..."
-                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+                value={searchInput}
+                onChange={(e) => handleSearchInputChange(e.target.value)}
+                placeholder="Поиск (БД 90д + внешний до-поиск)..."
+                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pr-6 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
               />
-            </div>
+              {searchInput ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    setParams({ q: undefined });
+                  }}
+                  aria-label="Очистить поиск"
+                  className="absolute top-1.5 right-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="size-3.5" />
+                </button>
+              ) : null}
+            </form>
           </div>
         </div>
 
         {/* Split-View Body (60% Wire / 40% Inspector) */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-12">
-          {/* Left 60% — Live Wire */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-12">
+          {/* Left 60% — Server-Sorted Live Wire */}
           <div className="relative flex min-h-0 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-7">
-            <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              <span>Live Wire ({articles.length})</span>
-              <span style={{ color: newsWsLive ? "var(--bull)" : "var(--text-muted)" }}>
-                {newsWsLive ? "● /ws/news активен" : "○ переподключение..."}
-              </span>
+            {/* Sortable Header Row */}
+            <div className="flex h-8 shrink-0 items-center gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <button
+                type="button"
+                onClick={() => toggleSort("published_at")}
+                className="w-[78px] shrink-0 text-left hover:text-[var(--text-primary)]"
+              >
+                Дата UTC <SortIndicator col="published_at" />
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleSort("source")}
+                className="w-[82px] shrink-0 text-left hover:text-[var(--text-primary)]"
+              >
+                Источник <SortIndicator col="source" />
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleSort("impact_score")}
+                className="w-[46px] shrink-0 text-left hover:text-[var(--text-primary)]"
+              >
+                Важн. <SortIndicator col="impact_score" />
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleSort("title")}
+                className="min-w-0 flex-1 text-left hover:text-[var(--text-primary)]"
+              >
+                Заголовок ({articles.length}) <SortIndicator col="title" />
+              </button>
             </div>
 
             {pendingItems.length > 0 ? (
@@ -300,7 +375,7 @@ function NewsWirePage() {
                 <button
                   type="button"
                   onClick={flushPendingToTop}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 py-1 text-[11px] font-semibold text-white shadow-md hover:opacity-95"
+                  className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 py-1 text-[11px] font-semibold text-white hover:opacity-95"
                 >
                   <ArrowUp className="size-3" />
                   Новые события ({pendingItems.length})
@@ -308,10 +383,10 @@ function NewsWirePage() {
               </div>
             ) : null}
 
-            <div ref={wireListRef} className="min-h-0 flex-1 overflow-y-auto divide-y divide-[var(--border-subtle)]">
-              {loading && articles.length === 0 ? (
+            <div ref={wireListRef} className="min-h-0 flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+              {loading ? (
                 <div className="p-3">
-                  <TableSkeleton rows={10} cols={4} />
+                  <TableSkeleton rows={10} columns={4} />
                 </div>
               ) : articles.length === 0 ? (
                 <div className="flex h-full items-center justify-center p-8 text-xs text-[var(--text-muted)]">
@@ -325,25 +400,22 @@ function NewsWirePage() {
                     <div
                       key={item.id}
                       onClick={() => setSelectedId(item.id)}
-                      className={`flex min-h-[48px] cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors ${
+                      className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors ${
                         isSelected
                           ? "border-l-2 border-l-[var(--accent-blue)] bg-[var(--bg-elevated)]/80"
                           : "hover:bg-[var(--bg-elevated)]/40"
                       }`}
                     >
-                      {/* Time UTC */}
-                      <span className="w-[58px] shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">
-                        {formatUtcTimeOnly(item.published_at)}
+                      <span className="w-[78px] shrink-0 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                        {formatUtcDateTimeShort(item.published_at)}
                       </span>
 
-                      {/* Source Badge */}
-                      <span className="w-[74px] shrink-0 truncate rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-center text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
+                      <span className="w-[82px] shrink-0 truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-center text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                         {item.source}
                       </span>
 
-                      {/* Importance */}
                       <span
-                        className="w-[38px] shrink-0 rounded-[3px] px-1 py-0.5 text-center text-[9px] font-bold uppercase"
+                        className="w-[46px] shrink-0 rounded-[2px] px-1 py-0.5 text-center text-[9px] font-bold uppercase"
                         style={{
                           backgroundColor: isHigh
                             ? "color-mix(in srgb, var(--bear) 16%, transparent)"
@@ -354,12 +426,10 @@ function NewsWirePage() {
                         {isHigh ? "HIGH" : "MED"}
                       </span>
 
-                      {/* Clean Headline */}
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[12px] font-medium text-[var(--text-primary)]">{item.title}</p>
                       </div>
 
-                      {/* Clickable Ticker Chips */}
                       {item.affected_assets.length > 0 ? (
                         <div className="hidden shrink-0 items-center gap-1 sm:flex">
                           {item.affected_assets.slice(0, 3).map((sym) => (
@@ -368,9 +438,9 @@ function NewsWirePage() {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: sym } });
+                                void navigate({ to: "/markets/$symbol", params: { symbol: sym } });
                               }}
-                              className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                              className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
                             >
                               {sym}
                             </button>
@@ -389,30 +459,31 @@ function NewsWirePage() {
             <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
               <span>Инспектор новости</span>
               {selectedArticle ? (
-                <span className="tabular-nums">{formatTerminalDateTime(selectedArticle.published_at, { timezone: "UTC" })} UTC</span>
+                <span className="font-mono tabular-nums">
+                  {formatTerminalDateTime(selectedArticle.published_at, { timezone: "UTC" })} UTC
+                </span>
               ) : null}
             </div>
 
             {selectedArticle ? (
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-                {/* Meta Badges */}
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 select-text">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-primary)]">
+                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-primary)]">
                     {selectedArticle.source}
                   </span>
                   {selectedArticle.is_breaking || selectedArticle.impact_score >= 7 ? (
-                    <span className="rounded-[3px] bg-[var(--bear)]/15 px-2 py-0.5 text-[10px] font-bold uppercase text-[var(--bear)]">
+                    <span className="rounded-[2px] bg-[var(--bear)]/15 px-2 py-0.5 text-[10px] font-bold uppercase text-[var(--bear)]">
                       HIGH IMPACT
                     </span>
                   ) : null}
                   {selectedArticle.verified_source_count > 0 ? (
-                    <span className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--bull)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--bull)]">
+                    <span className="inline-flex items-center gap-1 rounded-[2px] bg-[var(--bull)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--bull)]">
                       <CheckCircle2 className="size-3" />
                       Подтверждено ({selectedArticle.verified_source_count})
                     </span>
                   ) : null}
                   <span
-                    className="rounded-[3px] border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] font-semibold uppercase"
+                    className="rounded-[2px] border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] font-semibold uppercase"
                     style={{
                       color:
                         selectedArticle.sentiment === "bullish"
@@ -422,42 +493,43 @@ function NewsWirePage() {
                             : "var(--text-muted)",
                     }}
                   >
-                    {selectedArticle.sentiment}
+                    {selectedArticle.sentiment === "bullish"
+                      ? "Бычий"
+                      : selectedArticle.sentiment === "bearish"
+                        ? "Медвежий"
+                        : "Нейтральный"}
                   </span>
                 </div>
 
-                {/* Headline */}
                 <h2 className="text-[15px] leading-snug font-semibold text-[var(--text-primary)]">
                   {selectedArticle.title}
                 </h2>
 
-                {/* Timestamps */}
-                <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px] tabular-nums">
+                <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px] tabular-nums">
                   <div>
-                    <div className="text-[9px] uppercase text-[var(--text-muted)]">Время (UTC)</div>
+                    <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Время (UTC)</div>
                     <div className="font-medium text-[var(--text-primary)]">
                       {formatTerminalDateTime(selectedArticle.published_at, { timezone: "UTC" })} UTC
                     </div>
                   </div>
                   <div>
-                    <div className="text-[9px] uppercase text-[var(--text-muted)]">Локальное время</div>
+                    <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Локальное время</div>
                     <div className="font-medium text-[var(--text-primary)]">
                       {formatLocalDateTime(selectedArticle.published_at)}
                     </div>
                   </div>
                 </div>
 
-                {/* Cleaned Summary */}
                 <div className="space-y-1.5">
                   <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                     Аннотация / Контент
                   </div>
                   <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                    {selectedArticle.summary || "Краткий заголовок по ленте без расширенной аннотации. Откройте оригинал источника для полного текста."}
+                    {selectedArticle.summary ||
+                      "Краткий заголовок по ленте без расширенной аннотации. Откройте оригинал источника для полного текста."}
                   </p>
                 </div>
 
-                {/* Linked Tickers with Live Mini-Quotes */}
                 {selectedArticle.affected_assets.length > 0 ? (
                   <div className="space-y-2">
                     <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
@@ -470,16 +542,18 @@ function NewsWirePage() {
                           <button
                             key={sym}
                             type="button"
-                            onClick={() => void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: sym } })}
+                            onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
                             className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-left transition-colors hover:border-[var(--accent-blue)]"
                           >
                             <div className="flex items-center gap-1.5">
                               <AssetLogo symbol={sym} size={16} />
-                              <span className="text-[12px] font-semibold text-[var(--text-primary)]">{sym}</span>
+                              <span className="font-mono text-[12px] font-semibold text-[var(--text-primary)]">
+                                {sym}
+                              </span>
                             </div>
-                            <div className="text-right tabular-nums">
+                            <div className="text-right font-mono tabular-nums">
                               <div className="text-[11px] font-semibold text-[var(--text-primary)]">
-                                {q ? q.price.toLocaleString("en-US", { maximumFractionDigits: 4 }) : "—"}
+                                {q ? `$${q.price.toLocaleString("en-US", { maximumFractionDigits: 4 })}` : "—"}
                               </div>
                               {q ? (
                                 <div
@@ -498,7 +572,6 @@ function NewsWirePage() {
                   </div>
                 ) : null}
 
-                {/* Action Buttons */}
                 <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
                   {selectedArticle.url || selectedArticle.source_url ? (
                     <a
@@ -516,7 +589,7 @@ function NewsWirePage() {
                       type="button"
                       onClick={() =>
                         void navigate({
-                          to: "/dashboard/tickers/$symbol",
+                          to: "/markets/$symbol",
                           params: { symbol: selectedArticle.affected_assets[0] },
                         })
                       }
