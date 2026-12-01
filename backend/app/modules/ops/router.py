@@ -1185,7 +1185,7 @@ async def update_market_data_keys(
 
 
 class TelegramSettingsUpdate(BaseModel):
-    internal_url: str = Field(default="http://telegram-bot:8080/api/notify", max_length=400)
+    internal_url: str = Field(default="http://huseynovlar-core:8080/internal/webhooks/trading", max_length=400)
     webhook_secret: str | None = Field(default=None, max_length=256)
     notify_mt5_trades: bool = True
     notify_high_impact_news: bool = True
@@ -1224,7 +1224,7 @@ async def get_telegram_settings(
         with contextlib.suppress(Exception):
             filters.update(json.loads(filters_raw))
     return {
-        "internal_url": url or "http://telegram-bot:8080/api/notify",
+        "internal_url": url or "http://huseynovlar-core:8080/internal/webhooks/trading",
         "docker_network": "huseynovlar_webhooks",
         "secret_configured": bool(sec),
         "secret_masked": _mask_secret(sec),
@@ -1268,6 +1268,21 @@ async def update_telegram_settings(
     )
     await db.commit()
     return await get_telegram_settings(user, db, settings)
+
+
+@router.post("/settings/telegram/test")
+async def test_telegram_settings(
+    body: TestAlertRequest = TestAlertRequest(),
+    user: User = Depends(require_operator),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Send a test notification to the configured internal Telegram webhook."""
+    res = await send_test_alert(body=body, _=user, db=db, settings=settings)
+    if not res.get("ok"):
+        err_list = res.get("errors") or ["Не удалось доставить тестовое уведомление в Telegram"]
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="; ".join(str(e) for e in err_list))
+    return res
 
 
 def _format_uptime(seconds: float) -> str:

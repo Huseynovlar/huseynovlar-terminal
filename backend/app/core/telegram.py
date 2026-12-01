@@ -68,6 +68,7 @@ async def send_telegram_webhook(
     headers = {"Content-Type": "application/json"}
     if secret:
         headers["X-Trading-Webhook-Secret"] = secret
+        headers["X-Webhook-Secret"] = secret
 
     try:
         async with httpx.AsyncClient(timeout=8.0) as http:
