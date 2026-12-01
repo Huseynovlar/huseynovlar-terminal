@@ -113,16 +113,16 @@ function HubEditPage() {
         <Link
           to="/dashboard/hubs/$code"
           params={{ code }}
-          className="inline-flex h-8 items-center rounded-[4px] border border-[#1E2634] px-3 text-xs font-medium hover:bg-[#171E2B]"
+          className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
         >
           <ArrowLeft className="mr-1.5 size-3.5" />
           {t.common.back}
         </Link>
       }
     >
-      <Card className="max-w-2xl rounded-[4px] border-[#1E2634] bg-[#11161F] shadow-none">
+      <Card className="max-w-2xl rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] shadow-none">
         <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-sm">
+          <CardTitle className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
             <AssetLogo symbol={code} size={22} />
             {t.hubs.editTitle} — {code}
           </CardTitle>
@@ -130,34 +130,45 @@ function HubEditPage() {
         <CardContent>
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
             <div className="space-y-1">
-              <Label htmlFor="he-name">Название</Label>
-              <Input id="he-name" required value={name} onChange={(e) => setName(e.target.value)} />
+              <Label htmlFor="he-name" className="text-[var(--text-secondary)]">Название</Label>
+              <Input
+                id="he-name"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)]"
+              />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="he-grp">Группа</Label>
+              <Label htmlFor="he-grp" className="text-[var(--text-secondary)]">Группа</Label>
               <SearchSelect
                 id="he-grp"
                 value={group}
                 onChange={(e) => setGroup(e.target.value)}
-                className="h-9 w-full rounded-[4px] border border-input bg-background px-2.5 text-xs"
+                className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
               >
-                <option value="metals">Metals</option>
-                <option value="indices">Indices</option>
-                <option value="forex">Forex</option>
-                <option value="crypto">Crypto</option>
-                <option value="commodities">Commodities</option>
-                <option value="equities">Equities</option>
-                <option value="macro">Macro</option>
+                <option value="metals">Металлы</option>
+                <option value="indices">Индексы</option>
+                <option value="forex">Форекс</option>
+                <option value="crypto">Криптовалюты</option>
+                <option value="commodities">Сырьё</option>
+                <option value="equities">Акции</option>
+                <option value="macro">Макро</option>
               </SearchSelect>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="he-syms">Символы брокера MT5</Label>
-              <Input id="he-syms" value={brokerSymbols} onChange={(e) => setBrokerSymbols(e.target.value)} />
+              <Label htmlFor="he-syms" className="text-[var(--text-secondary)]">Символы брокера MT5</Label>
+              <Input
+                id="he-syms"
+                value={brokerSymbols}
+                onChange={(e) => setBrokerSymbols(e.target.value)}
+                className="border-[var(--border-subtle)] bg-[var(--bg-input)] font-mono text-[var(--text-primary)]"
+              />
             </div>
 
-            <div className="space-y-2 rounded-[4px] border border-[#1E2634] bg-[#0B0E14] p-3">
+            <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label>Ключевые слова новостей (из справочника тикеров)</Label>
+                <Label className="text-[var(--text-secondary)]">Ключевые слова новостей (из справочника тикеров)</Label>
                 <Button type="button" size="xs" variant="outline" onClick={() => void handleFillFromDirectory()}>
                   <RefreshCw className="mr-1 size-3" />
                   Подтянуть слова для {code}

@@ -1112,7 +1112,7 @@ _MARKET_DATA_KEYS: list[tuple[str, str, tuple[str, ...]]] = [
     ("alpaca", "Alpaca Market Data", ("ALPACA_API_KEY", "ALPACA_KEY_ID")),
     ("finnhub", "Finnhub API", ("FINNHUB_API_KEY",)),
     ("fred", "FRED Macro API", ("FRED_API_KEY",)),
-    ("aisstream", "AISStream.io Maritime", ("AISSTREAM_API_KEY",)),
+    ("openwaters", "Open Waters AIS (Maritime)", ("OPENWATERS_API_KEY",)),
     ("coinmarketcal", "CoinMarketCal", ("COINMARKETCAL_API_KEY",)),
     ("exness", "Exness API", ("EXNESS_API_TOKEN",)),
 ]

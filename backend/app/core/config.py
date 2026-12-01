@@ -110,6 +110,7 @@ class Settings(BaseSettings):
     eia_api_key: str = Field(default="", alias="EIA_API_KEY")
     nasa_firms_api_key: str = Field(default="", alias="NASA_FIRMS_API_KEY")
     coinmarketcal_api_key: str = Field(default="", alias="COINMARKETCAL_API_KEY")
+    openwaters_api_key: str = Field(default="", alias="OPENWATERS_API_KEY")
     aisstream_api_key: str = Field(default="", alias="AISSTREAM_API_KEY")
 
     # FreeLLMAPI internal gateway (huseynovlar_webhooks network) + OpenAI-compatible fallback
@@ -184,6 +185,7 @@ class Settings(BaseSettings):
                 ("EIA_API_KEY", "eia_api_key"),
                 ("NASA_FIRMS_API_KEY", "nasa_firms_api_key"),
                 ("COINMARKETCAL_API_KEY", "coinmarketcal_api_key"),
+                ("OPENWATERS_API_KEY", "openwaters_api_key"),
                 ("AISSTREAM_API_KEY", "aisstream_api_key"),
                 ("FREELLMAPI_URL", "freellmapi_url"),
                 ("FREELLMAPI_API_KEY", "freellmapi_api_key"),

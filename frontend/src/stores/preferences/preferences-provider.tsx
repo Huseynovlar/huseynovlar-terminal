@@ -53,15 +53,30 @@ export function PreferencesStoreProvider({
 
   useEffect(() => {
     let unsubscribeMedia: (() => void) | undefined;
+    let unlistenTauri: (() => void) | undefined;
+
+    const applyAndNotify = () => {
+      const resolved = applyThemeMode("system");
+      store.setState({ resolvedThemeMode: resolved });
+      window.dispatchEvent(new CustomEvent("ht:theme-changed", { detail: { theme: resolved } }));
+    };
 
     const subscribeForMode = (mode: PreferenceValueMap["theme_mode"]) => {
       unsubscribeMedia?.();
       unsubscribeMedia = undefined;
+      unlistenTauri?.();
+      unlistenTauri = undefined;
 
       if (mode === "system") {
-        unsubscribeMedia = subscribeToSystemTheme(() => {
-          store.setState({ resolvedThemeMode: applyThemeMode("system") });
-        });
+        unsubscribeMedia = subscribeToSystemTheme(applyAndNotify);
+        // Optional Tauri native window theme change listener (macOS / Windows live OS toggle)
+        const tauri = (window as unknown as { __TAURI__?: { window?: { getCurrentWindow?: () => { onThemeChanged?: (cb: () => void) => Promise<() => void> } } } }).__TAURI__;
+        const curWin = tauri?.window?.getCurrentWindow?.();
+        if (curWin?.onThemeChanged) {
+          void curWin.onThemeChanged(() => applyAndNotify()).then((un) => {
+            unlistenTauri = un;
+          }).catch(() => {});
+        }
       }
     };
 
@@ -71,10 +86,14 @@ export function PreferencesStoreProvider({
       if (state.values.theme_mode !== previousState.values.theme_mode) {
         subscribeForMode(state.values.theme_mode);
       }
+      if (state.resolvedThemeMode !== previousState.resolvedThemeMode) {
+        window.dispatchEvent(new CustomEvent("ht:theme-changed", { detail: { theme: state.resolvedThemeMode } }));
+      }
     });
 
     return () => {
       unsubscribeMedia?.();
+      unlistenTauri?.();
       unsubscribeStore();
     };
   }, [store]);

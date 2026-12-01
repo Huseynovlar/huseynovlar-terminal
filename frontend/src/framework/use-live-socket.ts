@@ -86,8 +86,17 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
       return `${proto}//${window.location.host}/api/v1/ws/live${qs}`;
     };
 
+    const isAuthRoute = () => window.location.pathname.startsWith("/auth");
+
     const connect = () => {
       if (disposed) return;
+      if (isAuthRoute() && !getAccessToken()) {
+        setStatus("offline");
+        return;
+      }
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
       markWsRpcConnecting();
       setStatus(attempt === 0 ? "connecting" : "reconnecting");
       try {
@@ -285,10 +294,15 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    const onAuthReady = () => {
+      connect();
+    };
+    window.addEventListener("ht:auth-ready", onAuthReady);
     connect();
 
     return () => {
       disposed = true;
+      window.removeEventListener("ht:auth-ready", onAuthReady);
       registerWsRpcSocket(null);
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       if (pingTimer !== undefined) window.clearInterval(pingTimer);

@@ -1,10 +1,10 @@
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { Outlet } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot, Calculator, PanelRight, ShieldCheck, Sun } from "lucide-react";
+import { Bot, Calculator, PanelRight, Sun } from "lucide-react";
 
-import { KpiGridSkeleton, TerminalSkeleton } from "@/components/core";
+import { KpiGridSkeleton, TableSkeleton, TerminalSkeleton } from "@/components/core";
 import { AiInspectorDrawer } from "@/components/pro/AiInspectorDrawer";
 import { TerminalCommandBar } from "@/components/pro/TerminalCommandBar";
 import { DesktopUpdateBanner } from "@/components/pro/DesktopUpdateBanner";
@@ -23,14 +23,12 @@ import { HotkeyEngine } from "@/framework/components/HotkeyEngine";
 import { LockScreenOverlay } from "@/framework/components/LockScreenOverlay";
 import { HeaderUtcClock, TerminalHeaderControls } from "@/framework/components/TerminalHeaderControls";
 import { queueServerPreferenceSync, useTerminalStore } from "@/framework/terminal-store";
-import { LiveSocketProvider } from "@/framework/use-live-socket";
 import { AccountSwitcher } from "@/routes/(main)/dashboard/-components/header/account-switcher";
 import { AppSidebar, type CurrentTerminalUser } from "@/routes/(main)/dashboard/-components/sidebar/app-sidebar";
 import {
   isTauriDesktop,
   setNativeKeepAwake,
   syncNativeWindowTheme,
-  type VpnStatusResult,
 } from "@/services/tauriBridge";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { registerPreferencesServerSync } from "@/stores/preferences/preferences-store";
@@ -113,7 +111,6 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem("ht_keep_awake_v1") === "1";
   });
-  const [vpnStatus, setVpnStatus] = useState<VpnStatusResult | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
   useEffect(() => {
@@ -312,13 +309,18 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     };
   }, [tokenReady, hydrateTerminal, hydratePreferences]);
 
+  useEffect(() => {
+    if (tokenReady && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("ht:auth-ready"));
+    }
+  }, [tokenReady]);
+
   if (!tokenReady || !currentUser) {
     return <BootShellSkeleton />;
   }
 
   return (
-    <LiveSocketProvider>
-      <SidebarProvider
+    <SidebarProvider
         defaultOpen={defaultOpen}
         style={
           {
@@ -327,7 +329,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
         }
       >
         <HotkeyEngine />
-        <VpnPreFlightGate onStatusChange={setVpnStatus} />
+        <VpnPreFlightGate />
         <DesktopUpdateBanner />
         <LockScreenOverlay user={currentUser} />
         <Mt5RiskCalcModal
@@ -400,19 +402,6 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                     Выйти из фокуса (Esc)
                   </button>
                 ) : null}
-                {vpnStatus ? (
-                  <span
-                    title={vpnStatus.message}
-                    className={`hidden h-8 items-center gap-1 rounded-[4px] border px-2 font-mono text-[10px] font-semibold xl:inline-flex ${
-                      vpnStatus.connected
-                        ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
-                        : "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                    }`}
-                  >
-                    <ShieldCheck className="size-3" />
-                    {vpnStatus.connected ? "VPN" : "VPN…"}
-                  </span>
-                ) : null}
                 <Button
                   type="button"
                   variant={keepAwake ? "secondary" : "ghost"}
@@ -476,7 +465,16 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
           </header>
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
             <div className="pro-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3 has-data-[content-padding=false]:p-0">
-              <Outlet />
+              <Suspense
+                fallback={
+                  <div className="space-y-3 p-1">
+                    <KpiGridSkeleton count={4} />
+                    <TableSkeleton rows={6} columns={6} />
+                  </div>
+                }
+              >
+                <Outlet />
+              </Suspense>
             </div>
             {!focusMode ? (
               <WatchlistAlertsDock
@@ -491,6 +489,5 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
           <AiInspectorDrawer />
         </SidebarInset>
       </SidebarProvider>
-    </LiveSocketProvider>
   );
 }

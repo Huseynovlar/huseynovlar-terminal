@@ -7,6 +7,7 @@ import { ExternalLinkHandler } from "@/components/desktop/ExternalLinkHandler";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { APP_CONFIG } from "@/config/app-config";
 import { fontRegistry } from "@/lib/fonts/registry";
+import { LiveSocketProvider } from "@/framework/use-live-socket";
 import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
 import { ThemeBootScript } from "@/scripts/theme-boot";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
@@ -131,9 +132,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <body className="min-h-screen antialiased">
         <TooltipProvider>
           <PreferencesStoreProvider initialValues={PREFERENCE_DEFAULTS}>
-            {children}
-            <Toaster />
-            <ExternalLinkHandler />
+            <LiveSocketProvider>
+              {children}
+              <Toaster />
+              <ExternalLinkHandler />
+            </LiveSocketProvider>
           </PreferencesStoreProvider>
         </TooltipProvider>
         {import.meta.env.DEV ? (

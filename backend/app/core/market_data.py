@@ -618,8 +618,6 @@ _INDEX_ETF_PROXY: dict[str, str] = {
     "DX-Y.NYB": "UUP",
     "^VIX": "VIXY",
     "^TNX": "IEF",
-    "CL=F": "USO",
-    "NG=F": "UNG",
 }
 
 _STOOQ_INDEX_MAP: dict[str, str] = {

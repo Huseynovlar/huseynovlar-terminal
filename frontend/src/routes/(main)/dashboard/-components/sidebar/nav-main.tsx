@@ -83,12 +83,30 @@ function hasSubItems(item: NavMainItem): item is NavMainParentItem {
 export function NavMain({ items }: NavMainProps) {
   const path = useRouterState({ select: (state) => state.location.pathname });
 
-  // Longest-prefix match so nested routes (view/edit/new) keep their section highlighted,
-  // while sibling routes like /news and /news/sources never both light up.
+  const normalizedPath = path.replace(/\/+$/, "") || "/";
+  const resolveCanonicalPrefix = (p: string): string => {
+    if (p.startsWith("/dashboard/hubs")) return "/portfolio";
+    if (p.startsWith("/dashboard/tickers")) return "/markets";
+    if (p.startsWith("/dashboard/accounts")) return "/accounts";
+    if (p.startsWith("/dashboard/robots")) return "/robots";
+    if (p.startsWith("/dashboard/containers") || p.startsWith("/dashboard/wiki") || p.startsWith("/dashboard/users") || p.startsWith("/dashboard/audit")) {
+      return "/infrastructure";
+    }
+    if (p.startsWith("/dashboard/security")) return "/settings";
+    return p;
+  };
+  const effectivePath = resolveCanonicalPrefix(normalizedPath);
+
   const urls: string[] = items.flatMap((group) =>
     group.items.flatMap((item) => (hasSubItems(item) ? item.subItems.map((s) => s.url) : [item.url])),
   );
-  const matches = (url: string) => path === url || path.startsWith(`${url}/`);
+  const matches = (url: string) => {
+    const cleanUrl = url.replace(/\/+$/, "") || "/";
+    if (cleanUrl === "/dashboard") {
+      return effectivePath === "/dashboard" || effectivePath === "/dashboard/home";
+    }
+    return effectivePath === cleanUrl || effectivePath.startsWith(`${cleanUrl}/`);
+  };
   const bestUrl = urls.filter(matches).sort((a, b) => b.length - a.length)[0];
 
   const isItemActive = (item: NavMainItem) => {
