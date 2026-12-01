@@ -133,7 +133,9 @@ async def _sync_alpaca(
     headers = {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": api_secret}
     acc_r = await http.get(f"{base}/v2/account", headers=headers, timeout=15.0)
     if acc_r.status_code != 200:
-        raise RuntimeError(f"Alpaca API HTTP {acc_r.status_code}: проверьте Read-Only API Key/Secret и режим Live/Paper")
+        raise RuntimeError(
+            f"Alpaca API HTTP {acc_r.status_code}: проверьте Read-Only API Key/Secret и режим Live/Paper"
+        )
     acc_data = acc_r.json() or {}
     cash_usd = float(acc_data.get("cash") or 0.0)
 
@@ -281,7 +283,8 @@ async def _sync_okx(
     ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     path = "/api/v5/account/balance"
     pre_sign = f"{ts}GET{path}"
-    sig = base64.b64encode(hmac.new(api_secret.encode("utf-8"), pre_sign.encode("utf-8"), hashlib.sha256).digest()).decode("ascii")
+    digest = hmac.new(api_secret.encode("utf-8"), pre_sign.encode("utf-8"), hashlib.sha256).digest()
+    sig = base64.b64encode(digest).decode("ascii")
     r = await http.get(
         f"https://www.okx.com{path}",
         headers={

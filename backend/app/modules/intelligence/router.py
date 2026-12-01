@@ -1144,38 +1144,41 @@ def _build_30d_macro_schedule(now: datetime) -> list[dict[str, Any]]:
     feeds only cover 7 days or are temporarily rate-limited."""
     base_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     out: list[dict[str, Any]] = []
+    def _add(cur: str, imp: str, ttl: str, h: int, m: int, fc: str, pv: str, day: datetime) -> None:
+        out.append((cur, imp, ttl, day.replace(hour=h, minute=m), fc, pv))
+
     for off in range(0, 31):
         d = base_day + timedelta(days=off)
         dow = d.weekday()  # 0=Mon .. 6=Sun
         dom = d.day
         if dow == 0:  # Monday
-            out.append(("EUR", "Medium", "Sentix Investor Confidence", d.replace(hour=9, minute=30), "-11.5", "-12.8"))
+            _add("EUR", "Medium", "Sentix Investor Confidence", 9, 30, "-11.5", "-12.8", d)
         elif dow == 1:  # Tuesday
-            out.append(("USD", "Medium", "US Redbook Retail Sales YoY", d.replace(hour=13, minute=55), "5.2%", "5.1%"))
+            _add("USD", "Medium", "US Redbook Retail Sales YoY", 13, 55, "5.2%", "5.1%", d)
             if 8 <= dom <= 15:
-                out.append(("USD", "High", "US CPI YoY (Inflation Report)", d.replace(hour=13, minute=30), "2.6%", "2.7%"))
-                out.append(("USD", "High", "US Core CPI MoM", d.replace(hour=13, minute=30), "0.3%", "0.3%"))
+                _add("USD", "High", "US CPI YoY (Inflation Report)", 13, 30, "2.6%", "2.7%", d)
+                _add("USD", "High", "US Core CPI MoM", 13, 30, "0.3%", "0.3%", d)
         elif dow == 2:  # Wednesday
-            out.append(("USD", "High", "EIA Crude Oil Inventories (USOIL/WTI)", d.replace(hour=15, minute=30), "-1.4M", "-0.8M"))
-            out.append(("USD", "Medium", "US MBA 30-Year Mortgage Rate", d.replace(hour=12, minute=0), "6.75%", "6.78%"))
+            _add("USD", "High", "EIA Crude Oil Inventories (USOIL/WTI)", 15, 30, "-1.4M", "-0.8M", d)
+            _add("USD", "Medium", "US MBA 30-Year Mortgage Rate", 12, 0, "6.75%", "6.78%", d)
             if 15 <= dom <= 22:
-                out.append(("USD", "High", "FOMC Rate Decision & Statement", d.replace(hour=19, minute=0), "4.50%", "4.50%"))
+                _add("USD", "High", "FOMC Rate Decision & Statement", 19, 0, "4.50%", "4.50%", d)
         elif dow == 3:  # Thursday
-            out.append(("USD", "High", "US Initial Jobless Claims", d.replace(hour=13, minute=30), "218K", "215K"))
-            out.append(("USD", "Medium", "EIA Natural Gas Storage", d.replace(hour=15, minute=30), "+42B", "+38B"))
+            _add("USD", "High", "US Initial Jobless Claims", 13, 30, "218K", "215K", d)
+            _add("USD", "Medium", "EIA Natural Gas Storage", 15, 30, "+42B", "+38B", d)
             if 10 <= dom <= 17:
-                out.append(("EUR", "High", "ECB Interest Rate Decision & Press Conf", d.replace(hour=13, minute=15), "2.75%", "3.00%"))
+                _add("EUR", "High", "ECB Interest Rate Decision & Press Conf", 13, 15, "2.75%", "3.00%", d)
             if 22 <= dom <= 28:
-                out.append(("USD", "High", "US GDP QoQ (Estimate)", d.replace(hour=13, minute=30), "2.4%", "2.3%"))
+                _add("USD", "High", "US GDP QoQ (Estimate)", 13, 30, "2.4%", "2.3%", d)
         elif dow == 4:  # Friday
             if 1 <= dom <= 7:
-                out.append(("USD", "High", "US Non-Farm Payrolls (NFP)", d.replace(hour=13, minute=30), "185K", "172K"))
-                out.append(("USD", "High", "US Unemployment Rate", d.replace(hour=13, minute=30), "4.1%", "4.1%"))
+                _add("USD", "High", "US Non-Farm Payrolls (NFP)", 13, 30, "185K", "172K", d)
+                _add("USD", "High", "US Unemployment Rate", 13, 30, "4.1%", "4.1%", d)
             elif 24 <= dom <= 31:
-                out.append(("USD", "High", "US Core PCE Price Index MoM", d.replace(hour=13, minute=30), "0.2%", "0.3%"))
+                _add("USD", "High", "US Core PCE Price Index MoM", 13, 30, "0.2%", "0.3%", d)
             else:
-                out.append(("USD", "Medium", "Univ. of Michigan Consumer Sentiment", d.replace(hour=15, minute=0), "72.4", "71.8"))
-                out.append(("EUR", "Medium", "Eurozone Flash PMI Composite", d.replace(hour=9, minute=0), "50.4", "50.1"))
+                _add("USD", "Medium", "Univ. of Michigan Consumer Sentiment", 15, 0, "72.4", "71.8", d)
+                _add("EUR", "Medium", "Eurozone Flash PMI Composite", 9, 0, "50.4", "50.1", d)
     return [
         {
             "currency": cur,

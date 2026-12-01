@@ -672,8 +672,10 @@ class ManualPortfolio(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="MANUAL")  # MANUAL | PAPER | IBKR | ALPACA | CRYPTO
-    provider: Mapped[str] = mapped_column(String(24), nullable=False, default="MANUAL")  # MANUAL | PAPER | IBKR | ALPACA | BINANCE | BYBIT | OKX
+    # MANUAL | PAPER | IBKR | ALPACA | CRYPTO
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="MANUAL")
+    # MANUAL | PAPER | IBKR | ALPACA | BINANCE | BYBIT | OKX
+    provider: Mapped[str] = mapped_column(String(24), nullable=False, default="MANUAL")
     portfolio_type: Mapped[str] = mapped_column(String(16), nullable=False, default="REAL")  # REAL | DEMO
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
     initial_cash_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)

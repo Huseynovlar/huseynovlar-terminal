@@ -367,12 +367,17 @@ def _serialize_robot(
 
     heartbeat_age_sec = max(0, int((now - hb).total_seconds())) if hb else None
     acc_hb_age = max(0, int((now - acc_hb).total_seconds())) if acc_hb else None
-    account_connected = bool(account.terminal_connected) and (acc_hb_age is not None and acc_hb_age <= 90) if account else False
+    account_connected = (
+        bool(account.terminal_connected) and (acc_hb_age is not None and acc_hb_age <= 90)
+        if account
+        else False
+    )
 
     is_stale = heartbeat_age_sec is not None and 30 < heartbeat_age_sec <= 90
     is_online = heartbeat_age_sec is not None and heartbeat_age_sec <= 90
     session_state, status_reason = _extract_session_state(r)
     raw_status = (r.live_status or "IDLE").strip().upper()
+    paused_states = {"OFF SESSION", "NEWS FILTER", "SPREAD FILTER"}
 
     if not is_online:
         effective_status = "OFFLINE"
@@ -380,8 +385,8 @@ def _serialize_robot(
     elif is_stale:
         effective_status = "STALE"
         health_state = "stale"
-    elif session_state in {"OFF SESSION", "NEWS FILTER", "SPREAD FILTER"} or "PAUSE" in raw_status or "KILL" in raw_status:
-        effective_status = session_state if session_state in {"OFF SESSION", "NEWS FILTER", "SPREAD FILTER"} else raw_status
+    elif session_state in paused_states or "PAUSE" in raw_status or "KILL" in raw_status:
+        effective_status = session_state if session_state in paused_states else raw_status
         health_state = "paused"
     else:
         effective_status = raw_status if raw_status not in ("", "OFFLINE", "STALE") else "RUNNING"

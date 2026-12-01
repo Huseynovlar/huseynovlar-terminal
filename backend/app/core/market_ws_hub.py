@@ -590,7 +590,7 @@ class ServerMarketWsHub:
             except Exception:
                 pass
 
-        # 4. Universal fallback for Indices (USTEC, US500, US30, DE40, US10Y), Commodities (USOIL=CL=F), Metals via Yahoo v8
+        # 4. Universal fallback for Indices, Commodities (USOIL=CL=F), and Metals via Yahoo v8
         y_sym = _YAHOO_QUOTE_MAP.get(sym, sym)
         for y_host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
             try:

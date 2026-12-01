@@ -601,7 +601,9 @@ async def connect_external_broker_account(
         api_secret_enc=encrypt_secret(body.api_secret.strip(), settings.vault_master_key)
         if body.api_secret.strip()
         else None,
-        api_extra_enc=encrypt_secret(body.api_extra.strip(), settings.vault_master_key) if body.api_extra.strip() else None,
+        api_extra_enc=(
+            encrypt_secret(body.api_extra.strip(), settings.vault_master_key) if body.api_extra.strip() else None
+        ),
         auto_sync_enabled=bool(body.auto_sync_enabled and is_api_connector),
         last_sync_status="idle",
     )

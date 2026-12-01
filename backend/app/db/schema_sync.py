@@ -67,7 +67,12 @@ COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
     ("manual_portfolios", "api_extra_enc", "TEXT NULL", "TEXT NULL"),
     ("manual_portfolios", "auto_sync_enabled", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
     ("manual_portfolios", "last_sync_at", "TIMESTAMPTZ NULL", "DATETIME NULL"),
-    ("manual_portfolios", "last_sync_status", "VARCHAR(24) NOT NULL DEFAULT 'idle'", "VARCHAR(24) NOT NULL DEFAULT 'idle'"),
+    (
+        "manual_portfolios",
+        "last_sync_status",
+        "VARCHAR(24) NOT NULL DEFAULT 'idle'",
+        "VARCHAR(24) NOT NULL DEFAULT 'idle'",
+    ),
     ("manual_portfolios", "last_sync_error", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
 ]
 

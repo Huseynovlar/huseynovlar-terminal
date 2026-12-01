@@ -332,7 +332,10 @@ def build_price_forecast(ctx: dict[str, Any]) -> dict[str, Any] | None:
         "zones": zones,
         "macro_drivers": drivers,
         "invalidation_level": invalidation if price > 0 else None,
-        "disclaimer": "Вероятностная аналитическая оценка на базе рыночных данных терминала; не является индивидуальной инвестиционной рекомендацией.",
+        "disclaimer": (
+            "Вероятностная аналитическая оценка на базе рыночных данных терминала; "
+            "не является индивидуальной инвестиционной рекомендацией."
+        ),
     }
 
 

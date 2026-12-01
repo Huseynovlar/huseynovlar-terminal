@@ -61,7 +61,7 @@ chunk9_router = APIRouter()
 
 
 async def _user_portfolio_holdings(db: AsyncSession, env: str = "all") -> tuple[set[str], list[dict[str, Any]]]:
-    """Collect user's active symbols & approximate USD values from ManualPosition (incl. IBKR/Alpaca/Crypto auto-sync) + OpenPositionLive."""
+    """Collect user's active symbols & USD values from ManualPosition (IBKR/Alpaca/Crypto sync) + OpenPositionLive."""
     from app.db.models import ManualPortfolio
 
     symbols: set[str] = set()
