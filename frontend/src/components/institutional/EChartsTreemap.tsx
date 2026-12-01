@@ -68,26 +68,7 @@ export function EChartsTreemap({
   onSelectRef.current = onSelectSymbol;
   const isLight = useIsLightTheme();
 
-  // Throttle live WS updates to 3 seconds so tiles never flicker
-  const [throttledQuotes, setThrottledQuotes] = useState<Record<string, LiveRowQuote>>(liveQuotes);
-  const latestQuotesRef = useRef(liveQuotes);
-  latestQuotesRef.current = liveQuotes;
-  const lastFlushRef = useRef(0);
-
-  useEffect(() => {
-    const now = performance.now();
-    const elapsed = now - lastFlushRef.current;
-    if (elapsed >= 3000) {
-      lastFlushRef.current = now;
-      setThrottledQuotes(liveQuotes);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      lastFlushRef.current = performance.now();
-      setThrottledQuotes(latestQuotesRef.current);
-    }, 3000 - elapsed);
-    return () => window.clearTimeout(timer);
-  }, [liveQuotes]);
+  const throttledQuotes = liveQuotes;
 
   // Build ECharts hierarchical treemap data
   const treeData = useMemo(() => {
@@ -165,8 +146,8 @@ export function EChartsTreemap({
 
     chart.setOption(
       {
-        backgroundColor: bg,
-        animationDurationUpdate: 250,
+        backgroundColor: "transparent",
+        animation: false,
         tooltip: {
           confine: true,
           backgroundColor: panelBg,
@@ -176,7 +157,7 @@ export function EChartsTreemap({
           textStyle: {
             color: textPrimary,
             fontSize: 11,
-            fontFamily: "var(--app-font-sans, Inter, sans-serif)",
+            fontFamily: '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif',
           },
           formatter: (params: unknown) => {
             const p = params as {

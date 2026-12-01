@@ -245,7 +245,7 @@ class LiveWebSocketHub:
                 obj = json.loads(text)
                 if isinstance(obj, dict):
                     parsed = obj
-                    msg_type = str(obj.get("type", "")).lower()
+                    msg_type = str(obj.get("type") or obj.get("action") or "").lower()
                     client_ts = obj.get("ts") or obj.get("client_ts")
             except json.JSONDecodeError:
                 return
@@ -264,26 +264,55 @@ class LiveWebSocketHub:
             asyncio.create_task(self._dispatch_rpc(ws, parsed))
         elif msg_type == "subscribe" and parsed is not None:
             ch = str(parsed.get("channel") or "").strip().lower()
+            channels_list = parsed.get("channels") if isinstance(parsed.get("channels"), list) else []
             sym = str(parsed.get("symbol") or "").strip().upper()
             async with self._lock:
                 if ch:
                     self._conn_channels.setdefault(ws, set()).add(ch)
+                for item in channels_list:
+                    c = str(item or "").strip().lower()
+                    if c:
+                        self._conn_channels.setdefault(ws, set()).add(c)
                 if sym:
                     self._conn_market_symbols.setdefault(ws, set()).add(sym)
             with contextlib.suppress(Exception):
                 await ws.send_json({"type": "subscribed", "channel": ch or "all", "symbol": sym or None})
         elif msg_type == "unsubscribe" and parsed is not None:
             ch = str(parsed.get("channel") or "").strip().lower()
+            channels_list = parsed.get("channels") if isinstance(parsed.get("channels"), list) else []
             sym = str(parsed.get("symbol") or "").strip().upper()
             async with self._lock:
                 if sym and ws in self._conn_market_symbols:
                     self._conn_market_symbols[ws].discard(sym)
-                elif ch and ws in self._conn_channels:
+                if ch and ws in self._conn_channels:
                     self._conn_channels[ws].discard(ch)
+                if channels_list and ws in self._conn_channels:
+                    for item in channels_list:
+                        c = str(item or "").strip().lower()
+                        if c:
+                            self._conn_channels[ws].discard(c)
             with contextlib.suppress(Exception):
                 await ws.send_json({"type": "unsubscribed", "channel": ch or "all", "symbol": sym or None})
 
-    async def run_heartbeat_loop(self, ws: WebSocket, interval_sec: float = 10.0) -> None:
+    async def broadcast_entity_changed(
+        self,
+        domain: str,
+        action: str,
+        payload: dict[str, Any],
+        version: int = 1,
+    ) -> None:
+        """Broadcast Zero-Reload entity.changed event to all /ws/account subscribers."""
+        await self.broadcast(
+            "entity.changed",
+            {
+                "domain": domain,
+                "action": action,
+                "payload": payload,
+                "version": version,
+            },
+        )
+
+    async def run_heartbeat_loop(self, ws: WebSocket, interval_sec: float = 15.0) -> None:
         while True:
             await asyncio.sleep(interval_sec)
             ok = await self.send_heartbeat(ws)
@@ -308,6 +337,12 @@ class LiveWebSocketHub:
             return "market"
         if event_type in ("breaking_news", "calendar_alert"):
             return "news"
+        if event_type in ("quant_signal", "stat_arb_update", "gex_update", "rvol_alert"):
+            return "quant"
+        if event_type in ("bmap_vessel", "bmap_aircraft", "bmap_event", "bmap_snapshot"):
+            return "bmap"
+        if event_type in ("ai_chunk", "ai_done", "ai_error"):
+            return "ai"
         return "account"
 
     def _should_deliver(self, ws: WebSocket, event_type: str, data: dict[str, Any]) -> bool:

@@ -549,6 +549,27 @@ class MarketTicker(Base):
     )
 
 
+class UserDashboardLayout(Base):
+    """Server-persisted 12-column custom Dashboard widget layouts and named presets per user."""
+
+    __tablename__ = "user_dashboard_layouts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    grid_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    layout_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
 Index("ix_audit_logs_action_created", AuditLog.action, AuditLog.created_at)
 Index("ix_market_bars_lookup", MarketBar.symbol, MarketBar.timeframe, MarketBar.bar_time)
+Index("ix_dashboard_layouts_user_active", UserDashboardLayout.user_id, UserDashboardLayout.is_active)
+
 

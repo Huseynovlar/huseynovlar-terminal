@@ -3,6 +3,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import {
+  HighImpactTimerWidget,
+  HotSignalsWidget,
+  OpenRiskGuardWidget,
+  TotalNetWorthGuardWidget,
+} from "@/components/dashboard/DashboardNewBlocks";
+import {
+  DashboardEditToolbar,
+  DynamicDashboardSkeleton,
+  EditableWidgetFrame,
+  useDashboardLayouts,
+} from "@/components/dashboard/DashboardWidgetBuilder";
+import {
   type FearGreedData,
   MarketMiniTreemap,
   type TreemapItem,
@@ -13,6 +25,7 @@ import {
   type EquityPeriod,
   PortfolioEquityChart,
 } from "@/components/dashboard/PortfolioEquityChart";
+import { WidgetErrorBoundary } from "@/components/dashboard/WidgetErrorBoundary";
 import {
   formatCountdown,
   formatSignedUsd,
@@ -108,15 +121,15 @@ interface HomeSummary {
 }
 
 const CURRENCY_FLAGS: Record<string, string> = {
-  USD: "🇺🇸",
-  EUR: "🇪🇺",
-  GBP: "🇬🇧",
-  JPY: "🇯🇵",
-  CHF: "🇨🇭",
-  CAD: "🇨🇦",
-  AUD: "🇦🇺",
-  NZD: "🇳🇿",
-  CNY: "🇨🇳",
+  USD: "USD",
+  EUR: "EUR",
+  GBP: "GBP",
+  JPY: "JPY",
+  CHF: "CHF",
+  CAD: "CAD",
+  AUD: "AUD",
+  NZD: "NZD",
+  CNY: "CNY",
 };
 
 function formatTickerPrice(price: number): string {
@@ -151,32 +164,6 @@ function formatAgeSec(isoStr: string | null | undefined, nowMs: number): {
   return { label: `${Math.floor(sec / 86400)}d`, sec };
 }
 
-function DashboardSkeleton() {
-  return (
-    <div className="flex flex-col gap-2 p-3 font-sans">
-      <div className="h-10 animate-pulse rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]" />
-      <div className="h-[34px] animate-pulse rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]" />
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="h-[56px] animate-pulse bg-[var(--bg-panel)]" />
-        ))}
-      </div>
-      <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-        <div className="h-[290px] animate-pulse rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-8" />
-        <div className="flex flex-col gap-2 lg:col-span-4">
-          <div className="h-[135px] animate-pulse rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]" />
-          <div className="h-[147px] animate-pulse rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]" />
-        </div>
-      </div>
-      <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-        <div className="h-[250px] animate-pulse rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4" />
-        <div className="h-[250px] animate-pulse rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4" />
-        <div className="h-[250px] animate-pulse rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4" />
-      </div>
-    </div>
-  );
-}
-
 function HomeCommandCenterPage() {
   const [period, setPeriod] = useState<EquityPeriod>("7D");
   const [summary, setSummary] = useState<HomeSummary | null>(null);
@@ -188,7 +175,9 @@ function HomeCommandCenterPage() {
   const nowMs = now.getTime();
 
   const livePortfolio = useTerminalStore((s) => s.livePortfolio);
+  const privacyMode = useTerminalStore((s) => s.privacyMode);
   const setWsTelemetry = useTerminalStore((s) => s.setWsTelemetry);
+  const layoutCtrl = useDashboardLayouts();
 
   const tradeRefreshTimerRef = useRef<number | null>(null);
 
@@ -421,7 +410,7 @@ function HomeCommandCenterPage() {
   }, [setWsTelemetry]);
 
   if (initialLoading && !summary) {
-    return <DashboardSkeleton />;
+    return <DynamicDashboardSkeleton />;
   }
 
   return (
@@ -432,7 +421,117 @@ function HomeCommandCenterPage() {
         </div>
       )}
 
-      {/* 2. LIVE TICKER STRIP (34px) — Real WS prices only, zero broken ASS stubs */}
+      {/* 1. DASHBOARD WIDGET BUILDER TOOLBAR (View/Edit Mode + Presets + Cmd+Z Undo) */}
+      <DashboardEditToolbar
+        editMode={layoutCtrl.editMode}
+        presets={layoutCtrl.presets}
+        activePresetId={layoutCtrl.activePresetId}
+        undoItem={layoutCtrl.undoItem}
+        onEnterEdit={layoutCtrl.enterEditMode}
+        onCancel={layoutCtrl.cancelEditMode}
+        onSave={() => void layoutCtrl.saveEditMode()}
+        onReset={() => void layoutCtrl.resetDefault()}
+        onActivatePreset={(id) => void layoutCtrl.activatePreset(id)}
+        onCreatePreset={layoutCtrl.createPreset}
+        onAddWidget={layoutCtrl.addWidget}
+        onRestoreUndo={layoutCtrl.restoreUndo}
+      />
+
+      {/* 1b. 4 NEW COMPACT INSTITUTIONAL BLOCKS (WSS + $ Currency + 12-Column Editable Grid) */}
+      <section className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-12">
+        {layoutCtrl.widgets
+          .filter((w) =>
+            ["net_worth_dd", "open_risk_guard", "high_impact_timer", "hot_signals", "ticker_kpi"].includes(
+              w.widget_type,
+            ),
+          )
+          .map((w, idx, arr) => {
+            const spanClass =
+              w.w >= 12
+                ? "xl:col-span-12"
+                : w.w >= 8
+                  ? "xl:col-span-8"
+                  : w.w >= 6
+                    ? "xl:col-span-6"
+                    : w.w >= 4
+                      ? "xl:col-span-4"
+                      : "xl:col-span-3";
+            const renderBody = () => {
+              switch (w.widget_type) {
+                case "net_worth_dd":
+                  return (
+                    <TotalNetWorthGuardWidget
+                      mt5EquityUsd={kpis?.total_equity_usd ?? 0}
+                      todayPnlUsd={kpis?.today_pnl_usd ?? 0}
+                      privacyMode={privacyMode}
+                    />
+                  );
+                case "open_risk_guard":
+                  return (
+                    <OpenRiskGuardWidget
+                      openPositionsCount={kpis?.open_positions_count ?? 0}
+                      floatingPnlUsd={kpis?.total_floating_pnl_usd ?? 0}
+                      totalEquityUsd={kpis?.total_equity_usd ?? 0}
+                      privacyMode={privacyMode}
+                    />
+                  );
+                case "high_impact_timer":
+                  return <HighImpactTimerWidget events={summary?.upcoming_events ?? []} nowMs={nowMs} />;
+                case "hot_signals":
+                  return <HotSignalsWidget quotes={liveQuotes} />;
+                case "ticker_kpi": {
+                  const sym = canonicalMarketSymbol(w.config.symbol || "XAUUSD");
+                  const q = liveQuotes[sym];
+                  const px = q?.price ?? summary?.initial_ticker_quotes?.[sym]?.price ?? 0;
+                  const pct = q?.changePct ?? summary?.initial_ticker_quotes?.[sym]?.change_pct ?? 0;
+                  return (
+                    <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[12px] font-semibold">{w.config.customTitle || sym}</span>
+                        <span className="text-[10px] text-[var(--text-muted)]">{px > 0 ? "Открыт" : "Закрыт"}</span>
+                      </div>
+                      <div className="font-mono text-[18px] font-bold tabular-nums">
+                        {px > 0 ? formatUsd(px) : "—"}
+                      </div>
+                      <div
+                        className="font-mono text-[11px] font-semibold tabular-nums"
+                        style={{ color: pct >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      >
+                        {pct >= 0 ? "+" : ""}
+                        {pct.toFixed(2)}% (24ч)
+                      </div>
+                    </div>
+                  );
+                }
+                default:
+                  return null;
+              }
+            };
+            return (
+              <div key={w.instance_id} className={spanClass}>
+                <EditableWidgetFrame
+                  widget={w}
+                  editMode={layoutCtrl.editMode}
+                  isFirst={idx === 0}
+                  isLast={idx === arr.length - 1}
+                  onMove={(delta) => layoutCtrl.moveWidget(w.instance_id, delta)}
+                  onResizeW={(nw) => layoutCtrl.resizeWidgetWidth(w.instance_id, nw)}
+                  onUpdateConfig={(cfg) => layoutCtrl.updateWidgetConfig(w.instance_id, cfg)}
+                  onRemove={() => layoutCtrl.removeWidget(w.instance_id)}
+                >
+                  <WidgetErrorBoundary
+                    widgetTitle={w.config.customTitle || w.widget_type}
+                    onRemove={layoutCtrl.editMode ? () => layoutCtrl.removeWidget(w.instance_id) : undefined}
+                  >
+                    {renderBody()}
+                  </WidgetErrorBoundary>
+                </EditableWidgetFrame>
+              </div>
+            );
+          })}
+      </section>
+
+      {/* 2. LIVE TICKER STRIP (34px) — Real WS prices only */}
       <section className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 [scrollbar-width:none]">
         {tickerSymbols.map((rawSym) => {
           const sym = canonicalMarketSymbol(rawSym);
@@ -523,9 +622,6 @@ function HomeCommandCenterPage() {
                 }}
               >
                 {formatSignedUsd(kpis.total_floating_pnl_usd)}
-              </span>
-              <span className="truncate text-[10px] text-[var(--bull)]">
-                ● /ws/account
               </span>
             </div>
           </div>
@@ -704,7 +800,7 @@ function HomeCommandCenterPage() {
       {/* 5. BOTTOM ROW: 3 Columns (33% Accounts+Robots | 33% Mini-Treemap | 34% Breaking News) */}
       <section className="grid flex-1 grid-cols-1 gap-2 lg:grid-cols-12">
         {/* Col 1 (33% / 4 cols): Пульс счетов MT5 и Роботов */}
-        <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
+        <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
             <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
               Пульс счетов MT5 и Роботов
@@ -837,7 +933,7 @@ function HomeCommandCenterPage() {
         </div>
 
         {/* Col 3 (34% / 4 cols): Срочные новости (/ws/news, sanitized plain text) */}
-        <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
+        <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">

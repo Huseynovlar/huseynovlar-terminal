@@ -1,7 +1,9 @@
 /**
- * Institutional Web Audio API SoundEngine for Huseynovlar Terminal (Stage 6).
- * Zero external MP3 files — crisp synthesized tones, per-event cooldown anti-spam,
- * automatic AudioContext unlock on first user interaction, and localStorage persistence.
+ * Institutional SoundEngine (fix-chunk-1 §7.3).
+ * - Uses Kenney CC0 `.ogg` audio files from `/sounds/<file>.ogg` when present,
+ *   with soft lowpass-filtered (2600 Hz) Web Audio ADSR synthesis as seamless fallback.
+ * - Per-category toggles, volume (0..100), mute, and anti-spam cooldowns.
+ * - Strictly ZERO sounds on hover, scroll, text input, or silent background WSS ticks.
  */
 
 export type SoundCategory = "charts" | "trades" | "news" | "infrastructure";
@@ -17,7 +19,21 @@ export type SoundEventKey =
   | "liquidationSpike"
   | "highImpactNews"
   | "bridgeDisconnect"
-  | "bridgeReconnect";
+  | "bridgeReconnect"
+  | "vpnDisconnect"
+  | "vpnReconnect"
+  | "wsDisconnect"
+  | "wsReconnect"
+  | "robotStatusChange"
+  | "snapshotCopy"
+  | "macroCountdown"
+  | "authSuccess"
+  | "authError"
+  | "authLogout"
+  | "entityCreated"
+  | "settingsSaved"
+  | "entityDeleted"
+  | "commandBarOpen";
 
 export type SoundCueName =
   | "confirm"
@@ -25,6 +41,7 @@ export type SoundCueName =
   | "tradeProfit"
   | "bigProfit"
   | "breakingNews"
+  | "alert"
   | "alertWarn"
   | SoundEventKey;
 
@@ -47,6 +64,35 @@ const DEFAULT_CONFIG: SoundConfig = {
   },
 };
 
+/** Kenney CC0 Interface Sounds file mapping (frontend/public/sounds/*.ogg) */
+const KENNEY_FILE_MAP: Record<SoundEventKey, string> = {
+  vpnDisconnect: "/sounds/error_001.ogg",
+  vpnReconnect: "/sounds/confirmation_001.ogg",
+  wsDisconnect: "/sounds/bong_001.ogg",
+  wsReconnect: "/sounds/open_003.ogg",
+  orderOpened: "/sounds/confirmation_001.ogg",
+  tradeProfit: "/sounds/confirmation_002.ogg",
+  tradeLoss: "/sounds/bong_001.ogg",
+  bridgeDisconnect: "/sounds/error_001.ogg",
+  bridgeReconnect: "/sounds/confirmation_001.ogg",
+  marginWarning: "/sounds/error_001.ogg",
+  robotStatusChange: "/sounds/question_001.ogg",
+  priceAlert: "/sounds/glass_001.ogg",
+  mt5ZoneEnter: "/sounds/pluck_001.ogg",
+  liquidationSpike: "/sounds/drop_001.ogg",
+  levelClick: "/sounds/tick_001.ogg",
+  snapshotCopy: "/sounds/click_001.ogg",
+  highImpactNews: "/sounds/pluck_002.ogg",
+  macroCountdown: "/sounds/tick_004.ogg",
+  authSuccess: "/sounds/confirmation_002.ogg",
+  authError: "/sounds/error_001.ogg",
+  authLogout: "/sounds/close_001.ogg",
+  entityCreated: "/sounds/confirmation_001.ogg",
+  settingsSaved: "/sounds/drop_001.ogg",
+  entityDeleted: "/sounds/back_001.ogg",
+  commandBarOpen: "/sounds/open_003.ogg",
+};
+
 const COOLDOWN_MS: Record<SoundEventKey, number> = {
   priceAlert: 1000,
   mt5ZoneEnter: 3000,
@@ -59,62 +105,87 @@ const COOLDOWN_MS: Record<SoundEventKey, number> = {
   highImpactNews: 3000,
   bridgeDisconnect: 15000,
   bridgeReconnect: 5000,
+  vpnDisconnect: 15000,
+  vpnReconnect: 5000,
+  wsDisconnect: 10000,
+  wsReconnect: 4000,
+  robotStatusChange: 4000,
+  snapshotCopy: 200,
+  macroCountdown: 5000,
+  authSuccess: 500,
+  authError: 500,
+  authLogout: 500,
+  entityCreated: 300,
+  settingsSaved: 300,
+  entityDeleted: 300,
+  commandBarOpen: 300,
 };
 
 const EVENT_CATEGORY: Record<SoundEventKey, SoundCategory> = {
   priceAlert: "charts",
   mt5ZoneEnter: "charts",
   levelClick: "charts",
+  liquidationSpike: "charts",
+  snapshotCopy: "charts",
   orderOpened: "trades",
   tradeProfit: "trades",
   tradeLoss: "trades",
   marginWarning: "trades",
-  liquidationSpike: "charts",
+  robotStatusChange: "trades",
   highImpactNews: "news",
+  macroCountdown: "news",
   bridgeDisconnect: "infrastructure",
   bridgeReconnect: "infrastructure",
+  vpnDisconnect: "infrastructure",
+  vpnReconnect: "infrastructure",
+  wsDisconnect: "infrastructure",
+  wsReconnect: "infrastructure",
+  authSuccess: "infrastructure",
+  authError: "infrastructure",
+  authLogout: "infrastructure",
+  entityCreated: "infrastructure",
+  settingsSaved: "infrastructure",
+  entityDeleted: "infrastructure",
+  commandBarOpen: "infrastructure",
 };
 
 let audioCtx: AudioContext | null = null;
 let unlocked = false;
 const lastPlayedMap = new Map<string, number>();
 const listeners = new Set<() => void>();
+const oggUnavailable = new Set<string>();
 
 function loadConfig(): SoundConfig {
-  if (typeof window === "undefined") return { ...DEFAULT_CONFIG, categories: { ...DEFAULT_CONFIG.categories } };
+  if (typeof window === "undefined") return { ...DEFAULT_CONFIG };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_CONFIG, categories: { ...DEFAULT_CONFIG.categories } };
+    if (!raw) return { ...DEFAULT_CONFIG };
     const parsed = JSON.parse(raw) as Partial<SoundConfig>;
     return {
-      muted: Boolean(parsed.muted ?? DEFAULT_CONFIG.muted),
-      volume: Math.max(0, Math.min(100, Number(parsed.volume ?? DEFAULT_CONFIG.volume))),
+      muted: Boolean(parsed.muted),
+      volume: typeof parsed.volume === "number" ? Math.max(0, Math.min(100, parsed.volume)) : 70,
       categories: {
-        charts: parsed.categories?.charts ?? true,
-        trades: parsed.categories?.trades ?? true,
-        news: parsed.categories?.news ?? true,
-        infrastructure: parsed.categories?.infrastructure ?? true,
+        ...DEFAULT_CONFIG.categories,
+        ...(parsed.categories ?? {}),
       },
     };
   } catch {
-    return { ...DEFAULT_CONFIG, categories: { ...DEFAULT_CONFIG.categories } };
+    return { ...DEFAULT_CONFIG };
   }
 }
 
 let currentConfig: SoundConfig = loadConfig();
 
 function persistConfig() {
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(currentConfig));
-    } catch {
-      // ignore storage quota errors
-    }
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(currentConfig));
+  } catch {
+    // ignore
   }
   for (const fn of listeners) fn();
 }
 
-function getCtx(): AudioContext | null {
+function getContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
   if (!audioCtx) {
     const Ctor =
@@ -124,46 +195,48 @@ function getCtx(): AudioContext | null {
     audioCtx = new Ctor();
   }
   if (audioCtx.state === "suspended") {
-    audioCtx.resume().catch(() => {});
+    void audioCtx.resume().catch(() => undefined);
   }
   return audioCtx;
 }
 
-// Auto-unlock AudioContext on first pointer or keyboard interaction
 if (typeof window !== "undefined") {
   const unlock = () => {
     if (unlocked) return;
     unlocked = true;
-    getCtx();
-    window.removeEventListener("pointerdown", unlock);
-    window.removeEventListener("keydown", unlock);
+    getContext();
   };
-  window.addEventListener("pointerdown", unlock, { passive: true });
-  window.addEventListener("keydown", unlock, { passive: true });
+  window.addEventListener("pointerdown", unlock, { once: true, passive: true });
+  window.addEventListener("keydown", unlock, { once: true, passive: true });
 }
 
-function playTone(
-  freq: number,
-  startOffsetSec: number,
-  durationSec: number,
-  baseVolume = 0.08,
-  type: OscillatorType = "sine",
-) {
-  const ctx = getCtx();
+/** Soft lowpass-filtered (2600 Hz) Web Audio ADSR fallback tone */
+function playTone(freq: number, startOffset: number, duration: number, peakGain: number, type: OscillatorType = "sine") {
+  const ctx = getContext();
   if (!ctx) return;
-  const master = Math.max(0.001, (currentConfig.volume / 100) * baseVolume);
-  const now = ctx.currentTime + startOffsetSec;
+  const masterScale = Math.max(0.02, currentConfig.volume / 100);
+  const now = ctx.currentTime + startOffset;
+
   const osc = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
   const gain = ctx.createGain();
+
   osc.type = type;
   osc.frequency.setValueAtTime(freq, now);
+
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(2600, now);
+
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(master, now + 0.012);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-  osc.connect(gain);
+  gain.gain.linearRampToValueAtTime(peakGain * masterScale, now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  osc.connect(filter);
+  filter.connect(gain);
   gain.connect(ctx.destination);
+
   osc.start(now);
-  osc.stop(now + durationSec + 0.02);
+  osc.stop(now + duration + 0.02);
 }
 
 function canPlay(key: SoundEventKey, bypassMute = false): boolean {
@@ -179,82 +252,106 @@ function canPlay(key: SoundEventKey, bypassMute = false): boolean {
   return true;
 }
 
-function synthesize(key: SoundEventKey) {
+function synthesizeFallback(key: SoundEventKey) {
   switch (key) {
     case "priceAlert":
-      // Crystal double tone (880 Hz -> 1174 Hz)
       playTone(880, 0, 0.11, 0.09, "sine");
       playTone(1174.66, 0.1, 0.16, 0.09, "sine");
       break;
     case "mt5ZoneEnter":
-      // Soft low pulse (330 Hz, 120ms)
       playTone(330, 0, 0.12, 0.08, "sine");
       break;
     case "levelClick":
-      // Subtle tactile click (1200 Hz, 25ms)
-      playTone(1200, 0, 0.025, 0.045, "triangle");
+    case "snapshotCopy":
+      playTone(1100, 0, 0.025, 0.04, "triangle");
       break;
     case "orderOpened":
-      // Ascending chord (523 Hz -> 659 Hz)
+    case "entityCreated":
+    case "vpnReconnect":
+    case "bridgeReconnect":
       playTone(523.25, 0, 0.1, 0.08, "sine");
       playTone(659.25, 0.08, 0.14, 0.08, "sine");
       break;
     case "tradeProfit":
-      // Clean major signal (587 Hz -> 880 Hz)
-      playTone(587.33, 0, 0.12, 0.09, "triangle");
-      playTone(880, 0.09, 0.18, 0.09, "triangle");
+    case "authSuccess":
+      playTone(587.33, 0, 0.09, 0.08, "sine");
+      playTone(880, 0.08, 0.16, 0.09, "sine");
       break;
     case "tradeLoss":
-      // Muted descending tone (392 Hz -> 293 Hz)
-      playTone(392, 0, 0.12, 0.07, "sine");
-      playTone(293.66, 0.1, 0.18, 0.07, "sine");
+    case "wsDisconnect":
+    case "entityDeleted":
+      playTone(349.23, 0, 0.12, 0.08, "triangle");
+      playTone(261.63, 0.1, 0.18, 0.08, "triangle");
       break;
     case "marginWarning":
-      // Pulsing double warning
-      playTone(440, 0, 0.14, 0.1, "sawtooth");
-      playTone(349.23, 0.16, 0.16, 0.1, "sawtooth");
-      playTone(440, 0.36, 0.14, 0.1, "sawtooth");
-      break;
-    case "liquidationSpike":
-      // Low-frequency impact (160 Hz -> 110 Hz)
-      playTone(160, 0, 0.12, 0.11, "triangle");
-      playTone(110, 0.08, 0.18, 0.11, "sine");
+    case "bridgeDisconnect":
+    case "vpnDisconnect":
+    case "authError":
+      playTone(440, 0, 0.12, 0.1, "triangle");
+      playTone(311.13, 0.13, 0.18, 0.1, "triangle");
       break;
     case "highImpactNews":
-      // Bloomberg 3-pulse teletype beep (987 Hz)
-      playTone(987.77, 0, 0.06, 0.07, "sine");
-      playTone(987.77, 0.09, 0.06, 0.07, "sine");
-      playTone(987.77, 0.18, 0.08, 0.07, "sine");
+      playTone(784, 0, 0.07, 0.07, "sine");
+      playTone(987.77, 0.08, 0.09, 0.08, "sine");
       break;
-    case "bridgeDisconnect":
-      // Two-tone alert (440 Hz -> 311 Hz)
-      playTone(440, 0, 0.16, 0.09, "sawtooth");
-      playTone(311.13, 0.18, 0.24, 0.09, "sawtooth");
+    case "liquidationSpike":
+    case "settingsSaved":
+      playTone(622.25, 0, 0.09, 0.07, "sine");
       break;
-    case "bridgeReconnect":
-      // Short confirmation pulse (659 Hz, 80ms)
-      playTone(659.25, 0, 0.08, 0.07, "sine");
+    case "wsReconnect":
+    case "commandBarOpen":
+    case "macroCountdown":
+    case "robotStatusChange":
+    case "authLogout":
+    default:
+      playTone(523.25, 0, 0.08, 0.06, "sine");
       break;
   }
 }
 
+function playCue(key: SoundEventKey) {
+  if (typeof window === "undefined") return;
+  const oggUrl = KENNEY_FILE_MAP[key];
+  if (oggUrl && !oggUnavailable.has(oggUrl) && typeof Audio !== "undefined") {
+    try {
+      const audio = new Audio(oggUrl);
+      audio.volume = Math.max(0.05, Math.min(1, currentConfig.volume / 100));
+      const promise = audio.play();
+      if (promise && typeof promise.catch === "function") {
+        promise.catch(() => {
+          oggUnavailable.add(oggUrl);
+          synthesizeFallback(key);
+        });
+      }
+      return;
+    } catch {
+      oggUnavailable.add(oggUrl);
+    }
+  }
+  synthesizeFallback(key);
+}
+
 export const soundEngine = {
   getConfig(): SoundConfig {
-    return { ...currentConfig, categories: { ...currentConfig.categories } };
+    return {
+      ...currentConfig,
+      categories: { ...currentConfig.categories },
+    };
   },
-  subscribe(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
+  subscribe(fn: () => void): () => void {
+    listeners.add(fn);
+    return () => {
+      listeners.delete(fn);
+    };
   },
   setMuted(muted: boolean) {
     currentConfig = { ...currentConfig, muted };
     persistConfig();
   },
   toggleMute(): boolean {
-    const next = !currentConfig.muted;
-    this.setMuted(next);
-    if (!next) synthesize("bridgeReconnect");
-    return next;
+    currentConfig = { ...currentConfig, muted: !currentConfig.muted };
+    persistConfig();
+    return currentConfig.muted;
   },
   setVolume(volume: number) {
     currentConfig = { ...currentConfig, volume: Math.max(0, Math.min(100, Math.round(volume))) };
@@ -269,7 +366,7 @@ export const soundEngine = {
   },
   play(key: SoundEventKey, force = false) {
     if (!canPlay(key, force)) return;
-    synthesize(key);
+    playCue(key);
   },
   testCategory(category: SoundCategory) {
     const sample: Record<SoundCategory, SoundEventKey> = {
@@ -278,7 +375,7 @@ export const soundEngine = {
       news: "highImpactNews",
       infrastructure: "bridgeReconnect",
     };
-    synthesize(sample[category]);
+    playCue(sample[category]);
   },
 
   // Backwards-compatible legacy API
@@ -297,40 +394,29 @@ export const soundEngine = {
   bigProfit(enabled: boolean) {
     if (!enabled) return;
     this.play("tradeProfit");
-    playTone(1046.5, 0.2, 0.28, 0.09, "sine");
   },
   breakingNews(enabled: boolean) {
     if (!enabled) return;
     this.play("highImpactNews");
   },
+  alert(enabled: boolean) {
+    if (!enabled) return;
+    this.play("priceAlert");
+  },
   alertWarn(enabled: boolean) {
     if (!enabled) return;
-    this.play("bridgeDisconnect");
+    this.play("marginWarning");
   },
   previewCue(cue: SoundCueName) {
-    switch (cue) {
-      case "confirm":
-        synthesize("bridgeReconnect");
-        break;
-      case "tradeOpen":
-        synthesize("orderOpened");
-        break;
-      case "tradeProfit":
-        synthesize("tradeProfit");
-        break;
-      case "bigProfit":
-        synthesize("tradeProfit");
-        playTone(1046.5, 0.2, 0.28, 0.09, "sine");
-        break;
-      case "breakingNews":
-        synthesize("highImpactNews");
-        break;
-      case "alertWarn":
-        synthesize("bridgeDisconnect");
-        break;
-      default:
-        synthesize(cue);
-        break;
-    }
+    const map: Record<string, SoundEventKey> = {
+      confirm: "bridgeReconnect",
+      tradeOpen: "orderOpened",
+      tradeProfit: "tradeProfit",
+      bigProfit: "tradeProfit",
+      breakingNews: "highImpactNews",
+      alert: "priceAlert",
+      alertWarn: "marginWarning",
+    };
+    playCue(map[cue] ?? (cue as SoundEventKey));
   },
 };

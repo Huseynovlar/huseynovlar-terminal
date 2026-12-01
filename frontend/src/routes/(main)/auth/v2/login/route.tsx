@@ -56,13 +56,21 @@ function LoginV2() {
       const res = initialized
         ? await authApi.login({ username, password, totp_code: totpCode || undefined })
         : await authApi.bootstrap({ username, email, password, display_name: displayName || username });
+      if ((res as unknown as { status?: string })?.status === "2fa_required") {
+        setNeedTotp(true);
+        setError(null);
+        return;
+      }
       setAccessToken(res.access_token);
       notify.success(t.auth.loginSuccess);
-      await navigate({ to: "/dashboard/home" });
+      await navigate({ to: "/dashboard" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : t.common.errorTitle;
-      if (msg.toLowerCase().includes("totp")) {
+      if (msg.toLowerCase().includes("totp") || msg.toLowerCase().includes("2fa")) {
+        // Transition cleanly to 2FA step without displaying a red error banner
         setNeedTotp(true);
+        setError(null);
+        return;
       }
       setError(msg);
       notify.error(t.common.errorTitle, msg);

@@ -903,3 +903,76 @@ async def websocket_news(
 ) -> None:
     """Dedicated real-time news & macro calendar WebSocket channel."""
     await _run_ws_session(ws, settings, channels={"news"})
+
+
+@router.websocket("/ws/quant")
+async def websocket_quant(
+    ws: WebSocket,
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Dedicated quant analytics, stat-arb Z-Score, RVOL, GEX, and liquidations WebSocket channel."""
+    await _run_ws_session(ws, settings, channels={"quant"})
+
+
+@router.websocket("/ws/bmap")
+async def websocket_bmap(
+    ws: WebSocket,
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Dedicated global map (BMAP) AIS/ADS-B/satellites/geopolitics WebSocket channel."""
+    await _run_ws_session(ws, settings, channels={"bmap"})
+
+
+@router.websocket("/ws/ai")
+async def websocket_ai(
+    ws: WebSocket,
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Dedicated streaming AI Inspector WebSocket channel."""
+    await _run_ws_session(ws, settings, channels={"ai"})
+
+
+@router.get("/markets/rolling-windows")
+async def get_market_rolling_windows(
+    symbols: str = Query(..., description="Comma-separated canonical market symbols"),
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Server-Owned Rolling Windows (fix-chunk-1 §11).
+
+    Returns 24-trading-hour sparkline (`sparkline_24h`), `change_24h_pct`, and latest price
+    from persisted `MarketBar` candles so `F5` never resets to +0.00% or a flat line,
+    including on weekends when traditional markets are closed.
+    """
+    raw_list = [s.strip().upper() for s in symbols.split(",") if s.strip()][:40]
+    items: dict[str, dict[str, Any]] = {}
+
+    for sym in raw_list:
+        bars = (
+            await db.execute(
+                select(MarketBar)
+                .where(MarketBar.symbol == sym, MarketBar.timeframe == "H1")
+                .order_by(MarketBar.bar_time.desc())
+                .limit(24)
+            )
+        ).scalars().all()
+
+        if bars:
+            ordered = list(reversed(bars))
+            closes = [float(b.close) for b in ordered if b.close and b.close > 0]
+            if closes:
+                first_px = closes[0]
+                last_px = closes[-1]
+                change_pct = ((last_px - first_px) / first_px * 100.0) if first_px > 0 else 0.0
+                items[sym] = {
+                    "symbol": sym,
+                    "price": round(last_px, 6),
+                    "change_24h_pct": round(change_pct, 4),
+                    "high_24h": round(max(float(b.high) for b in ordered), 6),
+                    "low_24h": round(min(float(b.low) for b in ordered), 6),
+                    "sparkline_24h": closes,
+                }
+
+    return {"items": items, "server_time_utc": datetime.now(UTC).isoformat()}
+
+

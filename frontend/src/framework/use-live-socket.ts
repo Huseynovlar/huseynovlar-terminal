@@ -21,14 +21,18 @@ export type LiveWsEventType =
   | "calendar_alert"
   | "container_event"
   | "macro_quotes"
-  | "robot_state"
   | "mt5_zones.update"
+  | "entity.changed"
   | "alert";
 
 export interface LiveWsEvent {
   type: LiveWsEventType;
   ts?: string;
   server_time_msc?: number;
+  domain?: string;
+  action?: string;
+  payload?: Record<string, unknown>;
+  version?: number;
   portfolio?: Record<string, unknown>;
   data?: Record<string, unknown>;
   [key: string]: unknown;
@@ -92,10 +96,14 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
             socket.close();
             return;
           }
+          const wasReconnect = attempt > 0;
           attempt = 0;
           registerWsRpcSocket(socket);
           setConnected(true);
           setStatus("live");
+          if (wasReconnect) {
+            window.dispatchEvent(new CustomEvent("ht:ws-resync", { detail: { ts: Date.now() } }));
+          }
           pingSentAtRef.current = performance.now();
           try {
             socket.send(JSON.stringify({ type: "ping", client_ts: Date.now() }));
@@ -121,7 +129,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
           if (!disposed) {
             attempt += 1;
             setStatus("reconnecting");
-            const backoff = Math.min(15000, 1500 * Math.min(attempt, 6));
+            const backoff = attempt === 1 ? 1000 : attempt === 2 ? 2000 : 5000;
             if (ev.code === 1008) {
               void import("@/framework/api-client")
                 .then(({ authApi }) => authApi.refresh())
@@ -167,6 +175,26 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
 
             if (evt.type === "welcome" || evt.type === "heartbeat") {
               setLastHeartbeatAt(Date.now());
+            }
+
+            if (evt.type === "entity.changed") {
+              const detail = {
+                domain: evt.domain ?? evt.data?.domain,
+                action: evt.action ?? evt.data?.action,
+                payload: evt.payload ?? evt.data?.payload ?? evt.data,
+                version: evt.version ?? evt.data?.version,
+              };
+              window.dispatchEvent(new CustomEvent("ht:entity-changed", { detail }));
+              if (detail.domain === "profile" && detail.payload && typeof detail.payload === "object") {
+                window.dispatchEvent(new CustomEvent("ht:profile-updated", { detail: detail.payload }));
+              }
+              try {
+                const bc = new BroadcastChannel("ht_terminal_sync");
+                bc.postMessage({ type: "entity.changed", detail });
+                bc.close();
+              } catch {
+                // BroadcastChannel unavailable
+              }
             }
 
             if (raw.portfolio && typeof raw.portfolio === "object") {

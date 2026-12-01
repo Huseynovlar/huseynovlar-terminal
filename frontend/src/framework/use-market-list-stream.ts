@@ -45,6 +45,60 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
     [symbolsKey],
   );
 
+  // Server-Owned Rolling Windows hydration (fix-chunk-1 §11 — F5 Test):
+  // Immediately fetch 24 trading-hour sparklines & 24h % from backend so F5 never shows +0.00% or flat line.
+  useEffect(() => {
+    if (!symbolsKey || typeof window === "undefined") return;
+    let cancelled = false;
+    import("@/framework/api-client")
+      .then(({ apiRequest }) =>
+        apiRequest<{
+          items?: Record<
+            string,
+            {
+              price?: number;
+              change_24h_pct?: number;
+              high_24h?: number;
+              low_24h?: number;
+              sparkline_24h?: number[];
+            }
+          >;
+        }>(`/markets/rolling-windows?symbols=${encodeURIComponent(symbolsKey)}`),
+      )
+      .then((res) => {
+        if (cancelled || !res?.items) return;
+        setQuotes((prev) => {
+          const next = { ...prev };
+          for (const [sym, item] of Object.entries(res.items ?? {})) {
+            const canon = canonicalMarketSymbol(sym);
+            if (!canon || !item.price) continue;
+            const existing = next[canon];
+            const serverSpark =
+              Array.isArray(item.sparkline_24h) && item.sparkline_24h.length > 0
+                ? item.sparkline_24h
+                : existing?.spark ?? [item.price];
+            next[canon] = {
+              price: existing?.price && existing.price > 0 ? existing.price : item.price,
+              changePct:
+                item.change_24h_pct != null ? Number(item.change_24h_pct) : (existing?.changePct ?? 0),
+              high24h: item.high_24h ?? existing?.high24h ?? item.price,
+              low24h: item.low_24h ?? existing?.low24h ?? item.price,
+              volume24h: existing?.volume24h ?? null,
+              spreadBps: existing?.spreadBps ?? null,
+              source: existing?.source ?? "Server 24H",
+              flash: existing?.flash ?? null,
+              spark: serverSpark,
+            };
+          }
+          return next;
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [symbolsKey]);
+
   // Open single WS connection for the lifetime of the list page
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -83,16 +137,20 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
             setQuotes((prev) => {
               const cur = prev[sym];
               const prevPx = cur?.price ?? price;
-              const openPx = cur?.spark[0] ?? price;
+              const serverPct = d.change_24h_pct ?? d.change_pct;
               const changePct =
-                d.change_pct != null
-                  ? Number(d.change_pct)
-                  : openPx > 0
-                    ? ((price - openPx) / openPx) * 100
-                    : 0;
+                serverPct != null
+                  ? Number(serverPct)
+                  : (cur?.changePct ?? 0);
               const flash: "bull" | "bear" | null =
                 price > prevPx ? "bull" : price < prevPx ? "bear" : null;
-              const nextSpark = cur ? [...cur.spark.slice(-23), price] : [price];
+              // Never accumulate history from scratch in useState: only update the latest point on the server-owned sparkline
+              const serverSpark = Array.isArray(d.sparkline_24h) ? (d.sparkline_24h as number[]) : null;
+              const nextSpark = serverSpark
+                ? serverSpark
+                : cur && cur.spark.length > 1
+                  ? [...cur.spark.slice(0, -1), price]
+                  : [price];
               return {
                 ...prev,
                 [sym]: {

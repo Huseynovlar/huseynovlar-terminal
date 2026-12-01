@@ -25,6 +25,7 @@ from app.core.deps import get_current_user, record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
 from app.core.pagination import Page
 from app.core.symbols import sql_symbol_match
+from app.core.ws_hub import ws_hub
 from app.db.models import (
     AssetHub,
     BalanceOperation,
@@ -37,6 +38,7 @@ from app.db.models import (
     Robot,
     TradingAccount,
     User,
+    UserDashboardLayout,
 )
 
 router = APIRouter(tags=["analytics"])
@@ -2109,3 +2111,212 @@ async def generate_analytics_ai_review(
         "generated_at_utc": datetime.now(UTC).isoformat(),
         "review": _strip_markdown_tables(text_out),
     }
+
+
+# ---------------------------------------------------------------------------
+# Custom 12-Column Dashboard Widget Layouts (fix-chunk-1 §6.3)
+# ---------------------------------------------------------------------------
+
+DEFAULT_DASHBOARD_WIDGETS: list[dict[str, Any]] = [
+    {"instance_id": "w_net_worth", "widget_type": "net_worth_dd", "x": 0, "y": 0, "w": 3, "h": 4, "config": {}},
+    {"instance_id": "w_open_risk", "widget_type": "open_risk_guard", "x": 3, "y": 0, "w": 3, "h": 4, "config": {}},
+    {"instance_id": "w_high_impact", "widget_type": "high_impact_timer", "x": 6, "y": 0, "w": 3, "h": 4, "config": {}},
+    {"instance_id": "w_hot_signals", "widget_type": "hot_signals", "x": 9, "y": 0, "w": 3, "h": 4, "config": {}},
+    {
+        "instance_id": "w_equity",
+        "widget_type": "equity_curve",
+        "x": 0,
+        "y": 4,
+        "w": 8,
+        "h": 7,
+        "config": {"period": "30d"},
+    },
+    {"instance_id": "w_accounts", "widget_type": "accounts_pulse", "x": 8, "y": 4, "w": 4, "h": 7, "config": {}},
+    {
+        "instance_id": "w_treemap",
+        "widget_type": "market_treemap",
+        "x": 0,
+        "y": 11,
+        "w": 8,
+        "h": 8,
+        "config": {"segment": "us"},
+    },
+    {"instance_id": "w_news", "widget_type": "breaking_news", "x": 8, "y": 11, "w": 4, "h": 8, "config": {}},
+]
+
+
+class DashboardLayoutCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    layout_json: list[dict[str, Any]] = Field(default_factory=list, max_length=16)
+    is_active: bool = True
+
+
+class DashboardLayoutPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    layout_json: list[dict[str, Any]] | None = Field(default=None, max_length=16)
+
+
+def _serialize_layout(row: UserDashboardLayout) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "is_default": row.is_default,
+        "is_active": row.is_active,
+        "grid_version": row.grid_version,
+        "layout_json": row.layout_json or [],
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+@router.get("/dashboard/layouts")
+async def list_dashboard_layouts(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    rows = (
+        await db.execute(
+            select(UserDashboardLayout)
+            .where(UserDashboardLayout.user_id == current_user.id)
+            .order_by(UserDashboardLayout.is_default.desc(), UserDashboardLayout.updated_at.desc())
+        )
+    ).scalars().all()
+    if not rows:
+        default_row = UserDashboardLayout(
+            user_id=current_user.id,
+            name="Основной",
+            is_default=True,
+            is_active=True,
+            grid_version=1,
+            layout_json=DEFAULT_DASHBOARD_WIDGETS,
+        )
+        db.add(default_row)
+        await db.commit()
+        await db.refresh(default_row)
+        rows = [default_row]
+    return {"items": [_serialize_layout(r) for r in rows]}
+
+
+@router.post("/dashboard/layouts", status_code=status.HTTP_201_CREATED)
+async def create_dashboard_layout(
+    body: DashboardLayoutCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    if body.is_active:
+        existing = (
+            await db.execute(select(UserDashboardLayout).where(UserDashboardLayout.user_id == current_user.id))
+        ).scalars().all()
+        for r in existing:
+            r.is_active = False
+
+    row = UserDashboardLayout(
+        user_id=current_user.id,
+        name=body.name.strip(),
+        is_default=False,
+        is_active=body.is_active,
+        grid_version=1,
+        layout_json=body.layout_json[:16],
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    serialized = _serialize_layout(row)
+    await ws_hub.broadcast_entity_changed("dashboard_layout", "created", serialized)
+    return serialized
+
+
+@router.patch("/dashboard/layouts/{layout_id}")
+async def update_dashboard_layout(
+    layout_id: str,
+    body: DashboardLayoutPatch,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    row = await db.get(UserDashboardLayout, layout_id)
+    if not row or row.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Раскладка не найдена")
+    if body.name is not None:
+        row.name = body.name.strip()
+    if body.layout_json is not None:
+        row.layout_json = body.layout_json[:16]
+    row.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(row)
+    serialized = _serialize_layout(row)
+    await ws_hub.broadcast_entity_changed("dashboard_layout", "updated", serialized)
+    return serialized
+
+
+@router.delete("/dashboard/layouts/{layout_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_dashboard_layout(
+    layout_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    row = await db.get(UserDashboardLayout, layout_id)
+    if not row or row.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Раскладка не найдена")
+    if row.is_default:
+        raise HTTPException(status_code=400, detail="Нельзя удалить базовую раскладку")
+    await db.delete(row)
+    await db.commit()
+    await ws_hub.broadcast_entity_changed("dashboard_layout", "deleted", {"id": layout_id})
+
+
+@router.post("/dashboard/layouts/{layout_id}/activate")
+async def activate_dashboard_layout(
+    layout_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    rows = (
+        await db.execute(select(UserDashboardLayout).where(UserDashboardLayout.user_id == current_user.id))
+    ).scalars().all()
+    target: UserDashboardLayout | None = None
+    for r in rows:
+        is_target = r.id == layout_id
+        r.is_active = is_target
+        if is_target:
+            target = r
+    if target is None:
+        raise HTTPException(status_code=404, detail="Раскладка не найдена")
+    await db.commit()
+    await db.refresh(target)
+    serialized = _serialize_layout(target)
+    await ws_hub.broadcast_entity_changed("dashboard_layout", "activated", serialized)
+    return serialized
+
+
+@router.post("/dashboard/layouts/reset-default")
+async def reset_default_dashboard_layout(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    rows = (
+        await db.execute(select(UserDashboardLayout).where(UserDashboardLayout.user_id == current_user.id))
+    ).scalars().all()
+    default_row: UserDashboardLayout | None = None
+    for r in rows:
+        if r.is_default:
+            default_row = r
+            r.layout_json = DEFAULT_DASHBOARD_WIDGETS
+            r.is_active = True
+            r.updated_at = datetime.now(UTC)
+        else:
+            r.is_active = False
+    if default_row is None:
+        default_row = UserDashboardLayout(
+            user_id=current_user.id,
+            name="Основной",
+            is_default=True,
+            is_active=True,
+            grid_version=1,
+            layout_json=DEFAULT_DASHBOARD_WIDGETS,
+        )
+        db.add(default_row)
+    await db.commit()
+    await db.refresh(default_row)
+    serialized = _serialize_layout(default_row)
+    await ws_hub.broadcast_entity_changed("dashboard_layout", "reset", serialized)
+    return serialized
+
