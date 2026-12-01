@@ -181,3 +181,54 @@ export function CardHubSkeleton({ count = 6, className }: { count?: number; clas
     </div>
   );
 }
+
+/** Mosaic 1-to-1 Treemap skeleton (prevents stale tiles or blank flash when switching market/period). */
+export function TreemapSkeleton({ className }: { className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "grid h-full min-h-[480px] w-full grid-cols-12 grid-rows-6 gap-1 bg-[var(--bg-canvas)] p-1.5",
+        className,
+      )}
+    >
+      <div className="col-span-5 row-span-4 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+        <TerminalSkeleton className="h-3 w-24" rounded="xs" />
+        <div className="grid flex-1 grid-cols-2 grid-rows-2 gap-1">
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+        </div>
+      </div>
+      <div className="col-span-4 row-span-3 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+        <TerminalSkeleton className="h-3 w-20" rounded="xs" />
+        <div className="grid flex-1 grid-cols-3 gap-1">
+          <TerminalSkeleton className="col-span-2 h-full w-full" rounded="xs" />
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+        </div>
+      </div>
+      <div className="col-span-3 row-span-3 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+        <TerminalSkeleton className="h-3 w-16" rounded="xs" />
+        <TerminalSkeleton className="flex-1 w-full" rounded="xs" />
+      </div>
+      <div className="col-span-7 row-span-3 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+        <TerminalSkeleton className="h-3 w-28" rounded="xs" />
+        <div className="grid flex-1 grid-cols-4 gap-1">
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+        </div>
+      </div>
+      <div className="col-span-5 row-span-2 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+        <TerminalSkeleton className="h-3 w-20" rounded="xs" />
+        <div className="grid flex-1 grid-cols-3 gap-1">
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+          <TerminalSkeleton className="h-full w-full" rounded="xs" />
+        </div>
+      </div>
+    </div>
+  );
+}

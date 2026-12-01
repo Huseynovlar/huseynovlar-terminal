@@ -2233,6 +2233,8 @@ class WalletCreateRequest(BaseModel):
 
 @router.get("/wallets")
 async def list_onchain_wallets(
+    sort: str = Query(default="timestamp_utc", pattern="^(timestamp_utc|tx_type|wallet_label|usd_value)$"),
+    dir: str = Query(default="desc", pattern="^(asc|desc)$"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -2263,13 +2265,24 @@ async def list_onchain_wallets(
             wallets_out.append(res[0])
             txs_out.extend(res[1])
 
-    txs_out.sort(key=lambda x: x["timestamp_utc"], reverse=True)
+    rev = dir == "desc"
+    if sort == "usd_value":
+        txs_out.sort(key=lambda x: float(x.get("usd_value") or 0.0), reverse=rev)
+    elif sort == "tx_type":
+        txs_out.sort(key=lambda x: str(x.get("tx_type") or ""), reverse=rev)
+    elif sort == "wallet_label":
+        txs_out.sort(key=lambda x: str(x.get("wallet_label") or ""), reverse=rev)
+    else:
+        txs_out.sort(key=lambda x: str(x.get("timestamp_utc") or ""), reverse=rev)
+
     total_usd = round(sum(w["usd_value"] for w in wallets_out), 2)
     stable_total = round(sum(w["stable_usd"] for w in wallets_out), 2)
     stable_pct = round((stable_total / total_usd) * 100.0, 1) if total_usd > 0 else 0.0
 
     return {
         "updated_at_utc": datetime.now(UTC).isoformat(),
+        "sort": sort,
+        "dir": dir,
         "summary": {
             "total_usd": total_usd,
             "stablecoins_pct": stable_pct,

@@ -9,11 +9,11 @@ import {
   Maximize2,
   Pin,
   Plus,
-  RefreshCw,
   Table2,
   X,
 } from "lucide-react";
 
+import { ChartSkeleton, DropSelect, TableSkeleton } from "@/components/core";
 import {
   DistributionEquityChart,
   MiniZScoreSparkChart,
@@ -22,14 +22,14 @@ import {
   StatArbMatrixChart,
   ZScoreSpreadChart,
 } from "@/components/institutional/StatArbCharts";
-import { SearchSelect } from "@/components/ui/search-select";
-import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { soundEngine } from "@/framework/sound-engine";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
+import { useQuantStream } from "@/framework/use-quant-stream";
+import { formatUsd } from "@/lib/format-currency";
 
 export const Route = createFileRoute("/(main)/dashboard/stat-arb/")({
   component: StatArbCockpitPage,
@@ -89,7 +89,10 @@ interface MatrixResponse {
 type LayoutPreset = "focus" | "grid4" | "matrix";
 type UniverseId = "crypto" | "equities" | "fx_metals";
 type TimeframeId = "M5" | "M15" | "H1" | "H4" | "D1";
+type PeriodId = "7D" | "30D" | "90D" | "180D" | "1Y";
 type SortCol = "z_score" | "corr" | "adf_pvalue" | "half_life_bars" | "hedge_ratio" | "hurst" | "sharpe";
+
+const PERIODS: PeriodId[] = ["7D", "30D", "90D", "180D", "1Y"];
 
 function signalColor(sig: string): string {
   if (sig === "LONG SPREAD") return "var(--bull)";
@@ -98,10 +101,17 @@ function signalColor(sig: string): string {
   return "var(--text-muted)";
 }
 
+function readUrlPeriod(): PeriodId {
+  if (typeof window === "undefined") return "30D";
+  const raw = (new URLSearchParams(window.location.search).get("period") || "30D").toUpperCase();
+  return PERIODS.includes(raw as PeriodId) ? (raw as PeriodId) : "30D";
+}
+
 function StatArbCockpitPage() {
   const [preset, setPreset] = useState<LayoutPreset>("focus");
   const [universe, setUniverse] = useState<UniverseId>("crypto");
   const [tf, setTf] = useState<TimeframeId>("H1");
+  const [period, setPeriod] = useState<PeriodId>(() => readUrlPeriod());
   const [lookback, setLookback] = useState<number>(200);
   const [entryZ, setEntryZ] = useState<number>(2.0);
   const [exitZ, setExitZ] = useState<number>(0.2);
@@ -114,6 +124,7 @@ function StatArbCockpitPage() {
   const [analysis, setAnalysis] = useState<PairAnalysisResponse | null>(null);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [matrix, setMatrix] = useState<MatrixResponse | null>(null);
+  const [matrixLoading, setMatrixLoading] = useState(false);
   const [matrixMode, setMatrixMode] = useState<"correlation" | "cointegration" | "abs_zscore">("correlation");
   const [distMode, setDistMode] = useState<"equity" | "histogram">("equity");
 
@@ -129,6 +140,15 @@ function StatArbCockpitPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const alertedPairsRef = useRef<Set<string>>(new Set());
 
+  const handleChangePeriod = (next: PeriodId) => {
+    setPeriod(next);
+    if (typeof window !== "undefined") {
+      const u = new URL(window.location.href);
+      u.searchParams.set("period", next);
+      window.history.replaceState(null, "", u.toString());
+    }
+  };
+
   const loadScreener = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
@@ -136,6 +156,7 @@ function StatArbCockpitPage() {
         const qs = new URLSearchParams({
           universe,
           tf,
+          period,
           lookback: String(lookback),
           entry_z: String(entryZ),
           exit_z: String(exitZ),
@@ -158,7 +179,7 @@ function StatArbCockpitPage() {
         if (!silent) setLoading(false);
       }
     },
-    [universe, tf, lookback, entryZ, exitZ, stopZ],
+    [universe, tf, period, lookback, entryZ, exitZ, stopZ],
   );
 
   const loadAnalysis = useCallback(
@@ -169,6 +190,7 @@ function StatArbCockpitPage() {
           asset_a: a,
           asset_b: b,
           tf,
+          period,
           lookback: String(lookback),
           entry_z: String(entryZ),
           exit_z: String(exitZ),
@@ -182,18 +204,21 @@ function StatArbCockpitPage() {
         if (!silent) setAnalyzing(false);
       }
     },
-    [tf, lookback, entryZ, exitZ, stopZ],
+    [tf, period, lookback, entryZ, exitZ, stopZ],
   );
 
   const loadMatrix = useCallback(async () => {
+    setMatrixLoading(true);
     try {
-      const qs = new URLSearchParams({ universe, tf, lookback: String(lookback) });
+      const qs = new URLSearchParams({ universe, tf, period, lookback: String(lookback) });
       const res = await apiRequest<MatrixResponse>(`/stat-arb/matrix?${qs.toString()}`);
       setMatrix(res);
     } catch (err) {
       notify.error("Ошибка загрузки матрицы", err instanceof Error ? err.message : String(err));
+    } finally {
+      setMatrixLoading(false);
     }
-  }, [universe, tf, lookback]);
+  }, [universe, tf, period, lookback]);
 
   useEffect(() => {
     void loadScreener(false);
@@ -206,6 +231,19 @@ function StatArbCockpitPage() {
   useEffect(() => {
     if (preset === "matrix") void loadMatrix();
   }, [preset, loadMatrix]);
+
+  // Dedicated /ws/quant stream for real-time quant signal updates (auto-unsubscribes on unmount)
+  useQuantStream(
+    useCallback(
+      (evt) => {
+        if (evt.type === "stat_arb_update" || evt.type === "quant_signal") {
+          void loadScreener(true);
+          void loadAnalysis(selectedPair.a, selectedPair.b, true);
+        }
+      },
+      [loadScreener, loadAnalysis, selectedPair.a, selectedPair.b],
+    ),
+  );
 
   // Live /ws/market streaming for all visible pair legs (zero REST polling!)
   const wsSymbols = useMemo(() => {
@@ -281,7 +319,6 @@ function StatArbCockpitPage() {
 
   async function handleSendAlert(pair: ScreenerPair) {
     const live = computeLiveZ(pair);
-    soundEngine.play("priceAlert", true);
     try {
       const res = await apiRequest<{ ok: boolean; error?: string }>("/stat-arb/alert", {
         method: "POST",
@@ -295,8 +332,12 @@ function StatArbCockpitPage() {
           signal: live.signal,
         }),
       });
-      if (res.ok) notify.success("Алерт отправлен в Telegram", `${pair.asset_a}/${pair.asset_b}`);
-      else notify.error("Ошибка Telegram", res.error || "Проверьте настройки Docker-сети huseynovlar_webhooks");
+      if (res.ok) {
+        soundEngine.play("snapshotCopy", true);
+        notify.success("Карточка отправлена в Telegram", `${pair.asset_a}/${pair.asset_b} · Z ${live.z >= 0 ? "+" : ""}${live.z.toFixed(2)}σ`);
+      } else {
+        notify.error("Ошибка Telegram", res.error || "Проверьте серверный webhook huseynovlar-core");
+      }
     } catch (err) {
       notify.error("Ошибка отправки алерта", err instanceof Error ? err.message : String(err));
     }
@@ -335,10 +376,27 @@ function StatArbCockpitPage() {
   return (
     <TerminalPageShell
       title="Статистический арбитраж и Спреды"
-      subtitle="Quant Engine (OLS / Engle-Granger ADF / Half-Life / Hurst / Backtest) · Живой Z-Score по /ws/market · Multi-Window"
       badge={analysis ? `${analysis.asset_a}/${analysis.asset_b} · Z ${sizing?.liveZ.toFixed(2) ?? analysis.z_score.toFixed(2)}σ` : "QUANT"}
       actions={
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Global Period Switcher (URL ?period=) */}
+          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px] tabular-nums">
+            {PERIODS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => handleChangePeriod(p)}
+                className={`h-7 rounded-[2px] px-2 font-semibold transition-colors ${
+                  period === p
+                    ? "bg-[var(--accent-blue)] text-white"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+
           {/* 3 Layout Presets */}
           <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
             {[
@@ -352,7 +410,7 @@ function StatArbCockpitPage() {
                   key={p.id}
                   type="button"
                   onClick={() => setPreset(p.id as LayoutPreset)}
-                  className={`inline-flex h-7 items-center gap-1 rounded-[3px] px-2.5 font-semibold ${
+                  className={`inline-flex h-7 items-center gap-1 rounded-[2px] px-2.5 font-semibold ${
                     preset === p.id
                       ? "bg-[var(--accent-blue)] text-white"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -364,6 +422,7 @@ function StatArbCockpitPage() {
               );
             })}
           </div>
+
           <button
             type="button"
             onClick={() => setShowCustomModal((v) => !v)}
@@ -371,14 +430,6 @@ function StatArbCockpitPage() {
           >
             <Plus className="size-3.5" />
             Своя пара
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadScreener(false)}
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-            title="Пересчитать"
-          >
-            <RefreshCw className="size-3.5" />
           </button>
         </div>
       }
@@ -398,7 +449,7 @@ function StatArbCockpitPage() {
                   key={u.id}
                   type="button"
                   onClick={() => setUniverse(u.id as UniverseId)}
-                  className={`h-6 rounded-[3px] px-2 font-semibold ${
+                  className={`h-6 rounded-[2px] px-2 font-semibold ${
                     universe === u.id ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]" : "text-[var(--text-muted)]"
                   }`}
                 >
@@ -408,13 +459,13 @@ function StatArbCockpitPage() {
             </div>
 
             {/* Timeframe */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 tabular-nums">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono tabular-nums">
               {(["M5", "M15", "H1", "H4", "D1"] as TimeframeId[]).map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setTf(t)}
-                  className={`h-6 rounded-[3px] px-2 font-semibold ${
+                  className={`h-6 rounded-[2px] px-2 font-semibold ${
                     tf === t ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
                   }`}
                 >
@@ -425,7 +476,7 @@ function StatArbCockpitPage() {
 
             {/* Lookback */}
             <div className="w-28">
-              <SearchSelect
+              <DropSelect
                 value={String(lookback)}
                 onValueChange={(v) => setLookback(Number(v))}
                 className="h-7 text-[11px]"
@@ -601,7 +652,9 @@ function StatArbCockpitPage() {
                 ))}
               </div>
             </div>
-            {matrix ? (
+            {matrixLoading || !matrix ? (
+              <ChartSkeleton height={460} />
+            ) : (
               <StatArbMatrixChart
                 assets={matrix.assets}
                 cells={matrix[matrixMode]}
@@ -611,8 +664,6 @@ function StatArbCockpitPage() {
                   setPreset("focus");
                 }}
               />
-            ) : (
-              <PageSkeleton />
             )}
           </div>
         ) : null}
@@ -627,9 +678,9 @@ function StatArbCockpitPage() {
                 <span>Клик по строке → 4 графика</span>
               </div>
               <div className="max-h-[760px] overflow-x-auto overflow-y-auto">
-                {loading && pairs.length === 0 ? (
-                  <div className="p-3">
-                    <PageSkeleton />
+                {loading ? (
+                  <div className="p-2">
+                    <TableSkeleton rows={8} columns={6} showFilterBar={false} showAvatar={false} />
                   </div>
                 ) : (
                   <table className="w-full border-collapse text-left text-[11px] tabular-nums">
@@ -668,7 +719,7 @@ function StatArbCockpitPage() {
                                 </span>
                               </div>
                             </td>
-                            <td className="px-1.5 text-right font-bold" style={{ color: signalColor(live.signal) }}>
+                            <td className="px-1.5 text-right font-mono font-bold" style={{ color: signalColor(live.signal) }}>
                               {live.z >= 0 ? "+" : ""}
                               {live.z.toFixed(2)}
                             </td>
@@ -683,10 +734,10 @@ function StatArbCockpitPage() {
                                 {live.signal.replace(" SPREAD", "")}
                               </span>
                             </td>
-                            <td className="px-1.5 text-right text-[var(--text-secondary)]">
+                            <td className="px-1.5 text-right font-mono text-[var(--text-secondary)]">
                               {p.corr.toFixed(2)}
                             </td>
-                            <td className="px-1.5 text-right">
+                            <td className="px-1.5 text-right font-mono">
                               <span
                                 className="rounded-[2px] px-1 py-0.5 text-[10px] font-semibold"
                                 style={{
@@ -696,15 +747,15 @@ function StatArbCockpitPage() {
                                 {p.adf_pvalue.toFixed(3)}
                               </span>
                             </td>
-                            <td className="px-1.5 text-right text-[var(--text-secondary)]">{p.half_life_bars}b</td>
-                            <td className="px-1.5 text-right text-[var(--text-secondary)]">{p.hedge_ratio.toFixed(2)}</td>
+                            <td className="px-1.5 text-right font-mono text-[var(--text-secondary)]">{p.half_life_bars}b</td>
+                            <td className="px-1.5 text-right font-mono text-[var(--text-secondary)]">{p.hedge_ratio.toFixed(2)}</td>
                             <td
-                              className="px-1.5 text-right font-semibold"
+                              className="px-1.5 text-right font-mono font-semibold"
                               style={{ color: p.hurst < 0.5 ? "var(--bull)" : "var(--accent-amber)" }}
                             >
                               {p.hurst.toFixed(2)}
                             </td>
-                            <td className="px-1.5 text-right text-[10px] text-[var(--text-secondary)]">
+                            <td className="px-1.5 text-right font-mono text-[10px] text-[var(--text-secondary)]">
                               {p.winrate_pct.toFixed(0)}%/{p.sharpe.toFixed(1)}
                             </td>
                             <td className="px-1.5 text-right">
@@ -728,7 +779,7 @@ function StatArbCockpitPage() {
                                     void handleSendAlert(p);
                                   }}
                                   className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--accent-amber)]"
-                                  title="Отправить алерт в Telegram"
+                                  title="Отправить карточку в Telegram"
                                 >
                                   <Bell className="size-3" />
                                 </button>
@@ -745,9 +796,16 @@ function StatArbCockpitPage() {
 
             {/* Panel 2 & 3 — 4 Synchronized Charts + Dollar-Neutral Sizing Calculator */}
             <div className="space-y-2.5 xl:col-span-7">
-              {analyzing && !analysis ? (
-                <PageSkeleton />
-              ) : analysis ? (
+              {analyzing || !analysis ? (
+                <div className="space-y-2.5">
+                  <ChartSkeleton height={240} />
+                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                    <ChartSkeleton height={220} />
+                    <ChartSkeleton height={220} />
+                  </div>
+                  <ChartSkeleton height={210} />
+                </div>
+              ) : (
                 <>
                   {/* Window A: Live Z-Score */}
                   <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
@@ -858,8 +916,8 @@ function StatArbCockpitPage() {
                               >
                                 {sizing.sideA} {analysis.asset_a}
                               </span>
-                              <span className="font-semibold text-[var(--text-primary)]">
-                                ${sizing.usdA.toFixed(2)} ({sizing.qtyA.toFixed(4)})
+                              <span className="font-mono font-semibold text-[var(--text-primary)]">
+                                {formatUsd(sizing.usdA)} ({sizing.qtyA.toFixed(4)})
                               </span>
                             </div>
                             <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
@@ -869,8 +927,8 @@ function StatArbCockpitPage() {
                               >
                                 {sizing.sideB} {analysis.asset_b}
                               </span>
-                              <span className="font-semibold text-[var(--text-primary)]">
-                                ${sizing.usdB.toFixed(2)} ({sizing.qtyB.toFixed(4)})
+                              <span className="font-mono font-semibold text-[var(--text-primary)]">
+                                {formatUsd(sizing.usdB)} ({sizing.qtyB.toFixed(4)})
                               </span>
                             </div>
                           </div>
@@ -888,7 +946,7 @@ function StatArbCockpitPage() {
                     </div>
                   </div>
                 </>
-              ) : null}
+              )}
             </div>
           </div>
         ) : null}

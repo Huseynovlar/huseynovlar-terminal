@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { RefreshCw, Search } from "lucide-react";
+import { Search } from "lucide-react";
 
+import { TreemapSkeleton } from "@/components/core";
 import { EChartsTreemap, type TreemapSector } from "@/components/institutional/EChartsTreemap";
-import { AsyncButton } from "@/components/ui/async-button";
-import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
@@ -27,42 +26,77 @@ interface TreemapResponse {
   sectors: TreemapSector[];
 }
 
-const UNIVERSES = [
-  { id: "crypto_majors", label: "Крипто (Top)" },
+const MARKETS = [
   { id: "sp500_top", label: "Акции США (S&P 500)" },
-  { id: "nasdaq100", label: "Nasdaq 100" },
-  { id: "forex_majors", label: "Форекс" },
-  { id: "gold_commodities", label: "Металлы и Сырьё" },
+  { id: "crypto_majors", label: "Крипто (Top 50)" },
+  { id: "fx_metals", label: "Форекс и Металлы" },
 ] as const;
 
+type MarketId = (typeof MARKETS)[number]["id"];
+
 const SIZE_OPTIONS = [
-  { id: "market_cap", label: "Market Cap" },
+  { id: "market_cap", label: "Капитализация" },
   { id: "volume", label: "Объём 24ч" },
   { id: "equal", label: "Равный вес" },
 ] as const;
 
 const PERIOD_OPTIONS = [
-  { id: "1H", label: "1ч" },
-  { id: "1D", label: "24ч" },
-  { id: "1W", label: "7д" },
-  { id: "1M", label: "1м" },
+  { id: "1H", label: "1H" },
+  { id: "24H", label: "24H" },
+  { id: "7D", label: "7D" },
+  { id: "1M", label: "1M" },
+  { id: "1Y", label: "1Y" },
+  { id: "ALL", label: "ALL" },
 ] as const;
+
+type PeriodId = (typeof PERIOD_OPTIONS)[number]["id"];
+
+function readUrlMarket(): MarketId {
+  if (typeof window === "undefined") return "sp500_top";
+  const raw = new URLSearchParams(window.location.search).get("market") || "sp500_top";
+  return MARKETS.some((m) => m.id === raw) ? (raw as MarketId) : "sp500_top";
+}
+
+function readUrlPeriod(): PeriodId {
+  if (typeof window === "undefined") return "24H";
+  const raw = (new URLSearchParams(window.location.search).get("period") || "24H").toUpperCase();
+  return PERIOD_OPTIONS.some((p) => p.id === raw) ? (raw as PeriodId) : "24H";
+}
 
 function TreemapPage() {
   const navigate = useNavigate();
-  const [universe, setUniverse] = useState<string>("crypto_majors");
+  const [market, setMarket] = useState<MarketId>(() => readUrlMarket());
   const [sizeBy, setSizeBy] = useState<string>("market_cap");
-  const [period, setPeriod] = useState<string>("1D");
+  const [period, setPeriod] = useState<PeriodId>(() => readUrlPeriod());
   const [search, setSearch] = useState("");
   const [data, setData] = useState<TreemapResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+
+  const syncUrl = (nextMarket: MarketId, nextPeriod: PeriodId) => {
+    if (typeof window === "undefined") return;
+    const u = new URL(window.location.href);
+    u.searchParams.set("market", nextMarket);
+    u.searchParams.set("period", nextPeriod);
+    window.history.replaceState(null, "", u.toString());
+  };
+
+  const handleSelectMarket = (next: MarketId) => {
+    setMarket(next);
+    setLoading(true);
+    syncUrl(next, period);
+  };
+
+  const handleSelectPeriod = (next: PeriodId) => {
+    setPeriod(next);
+    setLoading(true);
+    syncUrl(market, next);
+  };
 
   const loadTreemap = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const qs = new URLSearchParams({ universe, period, size_by: sizeBy });
+        const qs = new URLSearchParams({ universe: market, period, size_by: sizeBy });
         if (search.trim()) qs.set("q", search.trim());
         const res = await apiRequest<TreemapResponse>(`/intelligence/treemap?${qs.toString()}`);
         setData(res);
@@ -72,14 +106,14 @@ function TreemapPage() {
         if (!silent) setLoading(false);
       }
     },
-    [period, search, sizeBy, universe],
+    [period, search, sizeBy, market],
   );
 
   useEffect(() => {
     void loadTreemap(false);
   }, [loadTreemap]);
 
-  // Visible canonical symbols for live /ws/market streaming (zero REST polling!)
+  // Visible canonical symbols for live /ws/market streaming (auto-unsubscribes on unmount)
   const visibleSymbols = useMemo(() => {
     if (!data?.sectors) return [];
     const list: string[] = [];
@@ -89,75 +123,48 @@ function TreemapPage() {
         if (canon) list.push(canon);
       }
     }
-    return list.slice(0, 35);
+    return list.slice(0, 45);
   }, [data]);
 
   const liveQuotes = useMarketListStream(visibleSymbols);
 
-  async function handleForceRefresh() {
-    setRefreshing(true);
-    try {
-      await apiRequest(`/intelligence/treemap/refresh?universe=${universe}&period=${period}`, { method: "POST" });
-      await loadTreemap(true);
-      notify.success("Карта рынка обновлена");
-    } catch (err) {
-      notify.error("Ошибка обновления", err instanceof Error ? err.message : String(err));
-    } finally {
-      setRefreshing(false);
-    }
-  }
-
   return (
     <TerminalPageShell
       title="Карта рынка (Treemap)"
-      subtitle="Apache ECharts v6 · Мгновенный кэш + живые дельты /ws/market · Клик по плитке → терминал актива"
-      badge={data ? `${data.live_tickers}/${data.total_tickers} LIVE` : "LIVE"}
-      actions={
-        <AsyncButton
-          size="sm"
-          variant="outline"
-          loading={refreshing}
-          loadingText="Обновление..."
-          onClick={() => void handleForceRefresh()}
-          className="h-8 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs"
-        >
-          <RefreshCw className="mr-1.5 size-3.5" />
-          Обновить срез
-        </AsyncButton>
-      }
+      badge={data ? `${data.total_tickers} тикеров · ${period}` : period}
     >
-      <div className="flex h-[calc(100vh-148px)] min-h-[560px] flex-col gap-2.5">
+      <div className="flex h-[calc(100vh-116px)] min-h-[560px] flex-col gap-2">
         {/* Top Controls Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
-          {/* Market Switcher */}
+          {/* Market Switcher (URL ?market=) */}
           <div className="flex flex-wrap items-center gap-1">
-            {UNIVERSES.map((u) => (
+            {MARKETS.map((m) => (
               <button
-                key={u.id}
+                key={m.id}
                 type="button"
-                onClick={() => setUniverse(u.id)}
+                onClick={() => handleSelectMarket(m.id)}
                 className={`h-7 rounded-[4px] px-2.5 text-[11px] font-semibold transition-colors ${
-                  universe === u.id
+                  market === m.id
                     ? "bg-[var(--accent-blue)] text-white"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {u.label}
+                {m.label}
               </button>
             ))}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Size Metric */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10px]">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
               {SIZE_OPTIONS.map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => setSizeBy(s.id)}
-                  className={`h-6 rounded-[3px] px-2 font-medium ${
+                  className={`h-6 rounded-[2px] px-2 font-medium ${
                     sizeBy === s.id
-                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                      ? "bg-[var(--bg-panel)] text-[var(--text-primary)]"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -166,14 +173,14 @@ function TreemapPage() {
               ))}
             </div>
 
-            {/* Period Selector */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10px] tabular-nums">
+            {/* Period Selector (URL ?period=) */}
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[10.5px] tabular-nums">
               {PERIOD_OPTIONS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => setPeriod(p.id)}
-                  className={`h-6 rounded-[3px] px-2 font-semibold ${
+                  onClick={() => handleSelectPeriod(p.id)}
+                  className={`h-6 rounded-[2px] px-2 font-semibold ${
                     period === p.id
                       ? "bg-[var(--accent-blue)] text-white"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -192,18 +199,16 @@ function TreemapPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Поиск тикера..."
-                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
               />
             </div>
           </div>
         </div>
 
-        {/* Full-Height ECharts Treemap Canvas */}
+        {/* Full-Height ECharts Treemap Canvas with Mosaic TreemapSkeleton */}
         <div className="relative min-h-0 flex-1 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-          {loading && !data ? (
-            <div className="p-4">
-              <PageSkeleton />
-            </div>
+          {loading ? (
+            <TreemapSkeleton />
           ) : data && data.sectors.length > 0 ? (
             <EChartsTreemap
               sectors={data.sectors}
@@ -223,16 +228,16 @@ function TreemapPage() {
         </div>
 
         {/* Institutional Color Scale Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] tabular-nums text-[var(--text-muted)]">
-          <span>Клик по любой плитке открывает терминал актива (AssetTerminalView)</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+          <span className="font-sans">Клик по любой плитке открывает терминал актива</span>
           <div className="flex items-center gap-1">
-            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#B91C1C" }}>
+            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#BE123C" }}>
               ≤ -5%
             </span>
-            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#DC2626" }}>
+            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#E11D48" }}>
               -2%
             </span>
-            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#7F1D1D" }}>
+            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#991B1B" }}>
               -0.5%
             </span>
             <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-semibold text-[var(--text-primary)]">
@@ -241,10 +246,10 @@ function TreemapPage() {
             <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#14532D" }}>
               +0.5%
             </span>
-            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#16A34A" }}>
+            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#059669" }}>
               +2%
             </span>
-            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#15803D" }}>
+            <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#047857" }}>
               ≥ +5%
             </span>
           </div>

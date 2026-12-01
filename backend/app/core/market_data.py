@@ -37,7 +37,18 @@ CHART_TTL_SEC = 45.0
 COOLDOWN_BASE_SEC = 60.0
 COOLDOWN_MAX_SEC = 900.0
 
-PERIOD_TO_YAHOO_RANGE: dict[str, str] = {"1D": "5d", "1W": "1mo", "1M": "3mo", "3M": "6mo", "YTD": "ytd"}
+PERIOD_TO_YAHOO_RANGE: dict[str, str] = {
+    "1H": "5d",
+    "1D": "5d",
+    "24H": "5d",
+    "1W": "1mo",
+    "7D": "1mo",
+    "1M": "3mo",
+    "3M": "6mo",
+    "1Y": "1y",
+    "YTD": "ytd",
+    "ALL": "5y",
+}
 
 _STOOQ_SPECIAL: dict[str, str] = {
     "^GSPC": "^spx",
@@ -163,14 +174,16 @@ def change_from_series(series: list[tuple[int, float]], period: str, live_price:
     price = float(live_price) if live_price else pts[-1][1]
     base: float | None = None
     now = datetime.fromtimestamp(pts[-1][0], tz=UTC)
-    if period == "1D":
+    if period in ("1D", "24H", "1H"):
         if len(pts) >= 2:
             base = pts[-2][1]
+    elif period == "ALL":
+        base = pts[0][1]
     else:
         if period == "YTD":
             target = datetime(now.year, 1, 1, tzinfo=UTC)
         else:
-            days = {"1W": 7, "1M": 30, "3M": 91}.get(period, 7)
+            days = {"1W": 7, "7D": 7, "1M": 30, "3M": 91, "1Y": 365}.get(period, 7)
             target = now - timedelta(days=days)
         before = [c for t, c in pts if t <= target.timestamp()]
         base = before[-1] if before else pts[0][1]

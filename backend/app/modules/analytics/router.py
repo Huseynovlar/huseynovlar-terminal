@@ -647,7 +647,7 @@ async def get_analytics_overview(
         deal_stmt = deal_stmt.where(Deal.time_msc <= to_msc)
     if account_id:
         deal_stmt = deal_stmt.where(Deal.account_id == account_id)
-    elif eff_broker:
+    elif eff_broker or env != "all":
         if allowed_acc_ids:
             deal_stmt = deal_stmt.where(Deal.account_id.in_(allowed_acc_ids))
         else:
@@ -666,6 +666,8 @@ async def get_analytics_overview(
 
     robots = [r for r in (await db.execute(select(Robot))).scalars().all() if not _is_bridge_robot_row(r)]
     robot_map = {(r.account_id, r.magic_number): r.name for r in robots}
+    brokers = (await db.execute(select(Broker))).scalars().all()
+    broker_map = {b.id: b.name for b in brokers}
 
     total_balance_usd = sum(a.last_balance / (a.currency_divisor or 1.0) for a in accounts)
     total_equity_usd = sum(a.last_equity / (a.currency_divisor or 1.0) for a in accounts)
@@ -685,6 +687,7 @@ async def get_analytics_overview(
     }
     by_symbol: dict[str, list[Deal]] = defaultdict(list)
     by_account: dict[str, list[Deal]] = defaultdict(list)
+    by_broker: dict[str, list[Deal]] = defaultdict(list)
     by_robot: dict[tuple[str, int], list[Deal]] = defaultdict(list)
     long_deals: list[Deal] = []
     short_deals: list[Deal] = []
@@ -711,6 +714,9 @@ async def get_analytics_overview(
 
         by_symbol[d.symbol].append(d)
         by_account[d.account_id].append(d)
+        acc_obj = acc_map.get(d.account_id)
+        bid_key = (acc_obj.profile_id if acc_obj and acc_obj.profile_id else "unassigned")
+        by_broker[bid_key].append(d)
         by_robot[(d.account_id, d.magic_number)].append(d)
         if d.deal_type == 0:
             long_deals.append(d)
@@ -745,17 +751,30 @@ async def get_analytics_overview(
     stats["daily_var_95_usd"] = daily_var_95
     stats["twr_pct"] = twr_total_pct
 
-    # Cumulative Equity / TWR, Underwater Drawdown, Rolling Win-Rate & MAE/MFE Scatter
+    # Cumulative Equity / TWR, Underwater Drawdown, Rolling Win-Rate & Rolling Sharpe (30), R-Multiple & MAE/MFE
     ordered = sorted(closed_deals, key=lambda d: d.time_msc)
     equity_curve: list[dict[str, Any]] = []
     drawdown_curve: list[dict[str, Any]] = []
     rolling_win_rate: list[dict[str, Any]] = []
+    rolling_sharpe_winrate: list[dict[str, Any]] = []
     mae_mfe_scatter: list[dict[str, Any]] = []
+
+    # R-Multiple unit (1R = avg losing trade in USD, fallback = max(10, 1% of base_cap))
+    unit_r = abs(stats["avg_loss_usd"]) if abs(stats["avg_loss_usd"]) > 0.01 else max(10.0, base_cap * 0.01)
+    r_edges = [-3.0, -2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0]
+    r_labels = [
+        "≤-3R", "-2.5R", "-2R", "-1.5R", "-1R", "-0.5R", "0R",
+        "+0.5R", "+1R", "+1.5R", "+2R", "+2.5R", "+3R", "+4R", "≥+5R",
+    ]
+    r_counts = [0] * len(r_labels)
+    r_values: list[float] = []
 
     cum = peak = 0.0
     peak_eq = base_cap
     window = 10
+    win30 = 30
     recent_outcomes: list[int] = []
+    recent_pnls_30: list[float] = []
     for idx, d in enumerate(ordered, start=1):
         pnl_usd = _deal_net_usd(d, acc_map)
         cum += pnl_usd
@@ -766,6 +785,16 @@ async def get_analytics_overview(
         dd_pct = round((dd_usd / peak_eq) * 100.0, 2) if peak_eq > 0 else 0.0
         twr_pct = round((cum / base_cap) * 100.0, 2)
         date_str = datetime.fromtimestamp(d.time_msc / 1000, tz=UTC).strftime("%Y-%m-%d %H:%M")
+
+        # R-Multiple bucket
+        r_mult = pnl_usd / unit_r if unit_r > 0 else 0.0
+        r_values.append(r_mult)
+        b_idx = len(r_labels) - 1
+        for k, edge in enumerate(r_edges):
+            if r_mult <= edge:
+                b_idx = k
+                break
+        r_counts[b_idx] += 1
 
         equity_curve.append(
             {
@@ -798,6 +827,24 @@ async def get_analytics_overview(
             }
         )
 
+        recent_pnls_30.append(pnl_usd)
+        if len(recent_pnls_30) > win30:
+            recent_pnls_30.pop(0)
+        n30 = len(recent_pnls_30)
+        wr30 = round((sum(1 for x in recent_pnls_30 if x > 0) / n30) * 100.0, 1) if n30 else 0.0
+        mu30 = sum(recent_pnls_30) / n30 if n30 else 0.0
+        var30 = sum((x - mu30) ** 2 for x in recent_pnls_30) / max(1, n30 - 1) if n30 >= 2 else 0.0
+        sd30 = math.sqrt(max(0.0, var30))
+        sh30 = round((mu30 / sd30) * math.sqrt(n30), 2) if sd30 > 1e-6 else 0.0
+        rolling_sharpe_winrate.append(
+            {
+                "trade_index": idx,
+                "date": date_str,
+                "rolling_sharpe": sh30,
+                "rolling_winrate_pct": wr30,
+            }
+        )
+
         mae_mfe_scatter.append(
             {
                 "deal_id": d.id,
@@ -814,6 +861,11 @@ async def get_analytics_overview(
     pos_stmt = select(OpenPositionLive)
     if account_id:
         pos_stmt = pos_stmt.where(OpenPositionLive.account_id == account_id)
+    elif eff_broker or env != "all":
+        if allowed_acc_ids:
+            pos_stmt = pos_stmt.where(OpenPositionLive.account_id.in_(allowed_acc_ids))
+        else:
+            pos_stmt = pos_stmt.where(OpenPositionLive.account_id == "__none__")
     if symbol:
         pos_stmt = pos_stmt.where(OpenPositionLive.symbol.ilike(f"%{symbol.strip()}%"))
     if magic_number is not None:
@@ -846,6 +898,16 @@ async def get_analytics_overview(
         by_symbol_out.append({"symbol": sym, **st})
     by_symbol_out.sort(key=lambda x: x["net_pnl_usd"], reverse=True)
 
+    by_broker_out = [
+        {
+            "broker_id": bid,
+            "broker_name": broker_map.get(bid, "Без брокера" if bid == "unassigned" else bid),
+            **_compute_trade_stats(items, acc_map),
+        }
+        for bid, items in by_broker.items()
+    ]
+    by_broker_out.sort(key=lambda x: x["net_pnl_usd"], reverse=True)
+
     return {
         "portfolio": {
             "total_balance_usd": round(total_balance_usd, 2),
@@ -863,6 +925,7 @@ async def get_analytics_overview(
         "hourly_pnl": hourly_list,
         "weekday_pnl": weekday_list,
         "by_symbol": by_symbol_out,
+        "by_broker": by_broker_out,
         "by_account": [
             {
                 "account_id": aid,
@@ -876,7 +939,7 @@ async def get_analytics_overview(
             {
                 "account_id": aid,
                 "magic_number": magic,
-                "robot_name": robot_map.get((aid, magic), f"Magic #{magic}"),
+                "robot_name": robot_map.get((aid, magic), "Ручная торговля" if magic == 0 else f"Magic #{magic}"),
                 **_compute_trade_stats(items, acc_map),
             }
             for (aid, magic), items in by_robot.items()
@@ -885,6 +948,13 @@ async def get_analytics_overview(
             "long": _compute_trade_stats(long_deals, acc_map),
             "short": _compute_trade_stats(short_deals, acc_map),
         },
+        "r_multiple_dist": {
+            "bins": r_labels,
+            "counts": r_counts,
+            "unit_r_usd": round(unit_r, 2),
+            "avg_r": round(sum(r_values) / len(r_values), 2) if r_values else 0.0,
+        },
+        "rolling_sharpe_winrate": rolling_sharpe_winrate,
         "mae_mfe_scatter": mae_mfe_scatter,
         "rolling_win_rate": rolling_win_rate,
     }
@@ -1406,6 +1476,8 @@ async def get_treasury_report(
     broker_id: str | None = Query(default=None),
     account_id: str | None = None,
     env: str = Query(default="live", pattern="^(live|demo|all)$"),
+    sort: str = Query(default="timestamp", pattern="^(timestamp|amount_usd|effective_kind|account_name)$"),
+    dir: str = Query(default="desc", pattern="^(asc|desc)$"),
     vault_target_usd: float = Query(default=500.0, gt=0),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -1429,7 +1501,7 @@ async def get_treasury_report(
     op_stmt = select(BalanceOperation).order_by(BalanceOperation.time_msc.desc())
     if account_id:
         op_stmt = op_stmt.where(BalanceOperation.account_id == account_id)
-    elif eff_broker:
+    elif eff_broker or env != "all":
         op_stmt = op_stmt.where(
             BalanceOperation.account_id.in_(allowed_acc_ids)
             if allowed_acc_ids
@@ -1440,7 +1512,7 @@ async def get_treasury_report(
     deal_stmt = select(Deal).where(Deal.entry_type.in_([1, 2]), Deal.deal_type.in_([0, 1]))
     if account_id:
         deal_stmt = deal_stmt.where(Deal.account_id == account_id)
-    elif eff_broker:
+    elif eff_broker or env != "all":
         deal_stmt = deal_stmt.where(
             Deal.account_id.in_(allowed_acc_ids) if allowed_acc_ids else Deal.account_id == "__none__"
         )
@@ -1505,6 +1577,16 @@ async def get_treasury_report(
         elif eff in ("REBATE", "BONUS"):
             rebate_list.append(o.amount_usd)
 
+    rev = dir == "desc"
+    if sort == "amount_usd":
+        classified_ops.sort(key=lambda r: float(r.get("amount_usd") or 0.0), reverse=rev)
+    elif sort == "effective_kind":
+        classified_ops.sort(key=lambda r: str(r.get("effective_kind") or ""), reverse=rev)
+    elif sort == "account_name":
+        classified_ops.sort(key=lambda r: str(r.get("account_name") or ""), reverse=rev)
+    else:
+        classified_ops.sort(key=lambda r: str(r.get("timestamp") or ""), reverse=rev)
+
     total_deposited = round(sum(dep_list), 2)
     total_withdrawn = round(sum(wd_list), 2)
     net_invested = round(total_deposited - total_withdrawn, 2)
@@ -1549,6 +1631,8 @@ async def get_treasury_report(
         },
         "cashflow_series": cashflow_series,
         "operations": classified_ops,
+        "sort": sort,
+        "dir": dir,
     }
 
 

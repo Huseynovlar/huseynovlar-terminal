@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, ArrowUpDown, Plus, RefreshCw, Search, Star, X } from "lucide-react";
+import { ArrowRight, ArrowUpDown, Plus, Search, Star, X } from "lucide-react";
 
 import { MarketScannerPanel } from "@/components/pro/MarketScannerPanel";
 import { formatDynamicVolume } from "@/components/terminal/MicrostructurePanel";
@@ -69,7 +69,6 @@ function MarketTickersPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
   const [activeTab, setActiveTab] = useState<"directory" | "scanner">(() => {
     if (typeof window === "undefined") return "directory";
     return new URLSearchParams(window.location.search).get("tab") === "scanner" ? "scanner" : "directory";
@@ -185,21 +184,6 @@ function MarketTickersPage() {
     }
   };
 
-  async function handleSync() {
-    setSyncing(true);
-    try {
-      const res = await apiRequest<{ added: number; total_tickers: number }>("/assets/tickers/sync", {
-        method: "POST",
-      });
-      notify.success("Справочник синхронизирован", `+${res.added} (всего: ${res.total_tickers})`);
-      await load();
-    } catch (e) {
-      notify.error("Ошибка", e instanceof Error ? e.message : String(e));
-    } finally {
-      setSyncing(false);
-    }
-  }
-
   async function handleTogglePortfolio(tk: MarketTickerItem) {
     const canon = canonicalMarketSymbol(tk.symbol);
     const exists = portfolioSet.has(canon);
@@ -264,32 +248,28 @@ function MarketTickersPage() {
       title="Справочник рынков"
       badge={`${total}`}
       actions={
-        <>
-          <button
-            type="button"
-            onClick={() => setManualOpen((v) => !v)}
-            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
-          >
-            <Plus className="size-3.5" />
-            Добавить тикер вручную
-          </button>
-          <button
-            type="button"
-            disabled={syncing}
-            onClick={() => void handleSync()}
-            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-secondary)] transition-colors duration-75 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50"
-          >
-            <RefreshCw className={`size-3 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "Синхронизация..." : "Синхронизировать"}
-          </button>
-        </>
+        <button
+          type="button"
+          onClick={() => setManualOpen((v) => !v)}
+          className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+        >
+          <Plus className="size-3.5" />
+          Добавить тикер вручную
+        </button>
       }
     >
       {/* Top View Tabs: Directory vs Market Anomaly Scanner */}
       <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
         <button
           type="button"
-          onClick={() => setActiveTab("directory")}
+          onClick={() => {
+            setActiveTab("directory");
+            if (typeof window !== "undefined") {
+              const u = new URL(window.location.href);
+              u.searchParams.delete("tab");
+              window.history.replaceState(null, "", u.toString());
+            }
+          }}
           className={`rounded-[4px] border px-3 py-1 text-[11px] font-semibold transition-colors ${
             activeTab === "directory"
               ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--text-primary)]"
@@ -300,7 +280,14 @@ function MarketTickersPage() {
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab("scanner")}
+          onClick={() => {
+            setActiveTab("scanner");
+            if (typeof window !== "undefined") {
+              const u = new URL(window.location.href);
+              u.searchParams.set("tab", "scanner");
+              window.history.replaceState(null, "", u.toString());
+            }
+          }}
           className={`rounded-[4px] border px-3 py-1 text-[11px] font-semibold transition-colors ${
             activeTab === "scanner"
               ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 text-[var(--text-primary)]"

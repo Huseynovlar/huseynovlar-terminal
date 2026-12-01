@@ -28,6 +28,7 @@ export {
   TableSkeleton,
   TerminalSkeleton,
   type TerminalSkeletonProps,
+  TreemapSkeleton,
 } from "./TerminalSkeleton";
 export {
   type Require2FAOptions,

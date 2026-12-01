@@ -2,8 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
 import type { KLineData } from "klinecharts";
-import { Clock, Crosshair, History, Link2, Save, ZoomIn } from "lucide-react";
+import {
+  Check,
+  Clock,
+  Crosshair,
+  FolderCog,
+  History,
+  Link2,
+  Pencil,
+  Plus,
+  RefreshCcw,
+  Trash2,
+  ZoomIn,
+} from "lucide-react";
 
+import { ChartSkeleton, ConfirmDialog, DropSelect, TerminalModal } from "@/components/core";
 import { BarReplayBar, type ReplaySpeed } from "@/components/multichart/BarReplayBar";
 import {
   ChartCell,
@@ -13,17 +26,17 @@ import {
   type PaperTradeOverlay,
   type ZoomSyncEvent,
 } from "@/components/multichart/ChartCell";
-import { SearchSelect } from "@/components/ui/search-select";
 import { notify } from "@/components/ui/toast";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
+import { formatSignedUsd } from "@/lib/format-currency";
 
 export const Route = createFileRoute("/(main)/dashboard/multichart/")({
   component: MultiChartCockpitPage,
 });
 
-type LayoutId = "1x1" | "1x2" | "2x1" | "2x2" | "3x2" | "4x2";
+type LayoutId = "1x1" | "1x2" | "2x2" | "3x2" | "4x2";
 
 interface LayoutDef {
   id: LayoutId;
@@ -35,7 +48,6 @@ interface LayoutDef {
 const LAYOUTS: LayoutDef[] = [
   { id: "1x1", label: "1×1", count: 1, gridClass: "grid-cols-1 grid-rows-1" },
   { id: "1x2", label: "1×2", count: 2, gridClass: "grid-cols-2 grid-rows-1" },
-  { id: "2x1", label: "2×1", count: 2, gridClass: "grid-cols-1 grid-rows-2" },
   { id: "2x2", label: "2×2", count: 4, gridClass: "grid-cols-2 grid-rows-2" },
   { id: "3x2", label: "3×2", count: 6, gridClass: "grid-cols-3 grid-rows-2" },
   { id: "4x2", label: "4×2", count: 8, gridClass: "grid-cols-4 grid-rows-2" },
@@ -44,21 +56,25 @@ const LAYOUTS: LayoutDef[] = [
 interface MultiChartPreset {
   id: string;
   label: string;
+  builtin?: boolean;
   layout: LayoutId;
   syncSymbol: boolean;
   syncTimeframe: boolean;
   syncCrosshair: boolean;
+  syncZoom?: boolean;
   cells: Array<{ symbol: string; timeframe: ChartTimeframe }>;
 }
 
 const BUILTIN_PRESETS: MultiChartPreset[] = [
   {
     id: "gold_mtf",
-    label: "Gold Multi-TF (M5/M15/H1/H4)",
+    label: "Золото Multi-TF (M5/M15/H1/H4)",
+    builtin: true,
     layout: "2x2",
     syncSymbol: true,
     syncTimeframe: false,
     syncCrosshair: true,
+    syncZoom: false,
     cells: [
       { symbol: "XAUUSD", timeframe: "M5" },
       { symbol: "XAUUSD", timeframe: "M15" },
@@ -68,11 +84,13 @@ const BUILTIN_PRESETS: MultiChartPreset[] = [
   },
   {
     id: "indices_dxy",
-    label: "Indices & DXY",
+    label: "Индексы и DXY",
+    builtin: true,
     layout: "2x2",
     syncSymbol: false,
     syncTimeframe: true,
     syncCrosshair: true,
+    syncZoom: true,
     cells: [
       { symbol: "USTEC", timeframe: "M15" },
       { symbol: "US500", timeframe: "M15" },
@@ -82,11 +100,13 @@ const BUILTIN_PRESETS: MultiChartPreset[] = [
   },
   {
     id: "crypto_majors",
-    label: "Crypto Majors",
+    label: "Крипто-мажоры",
+    builtin: true,
     layout: "2x2",
     syncSymbol: false,
     syncTimeframe: true,
     syncCrosshair: true,
+    syncZoom: true,
     cells: [
       { symbol: "BTCUSD", timeframe: "M15" },
       { symbol: "ETHUSD", timeframe: "M15" },
@@ -96,18 +116,40 @@ const BUILTIN_PRESETS: MultiChartPreset[] = [
   },
 ];
 
-const CUSTOM_PRESETS_KEY = "ht_multichart_presets_v1";
+const CUSTOM_PRESETS_KEY = "ht_multichart_presets_v2";
 const DEFAULT_FILL_SYMBOLS = ["XAUUSD", "USTEC", "BTCUSD", "DXY", "ETHUSD", "US500", "EURUSD", "USOIL"];
 
-function loadCustomPresets(): MultiChartPreset[] {
-  if (typeof window === "undefined") return [];
+function loadPresets(): MultiChartPreset[] {
+  if (typeof window === "undefined") return BUILTIN_PRESETS;
   try {
     const raw = window.localStorage.getItem(CUSTOM_PRESETS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!raw) return BUILTIN_PRESETS;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
   } catch {
-    return [];
+    // ignore
   }
+  return BUILTIN_PRESETS;
+}
+
+function persistPresets(list: MultiChartPreset[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+
+function toDatetimeLocalUtc(tsMs: number): string {
+  if (!Number.isFinite(tsMs) || tsMs <= 0) return "";
+  return new Date(tsMs).toISOString().slice(0, 16);
+}
+
+function parseDatetimeLocalUtc(val: string): number | null {
+  if (!val) return null;
+  const ms = Date.parse(val.endsWith("Z") ? val : `${val}:00Z`);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 function buildCellsForCount(
@@ -196,6 +238,7 @@ function MultiChartCockpitPage() {
   const initial = useMemo(() => parseInitialConfig(), []);
 
   const [layout, setLayout] = useState<LayoutId>(initial.layout);
+  const [layoutSwitching, setLayoutSwitching] = useState(false);
   const [cells, setCells] = useState<ChartCellConfig[]>(initial.cells);
   const [activeCellId, setActiveCellId] = useState<string>(initial.cells[0]?.id || "cell-1");
   const [maximizedCellId, setMaximizedCellId] = useState<string | null>(null);
@@ -210,16 +253,25 @@ function MultiChartCockpitPage() {
   const [crosshairEvent, setCrosshairEvent] = useState<CrosshairSyncEvent | null>(null);
   const [zoomEvent, setZoomEvent] = useState<ZoomSyncEvent | null>(null);
 
-  // Presets
-  const [customPresets, setCustomPresets] = useState<MultiChartPreset[]>(() => loadCustomPresets());
+  // Presets & Preset Manager Modal
+  const [presets, setPresets] = useState<MultiChartPreset[]>(() => loadPresets());
   const [selectedPresetId, setSelectedPresetId] = useState<string>("gold_mtf");
+  const [presetModalOpen, setPresetModalOpen] = useState(false);
+  const [newPresetName, setNewPresetName] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<MultiChartPreset | null>(null);
 
-  // Bar Replay state
+  // Bar Replay state with explicit From -> To range
   const [replayActive, setReplayActive] = useState(false);
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replayPickingStart, setReplayPickingStart] = useState(false);
   const [replaySpeed, setReplaySpeed] = useState<ReplaySpeed>(1);
+  const [replayStartIdx, setReplayStartIdx] = useState(0);
+  const [replayEndIdx, setReplayEndIdx] = useState(0);
   const [replayBarIdx, setReplayBarIdx] = useState(0);
+  const [fromUtcIso, setFromUtcIso] = useState("");
+  const [toUtcIso, setToUtcIso] = useState("");
   const barsByCellRef = useRef<Record<string, KLineData[]>>({});
 
   // Paper Trading state inside Replay
@@ -240,6 +292,7 @@ function MultiChartCockpitPage() {
   );
 
   const activeBars = barsByCellRef.current[activeCell?.id || ""] || [];
+  const replayStartTs = replayActive && activeBars.length > 0 ? (activeBars[Math.min(replayStartIdx, activeBars.length - 1)]?.timestamp ?? null) : null;
   const replayCurrentBar = replayActive && activeBars.length > 0 ? activeBars[Math.min(replayBarIdx, activeBars.length - 1)] : null;
   const replayCursorTs = replayCurrentBar?.timestamp ?? null;
   const replayCurrentPrice = replayCurrentBar?.close ?? 0;
@@ -250,7 +303,6 @@ function MultiChartCockpitPage() {
       paperTrade.side === "BUY"
         ? (replayCurrentPrice - paperTrade.entryPrice) / paperTrade.entryPrice
         : (paperTrade.entryPrice - replayCurrentPrice) / paperTrade.entryPrice;
-    // Standardized $10,000 notional position for clean simulation feedback
     return pctMove * 10_000;
   }, [paperTrade, replayCurrentPrice]);
 
@@ -287,50 +339,55 @@ function MultiChartCockpitPage() {
       setPaperRealized((r) => r + pnl);
       setPaperTrade(null);
       soundEngine.play(pnl >= 0 ? "tradeProfit" : "tradeLoss");
-      notify.info(`Replay ${reason}`, `${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`);
+      notify.info(`Bar Replay ${reason}`, formatSignedUsd(pnl));
     }
   }, [replayActive, paperTrade, replayCurrentBar]);
 
-  // Replay timer loop
+  // Replay timer loop respecting rangeEndIdx
   useEffect(() => {
     if (!replayActive || !replayPlaying) return;
     const delayMs = Math.max(80, Math.round(900 / replaySpeed));
     const timer = window.setInterval(() => {
       setReplayBarIdx((idx) => {
         const total = barsByCellRef.current[activeCell?.id || ""]?.length ?? 0;
-        if (total === 0 || idx >= total - 1) {
+        const limitIdx = Math.min(Math.max(0, total - 1), replayEndIdx || Math.max(0, total - 1));
+        if (total === 0 || idx >= limitIdx) {
           setReplayPlaying(false);
-          return Math.max(0, total - 1);
+          return limitIdx;
         }
         return idx + 1;
       });
     }, delayMs);
     return () => window.clearInterval(timer);
-  }, [replayActive, replayPlaying, replaySpeed, activeCell?.id]);
+  }, [replayActive, replayPlaying, replaySpeed, replayEndIdx, activeCell?.id]);
+
+  const triggerLayoutTransition = (fn: () => void) => {
+    setLayoutSwitching(true);
+    fn();
+    window.setTimeout(() => setLayoutSwitching(false), 120);
+  };
 
   const handleLayoutChange = (nextLayout: LayoutId) => {
     const def = LAYOUTS.find((l) => l.id === nextLayout);
     if (!def) return;
-    setLayout(nextLayout);
-    setMaximizedCellId(null);
-    setCells((prev) =>
-      buildCellsForCount(
-        def.count,
-        prev.map((c) => ({ symbol: c.symbol, timeframe: c.timeframe })),
-      ),
-    );
+    triggerLayoutTransition(() => {
+      setLayout(nextLayout);
+      setMaximizedCellId(null);
+      setCells((prev) =>
+        buildCellsForCount(
+          def.count,
+          prev.map((c) => ({ symbol: c.symbol, timeframe: c.timeframe })),
+        ),
+      );
+    });
   };
 
   const handleChangeSymbol = (cellId: string, symbol: string) => {
-    setCells((prev) =>
-      prev.map((c) => (syncSymbol || c.id === cellId ? { ...c, symbol } : c)),
-    );
+    setCells((prev) => prev.map((c) => (syncSymbol || c.id === cellId ? { ...c, symbol } : c)));
   };
 
   const handleChangeTimeframe = (cellId: string, timeframe: ChartTimeframe) => {
-    setCells((prev) =>
-      prev.map((c) => (syncTimeframe || c.id === cellId ? { ...c, timeframe } : c)),
-    );
+    setCells((prev) => prev.map((c) => (syncTimeframe || c.id === cellId ? { ...c, timeframe } : c)));
   };
 
   const handleToggleIndicator = (cellId: string, ind: string) => {
@@ -347,9 +404,7 @@ function MultiChartCockpitPage() {
   };
 
   const handleToggleMt5Zones = (cellId: string) => {
-    setCells((prev) =>
-      prev.map((c) => (c.id === cellId ? { ...c, showMt5Zones: !c.showMt5Zones } : c)),
-    );
+    setCells((prev) => prev.map((c) => (c.id === cellId ? { ...c, showMt5Zones: !c.showMt5Zones } : c)));
   };
 
   const handleCloseCell = (cellId: string) => {
@@ -363,42 +418,90 @@ function MultiChartCockpitPage() {
     setLayout(nextLayout);
   };
 
-  const allPresets = useMemo(() => [...BUILTIN_PRESETS, ...customPresets], [customPresets]);
-
   const handleApplyPreset = (presetId: string) => {
-    if (presetId === "__save__") {
-      const name = `Custom ${layout} (${cells.map((c) => c.symbol).slice(0, 2).join("/")})`;
-      const newPreset: MultiChartPreset = {
-        id: `custom-${Date.now()}`,
-        label: name,
-        layout,
-        syncSymbol,
-        syncTimeframe,
-        syncCrosshair,
-        cells: cells.map((c) => ({ symbol: c.symbol, timeframe: c.timeframe })),
-      };
-      const next = [...customPresets, newPreset];
-      setCustomPresets(next);
-      setSelectedPresetId(newPreset.id);
-      try {
-        window.localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      notify.success("Раскладка сохранена", name);
+    const found = presets.find((p) => p.id === presetId);
+    if (!found) return;
+    triggerLayoutTransition(() => {
+      setSelectedPresetId(found.id);
+      setLayout(found.layout);
+      setMaximizedCellId(null);
+      setSyncSymbol(found.syncSymbol);
+      setSyncTimeframe(found.syncTimeframe);
+      setSyncCrosshair(found.syncCrosshair);
+      if (typeof found.syncZoom === "boolean") setSyncZoom(found.syncZoom);
+      const def = LAYOUTS.find((l) => l.id === found.layout);
+      setCells(buildCellsForCount(def?.count ?? 4, found.cells));
+    });
+  };
+
+  const handleSaveNewPreset = () => {
+    const trimmed = newPresetName.trim() || `Раскладка ${layout} (${cells.map((c) => c.symbol).slice(0, 2).join("/")})`;
+    const nextPreset: MultiChartPreset = {
+      id: `custom-${Date.now()}`,
+      label: trimmed,
+      layout,
+      syncSymbol,
+      syncTimeframe,
+      syncCrosshair,
+      syncZoom,
+      cells: cells.map((c) => ({ symbol: c.symbol, timeframe: c.timeframe })),
+    };
+    const next = [...presets, nextPreset];
+    setPresets(next);
+    persistPresets(next);
+    setSelectedPresetId(nextPreset.id);
+    setNewPresetName("");
+    soundEngine.play("entityCreated");
+    notify.success("Раскладка сохранена", trimmed);
+  };
+
+  const handleUpdatePresetCurrentView = (id: string) => {
+    const next = presets.map((p) =>
+      p.id === id
+        ? {
+            ...p,
+            layout,
+            syncSymbol,
+            syncTimeframe,
+            syncCrosshair,
+            syncZoom,
+            cells: cells.map((c) => ({ symbol: c.symbol, timeframe: c.timeframe })),
+          }
+        : p,
+    );
+    setPresets(next);
+    persistPresets(next);
+    soundEngine.play("settingsSaved");
+    const target = next.find((p) => p.id === id);
+    notify.success("Раскладка обновлена текущим видом", target?.label || id);
+  };
+
+  const handleConfirmRename = (id: string) => {
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setRenamingId(null);
       return;
     }
+    const next = presets.map((p) => (p.id === id ? { ...p, label: trimmed } : p));
+    setPresets(next);
+    persistPresets(next);
+    setRenamingId(null);
+    soundEngine.play("settingsSaved");
+    notify.success("Раскладка переименована", trimmed);
+  };
 
-    const found = allPresets.find((p) => p.id === presetId);
-    if (!found) return;
-    setSelectedPresetId(found.id);
-    setLayout(found.layout);
-    setMaximizedCellId(null);
-    setSyncSymbol(found.syncSymbol);
-    setSyncTimeframe(found.syncTimeframe);
-    setSyncCrosshair(found.syncCrosshair);
-    const def = LAYOUTS.find((l) => l.id === found.layout);
-    setCells(buildCellsForCount(def?.count ?? 4, found.cells));
+  const handleDeletePreset = () => {
+    if (!deleteTarget) return;
+    const next = presets.filter((p) => p.id !== deleteTarget.id);
+    const safeNext = next.length > 0 ? next : BUILTIN_PRESETS;
+    setPresets(safeNext);
+    persistPresets(safeNext);
+    if (selectedPresetId === deleteTarget.id) {
+      setSelectedPresetId(safeNext[0].id);
+    }
+    soundEngine.play("entityDeleted");
+    notify.success("Раскладка удалена", deleteTarget.label);
+    setDeleteTarget(null);
   };
 
   const handleToggleReplay = () => {
@@ -407,12 +510,18 @@ function MultiChartCockpitPage() {
       setReplayPlaying(false);
       setReplayPickingStart(false);
       setPaperTrade(null);
-      notify.info("Bar Replay завершён", `Итоговый PnL: ${paperRealized >= 0 ? "+" : ""}$${paperRealized.toFixed(2)}`);
+      notify.info("Bar Replay завершён", `Итоговый PnL: ${formatSignedUsd(paperRealized)}`);
       return;
     }
     const bars = barsByCellRef.current[activeCell?.id || ""] || [];
     const startIdx = Math.max(20, Math.floor(bars.length * 0.6));
-    setReplayBarIdx(Math.min(startIdx, Math.max(0, bars.length - 1)));
+    const endIdx = Math.max(startIdx, bars.length - 1);
+    const clampedStart = Math.min(startIdx, Math.max(0, bars.length - 1));
+    setReplayStartIdx(clampedStart);
+    setReplayEndIdx(endIdx);
+    setReplayBarIdx(clampedStart);
+    setFromUtcIso(bars[clampedStart] ? toDatetimeLocalUtc(bars[clampedStart].timestamp) : "");
+    setToUtcIso(bars[endIdx] ? toDatetimeLocalUtc(bars[endIdx].timestamp) : "");
     setReplayActive(true);
     setReplayPlaying(false);
     setReplayPickingStart(false);
@@ -426,26 +535,66 @@ function MultiChartCockpitPage() {
     barsByCellRef.current[cellId] = bars;
   }, []);
 
+  const handleChangeFromUtc = (iso: string) => {
+    setFromUtcIso(iso);
+    const ms = parseDatetimeLocalUtc(iso);
+    const bars = barsByCellRef.current[activeCell?.id || ""] || [];
+    if (ms === null || bars.length === 0) return;
+    const idx = bars.findIndex((b) => b.timestamp >= ms);
+    const safeIdx = idx >= 5 ? idx : Math.min(bars.length - 1, 5);
+    setReplayStartIdx(safeIdx);
+    setReplayBarIdx(safeIdx);
+    if (replayEndIdx < safeIdx) setReplayEndIdx(bars.length - 1);
+    setReplayPlaying(false);
+  };
+
+  const handleChangeToUtc = (iso: string) => {
+    setToUtcIso(iso);
+    const ms = parseDatetimeLocalUtc(iso);
+    const bars = barsByCellRef.current[activeCell?.id || ""] || [];
+    if (ms === null || bars.length === 0) return;
+    let idx = bars.length - 1;
+    for (let i = bars.length - 1; i >= 0; i--) {
+      if (bars[i].timestamp <= ms) {
+        idx = i;
+        break;
+      }
+    }
+    const safeEnd = Math.max(replayStartIdx, idx);
+    setReplayEndIdx(safeEnd);
+    if (replayBarIdx > safeEnd) setReplayBarIdx(safeEnd);
+  };
+
+  const handleSeekProgress = (pct: number) => {
+    const span = Math.max(0, replayEndIdx - replayStartIdx);
+    const target = Math.round(replayStartIdx + (pct / 100) * span);
+    setReplayBarIdx(Math.max(replayStartIdx, Math.min(replayEndIdx, target)));
+  };
+
   const handleReplayPickStart = useCallback(
     (ts: number) => {
       const bars = barsByCellRef.current[activeCell?.id || ""] || [];
       const foundIdx = bars.findIndex((b) => b.timestamp >= ts);
       if (foundIdx >= 5) {
+        setReplayStartIdx(foundIdx);
         setReplayBarIdx(foundIdx);
+        if (replayEndIdx < foundIdx) setReplayEndIdx(bars.length - 1);
+        setFromUtcIso(toDatetimeLocalUtc(bars[foundIdx].timestamp));
         setReplayPickingStart(false);
         setReplayPlaying(false);
-        notify.info("Точка старта выбрана", `Свеча #${foundIdx} из ${bars.length}`);
+        notify.info("Стартовая линия установлена", `Свеча #${foundIdx + 1} из ${bars.length}`);
       }
     },
-    [activeCell?.id],
+    [activeCell?.id, replayEndIdx],
   );
 
   const handleStepForward = useCallback(() => {
     setReplayBarIdx((idx) => {
       const total = barsByCellRef.current[activeCell?.id || ""]?.length ?? 0;
-      return Math.min(Math.max(0, total - 1), idx + 1);
+      const limit = Math.min(Math.max(0, total - 1), replayEndIdx || Math.max(0, total - 1));
+      return Math.min(limit, idx + 1);
     });
-  }, [activeCell?.id]);
+  }, [activeCell?.id, replayEndIdx]);
 
   const openPaperPosition = (side: "BUY" | "SELL") => {
     if (replayCurrentPrice <= 0 || paperTrade) return;
@@ -469,25 +618,25 @@ function MultiChartCockpitPage() {
     soundEngine.play(pnl >= 0 ? "tradeProfit" : "tradeLoss");
   };
 
-  const currentLayoutDef = LAYOUTS.find((l) => l.id === layout) ?? LAYOUTS[3];
+  const currentLayoutDef = LAYOUTS.find((l) => l.id === layout) ?? LAYOUTS[2];
   const visibleCells = maximizedCellId ? cells.filter((c) => c.id === maximizedCellId) : cells;
 
   return (
     <div
       data-content-padding="false"
-      className="flex h-[calc(100vh-88px)] min-h-[540px] w-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+      className="flex h-[calc(100vh-52px)] min-h-[540px] w-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
       {/* 40px Top Control Bar */}
-      <div className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3">
+      <div className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5">
         <div className="flex items-center gap-2">
-          {/* Layout Picker */}
+          {/* Layout Picker (1x1..4x2) */}
           <div className="flex items-center gap-0.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
             {LAYOUTS.map((l) => (
               <button
                 key={l.id}
                 type="button"
                 onClick={() => handleLayoutChange(l.id)}
-                className={`rounded-[3px] px-2 py-0.5 font-mono text-[10.5px] font-semibold transition-colors ${
+                className={`rounded-[2px] px-2 py-0.5 font-mono text-[10.5px] font-semibold transition-colors ${
                   layout === l.id
                     ? "bg-[var(--accent-blue)] text-white"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -505,7 +654,7 @@ function MultiChartCockpitPage() {
                 { key: "cross", label: "Crosshair", active: syncCrosshair, toggle: () => setSyncCrosshair((v) => !v), icon: Crosshair },
                 { key: "sym", label: "Symbol", active: syncSymbol, toggle: () => setSyncSymbol((v) => !v), icon: Link2 },
                 { key: "tf", label: "Timeframe", active: syncTimeframe, toggle: () => setSyncTimeframe((v) => !v), icon: Clock },
-                { key: "zoom", label: "Zoom", active: syncZoom, toggle: () => setSyncZoom((v) => !v), icon: ZoomIn },
+                { key: "zoom", label: "Scroll/Zoom", active: syncZoom, toggle: () => setSyncZoom((v) => !v), icon: ZoomIn },
               ] as const
             ).map((item) => {
               const Icon = item.icon;
@@ -517,7 +666,7 @@ function MultiChartCockpitPage() {
                   className={`flex h-7 items-center gap-1 rounded-[4px] border px-2 text-[10.5px] font-medium transition-colors ${
                     item.active
                       ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--text-primary)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <Icon className="size-3" />
@@ -528,28 +677,26 @@ function MultiChartCockpitPage() {
           </div>
         </div>
 
-        {/* Presets & Bar Replay */}
-        <div className="flex items-center gap-2">
+        {/* Presets Manager & Bar Replay */}
+        <div className="flex items-center gap-1.5">
           <div className="w-52">
-            <SearchSelect
+            <DropSelect
               value={selectedPresetId}
               onValueChange={handleApplyPreset}
-              options={[
-                ...allPresets.map((p) => ({ value: p.id, label: p.label })),
-                { value: "__save__", label: "+ Сохранить текущую раскладку" },
-              ]}
-              placeholder="Пресеты раскладки..."
+              options={presets.map((p) => ({ value: p.id, label: p.label }))}
+              placeholder="Пресеты раскладок..."
               className="h-7 text-[11px]"
             />
           </div>
 
           <button
             type="button"
-            onClick={() => handleApplyPreset("__save__")}
-            title="Сохранить раскладку"
-            className="hidden h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:inline-flex"
+            onClick={() => setPresetModalOpen(true)}
+            title="Управление пресетами раскладок (Переименовать / Обновить / Удалить)"
+            className="flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
-            <Save className="size-3" />
+            <FolderCog className="size-3.5" />
+            <span className="hidden sm:inline">Раскладки</span>
           </button>
 
           <button
@@ -557,8 +704,8 @@ function MultiChartCockpitPage() {
             onClick={handleToggleReplay}
             className={`flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-semibold transition-colors ${
               replayActive
-                ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-[var(--accent-amber)]"
+                ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-amber)]"
             }`}
           >
             <History className="size-3.5" />
@@ -567,50 +714,55 @@ function MultiChartCockpitPage() {
         </div>
       </div>
 
-      {/* Zero-Scroll Chart Grid */}
+      {/* Zero-Scroll Chart Grid (100vh) */}
       <div
-        className={`grid min-h-0 flex-1 gap-1.5 p-1.5 ${
+        className={`grid min-h-0 flex-1 gap-1 p-1 ${
           maximizedCellId ? "grid-cols-1 grid-rows-1" : currentLayoutDef.gridClass
         }`}
       >
-        {visibleCells.map((cell) => {
-          const canon = canonicalMarketSymbol(cell.symbol);
-          const q = liveQuotes[canon];
-          return (
-            <ChartCell
-              key={cell.id}
-              cell={cell}
-              isActive={activeCell?.id === cell.id}
-              isMaximized={maximizedCellId === cell.id}
-              canClose={cells.length > 1 && !maximizedCellId}
-              liveQuote={q ? { price: q.price, changePct: q.changePct, source: q.source } : undefined}
-              syncCrosshair={syncCrosshair}
-              syncZoom={syncZoom}
-              crosshairEvent={crosshairEvent}
-              zoomEvent={zoomEvent}
-              onBroadcastCrosshair={setCrosshairEvent}
-              onBroadcastZoom={setZoomEvent}
-              replayActive={replayActive}
-              replayPickingStart={replayPickingStart}
-              replayCursorTs={replayCursorTs}
-              paperTrade={paperTrade}
-              onReplayBarsReady={handleReplayBarsReady}
-              onReplayPickStart={handleReplayPickStart}
-              onSelect={() => setActiveCellId(cell.id)}
-              onChangeSymbol={(sym) => handleChangeSymbol(cell.id, sym)}
-              onChangeTimeframe={(tf) => handleChangeTimeframe(cell.id, tf)}
-              onToggleIndicator={(ind) => handleToggleIndicator(cell.id, ind)}
-              onToggleMt5Zones={() => handleToggleMt5Zones(cell.id)}
-              onToggleMaximize={() =>
-                setMaximizedCellId((cur) => (cur === cell.id ? null : cell.id))
-              }
-              onClose={() => handleCloseCell(cell.id)}
-            />
-          );
-        })}
+        {layoutSwitching
+          ? Array.from({ length: maximizedCellId ? 1 : currentLayoutDef.count }).map((_, i) => (
+              <ChartSkeleton key={i} height="100%" />
+            ))
+          : visibleCells.map((cell) => {
+              const canon = canonicalMarketSymbol(cell.symbol);
+              const q = liveQuotes[canon];
+              return (
+                <ChartCell
+                  key={cell.id}
+                  cell={cell}
+                  isActive={activeCell?.id === cell.id}
+                  isMaximized={maximizedCellId === cell.id}
+                  canClose={cells.length > 1 && !maximizedCellId}
+                  liveQuote={q ? { price: q.price, changePct: q.changePct, source: q.source } : undefined}
+                  syncCrosshair={syncCrosshair}
+                  syncZoom={syncZoom}
+                  crosshairEvent={crosshairEvent}
+                  zoomEvent={zoomEvent}
+                  onBroadcastCrosshair={setCrosshairEvent}
+                  onBroadcastZoom={setZoomEvent}
+                  replayActive={replayActive}
+                  replayPickingStart={replayPickingStart}
+                  replayStartTs={replayStartTs}
+                  replayCursorTs={replayCursorTs}
+                  paperTrade={paperTrade}
+                  onReplayBarsReady={handleReplayBarsReady}
+                  onReplayPickStart={handleReplayPickStart}
+                  onSelect={() => setActiveCellId(cell.id)}
+                  onChangeSymbol={(sym) => handleChangeSymbol(cell.id, sym)}
+                  onChangeTimeframe={(tf) => handleChangeTimeframe(cell.id, tf)}
+                  onToggleIndicator={(ind) => handleToggleIndicator(cell.id, ind)}
+                  onToggleMt5Zones={() => handleToggleMt5Zones(cell.id)}
+                  onToggleMaximize={() =>
+                    setMaximizedCellId((cur) => (cur === cell.id ? null : cell.id))
+                  }
+                  onClose={() => handleCloseCell(cell.id)}
+                />
+              );
+            })}
       </div>
 
-      {/* Floating Bar Replay Control Bar */}
+      {/* Floating 100% Opaque Bar Replay Control Bar */}
       {replayActive && activeCell && (
         <BarReplayBar
           symbol={`${activeCell.symbol} · ${activeCell.timeframe}`}
@@ -618,13 +770,20 @@ function MultiChartCockpitPage() {
           pickingStart={replayPickingStart}
           speed={replaySpeed}
           barIndex={replayBarIdx + 1}
+          rangeStartIdx={replayStartIdx}
+          rangeEndIdx={replayEndIdx}
           totalBars={activeBars.length}
           currentPrice={replayCurrentPrice}
           currentTs={replayCursorTs}
+          fromUtcIso={fromUtcIso}
+          toUtcIso={toUtcIso}
           balanceUsd={paperBalance}
           realizedPnlUsd={paperRealized}
           openTrade={paperTrade}
           unrealizedPnlUsd={unrealizedPnlUsd}
+          onChangeFromUtc={handleChangeFromUtc}
+          onChangeToUtc={handleChangeToUtc}
+          onSeekProgress={handleSeekProgress}
           onTogglePickStart={() => setReplayPickingStart((v) => !v)}
           onTogglePlay={() => setReplayPlaying((v) => !v)}
           onStepForward={handleStepForward}
@@ -635,6 +794,149 @@ function MultiChartCockpitPage() {
           onExit={handleToggleReplay}
         />
       )}
+
+      {/* Layout Presets Manager Modal (<TerminalModal />) */}
+      <TerminalModal
+        open={presetModalOpen}
+        onClose={() => {
+          setPresetModalOpen(false);
+          setRenamingId(null);
+        }}
+        title="Менеджер пресетов раскладок"
+        subtitle="Сохранение, переименование, обновление текущим видом и удаление раскладок Мультиграфика"
+        size="lg"
+      >
+        <div className="space-y-3">
+          {/* Save new preset row */}
+          <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+            <input
+              type="text"
+              value={newPresetName}
+              onChange={(e) => setNewPresetName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSaveNewPreset();
+              }}
+              placeholder={`Название новой раскладки (${layout})...`}
+              className="h-7 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleSaveNewPreset}
+              className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-semibold text-white hover:opacity-90"
+            >
+              <Plus className="size-3.5" />
+              Сохранить текущий вид
+            </button>
+          </div>
+
+          {/* List of presets */}
+          <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            {presets.map((p) => {
+              const isSelected = p.id === selectedPresetId;
+              const isRenaming = renamingId === p.id;
+              return (
+                <div
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
+                      {p.layout}
+                    </span>
+                    {isRenaming ? (
+                      <div className="flex flex-1 items-center gap-1">
+                        <input
+                          type="text"
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") handleConfirmRename(p.id);
+                            if (e.key === "Escape") setRenamingId(null);
+                          }}
+                          autoFocus
+                          className="h-6 flex-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-input)] px-2 text-xs text-[var(--text-primary)] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmRename(p.id)}
+                          className="inline-flex h-6 items-center gap-1 rounded-[4px] bg-[var(--bull)] px-2 text-[10.5px] font-semibold text-white"
+                        >
+                          <Check className="size-3" />
+                          OK
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleApplyPreset(p.id);
+                          setPresetModalOpen(false);
+                        }}
+                        className="truncate text-left font-medium text-[var(--text-primary)] hover:text-[var(--accent-blue)]"
+                      >
+                        {p.label}
+                        {isSelected && (
+                          <span className="ml-1.5 rounded-[2px] bg-[var(--accent-blue)]/15 px-1 py-0.5 font-mono text-[9px] font-bold text-[var(--accent-blue)]">
+                            АКТИВЕН
+                          </span>
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenamingId(p.id);
+                        setRenameDraft(p.label);
+                      }}
+                      title="Переименовать"
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      <Pencil className="size-3" />
+                      <span>Переименовать</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePresetCurrentView(p.id)}
+                      title="Обновить текущим видом"
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--accent-blue)]"
+                    >
+                      <RefreshCcw className="size-3" />
+                      <span>Обновить</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(p)}
+                      title="Удалить пресет"
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+                    >
+                      <Trash2 className="size-3" />
+                      <span>Удалить</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </TerminalModal>
+
+      {/* Confirm Delete Preset Dialog */}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Удалить пресет раскладки?"
+        description={
+          deleteTarget
+            ? `Пресет «${deleteTarget.label}» (${deleteTarget.layout}) будет удалён из сохранённых раскладок.`
+            : ""
+        }
+        confirmLabel="Удалить"
+        destructive
+        onConfirm={handleDeletePreset}
+      />
     </div>
   );
 }

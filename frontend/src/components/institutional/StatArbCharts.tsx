@@ -2,28 +2,39 @@ import { useEffect, useRef, useState } from "react";
 
 import * as echarts from "echarts";
 
+import { getChartPalette, getResolvedThemeMode } from "@/lib/chart-theme";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
+
 function useEChartsPalette() {
-  const [light, setLight] = useState(() =>
-    typeof document !== "undefined" ? document.documentElement.getAttribute("data-theme") === "light" : false,
-  );
+  const resolved = usePreferencesStore((s) => s.resolvedThemeMode);
+  const [domMode, setDomMode] = useState<"dark" | "light">(() => getResolvedThemeMode());
+
   useEffect(() => {
-    const sync = () => setLight(document.documentElement.getAttribute("data-theme") === "light");
+    const sync = () => setDomMode(getResolvedThemeMode());
+    sync();
     const obs = new MutationObserver(sync);
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
     return () => obs.disconnect();
-  }, []);
+  }, [resolved]);
 
+  const mode: "dark" | "light" = resolved === "light" || domMode === "light" ? "light" : "dark";
+  const pal = getChartPalette(mode);
   return {
-    isLight: light,
-    bg: light ? "#FFFFFF" : "#11161F",
-    text: light ? "#0F172A" : "#E2E8F0",
-    muted: light ? "#64748B" : "#94A3B8",
-    grid: light ? "#E2E8F0" : "#1E2634",
-    blue: "#3B82F6",
-    amber: "#F59E0B",
-    bull: "#22C55E",
-    bear: "#EF4444",
-    purple: "#A855F7",
+    isLight: mode === "light",
+    panelBg: pal.bgPanel,
+    border: pal.borderSubtle,
+    borderStrong: pal.borderStrong,
+    text: pal.textPrimary,
+    muted: pal.axisText,
+    grid: pal.gridLine,
+    axis: pal.axisLine,
+    blue: pal.blue,
+    amber: pal.amber,
+    bull: pal.bull,
+    bear: pal.bear,
+    purple: mode === "light" ? "#7C3AED" : "#A855F7",
+    fontMono: pal.fontMono,
+    fontSans: pal.fontSans,
   };
 }
 
@@ -90,27 +101,29 @@ export function ZScoreSpreadChart({
 
     chart.setOption(
       {
-        backgroundColor: p.bg,
+        backgroundColor: "transparent",
         animation: false,
         tooltip: {
           trigger: "axis",
-          backgroundColor: p.bg,
-          borderColor: p.grid,
-          textStyle: { color: p.text, fontSize: 11 },
+          backgroundColor: p.panelBg,
+          borderColor: p.borderStrong,
+          borderWidth: 1,
+          textStyle: { color: p.text, fontSize: 11, fontFamily: p.fontMono },
+          extraCssText: "border-radius: 4px; box-shadow: none;",
         },
         grid: { left: 42, right: 16, top: 14, bottom: 22 },
         xAxis: {
           type: "category",
           data: timestamps,
-          axisLine: { lineStyle: { color: p.grid } },
-          axisLabel: { color: p.muted, fontSize: 10 },
+          axisLine: { lineStyle: { color: p.axis } },
+          axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
         },
         yAxis: {
           type: "value",
           min: (v: { min: number }) => Math.min(-stopZ - 0.5, Math.floor(v.min - 0.5)),
           max: (v: { max: number }) => Math.max(stopZ + 0.5, Math.ceil(v.max + 0.5)),
           splitLine: { lineStyle: { color: p.grid, type: "dashed" } },
-          axisLabel: { color: p.muted, fontSize: 10, formatter: "{value}σ" },
+          axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono, formatter: "{value}σ" },
         },
         series: [
           {
@@ -122,7 +135,7 @@ export function ZScoreSpreadChart({
             markLine: {
               silent: true,
               symbol: "none",
-              label: { fontSize: 9, color: p.muted },
+              label: { fontSize: 9, color: p.muted, fontFamily: p.fontMono },
               data: [
                 { yAxis: 0, lineStyle: { color: p.muted, type: "solid", width: 1 } },
                 { yAxis: 1, lineStyle: { color: p.grid, type: "dotted" } },
@@ -136,13 +149,13 @@ export function ZScoreSpreadChart({
             markArea: {
               silent: true,
               data: [
-                [{ yAxis: entryZ, itemStyle: { color: "rgba(239,68,68,0.08)" } }, { yAxis: stopZ }],
-                [{ yAxis: -stopZ, itemStyle: { color: "rgba(34,197,94,0.08)" } }, { yAxis: -entryZ }],
+                [{ yAxis: entryZ, itemStyle: { color: p.isLight ? "rgba(225,29,72,0.08)" : "rgba(244,63,94,0.10)" } }, { yAxis: stopZ }],
+                [{ yAxis: -stopZ, itemStyle: { color: p.isLight ? "rgba(5,150,105,0.08)" : "rgba(16,185,129,0.10)" } }, { yAxis: -entryZ }],
               ],
             },
             markPoint: {
               symbolSize: 22,
-              label: { fontSize: 9, color: "#fff", fontWeight: 700 },
+              label: { fontSize: 9, color: "#FFFFFF", fontWeight: 700, fontFamily: p.fontMono },
               data: markPoints,
             },
           },
@@ -177,31 +190,33 @@ export function OverlayPricesChart({
     if (!chart) return;
     chart.setOption(
       {
-        backgroundColor: p.bg,
+        backgroundColor: "transparent",
         animation: false,
         tooltip: {
           trigger: "axis",
-          backgroundColor: p.bg,
-          borderColor: p.grid,
-          textStyle: { color: p.text, fontSize: 11 },
+          backgroundColor: p.panelBg,
+          borderColor: p.borderStrong,
+          borderWidth: 1,
+          textStyle: { color: p.text, fontSize: 11, fontFamily: p.fontMono },
+          extraCssText: "border-radius: 4px; box-shadow: none;",
         },
         legend: {
           top: 0,
           right: 8,
-          textStyle: { color: p.muted, fontSize: 10 },
+          textStyle: { color: p.muted, fontSize: 10, fontFamily: p.fontSans },
         },
         grid: { left: 46, right: 16, top: 24, bottom: 22 },
         xAxis: {
           type: "category",
           data: timestamps,
-          axisLine: { lineStyle: { color: p.grid } },
-          axisLabel: { color: p.muted, fontSize: 10 },
+          axisLine: { lineStyle: { color: p.axis } },
+          axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
         },
         yAxis: {
           type: "value",
           scale: true,
           splitLine: { lineStyle: { color: p.grid, type: "dashed" } },
-          axisLabel: { color: p.muted, fontSize: 10 },
+          axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
         },
         series: [
           {
@@ -245,25 +260,27 @@ export function RollingBetaCorrChart({
     if (!chart) return;
     chart.setOption(
       {
-        backgroundColor: p.bg,
+        backgroundColor: "transparent",
         animation: false,
         tooltip: {
           trigger: "axis",
-          backgroundColor: p.bg,
-          borderColor: p.grid,
-          textStyle: { color: p.text, fontSize: 11 },
+          backgroundColor: p.panelBg,
+          borderColor: p.borderStrong,
+          borderWidth: 1,
+          textStyle: { color: p.text, fontSize: 11, fontFamily: p.fontMono },
+          extraCssText: "border-radius: 4px; box-shadow: none;",
         },
         legend: {
           top: 0,
           right: 8,
-          textStyle: { color: p.muted, fontSize: 10 },
+          textStyle: { color: p.muted, fontSize: 10, fontFamily: p.fontSans },
         },
         grid: { left: 42, right: 44, top: 24, bottom: 22 },
         xAxis: {
           type: "category",
           data: timestamps,
-          axisLine: { lineStyle: { color: p.grid } },
-          axisLabel: { color: p.muted, fontSize: 10 },
+          axisLine: { lineStyle: { color: p.axis } },
+          axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
         },
         yAxis: [
           {
@@ -271,13 +288,13 @@ export function RollingBetaCorrChart({
             min: -1,
             max: 1,
             splitLine: { lineStyle: { color: p.grid, type: "dashed" } },
-            axisLabel: { color: p.muted, fontSize: 10 },
+            axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
           },
           {
             type: "value",
             scale: true,
             splitLine: { show: false },
-            axisLabel: { color: p.purple, fontSize: 10 },
+            axisLabel: { color: p.purple, fontSize: 10, fontFamily: p.fontMono },
           },
         ],
         series: [
@@ -331,25 +348,27 @@ export function DistributionEquityChart({
     if (mode === "histogram") {
       chart.setOption(
         {
-          backgroundColor: p.bg,
+          backgroundColor: "transparent",
           animation: false,
           tooltip: {
             trigger: "axis",
-            backgroundColor: p.bg,
-            borderColor: p.grid,
-            textStyle: { color: p.text, fontSize: 11 },
+            backgroundColor: p.panelBg,
+            borderColor: p.borderStrong,
+            borderWidth: 1,
+            textStyle: { color: p.text, fontSize: 11, fontFamily: p.fontMono },
+            extraCssText: "border-radius: 4px; box-shadow: none;",
           },
           grid: { left: 36, right: 12, top: 14, bottom: 24 },
           xAxis: {
             type: "category",
             data: histogram.bins,
-            axisLine: { lineStyle: { color: p.grid } },
-            axisLabel: { color: p.muted, fontSize: 9 },
+            axisLine: { lineStyle: { color: p.axis } },
+            axisLabel: { color: p.muted, fontSize: 9, fontFamily: p.fontMono },
           },
           yAxis: {
             type: "value",
             splitLine: { lineStyle: { color: p.grid, type: "dashed" } },
-            axisLabel: { color: p.muted, fontSize: 10 },
+            axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
           },
           series: [
             {
@@ -369,26 +388,28 @@ export function DistributionEquityChart({
     } else {
       chart.setOption(
         {
-          backgroundColor: p.bg,
+          backgroundColor: "transparent",
           animation: false,
           tooltip: {
             trigger: "axis",
-            backgroundColor: p.bg,
-            borderColor: p.grid,
-            textStyle: { color: p.text, fontSize: 11 },
+            backgroundColor: p.panelBg,
+            borderColor: p.borderStrong,
+            borderWidth: 1,
+            textStyle: { color: p.text, fontSize: 11, fontFamily: p.fontMono },
+            extraCssText: "border-radius: 4px; box-shadow: none;",
           },
           grid: { left: 42, right: 12, top: 14, bottom: 24 },
           xAxis: {
             type: "category",
             data: equityCurve.map((pt) => pt.ts),
-            axisLine: { lineStyle: { color: p.grid } },
-            axisLabel: { color: p.muted, fontSize: 9 },
+            axisLine: { lineStyle: { color: p.axis } },
+            axisLabel: { color: p.muted, fontSize: 9, fontFamily: p.fontMono },
           },
           yAxis: {
             type: "value",
             scale: true,
             splitLine: { lineStyle: { color: p.grid, type: "dashed" } },
-            axisLabel: { color: p.muted, fontSize: 10 },
+            axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
           },
           series: [
             {
@@ -397,7 +418,7 @@ export function DistributionEquityChart({
               data: equityCurve.map((pt) => pt.equity),
               showSymbol: false,
               lineStyle: { width: 1.8, color: p.bull },
-              areaStyle: { color: "rgba(34,197,94,0.12)" },
+              areaStyle: { color: p.isLight ? "rgba(5,150,105,0.12)" : "rgba(16,185,129,0.14)" },
             },
           ],
         },
@@ -427,7 +448,7 @@ export function MiniZScoreSparkChart({
     if (!chart) return;
     chart.setOption(
       {
-        backgroundColor: p.bg,
+        backgroundColor: "transparent",
         animation: false,
         grid: { left: 28, right: 8, top: 8, bottom: 16 },
         xAxis: { type: "category", show: false, data: values.map((_, i) => i) },
@@ -436,7 +457,7 @@ export function MiniZScoreSparkChart({
           min: -stopZ - 0.5,
           max: stopZ + 0.5,
           splitLine: { show: false },
-          axisLabel: { color: p.muted, fontSize: 9 },
+          axisLabel: { color: p.muted, fontSize: 9, fontFamily: p.fontMono },
         },
         series: [
           {
@@ -497,28 +518,31 @@ export function StatArbMatrixChart({
       }
     });
 
+    const neutralCell = p.isLight ? "#E2E8F0" : "#1E293B";
     const visualCfg =
       mode === "correlation"
-        ? { min: -1, max: 1, inRange: { color: ["#B91C1C", "#1E293B", "#15803D"] } }
+        ? { min: -1, max: 1, inRange: { color: ["#E11D48", neutralCell, "#059669"] } }
         : mode === "cointegration"
-          ? { min: 0, max: 0.25, inRange: { color: ["#15803D", "#F59E0B", "#1E293B"] } }
-          : { min: 0, max: 3.5, inRange: { color: ["#1E293B", "#3B82F6", "#F59E0B", "#DC2626"] } };
+          ? { min: 0, max: 0.25, inRange: { color: ["#059669", "#D97706", neutralCell] } }
+          : { min: 0, max: 3.5, inRange: { color: [neutralCell, "#2563EB", "#D97706", "#E11D48"] } };
 
     chart.setOption(
       {
-        backgroundColor: p.bg,
+        backgroundColor: "transparent",
         animation: false,
         tooltip: {
           position: "top",
-          backgroundColor: p.bg,
-          borderColor: p.grid,
-          textStyle: { color: p.text, fontSize: 11 },
+          backgroundColor: p.panelBg,
+          borderColor: p.borderStrong,
+          borderWidth: 1,
+          textStyle: { color: p.text, fontSize: 11, fontFamily: p.fontMono },
+          extraCssText: "border-radius: 4px; box-shadow: none;",
           formatter: (params: unknown) => {
             const pr = params as { value?: [number, number, number] };
             const [i, j, v] = pr.value ?? [0, 0, 0];
             const lbl =
               mode === "correlation" ? "Pearson Corr" : mode === "cointegration" ? "ADF p-value" : "|Z-Score|";
-            return `<b>${assets[i]} / ${assets[j]}</b><br/>${lbl}: <b>${v}</b><br/><span style="color:#3B82F6">Клик — открыть анализ пары</span>`;
+            return `<b>${assets[i]} / ${assets[j]}</b><br/>${lbl}: <b>${v}</b><br/><span style="color:${p.blue}">Клик — открыть анализ пары</span>`;
           },
         },
         grid: { left: 68, right: 16, top: 14, bottom: 54 },
@@ -526,13 +550,13 @@ export function StatArbMatrixChart({
           type: "category",
           data: assets,
           splitArea: { show: false },
-          axisLabel: { color: p.muted, fontSize: 10, rotate: 35 },
+          axisLabel: { color: p.muted, fontSize: 10, rotate: 35, fontFamily: p.fontMono },
         },
         yAxis: {
           type: "category",
           data: assets,
           splitArea: { show: false },
-          axisLabel: { color: p.muted, fontSize: 10 },
+          axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
         },
         visualMap: {
           ...visualCfg,
@@ -546,15 +570,16 @@ export function StatArbMatrixChart({
             label: {
               show: assets.length <= 14,
               fontSize: 9,
-              color: "#F8FAFC",
+              fontFamily: p.fontMono,
+              color: p.isLight ? "#0F172A" : "#F8FAFC",
               formatter: (params: unknown) => {
                 const pr = params as { value?: [number, number, number] };
                 const v = pr.value?.[2] ?? 0;
-                return mode === "cointegration" ? v.toFixed(2) : v.toFixed(2);
+                return v.toFixed(2);
               },
             },
             itemStyle: {
-              borderColor: p.bg,
+              borderColor: p.panelBg,
               borderWidth: 1,
             },
           },

@@ -2,11 +2,11 @@
 # Refreshed by terminal-worker via Yahoo Finance batch + Redis / PostgreSQL cache
 
 refresh_interval_sec: 180
-periods: [1D, 1W, 1M, 3M, YTD]
+periods: [1H, 24H, 7D, 1M, 1Y, ALL]
 
 universes:
   sp500_top:
-    name: S&P 500 Leaders
+    name: Акции США (S&P 500)
     linked_asset: SPX
     sectors:
       Technology: [AAPL, MSFT, NVDA, AVGO, ORCL, CRM, AMD, ADBE, CSCO, QCOM]
@@ -44,11 +44,13 @@ universes:
       Macro Rates & USD: ["DX-Y.NYB", "^TNX", "TLT", "TIP"]
 
   crypto_majors:
-    name: Crypto Majors & Proxies
+    name: Крипто (Top 50)
     linked_asset: BTCUSD
     sectors:
-      Layer 1 Majors: [BTC-USD, ETH-USD, SOL-USD, BNB-USD, ADA-USD, AVAX-USD, XRP-USD]
-      DeFi & Infra: [LINK-USD, UNI7083-USD, AAVE-USD, DOT-USD, LTC-USD]
+      Layer 1 Majors: [BTC-USD, ETH-USD, SOL-USD, BNB-USD, XRP-USD, ADA-USD, AVAX-USD, TRX-USD, TON-USD, SUI-USD, NEAR-USD, APT-USD, DOT-USD, ATOM-USD, ALGO-USD]
+      Layer 2 & Scaling: [ARB-USD, OP-USD, MATIC-USD, STX-USD, IMX-USD, MNT-USD, STRK-USD]
+      DeFi & Infra: [LINK-USD, UNI7083-USD, AAVE-USD, MKR-USD, LDO-USD, RENDER-USD, FET-USD, GRT-USD, FIL-USD, HBAR-USD, ICP-USD, VET-USD, INJ-USD]
+      Payments & Memes: [DOGE-USD, SHIB-USD, PEPE-USD, LTC-USD, BCH-USD, XLM-USD, ETC-USD, XMR-USD]
       Crypto Equities & ETFs: [IBIT, FBTC, COIN, MSTR, MARA, RIOT]
 
   forex_majors:
@@ -58,3 +60,12 @@ universes:
       G7 Majors: ["EURUSD=X", "GBPUSD=X", "USDJPY=X", "USDCHF=X", "AUDUSD=X", "USDCAD=X", "NZDUSD=X"]
       Euro & Yen Crosses: ["EURGBP=X", "EURJPY=X", "GBPJPY=X", "EURCHF=X", "AUDJPY=X"]
       USD & Rates Benchmark: ["DX-Y.NYB", "^TNX", "^IRX", "UUP"]
+
+  fx_metals:
+    name: Форекс и Металлы
+    linked_asset: XAUUSD
+    sectors:
+      Драгоценные металлы: ["GC=F", "SI=F", "PL=F", "PA=F"]
+      Форекс G7: ["EURUSD=X", "GBPUSD=X", "USDJPY=X", "USDCHF=X", "AUDUSD=X", "USDCAD=X", "NZDUSD=X"]
+      Кроссы EUR / JPY: ["EURGBP=X", "EURJPY=X", "GBPJPY=X", "EURCHF=X", "AUDJPY=X"]
+      Энергетика и Сырьё: ["CL=F", "BZ=F", "NG=F", "HG=F", "DX-Y.NYB"]

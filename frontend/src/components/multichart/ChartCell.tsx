@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type Chart, dispose, init, type KLineData } from "klinecharts";
-import { BellPlus, Layers, Maximize2, Minimize2, X } from "lucide-react";
+import { BellPlus, Layers, Lock, Maximize2, Minimize2, Unlock, X } from "lucide-react";
 
-import { SearchSelect } from "@/components/ui/search-select";
+import { ChartSkeleton, DropSelect } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { soundEngine } from "@/framework/sound-engine";
+import { getKLineChartThemeStyles, getResolvedThemeMode } from "@/lib/chart-theme";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 export type ChartTimeframe = "M1" | "M5" | "M15" | "H1" | "H4" | "D1";
@@ -77,76 +78,6 @@ function getPrecision(sym: string): number {
   return 2;
 }
 
-function buildThemeStyles(isDark: boolean) {
-  const grid = isDark ? "#151C28" : "#E2E8F0";
-  const axis = isDark ? "#1E2634" : "#CBD5E1";
-  const text = isDark ? "#94A3B8" : "#475569";
-  const bull = isDark ? "#10B981" : "#059669";
-  const bear = isDark ? "#F43F5E" : "#E11D48";
-  return {
-    grid: {
-      show: true,
-      horizontal: { show: true, size: 1, color: grid, style: "solid" as const },
-      vertical: { show: true, size: 1, color: grid, style: "solid" as const },
-    },
-    candle: {
-      type: "candle_solid" as const,
-      bar: {
-        upColor: bull,
-        downColor: bear,
-        noChangeColor: "#64748B",
-        upBorderColor: bull,
-        downBorderColor: bear,
-        noChangeBorderColor: "#64748B",
-        upWickColor: bull,
-        downWickColor: bear,
-        noChangeWickColor: "#64748B",
-      },
-      priceMark: {
-        show: true,
-        high: { show: true, color: text, textSize: 9, textFamily: "IBM Plex Mono, monospace" },
-        low: { show: true, color: text, textSize: 9, textFamily: "IBM Plex Mono, monospace" },
-        last: {
-          show: true,
-          upColor: bull,
-          downColor: bear,
-          noChangeColor: "#64748B",
-          line: { show: true, style: "dashed" as const, dashedValue: [3, 3], size: 1 },
-          text: {
-            show: true,
-            size: 10,
-            family: "IBM Plex Mono, monospace",
-            color: isDark ? "#0B0E14" : "#FFFFFF",
-          },
-        },
-      },
-      tooltip: {
-        showRule: "follow_cross" as const,
-        showType: "standard" as const,
-      },
-    },
-    xAxis: {
-      axisLine: { show: true, color: axis, size: 1 },
-      tickText: { show: true, color: text, family: "IBM Plex Mono, monospace", size: 9 },
-    },
-    yAxis: {
-      axisLine: { show: true, color: axis, size: 1 },
-      tickText: { show: true, color: text, family: "IBM Plex Mono, monospace", size: 9 },
-    },
-    crosshair: {
-      show: true,
-      horizontal: {
-        show: true,
-        line: { show: true, style: "dashed" as const, dashedValue: [3, 3], size: 1, color: "#3B82F6" },
-      },
-      vertical: {
-        show: true,
-        line: { show: true, style: "dashed" as const, dashedValue: [3, 3], size: 1, color: "#3B82F6" },
-      },
-    },
-  };
-}
-
 interface RawBar {
   time: number;
   open: number;
@@ -178,6 +109,7 @@ interface ChartCellProps {
   // Replay props
   replayActive: boolean;
   replayPickingStart: boolean;
+  replayStartTs: number | null;
   replayCursorTs: number | null;
   paperTrade: PaperTradeOverlay | null;
   onReplayBarsReady?: (cellId: string, bars: KLineData[]) => void;
@@ -206,6 +138,7 @@ export function ChartCell({
   onBroadcastZoom,
   replayActive,
   replayPickingStart,
+  replayStartTs,
   replayCursorTs,
   paperTrade,
   onReplayBarsReady,
@@ -218,12 +151,18 @@ export function ChartCell({
   onToggleMaximize,
   onClose,
 }: ChartCellProps) {
-  const themeMode = usePreferencesStore((s) => s.values.theme_mode);
-  const isDark =
-    themeMode === "dark" ||
-    (themeMode === "system" &&
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const resolvedTheme = usePreferencesStore((s) => s.resolvedThemeMode);
+  const [domTheme, setDomTheme] = useState<"dark" | "light">(() => getResolvedThemeMode());
+
+  useEffect(() => {
+    const sync = () => setDomTheme(getResolvedThemeMode());
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
+    return () => obs.disconnect();
+  }, [resolvedTheme]);
+
+  const effectiveTheme: "dark" | "light" = resolvedTheme === "light" || domTheme === "light" ? "light" : "dark";
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
@@ -234,8 +173,8 @@ export function ChartCell({
   const rafRef = useRef<number | null>(null);
   const lastZoneAlertRef = useRef<number>(0);
 
-  const [sourceLabel, setSourceLabel] = useState<string>("—");
   const [loading, setLoading] = useState(true);
+  const [autoFollow, setAutoFollow] = useState(true);
   const [zones, setZones] = useState<Mt5ZonePoint | null>(null);
   const [syncCrossTs, setSyncCrossTs] = useState<number | null>(null);
 
@@ -266,7 +205,7 @@ export function ChartCell({
     const el = containerRef.current;
     if (!el) return;
     const chart = init(el, {
-      styles: buildThemeStyles(isDark),
+      styles: getKLineChartThemeStyles(effectiveTheme),
     });
     chart?.setTimezone("UTC");
     chart?.setDataLoader({
@@ -296,10 +235,10 @@ export function ChartCell({
     };
   }, []);
 
-  // Theme sync
+  // Instant Dark <-> Light Theme sync
   useEffect(() => {
-    chartRef.current?.setStyles(buildThemeStyles(isDark));
-  }, [isDark]);
+    chartRef.current?.setStyles(getKLineChartThemeStyles(effectiveTheme));
+  }, [effectiveTheme]);
 
   // Fetch market-only history (strictly bypassing MT5 Bridge for market candles)
   useEffect(() => {
@@ -327,7 +266,6 @@ export function ChartCell({
         fullBarsRef.current = bars;
         activeBarsRef.current = bars;
         lastBarRef.current = bars.length ? { ...bars[bars.length - 1] } : null;
-        setSourceLabel(res.source || "market");
 
         const zSeries = res.mt5_zones_series || [];
         setZones(zSeries.length ? zSeries[zSeries.length - 1] : null);
@@ -341,11 +279,14 @@ export function ChartCell({
           });
           chart.setPeriod(tfToPeriod(cell.timeframe));
           chart.resetData();
+          if (autoFollow) {
+            chart.scrollToRealTime(120);
+          }
         }
         onReplayBarsReady?.(cell.id, bars);
       })
       .catch(() => {
-        if (!cancelled) setSourceLabel("offline");
+        // handled silently
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -355,7 +296,7 @@ export function ChartCell({
     };
   }, [cell.symbol, cell.timeframe, cell.id, tfToPeriod]);
 
-  // Indicators sync (all OFF by default per spec)
+  // Indicators sync (all OFF by default)
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -370,12 +311,13 @@ export function ChartCell({
     }
   }, [cell.indicators]);
 
-  // MT5 Zones & Replay Paper Trade overlays
+  // MT5 Zones, Replay Start Line, & Replay Paper Trade overlays
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     chart.removeOverlay({ groupId: "mt5_zones" });
     chart.removeOverlay({ groupId: "replay_trade" });
+    chart.removeOverlay({ groupId: "replay_start" });
 
     if (cell.showMt5Zones && zones) {
       const addLine = (val: number | null | undefined, color: string, label: string) => {
@@ -392,9 +334,21 @@ export function ChartCell({
           },
         });
       };
-      addLine(zones.fair_px, "#3B82F6", "MT5 FairPx");
-      addLine(zones.buy_zone, "#10B981", "MT5 Buy Zone");
-      addLine(zones.sell_zone, "#F43F5E", "MT5 Sell Zone");
+      addLine(zones.fair_px, "#D97706", "MT5 FAIR");
+      addLine(zones.buy_zone, "#059669", "MT5 BUY ZONE");
+      addLine(zones.sell_zone, "#E11D48", "MT5 SELL ZONE");
+    }
+
+    if (replayActive && replayStartTs && isActive) {
+      chart.createOverlay({
+        name: "verticalStraightLine",
+        groupId: "replay_start",
+        lock: true,
+        points: [{ timestamp: replayStartTs }],
+        styles: {
+          line: { color: "#D97706", size: 1.5, style: "dashed" },
+        },
+      });
     }
 
     if (replayActive && paperTrade && isActive) {
@@ -412,11 +366,11 @@ export function ChartCell({
           },
         });
       };
-      addTradeLine(paperTrade.entryPrice, "#3B82F6", `REPLAY ${paperTrade.side}`);
-      addTradeLine(paperTrade.slPrice, "#F43F5E", "SL");
-      addTradeLine(paperTrade.tpPrice, "#10B981", "TP");
+      addTradeLine(paperTrade.entryPrice, "#2563EB", `REPLAY ${paperTrade.side}`);
+      addTradeLine(paperTrade.slPrice, "#E11D48", "SL");
+      addTradeLine(paperTrade.tpPrice, "#059669", "TP");
     }
-  }, [cell.showMt5Zones, zones, replayActive, paperTrade, isActive]);
+  }, [cell.showMt5Zones, zones, replayActive, replayStartTs, paperTrade, isActive]);
 
   // Bar Replay slicing
   useEffect(() => {
@@ -427,12 +381,14 @@ export function ChartCell({
       if (sliced.length > 0) {
         activeBarsRef.current = sliced;
         chart.resetData();
+        if (autoFollow) chart.scrollToRealTime(0);
       }
     } else if (!replayActive) {
       activeBarsRef.current = fullBarsRef.current;
       chart.resetData();
+      if (autoFollow) chart.scrollToRealTime(120);
     }
-  }, [replayActive, replayCursorTs]);
+  }, [replayActive, replayCursorTs, autoFollow]);
 
   // Live /ws/market multiplexer tick update via requestAnimationFrame (disabled during Replay)
   useEffect(() => {
@@ -482,10 +438,14 @@ export function ChartCell({
         lastBarRef.current = updated;
         cb(updated);
       }
-    });
-  }, [liveQuote?.price, cell.timeframe, cell.showMt5Zones, zones, replayActive]);
 
-  // Subscribe to Crosshair & Zoom events for Multi-Chart Sync & Replay Cut-Point selection
+      if (autoFollow) {
+        chartRef.current?.scrollToRealTime(120);
+      }
+    });
+  }, [liveQuote?.price, cell.timeframe, cell.showMt5Zones, zones, replayActive, autoFollow]);
+
+  // Subscribe to Crosshair & Zoom events for Multi-Chart Sync
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -541,7 +501,7 @@ export function ChartCell({
     }
   }, [syncZoom, zoomEvent, cell.id]);
 
-  // Click handler for Replay "Выбрать точку старта"
+  // Click handler for Replay "Клик по свече"
   const handleChartClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       onSelect();
@@ -579,7 +539,7 @@ export function ChartCell({
         }),
       });
       soundEngine.play("priceAlert");
-      notify.success("Быстрый алерт создан", `${cell.symbol} ≥ ${px.toFixed(getPrecision(cell.symbol))}`);
+      notify.success("Быстрый алерт создан", `${cell.symbol} ≥ $${px.toFixed(getPrecision(cell.symbol))}`);
     } catch (err) {
       notify.error("Ошибка", err instanceof Error ? err.message : String(err));
     }
@@ -587,24 +547,24 @@ export function ChartCell({
 
   const displayPrice = liveQuote?.price ?? lastBarRef.current?.close ?? null;
   const displayPct = liveQuote?.changePct ?? null;
-  const srcBadge = liveQuote?.source || sourceLabel;
 
   return (
     <div
       onMouseDown={onSelect}
-      className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[4px] border bg-[var(--bg-surface)] ${
+      className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[4px] border bg-[var(--bg-panel)] ${
         isActive ? "border-[var(--accent-blue)]" : "border-[var(--border-subtle)]"
       }`}
     >
-      {/* Compact 28px Cell Header */}
-      <div className="flex h-[28px] shrink-0 items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[10.5px]">
+      {/* Compact 30px Cell Header */}
+      <div className="flex h-[30px] shrink-0 items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[10.5px]">
         <div className="flex min-w-0 items-center gap-1">
-          <div className="w-[94px] shrink-0">
-            <SearchSelect
+          <div className="w-[96px] shrink-0">
+            <DropSelect
               value={cell.symbol}
               onValueChange={onChangeSymbol}
               options={tickerOptions}
-              className="h-5 text-[10.5px] font-mono font-semibold"
+              searchable
+              className="h-5 font-mono text-[10.5px] font-semibold"
             />
           </div>
 
@@ -620,7 +580,7 @@ export function ChartCell({
                 className={`rounded-[2px] px-1 py-0.5 font-mono text-[9.5px] font-semibold transition-colors ${
                   cell.timeframe === tf
                     ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {tf}
@@ -630,7 +590,7 @@ export function ChartCell({
 
           <div className="hidden items-center gap-1.5 pl-1 font-mono tabular-nums lg:flex">
             <span className="font-semibold text-[var(--text-primary)]">
-              {displayPrice !== null ? displayPrice.toFixed(getPrecision(cell.symbol)) : "—"}
+              {displayPrice !== null ? `$${displayPrice.toFixed(getPrecision(cell.symbol))}` : "—"}
             </span>
             {displayPct !== null && (
               <span style={{ color: displayPct >= 0 ? "var(--bull)" : "var(--bear)" }}>
@@ -638,14 +598,11 @@ export function ChartCell({
                 {displayPct.toFixed(2)}%
               </span>
             )}
-            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 text-[9px] uppercase text-[var(--text-muted)]">
-              {srcBadge}
-            </span>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {/* Individual Indicator Toggles (default OFF) */}
+          {/* Individual Indicator Toggles */}
           <div className="hidden items-center gap-0.5 xl:flex">
             {(["EMA", "BOLL", "VOL", "RSI"] as const).map((ind) => {
               const on = cell.indicators.includes(ind);
@@ -669,6 +626,28 @@ export function ChartCell({
             })}
           </div>
 
+          {/* Smart Auto-Follow Toggle */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setAutoFollow((v) => {
+                const next = !v;
+                if (next) chartRef.current?.scrollToRealTime(120);
+                return next;
+              });
+            }}
+            title={autoFollow ? "Smart Auto-Follow: Вкл" : "Smart Auto-Follow: Выкл"}
+            className={`flex h-5 items-center gap-0.5 rounded-[2px] border px-1 text-[9.5px] font-semibold ${
+              autoFollow
+                ? "border-[var(--bull)]/50 bg-[var(--bull)]/10 text-[var(--bull)]"
+                : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            {autoFollow ? <Lock className="size-2.5" /> : <Unlock className="size-2.5" />}
+            <span className="hidden 2xl:inline">Auto</span>
+          </button>
+
           {/* MT5 Zones Toggle */}
           <button
             type="button"
@@ -676,11 +655,11 @@ export function ChartCell({
               e.stopPropagation();
               onToggleMt5Zones();
             }}
-            title="Наложить Зоны MT5 (FairPx / Buy / Sell из ep_ipc)"
+            title="Наложить Зоны MT5 (Fair / Buy / Sell)"
             className={`flex h-5 items-center gap-0.5 rounded-[2px] border px-1 text-[9.5px] font-semibold ${
               cell.showMt5Zones
                 ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Layers className="size-2.5" />
@@ -692,7 +671,7 @@ export function ChartCell({
             type="button"
             onClick={(e) => void handleQuickAlert(e)}
             title="Быстрый ценовой алерт"
-            className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent-amber)]"
+            className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--accent-amber)]"
           >
             <BellPlus className="size-3" />
           </button>
@@ -705,7 +684,7 @@ export function ChartCell({
               onToggleMaximize();
             }}
             title={isMaximized ? "Свернуть в сетку" : "Развернуть на весь экран"}
-            className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
           >
             {isMaximized ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
           </button>
@@ -718,7 +697,7 @@ export function ChartCell({
                 onClose();
               }}
               title="Закрыть окно"
-              className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--bear)]"
+              className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--bear)]"
             >
               <X className="size-3" />
             </button>
@@ -728,23 +707,23 @@ export function ChartCell({
 
       {/* KLineChart Canvas Area */}
       <div
-        className={`relative min-h-0 flex-1 ${replayActive && replayPickingStart ? "cursor-crosshair" : ""}`}
+        className={`relative min-h-0 flex-1 bg-[var(--bg-panel)] ${replayActive && replayPickingStart ? "cursor-crosshair" : ""}`}
         onClick={handleChartClick}
       >
         <div ref={containerRef} className="h-full w-full" />
         {loading && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-surface)]/70 font-mono text-[11px] text-[var(--text-muted)]">
-            Загрузка {cell.symbol} ({cell.timeframe})...
+          <div className="pointer-events-none absolute inset-0 z-10 bg-[var(--bg-panel)] p-1.5">
+            <ChartSkeleton height="100%" className="border-0" />
           </div>
         )}
         {syncCrossTs && (
-          <div className="pointer-events-none absolute top-1.5 right-14 rounded-[3px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)]/90 px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--accent-blue)] tabular-nums">
+          <div className="pointer-events-none absolute top-1.5 right-14 rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--accent-blue)] tabular-nums">
             SYNC {new Date(syncCrossTs).toISOString().slice(5, 16).replace("T", " ")} UTC
           </div>
         )}
         {replayActive && replayPickingStart && (
-          <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-[3px] border border-[var(--accent-amber)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[var(--accent-amber)] shadow-lg">
-            Кликните на свечу, чтобы обрезать историю (Bar Replay)
+          <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--bg-panel)] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[var(--accent-amber)]">
+            Кликните на свечу, чтобы поставить стартовую линию Bar Replay
           </div>
         )}
       </div>

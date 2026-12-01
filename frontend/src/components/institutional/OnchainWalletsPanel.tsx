@@ -1,14 +1,50 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Copy, ExternalLink, Fuel, Plus, RefreshCw, ShieldCheck, Trash2, Wallet } from "lucide-react";
+import { Copy, ExternalLink, Fuel, Plus, ShieldCheck, Trash2, Wallet } from "lucide-react";
 
+import {
+  DataTable,
+  type DataTableColumn,
+  type DataTableSortState,
+  DropSelect,
+  KpiGridSkeleton,
+  TableSkeleton,
+} from "@/components/core";
 import { AsyncButton } from "@/components/ui/async-button";
-import { SearchSelect } from "@/components/ui/search-select";
-import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { soundEngine } from "@/framework/sound-engine";
+import { useLiveEvents } from "@/framework/use-live-socket";
+import { useQuantStream } from "@/framework/use-quant-stream";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
+import { formatUsd } from "@/lib/format-currency";
+
+export interface OnchainWalletRow {
+  id: string;
+  label: string;
+  network: string;
+  address: string;
+  short_address: string;
+  assets_summary: string;
+  usd_value: number;
+  stable_usd: number;
+  last_activity_utc: string;
+  explorer_url: string;
+}
+
+export interface OnchainTxRow {
+  id: string;
+  timestamp_utc: string;
+  status: string;
+  tx_type: "DEPOSIT" | "WITHDRAWAL" | "SELF_TRANSFER" | string;
+  wallet_label: string;
+  network: string;
+  asset_amount: string;
+  usd_value: number;
+  fee_text: string;
+  tx_hash: string;
+  explorer_url: string;
+}
 
 export interface OnchainWalletsResponse {
   updated_at_utc: string;
@@ -24,42 +60,36 @@ export interface OnchainWalletsResponse {
     trc20_trx: number;
     sol_fee: number;
   };
-  wallets: Array<{
-    id: string;
-    label: string;
-    network: string;
-    address: string;
-    short_address: string;
-    assets_summary: string;
-    usd_value: number;
-    stable_usd: number;
-    last_activity_utc: string;
-    explorer_url: string;
-  }>;
-  transactions: Array<{
-    id: string;
-    timestamp_utc: string;
-    status: string;
-    tx_type: "DEPOSIT" | "WITHDRAWAL" | "SELF_TRANSFER" | string;
-    wallet_label: string;
-    network: string;
-    asset_amount: string;
-    usd_value: number;
-    fee_text: string;
-    tx_hash: string;
-    explorer_url: string;
-  }>;
+  wallets: OnchainWalletRow[];
+  transactions: OnchainTxRow[];
 }
 
 const NETWORKS = [
-  { id: "BTC", label: "Bitcoin (BTC)" },
-  { id: "ETH", label: "Ethereum (ETH / ERC-20)" },
-  { id: "ARB", label: "Arbitrum" },
-  { id: "BASE", label: "Base" },
-  { id: "POLYGON", label: "Polygon" },
-  { id: "TRON", label: "TRON (TRX / USDT-TRC20)" },
-  { id: "SOL", label: "Solana (SOL / SPL)" },
-] as const;
+  { value: "BTC", label: "Bitcoin (BTC)" },
+  { value: "ETH", label: "Ethereum (ETH / ERC-20)" },
+  { value: "ARB", label: "Arbitrum" },
+  { value: "BASE", label: "Base" },
+  { value: "POLYGON", label: "Polygon" },
+  { value: "TRON", label: "TRON (TRX / USDT-TRC20)" },
+  { value: "SOL", label: "Solana (SOL / SPL)" },
+];
+
+const TX_TYPE_BADGE: Record<string, { label: string; color: string }> = {
+  DEPOSIT: { label: "Пополнение", color: "var(--bull)" },
+  WITHDRAWAL: { label: "Вывод", color: "var(--bear)" },
+  SELF_TRANSFER: { label: "Внутренний перевод", color: "var(--accent-amber)" },
+};
+
+const TX_STATUS_LABEL: Record<string, string> = {
+  CONFIRMED: "Подтверждена",
+  PENDING: "В обработке",
+  FAILED: "Ошибка",
+};
+
+function readUrlParam(key: string, fallback: string): string {
+  if (typeof window === "undefined") return fallback;
+  return new URLSearchParams(window.location.search).get(key) || fallback;
+}
 
 export function OnchainWalletsPanel({
   onSummaryChange,
@@ -72,12 +102,17 @@ export function OnchainWalletsPanel({
   const [label, setLabel] = useState("");
   const [network, setNetwork] = useState("BTC");
   const [address, setAddress] = useState("");
+  const [sortState, setSortState] = useState<DataTableSortState>(() => ({
+    field: readUrlParam("tx_sort", "timestamp_utc"),
+    dir: readUrlParam("tx_dir", "desc") === "asc" ? "asc" : "desc",
+  }));
 
   const loadWallets = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const res = await apiRequest<OnchainWalletsResponse>("/institutional/wallets");
+        const qs = new URLSearchParams({ sort: sortState.field, dir: sortState.dir });
+        const res = await apiRequest<OnchainWalletsResponse>(`/institutional/wallets?${qs.toString()}`);
         setData(res);
         onSummaryChange?.(res.summary.total_usd);
       } catch (err) {
@@ -86,12 +121,31 @@ export function OnchainWalletsPanel({
         if (!silent) setLoading(false);
       }
     },
-    [onSummaryChange],
+    [onSummaryChange, sortState.field, sortState.dir],
   );
 
   useEffect(() => {
     void loadWallets(false);
   }, [loadWallets]);
+
+  // Real-time updates via /ws/account and /ws/quant (zero manual Refresh button)
+  useLiveEvents(
+    ["treasury_update", "entity.changed"],
+    useCallback(() => {
+      void loadWallets(true);
+    }, [loadWallets]),
+  );
+
+  useQuantStream(
+    useCallback(
+      (evt) => {
+        if (evt.type === "quant_signal" || evt.type === "onchain_update") {
+          void loadWallets(true);
+        }
+      },
+      [loadWallets],
+    ),
+  );
 
   async function handleAddWallet() {
     if (!label.trim() || !address.trim()) {
@@ -108,7 +162,7 @@ export function OnchainWalletsPanel({
       onSummaryChange?.(res.summary.total_usd);
       setLabel("");
       setAddress("");
-      soundEngine.play("bridgeReconnect");
+      soundEngine.play("entityCreated");
       notify.success("Кошелёк добавлен (Read-Only)");
     } catch (err) {
       notify.error("Ошибка добавления", err instanceof Error ? err.message : String(err));
@@ -117,34 +171,264 @@ export function OnchainWalletsPanel({
     }
   }
 
-  async function handleDeleteWallet(id: string) {
-    try {
-      const res = await apiRequest<OnchainWalletsResponse>(`/institutional/wallets/${id}`, {
-        method: "DELETE",
-      });
-      setData(res);
-      onSummaryChange?.(res.summary.total_usd);
-      notify.success("Кошелёк удалён");
-    } catch (err) {
-      notify.error("Ошибка удаления", err instanceof Error ? err.message : String(err));
-    }
-  }
+  const handleDeleteWallet = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiRequest<OnchainWalletsResponse>(`/institutional/wallets/${id}`, {
+          method: "DELETE",
+        });
+        setData(res);
+        onSummaryChange?.(res.summary.total_usd);
+        soundEngine.play("entityDeleted");
+        notify.success("Кошелёк удалён");
+      } catch (err) {
+        notify.error("Ошибка удаления", err instanceof Error ? err.message : String(err));
+      }
+    },
+    [onSummaryChange],
+  );
 
-  if (loading && !data) return <PageSkeleton />;
+  const walletColumns = useMemo<DataTableColumn<OnchainWalletRow>[]>(
+    () => [
+      {
+        id: "label",
+        header: "Метка",
+        label: "Метка",
+        sortable: true,
+        render: (w) => <span className="font-sans font-semibold text-[var(--text-primary)]">{w.label}</span>,
+        exportValue: (w) => w.label,
+      },
+      {
+        id: "network",
+        header: "Сеть",
+        label: "Сеть",
+        sortable: true,
+        render: (w) => (
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
+            {w.network}
+          </span>
+        ),
+        exportValue: (w) => w.network,
+      },
+      {
+        id: "address",
+        header: "Адрес",
+        label: "Адрес",
+        render: (w) => (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void navigator.clipboard.writeText(w.address);
+              soundEngine.play("snapshotCopy");
+              notify.success("Адрес скопирован", w.short_address);
+            }}
+            className="inline-flex items-center gap-1 font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            {w.short_address}
+            <Copy className="size-3 text-[var(--text-muted)]" />
+          </button>
+        ),
+        exportValue: (w) => w.address,
+      },
+      {
+        id: "usd_value",
+        header: "Баланс ($ USD)",
+        label: "Баланс ($ USD)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        render: (w) => (
+          <div className="flex flex-col items-end font-mono tabular-nums leading-tight">
+            <span className="font-semibold text-[var(--text-primary)]">{formatUsd(w.usd_value)}</span>
+            <span className="text-[9.5px] text-[var(--text-muted)]">{w.assets_summary}</span>
+          </div>
+        ),
+        exportValue: (w) => w.usd_value,
+      },
+      {
+        id: "last_activity_utc",
+        header: "Активность (UTC)",
+        label: "Активность (UTC)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        render: (w) => (
+          <span className="font-mono text-[var(--text-muted)] tabular-nums">
+            {formatTerminalDateTime(w.last_activity_utc, { timezone: "UTC" })}
+          </span>
+        ),
+        exportValue: (w) => w.last_activity_utc,
+      },
+      {
+        id: "actions",
+        header: "Действия",
+        label: "Действия",
+        align: "right",
+        render: (w) => (
+          <div className="inline-flex items-center gap-2">
+            <a
+              href={w.explorer_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-[var(--accent-blue)] hover:underline"
+              title="Открыть в эксплорере"
+            >
+              <ExternalLink className="size-3.5" />
+            </a>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleDeleteWallet(w.id);
+              }}
+              className="text-[var(--text-muted)] hover:text-[var(--bear)]"
+              title="Удалить кошелёк"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          </div>
+        ),
+      },
+    ],
+    [handleDeleteWallet],
+  );
+
+  const txColumns = useMemo<DataTableColumn<OnchainTxRow>[]>(
+    () => [
+      {
+        id: "timestamp_utc",
+        header: "Дата (UTC)",
+        label: "Дата (UTC)",
+        sortable: true,
+        sortField: "timestamp_utc",
+        render: (tx) => (
+          <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+            {formatTerminalDateTime(tx.timestamp_utc, { timezone: "UTC" })}
+          </span>
+        ),
+        exportValue: (tx) => tx.timestamp_utc,
+      },
+      {
+        id: "tx_type",
+        header: "Тип операции",
+        label: "Тип операции",
+        sortable: true,
+        sortField: "tx_type",
+        render: (tx) => {
+          const badge = TX_TYPE_BADGE[tx.tx_type] ?? { label: tx.tx_type, color: "var(--text-secondary)" };
+          return (
+            <span
+              className="rounded-[2px] px-1.5 py-0.5 font-sans text-[10px] font-semibold"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${badge.color} 15%, transparent)`,
+                color: badge.color,
+              }}
+            >
+              {badge.label}
+            </span>
+          );
+        },
+        exportValue: (tx) => TX_TYPE_BADGE[tx.tx_type]?.label ?? tx.tx_type,
+      },
+      {
+        id: "wallet_label",
+        header: "Кошелёк",
+        label: "Кошелёк",
+        sortable: true,
+        sortField: "wallet_label",
+        render: (tx) => (
+          <div className="flex items-center gap-1.5 font-sans">
+            <span className="font-medium text-[var(--text-primary)]">{tx.wallet_label}</span>
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 font-mono text-[9px] text-[var(--text-muted)]">
+              {tx.network}
+            </span>
+          </div>
+        ),
+        exportValue: (tx) => tx.wallet_label,
+      },
+      {
+        id: "status",
+        header: "Статус",
+        label: "Статус",
+        render: (tx) => (
+          <span className="font-sans text-[10.5px] text-[var(--text-muted)]">
+            {TX_STATUS_LABEL[tx.status.toUpperCase()] ?? tx.status}
+          </span>
+        ),
+        exportValue: (tx) => tx.status,
+      },
+      {
+        id: "usd_value",
+        header: "Сумма ($ USD)",
+        label: "Сумма ($ USD)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "usd_value",
+        render: (tx) => (
+          <div className="flex flex-col items-end font-mono tabular-nums leading-tight">
+            <span className="font-semibold text-[var(--text-primary)]">{formatUsd(tx.usd_value)}</span>
+            <span className="text-[9.5px] text-[var(--text-muted)]">{tx.asset_amount}</span>
+          </div>
+        ),
+        exportValue: (tx) => tx.usd_value,
+      },
+      {
+        id: "fee_text",
+        header: "Комиссия",
+        label: "Комиссия",
+        numeric: true,
+        align: "right",
+        render: (tx) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{tx.fee_text}</span>,
+        exportValue: (tx) => tx.fee_text,
+      },
+      {
+        id: "tx_hash",
+        header: "Tx",
+        label: "Tx",
+        align: "right",
+        render: (tx) => (
+          <a
+            href={tx.explorer_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 font-mono text-[var(--accent-blue)] hover:underline"
+          >
+            {tx.tx_hash}
+            <ExternalLink className="size-3" />
+          </a>
+        ),
+        exportValue: (tx) => tx.tx_hash,
+      },
+    ],
+    [],
+  );
+
+  if (loading && !data) {
+    return (
+      <div className="space-y-2.5">
+        <KpiGridSkeleton count={4} />
+        <TableSkeleton rows={6} columns={6} />
+      </div>
+    );
+  }
   if (!data) return null;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {/* Net Worth & Live Gas/Fee Monitor Strip */}
       <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-4">
-        <div className="bg-[var(--bg-panel)] p-3 tabular-nums">
-          <div className="text-[10px] uppercase text-[var(--text-muted)]">Всего на кошельках ($ USD)</div>
+        <div className="bg-[var(--bg-panel)] p-3 font-mono tabular-nums">
+          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Всего на кошельках ($ USD)</div>
           <div className="text-[18px] font-semibold text-[var(--text-primary)]">
-            ${data.summary.total_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {formatUsd(data.summary.total_usd)}
           </div>
         </div>
-        <div className="bg-[var(--bg-panel)] p-3 tabular-nums">
-          <div className="text-[10px] uppercase text-[var(--text-muted)]">Стейблкоины / Крипто</div>
+        <div className="bg-[var(--bg-panel)] p-3 font-mono tabular-nums">
+          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Стейблкоины / Крипто</div>
           <div className="text-[15px] font-semibold text-[var(--text-primary)]">
             {data.summary.stablecoins_pct.toFixed(1)}%{" "}
             <span className="text-xs font-normal text-[var(--text-muted)]">/</span>{" "}
@@ -156,7 +440,7 @@ export function OnchainWalletsPanel({
             <Fuel className="size-3 text-[var(--accent-amber)]" />
             Живой Gas / Fee монитор (выгодный вывод)
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold tabular-nums">
+          <div className="flex flex-wrap items-center gap-3 font-mono text-xs font-semibold tabular-nums">
             <span className="text-[var(--accent-amber)]">BTC: {data.gas_monitor.btc_sat_vb} sat/vB</span>
             <span className="text-[var(--accent-blue)]">ETH: {data.gas_monitor.eth_gwei} Gwei</span>
             <span className="text-[var(--bull)]">TRC-20: ~{data.gas_monitor.trc20_trx} TRX</span>
@@ -167,19 +451,9 @@ export function OnchainWalletsPanel({
 
       {/* Add Read-Only Public Wallet Form */}
       <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-            <ShieldCheck className="size-3.5 text-[var(--bull)]" />
-            Добавить Read-Only кошелёк (только публичный адрес, без приватных ключей)
-          </span>
-          <button
-            type="button"
-            onClick={() => void loadWallets(true)}
-            className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            <RefreshCw className="size-3" />
-            Обновить балансы
-          </button>
+        <div className="mb-2 flex items-center gap-1.5 border-b border-[var(--border-subtle)] pb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+          <ShieldCheck className="size-3.5 text-[var(--bull)]" />
+          Добавить Read-Only кошелёк (только публичный адрес, без приватных ключей)
         </div>
         <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
           <input
@@ -187,27 +461,22 @@ export function OnchainWalletsPanel({
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Метка (напр. Мой Ledger BTC)"
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)] md:col-span-3"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-blue)] focus:outline-none md:col-span-3"
           />
           <div className="md:col-span-3">
-            <SearchSelect
+            <DropSelect
               value={network}
-              onChange={(e) => setNetwork(e.target.value)}
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-xs text-[var(--text-primary)]"
-            >
-              {NETWORKS.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.label}
-                </option>
-              ))}
-            </SearchSelect>
+              onValueChange={setNetwork}
+              options={NETWORKS}
+              className="h-8 text-xs"
+            />
           </div>
           <input
             type="text"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             placeholder="Публичный адрес (bc1q... / 0x... / T... / Sol...)"
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--text-primary)] md:col-span-4"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-blue)] focus:outline-none md:col-span-4"
           />
           <AsyncButton
             size="sm"
@@ -222,164 +491,53 @@ export function OnchainWalletsPanel({
         </div>
       </div>
 
-      {/* Tracked Wallets Table */}
-      <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-          <span className="inline-flex items-center gap-1.5">
+      {/* Tracked Wallets (<DataTable />) */}
+      <DataTable<OnchainWalletRow>
+        tableId="treasury-onchain-wallets"
+        data={data.wallets}
+        columns={walletColumns}
+        getRowId={(w) => w.id}
+        loading={loading}
+        skeletonRows={4}
+        emptyText="Нет добавленных кошельков. Добавьте публичный адрес BTC / ETH / TRON / SOL выше."
+        enableExport
+        exportFilename="onchain_wallets"
+        toolbarLeft={
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
             <Wallet className="size-3.5 text-[var(--accent-blue)]" />
             Отслеживаемые кошельки ({data.wallets.length})
           </span>
-        </div>
-        <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-          <thead>
-            <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-              <th className="px-3">Метка</th>
-              <th className="px-2">Сеть</th>
-              <th className="px-2">Адрес</th>
-              <th className="px-2">Активы</th>
-              <th className="px-2 text-right">Оценка ($ USD)</th>
-              <th className="px-2 text-right">Активность UTC</th>
-              <th className="px-3 text-right">Действия</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]">
-            {data.wallets.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="py-8 text-center text-xs text-[var(--text-muted)]">
-                  Нет добавленных кошельков. Добавьте публичный адрес BTC / ETH / TRON / SOL выше.
-                </td>
-              </tr>
-            ) : (
-              data.wallets.map((w) => (
-                <tr key={w.id} className="h-9 hover:bg-[var(--bg-elevated)]/40">
-                  <td className="px-3 font-semibold text-[var(--text-primary)]">{w.label}</td>
-                  <td className="px-2">
-                    <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-blue)]">
-                      {w.network}
-                    </span>
-                  </td>
-                  <td className="px-2 font-mono text-[var(--text-secondary)]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(w.address);
-                        notify.success("Адрес скопирован", w.short_address);
-                      }}
-                      className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
-                    >
-                      {w.short_address}
-                      <Copy className="size-3 text-[var(--text-muted)]" />
-                    </button>
-                  </td>
-                  <td className="px-2 text-[var(--text-primary)]">{w.assets_summary}</td>
-                  <td className="px-2 text-right font-semibold text-[var(--text-primary)]">
-                    ${w.usd_value.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="px-2 text-right text-[var(--text-muted)]">
-                    {formatTerminalDateTime(w.last_activity_utc, { timezone: "UTC" })}
-                  </td>
-                  <td className="px-3 text-right">
-                    <div className="inline-flex items-center gap-1.5">
-                      <a
-                        href={w.explorer_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[var(--accent-blue)] hover:underline"
-                        title="Открыть в эксплорере"
-                      >
-                        <ExternalLink className="size-3.5" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteWallet(w.id)}
-                        className="text-[var(--text-muted)] hover:text-[var(--bear)]"
-                        title="Удалить кошелёк"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+        }
+      />
 
-      {/* On-Chain Transactions Feed (DEPOSIT / WITHDRAWAL / SELF_TRANSFER) */}
-      <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-        <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-          Лента ончейн-транзакций (авто-классификация DEPOSIT / WITHDRAWAL / SELF_TRANSFER)
-        </div>
-        <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-          <thead>
-            <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-              <th className="px-3">Дата (UTC)</th>
-              <th className="px-2">Статус</th>
-              <th className="px-2">Тип</th>
-              <th className="px-2">Кошелёк</th>
-              <th className="px-2 text-right">Сумма</th>
-              <th className="px-2 text-right">$ USD</th>
-              <th className="px-2 text-right">Комиссия</th>
-              <th className="px-3 text-right">Tx ↗</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]">
-            {data.transactions.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="py-6 text-center text-xs text-[var(--text-muted)]">
-                  Нет недавних ончейн-транзакций по отслеживаемым адресам
-                </td>
-              </tr>
-            ) : (
-              data.transactions.map((tx) => {
-                const typeColor =
-                  tx.tx_type === "DEPOSIT"
-                    ? "var(--bull)"
-                    : tx.tx_type === "WITHDRAWAL"
-                      ? "var(--bear)"
-                      : "var(--accent-amber)";
-                return (
-                  <tr key={tx.id} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                    <td className="px-3 text-[var(--text-secondary)]">
-                      {formatTerminalDateTime(tx.timestamp_utc, { timezone: "UTC" })}
-                    </td>
-                    <td className="px-2 text-[10px] text-[var(--text-muted)]">{tx.status}</td>
-                    <td className="px-2">
-                      <span
-                        className="rounded-[3px] px-1.5 py-0.5 text-[9px] font-bold"
-                        style={{
-                          backgroundColor: `color-mix(in srgb, ${typeColor} 16%, transparent)`,
-                          color: typeColor,
-                        }}
-                      >
-                        {tx.tx_type}
-                      </span>
-                    </td>
-                    <td className="px-2 font-medium text-[var(--text-primary)]">{tx.wallet_label}</td>
-                    <td className="px-2 text-right font-semibold text-[var(--text-primary)]">{tx.asset_amount}</td>
-                    <td className="px-2 text-right text-[var(--text-secondary)]">
-                      ${tx.usd_value.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="px-2 text-right text-[var(--text-muted)]">{tx.fee_text}</td>
-                    <td className="px-3 text-right">
-                      <a
-                        href={tx.explorer_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-[var(--accent-blue)] hover:underline"
-                      >
-                        {tx.tx_hash}
-                        <ExternalLink className="size-3" />
-                      </a>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+      {/* On-Chain Transactions Feed (<DataTable /> with server-side sorting & URL sync) */}
+      <DataTable<OnchainTxRow>
+        tableId="treasury-onchain-transactions"
+        data={data.transactions}
+        columns={txColumns}
+        getRowId={(tx) => tx.id}
+        loading={loading}
+        skeletonRows={6}
+        emptyText="Нет недавних ончейн-транзакций по отслеживаемым адресам"
+        serverSort
+        sort={sortState}
+        onSortChange={(next) => {
+          setSortState(next);
+          if (typeof window !== "undefined") {
+            const u = new URL(window.location.href);
+            u.searchParams.set("tx_sort", next.field);
+            u.searchParams.set("tx_dir", next.dir);
+            window.history.replaceState(null, "", u.toString());
+          }
+        }}
+        enableExport
+        exportFilename="onchain_transactions"
+        toolbarLeft={
+          <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+            Лента ончейн-переводов ({data.transactions.length})
+          </span>
+        }
+      />
     </div>
   );
 }

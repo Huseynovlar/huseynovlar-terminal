@@ -104,6 +104,26 @@ _TF_MINUTES: dict[str, int] = {
     "D1": 1440,
 }
 
+_PERIOD_DAYS: dict[str, int] = {
+    "7D": 7,
+    "30D": 30,
+    "90D": 90,
+    "180D": 180,
+    "1Y": 365,
+}
+
+
+def _resolve_period_lookback(period: str | None, tf: str, fallback_lookback: int) -> int:
+    """Convert global period (7D..1Y) + timeframe into clamped bar count [60, 1000]."""
+    if not period:
+        return fallback_lookback
+    days = _PERIOD_DAYS.get(period.upper())
+    if not days:
+        return fallback_lookback
+    tf_min = _TF_MINUTES.get(tf, 60)
+    bars = int((days * 1440) / max(5, tf_min))
+    return max(60, min(1000, bars))
+
 _BINANCE_TF: dict[str, str] = {
     "M5": "5m",
     "M15": "15m",
@@ -586,6 +606,7 @@ def _compute_pair_analytics(
 async def get_stat_arb_screener(
     universe: str = Query(default="crypto", pattern="^(crypto|equities|fx_metals)$"),
     tf: str = Query(default="H1", pattern="^(M5|M15|H1|H4|D1)$"),
+    period: str | None = Query(default=None, pattern="^(7D|30D|90D|180D|1Y)$"),
     lookback: int = Query(default=200, ge=60, le=1000),
     entry_z: float = Query(default=2.0, ge=0.5, le=5.0),
     exit_z: float = Query(default=0.2, ge=0.0, le=2.0),
@@ -593,12 +614,13 @@ async def get_stat_arb_screener(
     _: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Quant Screener: rank cointegrated pairs with Z-Score, ADF p-value, Half-Life, β, Hurst, and Backtest."""
+    eff_lookback = _resolve_period_lookback(period, tf, lookback)
     uni = _UNIVERSES[universe]
     pairs: list[tuple[str, str]] = uni["pairs"]
     unique_syms = sorted({s for pair in pairs for s in pair})
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-        fetched = await asyncio.gather(*[_fetch_closes(http, s, tf, lookback) for s in unique_syms])
+        fetched = await asyncio.gather(*[_fetch_closes(http, s, tf, eff_lookback) for s in unique_syms])
     bar_map = dict(zip(unique_syms, fetched, strict=True))
 
     rows: list[dict[str, Any]] = []
@@ -618,7 +640,8 @@ async def get_stat_arb_screener(
         "universe": universe,
         "universe_label": uni["label"],
         "tf": tf,
-        "lookback": lookback,
+        "period": period or "30D",
+        "lookback": eff_lookback,
         "thresholds": {"entry_z": entry_z, "exit_z": exit_z, "stop_z": stop_z},
         "updated_at_utc": datetime.now(UTC).isoformat(),
         "pairs": rows,
@@ -630,6 +653,7 @@ async def analyze_stat_arb_pair(
     asset_a: str = Query(min_length=2, max_length=24),
     asset_b: str = Query(min_length=2, max_length=24),
     tf: str = Query(default="H1", pattern="^(M5|M15|H1|H4|D1)$"),
+    period: str | None = Query(default=None, pattern="^(7D|30D|90D|180D|1Y)$"),
     lookback: int = Query(default=200, ge=60, le=1000),
     entry_z: float = Query(default=2.0, ge=0.5, le=5.0),
     exit_z: float = Query(default=0.2, ge=0.0, le=2.0),
@@ -638,6 +662,7 @@ async def analyze_stat_arb_pair(
     _: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Deep 4-chart quant analysis + backtest for any arbitrary pair (Asset A vs Asset B)."""
+    eff_lookback = _resolve_period_lookback(period, tf, lookback)
     sym_a = canonical_asset_code(asset_a)
     sym_b = canonical_asset_code(asset_b)
     if sym_a == sym_b:
@@ -645,8 +670,8 @@ async def analyze_stat_arb_pair(
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
         (ts_a, pa, src_a), (ts_b, pb, src_b) = await asyncio.gather(
-            _fetch_closes(http, sym_a, tf, lookback),
-            _fetch_closes(http, sym_b, tf, lookback),
+            _fetch_closes(http, sym_a, tf, eff_lookback),
+            _fetch_closes(http, sym_b, tf, eff_lookback),
         )
 
     res = _compute_pair_analytics(
@@ -655,7 +680,8 @@ async def analyze_stat_arb_pair(
     return {
         **res,
         "tf": tf,
-        "lookback": lookback,
+        "period": period or "30D",
+        "lookback": eff_lookback,
         "sources": {"a": src_a, "b": src_b},
         "updated_at_utc": datetime.now(UTC).isoformat(),
     }
@@ -665,11 +691,13 @@ async def analyze_stat_arb_pair(
 async def get_stat_arb_matrix(
     universe: str = Query(default="crypto", pattern="^(crypto|equities|fx_metals)$"),
     tf: str = Query(default="H1", pattern="^(M5|M15|H1|H4|D1)$"),
+    period: str | None = Query(default=None, pattern="^(7D|30D|90D|180D|1Y)$"),
     lookback: int = Query(default=200, ge=60, le=1000),
     _: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Interactive N x N Heatmap Matrix (Pearson Corr, Engle-Granger ADF p-value, Current |Z-Score|)."""
-    ck = f"sa:matrix:{universe}:{tf}:{lookback}"
+    eff_lookback = _resolve_period_lookback(period, tf, lookback)
+    ck = f"sa:matrix:{universe}:{tf}:{period or 'custom'}:{eff_lookback}"
     cached = _cache_get(ck)
     if cached is not None:
         return cached
@@ -678,7 +706,7 @@ async def get_stat_arb_matrix(
     assets: list[str] = uni["assets"]
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-        fetched = await asyncio.gather(*[_fetch_closes(http, s, tf, lookback) for s in assets])
+        fetched = await asyncio.gather(*[_fetch_closes(http, s, tf, eff_lookback) for s in assets])
     bar_map = dict(zip(assets, fetched, strict=True))
 
     n = len(assets)
@@ -714,7 +742,8 @@ async def get_stat_arb_matrix(
         {
             "universe": universe,
             "tf": tf,
-            "lookback": lookback,
+            "period": period or "30D",
+            "lookback": eff_lookback,
             "assets": assets,
             "correlation": corr_cells,
             "cointegration": coint_cells,
@@ -735,6 +764,9 @@ class StatArbAlertRequest(BaseModel):
     signal: str = Field(default="LONG SPREAD", max_length=32)
 
 
+_DEFAULT_TRADING_WEBHOOK_URL = "http://huseynovlar-core:8080/internal/webhooks/trading"
+
+
 @router.post("/alert")
 async def dispatch_stat_arb_telegram_alert(
     body: StatArbAlertRequest,
@@ -748,7 +780,9 @@ async def dispatch_stat_arb_telegram_alert(
     webhook_url, _ = await _resolve_integration_secret(
         db,
         settings,
-        settings_val=os.getenv("TELEGRAM_BOT_INTERNAL_URL", "") or settings.alerts_bot_webhook_url,
+        settings_val=os.getenv("TELEGRAM_BOT_INTERNAL_URL", "")
+        or settings.alerts_bot_webhook_url
+        or _DEFAULT_TRADING_WEBHOOK_URL,
         vault_key="alerts_bot_webhook_url",
         env_names=("TELEGRAM_BOT_INTERNAL_URL", "TELEGRAM_WEBHOOK_URL", "ALERTS_BOT_WEBHOOK_URL"),
     )
@@ -760,10 +794,7 @@ async def dispatch_stat_arb_telegram_alert(
         env_names=("TELEGRAM_WEBHOOK_SECRET", "ALERTS_BOT_WEBHOOK_SECRET"),
     )
     if not webhook_url:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Telegram alerts webhook is not configured (set TELEGRAM_BOT_INTERNAL_URL on huseynovlar_webhooks)",
-        )
+        webhook_url = _DEFAULT_TRADING_WEBHOOK_URL
     webhook_url = _validate_docker_webhook_url(webhook_url)
 
     title = f"Stat-Arb Signal: {body.asset_a} / {body.asset_b} ({body.signal})"
@@ -789,6 +820,6 @@ async def dispatch_stat_arb_telegram_alert(
                 },
             )
             r.raise_for_status()
-            return {"ok": True, "target": urlparse(webhook_url).hostname or "telegram-bot"}
+            return {"ok": True, "target": urlparse(webhook_url).hostname or "huseynovlar-core"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc)[:200]}

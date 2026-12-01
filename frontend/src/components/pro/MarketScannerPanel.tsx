@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
-import { Activity, ArrowUpRight, Flame, RefreshCw, TrendingDown, TrendingUp, Zap } from "lucide-react";
+import { Activity, ArrowUpRight, Flame, TrendingDown, TrendingUp, Zap } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { DataTable, type DataTableColumn, type DataTableSortState, KpiGridSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
+import { AssetLogo } from "@/framework/components/AssetLogo";
+import { canonicalMarketSymbol } from "@/framework/open-market-ws";
+import { useMarketListStream } from "@/framework/use-market-list-stream";
+import { useQuantStream } from "@/framework/use-quant-stream";
+import { formatCurrency } from "@/lib/format-currency";
 
 interface ScannerRow {
   symbol: string;
@@ -25,163 +30,482 @@ interface ScannerResponse {
   status: string;
   updated_at: string;
   summary: {
-    rvol_spikes: number;
-    atr_expansions: number;
-    extreme_funding: number;
     total_scanned: number;
+    rvol_spikes: number;
+    extreme_funding: number;
+    atr_expansions: number;
+    top_movers: number;
   };
   items: ScannerRow[];
 }
 
 type WindowOpt = "5m" | "15m" | "1h" | "24h";
-type FilterOpt = "all" | "rvol" | "atr" | "funding" | "gainers" | "losers";
+type FilterOpt = "all" | "rvol" | "atr" | "funding" | "movers" | "gainers" | "losers";
 
-function fmtPrice(v: number): string {
+const ANOMALY_LABELS: Record<string, string> = {
+  RVOL_SPIKE: "RVOL ≥ 2.5x",
+  ATR_EXPANSION: "ATR > 2x",
+  EXTREME_FUNDING: "Funding",
+  TOP_MOVER: "Топ > 3%",
+};
+
+function fmtPriceUsd(v: number): string {
   if (!v || !Number.isFinite(v)) return "—";
-  if (v >= 1000) return v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (v >= 1) return v.toFixed(3);
-  return v.toFixed(6);
+  if (v >= 1000) return formatCurrency(v, { decimals: 2 });
+  if (v >= 1) return formatCurrency(v, { decimals: 3 });
+  return `$${v.toFixed(6)}`;
 }
 
-function fmtVol(v: number): string {
+function fmtVolUsd(v: number): string {
   if (!v || !Number.isFinite(v)) return "—";
-  if (v >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
-  return `$${(v / 1e3).toFixed(0)}K`;
+  return formatCurrency(v, { compact: true });
+}
+
+function readUrlParam(key: string, fallback: string): string {
+  if (typeof window === "undefined") return fallback;
+  return new URLSearchParams(window.location.search).get(key) || fallback;
 }
 
 export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
   const navigate = useNavigate();
-  const [windowOpt, setWindowOpt] = useState<WindowOpt>("15m");
-  const [filterOpt, setFilterOpt] = useState<FilterOpt>("all");
+  const [windowOpt, setWindowOpt] = useState<WindowOpt>(() => {
+    const raw = readUrlParam("window", "15m");
+    return (["5m", "15m", "1h", "24h"].includes(raw) ? raw : "15m") as WindowOpt;
+  });
+  const [filterOpt, setFilterOpt] = useState<FilterOpt>(() => {
+    const raw = readUrlParam("filter", "all");
+    return (["all", "rvol", "atr", "funding", "movers", "gainers", "losers"].includes(raw) ? raw : "all") as FilterOpt;
+  });
+  const [sortState, setSortState] = useState<DataTableSortState>(() => ({
+    field: readUrlParam("sort", "anomaly_score"),
+    dir: readUrlParam("dir", "desc") === "asc" ? "asc" : "desc",
+  }));
+
   const [data, setData] = useState<ScannerResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiRequest<ScannerResponse>(`/pro/scanner?window=${windowOpt}`);
-      setData(res);
-    } catch {
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [windowOpt]);
+  const syncUrl = useCallback((nextWin: WindowOpt, nextFilter: FilterOpt, nextSort: DataTableSortState) => {
+    if (typeof window === "undefined") return;
+    const u = new URL(window.location.href);
+    u.searchParams.set("window", nextWin);
+    u.searchParams.set("filter", nextFilter);
+    u.searchParams.set("sort", nextSort.field);
+    u.searchParams.set("dir", nextSort.dir);
+    window.history.replaceState(null, "", u.toString());
+  }, []);
+
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const qs = new URLSearchParams({
+          window: windowOpt,
+          filter: filterOpt,
+          sort: sortState.field,
+          dir: sortState.dir,
+        });
+        const res = await apiRequest<ScannerResponse>(`/pro/scanner?${qs.toString()}`);
+        setData(res);
+      } catch {
+        if (!silent) setData(null);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [windowOpt, filterOpt, sortState.field, sortState.dir],
+  );
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load]);
 
-  const rows = useMemo(() => {
-    const items = data?.items ? [...data.items] : [];
-    switch (filterOpt) {
-      case "rvol":
-        return items.filter((x) => x.rvol >= 2.5).sort((a, b) => b.rvol - a.rvol);
-      case "atr":
-        return items.filter((x) => x.atr_expansion >= 1.8).sort((a, b) => b.atr_expansion - a.atr_expansion);
-      case "funding":
-        return items
-          .filter((x) => Math.abs(x.funding_rate_pct) >= 0.05)
-          .sort((a, b) => Math.abs(b.funding_rate_pct) - Math.abs(a.funding_rate_pct));
-      case "gainers":
-        return items.sort((a, b) => b.change_window_pct - a.change_window_pct);
-      case "losers":
-        return items.sort((a, b) => a.change_window_pct - b.change_window_pct);
-      default:
-        return items;
-    }
-  }, [data, filterOpt]);
+  // Real-time stream: /ws/quant for anomaly refresh + /ws/market for live prices
+  useQuantStream(
+    useCallback(
+      (evt) => {
+        if (evt.type === "rvol_alert" || evt.type === "quant_signal") {
+          void load(true);
+        }
+      },
+      [load],
+    ),
+  );
 
-  const openTicker = (sym: string) => {
-    void navigate({
-      to: "/dashboard/tickers/$symbol" as never,
-      params: { symbol: sym } as never,
+  const visibleSymbols = useMemo(() => (data?.items ?? []).map((x) => x.symbol), [data?.items]);
+  const liveQuotes = useMarketListStream(visibleSymbols);
+
+  const rows = useMemo(() => {
+    return (data?.items ?? []).map((row) => {
+      const q = liveQuotes[canonicalMarketSymbol(row.symbol)];
+      if (!q?.price) return row;
+      return {
+        ...row,
+        price: q.price,
+        change_24h_pct: Number.isFinite(q.changePct) && q.changePct !== 0 ? q.changePct : row.change_24h_pct,
+      };
     });
-  };
+  }, [data?.items, liveQuotes]);
+
+  const openTicker = useCallback(
+    (sym: string) => {
+      void navigate({
+        to: "/dashboard/tickers/$symbol" as never,
+        params: { symbol: sym } as never,
+      });
+    },
+    [navigate],
+  );
+
+  const columns = useMemo<DataTableColumn<ScannerRow>[]>(() => {
+    const cols: DataTableColumn<ScannerRow>[] = [
+      {
+        id: "symbol",
+        header: "Тикер",
+        label: "Тикер",
+        sortable: true,
+        sortField: "symbol",
+        render: (row) => (
+          <div className="flex items-center gap-1.5 font-sans">
+            <AssetLogo symbol={row.symbol} size={16} />
+            <span className="font-semibold text-[var(--text-primary)]">{row.symbol}</span>
+            <span className="font-mono text-[10px] text-[var(--text-muted)]">{row.exchange_symbol}</span>
+          </div>
+        ),
+        exportValue: (row) => row.symbol,
+      },
+      {
+        id: "price",
+        header: "Цена ($)",
+        label: "Цена ($)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "price",
+        render: (row) => (
+          <span className="font-mono tabular-nums text-[var(--text-primary)]">{fmtPriceUsd(row.price)}</span>
+        ),
+        exportValue: (row) => row.price,
+      },
+      {
+        id: "change_window_pct",
+        header: `Δ (${windowOpt.toUpperCase()})`,
+        label: `Δ (${windowOpt.toUpperCase()})`,
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "change_window_pct",
+        render: (row) => {
+          const pos = row.change_window_pct >= 0;
+          return (
+            <span
+              className="inline-flex items-center justify-end gap-0.5 font-mono font-semibold tabular-nums"
+              style={{ color: pos ? "var(--bull)" : "var(--bear)" }}
+            >
+              {pos ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
+              {pos ? "+" : ""}
+              {row.change_window_pct.toFixed(2)}%
+            </span>
+          );
+        },
+        exportValue: (row) => row.change_window_pct,
+      },
+    ];
+
+    if (!compact) {
+      cols.push({
+        id: "change_24h_pct",
+        header: "Δ 24ч",
+        label: "Δ 24ч",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "change_24h_pct",
+        render: (row) => {
+          const pos = row.change_24h_pct >= 0;
+          return (
+            <span className="font-mono tabular-nums" style={{ color: pos ? "var(--bull)" : "var(--bear)" }}>
+              {pos ? "+" : ""}
+              {row.change_24h_pct.toFixed(2)}%
+            </span>
+          );
+        },
+        exportValue: (row) => row.change_24h_pct,
+      });
+    }
+
+    cols.push(
+      {
+        id: "rvol",
+        header: "RVOL (20p)",
+        label: "RVOL (20p)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "rvol",
+        render: (row) => (
+          <span
+            className="font-mono font-semibold tabular-nums"
+            style={{ color: row.rvol >= 2.5 ? "var(--accent-amber)" : "var(--text-secondary)" }}
+          >
+            {row.rvol.toFixed(2)}x
+          </span>
+        ),
+        exportValue: (row) => row.rvol,
+      },
+      {
+        id: "atr_expansion",
+        header: "ATR Exp",
+        label: "ATR Exp",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "atr_expansion",
+        render: (row) => (
+          <span
+            className="font-mono font-semibold tabular-nums"
+            style={{ color: row.atr_expansion > 2.0 ? "var(--accent-blue)" : "var(--text-secondary)" }}
+          >
+            {row.atr_expansion.toFixed(2)}x
+          </span>
+        ),
+        exportValue: (row) => row.atr_expansion,
+      },
+      {
+        id: "funding_rate_pct",
+        header: "Funding 8h",
+        label: "Funding 8h",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "funding_rate_pct",
+        render: (row) => {
+          const hot = Math.abs(row.funding_rate_pct) >= 0.05;
+          return (
+            <span
+              className="font-mono tabular-nums"
+              style={{
+                color: hot ? (row.funding_rate_pct > 0 ? "var(--bear)" : "var(--bull)") : "var(--text-muted)",
+              }}
+            >
+              {row.funding_rate_pct >= 0 ? "+" : ""}
+              {row.funding_rate_pct.toFixed(4)}%
+            </span>
+          );
+        },
+        exportValue: (row) => row.funding_rate_pct,
+      },
+    );
+
+    if (!compact) {
+      cols.push({
+        id: "quote_volume_24h",
+        header: "Объём 24ч ($)",
+        label: "Объём 24ч ($)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "quote_volume_24h",
+        render: (row) => (
+          <span className="font-mono tabular-nums text-[var(--text-muted)]">{fmtVolUsd(row.quote_volume_24h)}</span>
+        ),
+        exportValue: (row) => row.quote_volume_24h,
+      });
+    }
+
+    cols.push(
+      {
+        id: "anomalies",
+        header: "Сигналы",
+        label: "Сигналы",
+        render: (row) => (
+          <div className="flex flex-wrap gap-1">
+            {row.anomalies.length === 0 ? (
+              <span className="text-[10px] text-[var(--text-muted)]">—</span>
+            ) : (
+              row.anomalies.map((tag) => (
+                <span
+                  key={tag}
+                  className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
+                    tag === "RVOL_SPIKE"
+                      ? "border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
+                      : tag === "ATR_EXPANSION"
+                        ? "border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
+                        : tag === "TOP_MOVER"
+                          ? "border-[var(--bull)]/40 bg-[var(--bull)]/15 text-[var(--bull)]"
+                          : "border-[var(--bear)]/40 bg-[var(--bear)]/15 text-[var(--bear)]"
+                  }`}
+                >
+                  {ANOMALY_LABELS[tag] ?? tag}
+                </span>
+              ))
+            )}
+          </div>
+        ),
+        exportValue: (row) => row.anomalies.join(", "),
+      },
+      {
+        id: "open",
+        header: "Терминал",
+        label: "Терминал",
+        align: "right",
+        render: () => (
+          <span className="inline-flex items-center gap-0.5 font-sans text-[11px] font-medium text-[var(--accent-blue)]">
+            Открыть
+            <ArrowUpRight className="size-3" />
+          </span>
+        ),
+      },
+    );
+
+    return cols;
+  }, [compact, windowOpt]);
 
   return (
-    <div className="space-y-3">
-      {/* KPI strip */}
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            <Flame className="size-3 text-[var(--accent-amber)]" />
-            RVOL ≥ 2.5x
-          </div>
-          <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--text-primary)]">
-            {data?.summary.rvol_spikes ?? 0}
-          </div>
-        </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            <Activity className="size-3 text-[var(--accent-blue)]" />
-            ATR Expansion
-          </div>
-          <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--text-primary)]">
-            {data?.summary.atr_expansions ?? 0}
-          </div>
-        </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            <Zap className="size-3 text-[var(--bear)]" />
-            Extreme Funding (±0.05%)
-          </div>
-          <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--text-primary)]">
-            {data?.summary.extreme_funding ?? 0}
-          </div>
-        </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            Просканировано ({windowOpt})
-          </div>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="font-mono text-[18px] font-bold tabular-nums text-[var(--text-primary)]">
+    <div className="space-y-2.5">
+      {/* 5-Counter Institutional KPI Strip */}
+      {loading && !data ? (
+        <KpiGridSkeleton count={5} />
+      ) : (
+        <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Просканировано ({windowOpt.toUpperCase()})
+            </div>
+            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--text-primary)]">
               {data?.summary.total_scanned ?? 0}
-            </span>
-            <span className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
-              {data?.status === "live" ? "● LIVE" : "○ CACHE"}
-            </span>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {/* Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1">
-          {(
-            [
-              { id: "all", label: "Все аномалии" },
-              { id: "rvol", label: "RVOL ≥ 2.5x" },
-              { id: "atr", label: "ATR Expansion" },
-              { id: "funding", label: "Extreme Funding" },
-              { id: "gainers", label: "Лидеры роста" },
-              { id: "losers", label: "Лидеры падения" },
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFilterOpt(f.id)}
-              className={`rounded-[4px] border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                filterOpt === f.id
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--text-primary)]"
-                  : "border-transparent bg-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+          <button
+            type="button"
+            onClick={() => {
+              setFilterOpt("rvol");
+              syncUrl(windowOpt, "rvol", sortState);
+            }}
+            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-left transition-colors hover:border-[var(--accent-amber)]"
+          >
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <Flame className="size-3 text-[var(--accent-amber)]" />
+              Аномалии RVOL ≥ 2.5x
+            </div>
+            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--accent-amber)]">
+              {data?.summary.rvol_spikes ?? 0}
+            </div>
+          </button>
 
-        <div className="flex items-center gap-1.5">
-          <div className="flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setFilterOpt("funding");
+              syncUrl(windowOpt, "funding", sortState);
+            }}
+            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-left transition-colors hover:border-[var(--bear)]"
+          >
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <Zap className="size-3 text-[var(--bear)]" />
+              Экстремальный Funding (|FR| ≥ 0.05%)
+            </div>
+            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--bear)]">
+              {data?.summary.extreme_funding ?? 0}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilterOpt("atr");
+              syncUrl(windowOpt, "atr", sortState);
+            }}
+            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-left transition-colors hover:border-[var(--accent-blue)]"
+          >
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <Activity className="size-3 text-[var(--accent-blue)]" />
+              Спайки волатильности (ATR &gt; 2x)
+            </div>
+            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--accent-blue)]">
+              {data?.summary.atr_expansions ?? 0}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilterOpt("movers");
+              syncUrl(windowOpt, "movers", sortState);
+            }}
+            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-left transition-colors hover:border-[var(--bull)]"
+          >
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <TrendingUp className="size-3 text-[var(--bull)]" />
+              Топ-движения (&gt; 3%)
+            </div>
+            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--bull)]">
+              {data?.summary.top_movers ?? 0}
+            </div>
+          </button>
+        </div>
+      )}
+
+      {/* Unified <DataTable /> with server-side sorting, Column Manager, and zero manual Refresh button */}
+      <DataTable<ScannerRow>
+        tableId="markets-anomaly-scanner"
+        data={rows}
+        columns={columns}
+        getRowId={(row) => row.exchange_symbol}
+        loading={loading}
+        skeletonRows={10}
+        emptyText="По выбранному фильтру аномалий не найдено"
+        serverSort
+        sort={sortState}
+        onSortChange={(next) => {
+          setSortState(next);
+          syncUrl(windowOpt, filterOpt, next);
+        }}
+        enableExport
+        exportFilename="anomaly_scanner"
+        onRowClick={(row) => openTicker(row.symbol)}
+        toolbarLeft={
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                { id: "all", label: "Все аномалии" },
+                { id: "rvol", label: "RVOL ≥ 2.5x" },
+                { id: "atr", label: "ATR > 2x" },
+                { id: "funding", label: "Funding" },
+                { id: "movers", label: "Топ > 3%" },
+                { id: "gainers", label: "Лидеры роста" },
+                { id: "losers", label: "Лидеры падения" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  setFilterOpt(f.id);
+                  syncUrl(windowOpt, f.id, sortState);
+                }}
+                className={`rounded-[4px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                  filterOpt === f.id
+                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--text-primary)]"
+                    : "border-transparent bg-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        }
+        toolbarRight={
+          <div className="flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono">
             {(["5m", "15m", "1h", "24h"] as const).map((w) => (
               <button
                 key={w}
                 type="button"
-                onClick={() => setWindowOpt(w)}
-                className={`rounded-[3px] px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                onClick={() => {
+                  setWindowOpt(w);
+                  syncUrl(w, filterOpt, sortState);
+                }}
+                className={`rounded-[2px] px-2 py-0.5 text-[10.5px] font-semibold uppercase ${
                   windowOpt === w
                     ? "bg-[var(--accent-blue)] text-white"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -191,148 +515,8 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
               </button>
             ))}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1 px-2 text-[11px]"
-            onClick={() => void load()}
-            disabled={loading}
-          >
-            <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />
-            Обновить
-          </Button>
-        </div>
-      </div>
-
-      {/* Scanner table */}
-      <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <table className="w-full border-collapse text-left text-[12px]">
-          <thead>
-            <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              <th className="px-3 py-2">Тикер</th>
-              <th className="px-3 py-2 text-right">Цена</th>
-              <th className="px-3 py-2 text-right">Δ ({windowOpt})</th>
-              {!compact && <th className="px-3 py-2 text-right">Δ 24ч</th>}
-              <th className="px-3 py-2 text-right">RVOL (20p)</th>
-              <th className="px-3 py-2 text-right">ATR Exp</th>
-              <th className="px-3 py-2 text-right">Funding 8h</th>
-              {!compact && <th className="px-3 py-2 text-right">Объём 24ч</th>}
-              <th className="px-3 py-2">Сигналы</th>
-              <th className="px-3 py-2 text-right">Терминал</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={compact ? 8 : 10} className="px-4 py-8 text-center font-sans text-[12px] text-[var(--text-muted)]">
-                  {loading ? "Сканирование рыночных аномалий..." : "По выбранному фильтру аномалий не найдено"}
-                </td>
-              </tr>
-            ) : (
-              rows.map((row) => {
-                const pos = row.change_window_pct >= 0;
-                const pos24 = row.change_24h_pct >= 0;
-                const rvolHot = row.rvol >= 2.5;
-                const atrHot = row.atr_expansion >= 1.8;
-                const fundHot = Math.abs(row.funding_rate_pct) >= 0.05;
-                return (
-                  <tr
-                    key={row.exchange_symbol}
-                    onClick={() => openTicker(row.symbol)}
-                    className="cursor-pointer transition-colors hover:bg-[var(--bg-elevated)]"
-                  >
-                    <td className="px-3 py-2 font-sans font-semibold text-[var(--text-primary)]">
-                      {row.symbol}
-                      <span className="ml-1.5 font-mono text-[10px] font-normal text-[var(--text-muted)]">
-                        {row.exchange_symbol}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-right text-[var(--text-primary)]">{fmtPrice(row.price)}</td>
-                    <td
-                      className="px-3 py-2 text-right font-semibold"
-                      style={{ color: pos ? "var(--bull)" : "var(--bear)" }}
-                    >
-                      <span className="inline-flex items-center gap-0.5">
-                        {pos ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
-                        {pos ? "+" : ""}
-                        {row.change_window_pct.toFixed(2)}%
-                      </span>
-                    </td>
-                    {!compact && (
-                      <td
-                        className="px-3 py-2 text-right"
-                        style={{ color: pos24 ? "var(--bull)" : "var(--bear)" }}
-                      >
-                        {pos24 ? "+" : ""}
-                        {row.change_24h_pct.toFixed(2)}%
-                      </td>
-                    )}
-                    <td
-                      className="px-3 py-2 text-right font-semibold"
-                      style={{ color: rvolHot ? "var(--accent-amber)" : "var(--text-secondary)" }}
-                    >
-                      {row.rvol.toFixed(2)}x
-                    </td>
-                    <td
-                      className="px-3 py-2 text-right font-semibold"
-                      style={{ color: atrHot ? "var(--accent-blue)" : "var(--text-secondary)" }}
-                    >
-                      {row.atr_expansion.toFixed(2)}x
-                    </td>
-                    <td
-                      className="px-3 py-2 text-right"
-                      style={{
-                        color: fundHot
-                          ? row.funding_rate_pct > 0
-                            ? "var(--bear)"
-                            : "var(--bull)"
-                          : "var(--text-muted)",
-                      }}
-                    >
-                      {row.funding_rate_pct >= 0 ? "+" : ""}
-                      {row.funding_rate_pct.toFixed(4)}%
-                    </td>
-                    {!compact && (
-                      <td className="px-3 py-2 text-right text-[var(--text-muted)]">
-                        {fmtVol(row.quote_volume_24h)}
-                      </td>
-                    )}
-                    <td className="px-3 py-2 font-sans">
-                      <div className="flex flex-wrap gap-1">
-                        {row.anomalies.length === 0 ? (
-                          <span className="text-[10px] text-[var(--text-muted)]">—</span>
-                        ) : (
-                          row.anomalies.map((tag) => (
-                            <span
-                              key={tag}
-                              className={`rounded-[3px] border px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                                tag === "RVOL_SPIKE"
-                                  ? "border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
-                                  : tag === "ATR_EXPANSION"
-                                    ? "border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                                    : "border-[var(--bear)]/40 bg-[var(--bear)]/15 text-[var(--bear)]"
-                              }`}
-                            >
-                              {tag}
-                            </span>
-                          ))
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <span className="inline-flex items-center gap-0.5 font-sans text-[11px] font-medium text-[var(--accent-blue)]">
-                        GP
-                        <ArrowUpRight className="size-3" />
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+        }
+      />
     </div>
   );
 }

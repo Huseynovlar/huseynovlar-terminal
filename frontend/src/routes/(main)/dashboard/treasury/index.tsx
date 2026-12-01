@@ -3,24 +3,26 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Plus, Search, Trash2 } from "lucide-react";
 
-import { DropSelect } from "@/components/core";
+import {
+  ConfirmDialog,
+  DataTable,
+  type DataTableColumn,
+  type DataTableSortState,
+  DropSelect,
+  EnvModeSwitcher,
+} from "@/components/core";
 import { OnchainWalletsPanel } from "@/components/institutional/OnchainWalletsPanel";
-import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import {
   type CashflowPoint,
   TreasuryCashflowChart,
 } from "@/components/treasury/TreasuryCashflowChart";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/input";
-import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
-import { SearchSelect } from "@/components/ui/search-select";
-import { TableSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
-import { useTerminalStore } from "@/framework/terminal-store";
+import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
+import { formatSignedUsd, formatUsd } from "@/lib/format-currency";
 
 export const Route = createFileRoute("/(main)/dashboard/treasury/")({
   component: TreasuryListPage,
@@ -63,28 +65,58 @@ interface TreasuryReport {
 const KIND_BADGE: Record<string, { label: string; color: string }> = {
   DEPOSIT: { label: "Пополнение", color: "var(--bull)" },
   WITHDRAWAL: { label: "Вывод", color: "var(--bear)" },
-  INTERNAL_TRANSFER: { label: "Внутренний перевод", color: "var(--text-muted)" },
+  INTERNAL_TRANSFER: { label: "Внутренний перевод", color: "var(--accent-amber)" },
   EXNESS_VAULT: { label: "Внутреннее хранилище", color: "var(--accent-blue)" },
   REBATE: { label: "Рибейт", color: "var(--accent-amber)" },
 };
 
+const RECLASSIFY_OPTIONS = [
+  { value: "DEPOSIT", label: "Пополнение" },
+  { value: "WITHDRAWAL", label: "Вывод" },
+  { value: "INTERNAL_TRANSFER", label: "Внутренний перевод" },
+  { value: "EXNESS_VAULT", label: "Хранилище" },
+  { value: "REBATE", label: "Рибейт" },
+];
+
+function readParam(key: string, fallback = ""): string {
+  if (typeof window === "undefined") return fallback;
+  return new URLSearchParams(window.location.search).get(key) ?? fallback;
+}
+
+function setUrlParam(key: string, val: string) {
+  if (typeof window === "undefined") return;
+  const u = new URL(window.location.href);
+  if (val) u.searchParams.set(key, val);
+  else u.searchParams.delete(key);
+  window.history.replaceState(null, "", u.toString());
+}
+
 function TreasuryListPage() {
   const privacyMode = useTerminalStore((s) => s.privacyMode);
+  const storeEnv = useTerminalStore((s) => s.envMode);
 
-  const [activeTab, setActiveTab] = useState<"mt5" | "wallets">("mt5");
+  const [activeTab, setActiveTab] = useState<"mt5" | "wallets">(() =>
+    readParam("tab") === "wallets" ? "wallets" : "mt5",
+  );
+  const [env, setEnv] = useState<EnvMode>(() => {
+    const raw = readParam("env");
+    if (raw === "live" || raw === "demo" || raw === "all") return raw;
+    return storeEnv;
+  });
   const [onchainUsd, setOnchainUsd] = useState<number>(0);
   const [report, setReport] = useState<TreasuryReport | null>(null);
   const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
-  const [brokerFilter, setBrokerFilter] = useState(() =>
-    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("broker") ?? "" : "",
-  );
+  const [brokerFilter, setBrokerFilter] = useState(() => readParam("broker"));
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string; display_label?: string }>>([]);
-  const [accountFilter, setAccountFilter] = useState("");
+  const [accountFilter, setAccountFilter] = useState(() => readParam("account"));
   const [kindFilter, setKindFilter] = useState<
     "ALL" | "DEPOSIT" | "WITHDRAWAL" | "INTERNAL_TRANSFER" | "REBATE"
   >("ALL");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [sortState, setSortState] = useState<DataTableSortState>(() => ({
+    field: readParam("sort", "timestamp"),
+    dir: readParam("dir", "desc") === "asc" ? "asc" : "desc",
+  }));
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TreasuryOp | null>(null);
@@ -105,11 +137,14 @@ function TreasuryListPage() {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({
+          env,
+          sort: sortState.field,
+          dir: sortState.dir,
+        });
         if (brokerFilter) params.set("broker", brokerFilter);
         if (accountFilter) params.set("account_id", accountFilter);
-        const qs = params.toString() ? `?${params.toString()}` : "";
-        const res = await apiRequest<TreasuryReport>(`/analytics/treasury${qs}`);
+        const res = await apiRequest<TreasuryReport>(`/analytics/treasury?${params.toString()}`);
         setReport(res);
       } catch (err) {
         if (!silent) notify.error("Ошибка загрузки казны", err instanceof Error ? err.message : String(err));
@@ -117,7 +152,7 @@ function TreasuryListPage() {
         if (!silent) setLoading(false);
       }
     },
-    [brokerFilter, accountFilter],
+    [env, brokerFilter, accountFilter, sortState.field, sortState.dir],
   );
 
   useEffect(() => {
@@ -151,26 +186,25 @@ function TreasuryListPage() {
     });
   }, [report?.operations, kindFilter, search]);
 
-  const pagedOps = useMemo(() => {
-    const start = (page - 1) * DEFAULT_PAGE_SIZE;
-    return filteredOps.slice(start, start + DEFAULT_PAGE_SIZE);
-  }, [filteredOps, page]);
-
-  async function handleReclassify(op: TreasuryOp, nextKind: string) {
-    setBusyId(op.id);
-    try {
-      await apiRequest(`/treasury/operations/${encodeURIComponent(op.id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ op_kind: nextKind }),
-      });
-      notify.success("Категория обновлена", `${op.account_name} → ${nextKind}`);
-      await loadReport(true);
-    } catch (err) {
-      notify.error("Ошибка переклассификации", err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyId(null);
-    }
-  }
+  const handleReclassify = useCallback(
+    async (op: TreasuryOp, nextKind: string) => {
+      setBusyId(op.id);
+      try {
+        await apiRequest(`/treasury/operations/${encodeURIComponent(op.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ op_kind: nextKind }),
+        });
+        const label = KIND_BADGE[nextKind]?.label ?? nextKind;
+        notify.success("Категория обновлена", `${op.account_name} → ${label}`);
+        await loadReport(true);
+      } catch (err) {
+        notify.error("Ошибка переклассификации", err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [loadReport],
+  );
 
   async function handleDelete() {
     if (!deleteTarget) return;
@@ -189,7 +223,137 @@ function TreasuryListPage() {
     }
   }
 
-  const mask = (v: string) => (privacyMode ? "••••••" : v);
+  const mask = useCallback((v: string) => (privacyMode ? "$••••" : v), [privacyMode]);
+
+  const opColumns = useMemo<DataTableColumn<TreasuryOp>[]>(
+    () => [
+      {
+        id: "timestamp",
+        header: "Дата (UTC)",
+        label: "Дата (UTC)",
+        sortable: true,
+        sortField: "timestamp",
+        render: (op) => (
+          <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+            {formatTerminalDateTime(op.timestamp, { timezone: "UTC" })}
+          </span>
+        ),
+        exportValue: (op) => op.timestamp,
+      },
+      {
+        id: "effective_kind",
+        header: "Тип",
+        label: "Тип",
+        sortable: true,
+        sortField: "effective_kind",
+        render: (op) => {
+          const eff = op.effective_kind || op.op_kind;
+          const badge = KIND_BADGE[eff] ?? { label: eff, color: "var(--text-secondary)" };
+          return (
+            <span
+              className="rounded-[2px] px-1.5 py-0.5 font-sans text-[10px] font-semibold"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${badge.color} 15%, transparent)`,
+                color: badge.color,
+              }}
+            >
+              {badge.label}
+            </span>
+          );
+        },
+        exportValue: (op) => KIND_BADGE[op.effective_kind || op.op_kind]?.label ?? op.op_kind,
+      },
+      {
+        id: "account_name",
+        header: "Счёт",
+        label: "Счёт",
+        sortable: true,
+        sortField: "account_name",
+        render: (op) => (
+          <div className="flex flex-col leading-tight">
+            <span className="font-sans font-medium text-[var(--text-primary)]">{op.account_name}</span>
+            <span className="font-mono text-[9.5px] text-[var(--text-muted)]">#{op.account_login}</span>
+          </div>
+        ),
+        exportValue: (op) => `${op.account_name} (#${op.account_login})`,
+      },
+      {
+        id: "amount_usd",
+        header: "Сумма ($ USD)",
+        label: "Сумма ($ USD)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "amount_usd",
+        render: (op) => {
+          const eff = op.effective_kind || op.op_kind;
+          const col =
+            eff === "INTERNAL_TRANSFER"
+              ? "var(--text-secondary)"
+              : op.amount_usd >= 0
+                ? "var(--bull)"
+                : "var(--bear)";
+          return (
+            <div className="flex flex-col items-end font-mono tabular-nums leading-tight">
+              <span className="font-semibold" style={{ color: col }}>
+                {mask(formatSignedUsd(op.amount_usd))}
+              </span>
+              <span className="text-[9.5px] text-[var(--text-muted)]">
+                {op.amount >= 0 ? "+" : ""}
+                {op.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })} {op.currency}
+              </span>
+            </div>
+          );
+        },
+        exportValue: (op) => op.amount_usd,
+      },
+      {
+        id: "comment",
+        header: "Комментарий MT5",
+        label: "Комментарий MT5",
+        render: (op) => (
+          <span className="max-w-[240px] truncate font-mono text-[10.5px] text-[var(--text-muted)]">
+            {op.comment || op.notes || "—"}
+          </span>
+        ),
+        exportValue: (op) => op.comment || op.notes || "",
+      },
+      {
+        id: "reclassify",
+        header: "Классификация",
+        label: "Классификация",
+        align: "right",
+        render: (op) => {
+          const eff = op.effective_kind || op.op_kind;
+          return (
+            <div className="inline-flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+              <div className="w-36">
+                <DropSelect
+                  value={eff}
+                  disabled={busyId === op.id}
+                  onValueChange={(v) => void handleReclassify(op, v)}
+                  options={RECLASSIFY_OPTIONS}
+                  className="h-6 text-[10.5px]"
+                />
+              </div>
+              {op.is_manual && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(op)}
+                  title="Удалить ручную операцию"
+                  className="rounded-[2px] p-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [busyId, handleReclassify, mask],
+  );
+
   const sum = report?.summary;
   const mt5CapitalUsd = sum ? sum.working_capital_usd : 0;
   const totalNetWorthUsd = mt5CapitalUsd + onchainUsd;
@@ -197,27 +361,33 @@ function TreasuryListPage() {
   return (
     <TerminalPageShell
       title="Казна и переводы"
-      subtitle="MT5/Брокерский капитал + Ончейн-кошельки = Total Net Worth (кривая торгового ROI MT5 не смешивается с ончейн-переводами)"
       actions={
         <div className="flex flex-wrap items-center gap-2">
+          <EnvModeSwitcher value={env} onChange={setEnv} />
           <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
             <button
               type="button"
-              onClick={() => setActiveTab("mt5")}
-              className={`rounded-[3px] px-2.5 py-1 font-semibold ${
+              onClick={() => {
+                setActiveTab("mt5");
+                setUrlParam("tab", "");
+              }}
+              className={`rounded-[2px] px-2.5 py-1 font-semibold ${
                 activeTab === "mt5" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
-              Казна и MT5 переводы
+              Казна и брокерские переводы
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("wallets")}
-              className={`rounded-[3px] px-2.5 py-1 font-semibold ${
+              onClick={() => {
+                setActiveTab("wallets");
+                setUrlParam("tab", "wallets");
+              }}
+              className={`rounded-[2px] px-2.5 py-1 font-semibold ${
                 activeTab === "wallets" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
-              Ончейн-кошельки (Read-Only)
+              Ончейн-переводы / Кошельки
             </button>
           </div>
           {activeTab === "mt5" ? (
@@ -233,25 +403,25 @@ function TreasuryListPage() {
       }
     >
       {/* Unified Total Net Worth Bar (MT5 + On-Chain Wallets) */}
-      <div className="mb-3 grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3">
-        <div className="bg-[var(--bg-panel)] px-3 py-2 tabular-nums">
-          <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+      <div className="mb-2.5 grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3">
+        <div className="bg-[var(--bg-panel)] px-3 py-2 font-mono tabular-nums">
+          <div className="font-sans text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
             Совокупный капитал (Total Net Worth)
           </div>
           <div className="text-[18px] font-bold text-[var(--text-primary)]">
             {mask(formatUsd(totalNetWorthUsd))}
           </div>
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2 tabular-nums">
-          <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            MT5 / Брокерский капитал (USC ÷ 100)
+        <div className="bg-[var(--bg-panel)] px-3 py-2 font-mono tabular-nums">
+          <div className="font-sans text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            Брокерский капитал (USC ÷ 100)
           </div>
           <div className="text-[15px] font-semibold text-[var(--accent-blue)]">
             {mask(formatUsd(mt5CapitalUsd))}
           </div>
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2 tabular-nums">
-          <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-panel)] px-3 py-2 font-mono tabular-nums">
+          <div className="font-sans text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
             Ончейн-кошельки (BTC / EVM / TRON / SOL)
           </div>
           <div className="text-[15px] font-semibold text-[var(--bull)]">
@@ -263,289 +433,181 @@ function TreasuryListPage() {
       {activeTab === "wallets" ? (
         <OnchainWalletsPanel onSummaryChange={setOnchainUsd} />
       ) : (
-        <>
-      {/* 4 Top KPI Cards */}
-      {sum && (
-        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-4">
-          <div className="flex h-[62px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Чистый ввод капитала (Net Invested)
-            </span>
-            <div className="flex items-baseline justify-between tabular-nums">
-              <span className="text-[16px] font-semibold text-[var(--text-primary)]">
-                {mask(formatSignedUsd(sum.net_invested_usd))}
-              </span>
-              <span className="text-[10px] text-[var(--text-muted)]">
-                Deposits − Withdrawals
-              </span>
+        <div className="space-y-2.5">
+          {/* 4 Top KPI Cards */}
+          {sum && (
+            <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-4">
+              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Чистый ввод капитала ($)
+                </span>
+                <div className="flex items-baseline justify-between font-mono tabular-nums">
+                  <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+                    {mask(formatSignedUsd(sum.net_invested_usd))}
+                  </span>
+                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                    Пополнения − Выводы
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Внешние пополнения ($)
+                </span>
+                <div className="flex items-baseline justify-between font-mono tabular-nums">
+                  <span className="text-[15px] font-semibold text-[var(--bull)]">
+                    +{mask(formatUsd(sum.total_deposited_usd))}
+                  </span>
+                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                    {sum.deposits_count} оп.
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Внешние выводы ($)
+                </span>
+                <div className="flex items-baseline justify-between font-mono tabular-nums">
+                  <span className="text-[15px] font-semibold text-[var(--bear)]">
+                    -{mask(formatUsd(sum.total_withdrawn_usd))}
+                  </span>
+                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                    {sum.withdrawals_count} оп.
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Внутренние переводы (ALLINT)
+                  </span>
+                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 text-[9px] text-[var(--text-muted)]">
+                    Исключены из PnL
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between font-mono tabular-nums">
+                  <span className="text-[15px] font-semibold text-[var(--text-secondary)]">
+                    {mask(formatUsd(sum.total_internal_transfers_usd))}
+                  </span>
+                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                    {sum.internal_transfers_count} перев.
+                  </span>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="flex h-[62px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Внешние пополнения (Deposits)
-            </span>
-            <div className="flex items-baseline justify-between tabular-nums">
-              <span className="text-[16px] font-semibold text-[var(--bull)]">
-                +{mask(formatUsd(sum.total_deposited_usd))}
-              </span>
-              <span className="text-[10px] text-[var(--text-muted)]">
-                {sum.deposits_count} оп.
-              </span>
-            </div>
-          </div>
+          {/* ECharts v6 Cashflow Chart */}
+          <TreasuryCashflowChart series={report?.cashflow_series ?? []} />
 
-          <div className="flex h-[62px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Внешние выводы (Withdrawals)
-            </span>
-            <div className="flex items-baseline justify-between tabular-nums">
-              <span className="text-[16px] font-semibold text-[var(--bear)]">
-                -{mask(formatUsd(sum.total_withdrawn_usd))}
-              </span>
-              <span className="text-[10px] text-[var(--text-muted)]">
-                {sum.withdrawals_count} оп.
-              </span>
-            </div>
-          </div>
-
-          <div className="flex h-[62px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Внутренние переводы (ALLINT)
-              </span>
-              <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 py-0.2 text-[9px] text-[var(--text-muted)]">
-                Не влияет на PnL
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between tabular-nums">
-              <span className="text-[16px] font-semibold text-[var(--text-secondary)]">
-                {mask(formatUsd(sum.total_internal_transfers_usd))}
-              </span>
-              <span className="text-[10px] text-[var(--text-muted)]">
-                {sum.internal_transfers_count} перев.
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ECharts v6 Cashflow Chart */}
-      <TreasuryCashflowChart series={report?.cashflow_series ?? []} />
-
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
-            {(
-              [
-                { id: "ALL", label: "Все" },
-                { id: "DEPOSIT", label: "Депозиты" },
-                { id: "WITHDRAWAL", label: "Выводы" },
-                { id: "INTERNAL_TRANSFER", label: "Внутренние ALLINT" },
-                { id: "REBATE", label: "Рибейт" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setKindFilter(tab.id);
-                  setPage(1);
-                }}
-                className={`rounded-[3px] px-2 py-0.5 font-medium transition-colors ${
-                  kindFilter === tab.id
-                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="w-40">
-            <DropSelect
-              className="h-7 text-xs"
-              value={brokerFilter}
-              onValueChange={(v) => {
-                setBrokerFilter(v);
-                setPage(1);
-                if (typeof window !== "undefined") {
-                  const u = new URL(window.location.href);
-                  if (v) u.searchParams.set("broker", v);
-                  else u.searchParams.delete("broker");
-                  window.history.replaceState(null, "", u.toString());
-                }
-              }}
-              placeholder="Все брокеры"
-              options={[{ value: "", label: "Все брокеры" }, ...brokers.map((b) => ({ value: b.id, label: b.name }))]}
-            />
-          </div>
-
-          <div className="w-44">
-            <SearchSelect
-              value={accountFilter}
-              onValueChange={(v) => {
-                setAccountFilter(v);
-                setPage(1);
-              }}
-              className="h-7 text-[11px]"
-            >
-              <option value="">Все счета</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </SearchSelect>
-          </div>
-        </div>
-
-        <div className="relative w-56">
-          <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-          <Input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
+          {/* Unified <DataTable /> for Treasury Operations */}
+          <DataTable<TreasuryOp>
+            tableId="treasury-operations"
+            data={filteredOps}
+            columns={opColumns}
+            getRowId={(op) => op.id}
+            loading={loading}
+            skeletonRows={8}
+            emptyText="Нет операций по выбранному фильтру"
+            serverSort
+            sort={sortState}
+            onSortChange={(next) => {
+              setSortState(next);
+              setUrlParam("sort", next.field);
+              setUrlParam("dir", next.dir);
             }}
-            placeholder="Поиск по комментарию MT5..."
-            className="h-7 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-7 text-[11px]"
+            enableExport
+            exportFilename="treasury_operations"
+            toolbarLeft={
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+                  {(
+                    [
+                      { id: "ALL", label: "Все" },
+                      { id: "DEPOSIT", label: "Пополнение" },
+                      { id: "WITHDRAWAL", label: "Вывод" },
+                      { id: "INTERNAL_TRANSFER", label: "Внутренний перевод" },
+                      { id: "REBATE", label: "Рибейт" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setKindFilter(tab.id)}
+                      className={`rounded-[2px] px-2 py-0.5 font-medium transition-colors ${
+                        kindFilter === tab.id
+                          ? "bg-[var(--bg-panel)] text-[var(--text-primary)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="w-36">
+                  <DropSelect
+                    className="h-7 text-xs"
+                    value={brokerFilter}
+                    onValueChange={(v) => {
+                      setBrokerFilter(v);
+                      setUrlParam("broker", v);
+                    }}
+                    placeholder="Все брокеры"
+                    options={[{ value: "", label: "Все брокеры" }, ...brokers.map((b) => ({ value: b.id, label: b.name }))]}
+                  />
+                </div>
+
+                <div className="w-44">
+                  <DropSelect
+                    className="h-7 text-xs"
+                    value={accountFilter}
+                    onValueChange={(v) => {
+                      setAccountFilter(v);
+                      setUrlParam("account", v);
+                    }}
+                    placeholder="Все счета"
+                    searchable
+                    options={[
+                      { value: "", label: "Все счета" },
+                      ...accounts.map((a) => ({ value: a.id, label: a.display_label || a.name })),
+                    ]}
+                  />
+                </div>
+              </div>
+            }
+            toolbarRight={
+              <div className="relative w-48">
+                <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Поиск по комментарию..."
+                  className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+                />
+              </div>
+            }
           />
         </div>
-      </div>
-
-      {/* Transactions Table with Inline Manual Reclassification */}
-      <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-        {loading ? (
-          <div className="p-3">
-            <TableSkeleton rows={6} cols={7} />
-          </div>
-        ) : pagedOps.length === 0 ? (
-          <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-            Нет операций по выбранному фильтру
-          </div>
-        ) : (
-          <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-            <thead>
-              <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
-                <th className="px-3">Дата (UTC)</th>
-                <th className="px-2">Тип</th>
-                <th className="px-2">Счёт</th>
-                <th className="px-2 text-right">Сумма (USD)</th>
-                <th className="px-2 text-right">Исходная сумма</th>
-                <th className="px-2">Комментарий MT5</th>
-                <th className="px-3 text-right">Переклассификация</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {pagedOps.map((op) => {
-                const eff = op.effective_kind || op.op_kind;
-                const badge = KIND_BADGE[eff] ?? { label: eff, color: "var(--text-secondary)" };
-                return (
-                  <tr key={op.id} className="h-[38px] hover:bg-[var(--bg-elevated)]/50">
-                    <td className="px-3 py-1.5 text-[var(--text-secondary)]">
-                      {formatTerminalDateTime(op.timestamp, { timezone: "UTC" })}
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <span
-                        className="rounded-[3px] border px-1.5 py-0.5 text-[10px] font-semibold"
-                        style={{ borderColor: badge.color, color: badge.color }}
-                      >
-                        {badge.label}
-                      </span>
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <div className="font-medium text-[var(--text-primary)]">
-                        {op.account_name}
-                      </div>
-                      <div className="text-[10px] text-[var(--text-muted)]">
-                        #{op.account_login}
-                      </div>
-                    </td>
-                    <td
-                      className="px-2 py-1.5 text-right font-semibold"
-                      style={{
-                        color:
-                          eff === "INTERNAL_TRANSFER"
-                            ? "var(--text-muted)"
-                            : op.amount_usd >= 0
-                              ? "var(--bull)"
-                              : "var(--bear)",
-                      }}
-                    >
-                      {mask(formatSignedUsd(op.amount_usd))}
-                    </td>
-                    <td className="px-2 py-1.5 text-right text-[var(--text-muted)]">
-                      {mask(`${op.amount.toLocaleString("ru-RU")} ${op.currency}`)}
-                    </td>
-                    <td className="max-w-[240px] truncate px-2 py-1.5 text-[var(--text-secondary)]">
-                      {op.comment || op.notes || "—"}
-                    </td>
-                    <td className="px-3 py-1.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <div className="w-36 text-left">
-                          <SearchSelect
-                            disabled={busyId === op.id}
-                            value={op.op_kind}
-                            onValueChange={(v) => void handleReclassify(op, v)}
-                            className="h-6 text-[10px]"
-                            title="Ручная переклассификация с сохранением в БД"
-                            options={[
-                              { value: "DEPOSIT", label: "DEPOSIT" },
-                              { value: "WITHDRAWAL", label: "WITHDRAWAL" },
-                              { value: "INTERNAL_TRANSFER", label: "INTERNAL_TRANSFER" },
-                              { value: "EXNESS_VAULT", label: "EXNESS_VAULT" },
-                              { value: "REBATE", label: "REBATE" },
-                            ]}
-                          />
-                        </div>
-                        {op.is_manual && (
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(op)}
-                            className="rounded-[3px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear)]/10"
-                            title="Удалить ручную запись"
-                          >
-                            <Trash2 className="size-3" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-
-        {filteredOps.length > DEFAULT_PAGE_SIZE && (
-          <div className="border-t border-[var(--border-subtle)] px-3 py-2">
-            <PagerBar
-              page={page}
-              pageSize={DEFAULT_PAGE_SIZE}
-              total={filteredOps.length}
-              onPage={setPage}
-            />
-          </div>
-        )}
-      </div>
+      )}
 
       <ConfirmDialog
-        open={deleteTarget !== null}
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
         title="Удалить операцию?"
-        description="Ручная балансовая запись будет удалена из Казны."
+        description={
+          deleteTarget
+            ? `Операция ${formatSignedUsd(deleteTarget.amount_usd)} (${deleteTarget.account_name}) будет удалена из журнала казны.`
+            : ""
+        }
         confirmLabel="Удалить"
         destructive
-        loading={deleteTarget !== null && busyId === deleteTarget.id}
         onConfirm={() => void handleDelete()}
-        onOpenChange={(o) => {
-          if (!o) setDeleteTarget(null);
-        }}
       />
-        </>
-      )}
     </TerminalPageShell>
   );
 }

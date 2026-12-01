@@ -1734,9 +1734,9 @@ async def refresh_treemap_universe(
 async def get_market_treemap(
     universe: str = Query(
         default="nasdaq100",
-        pattern="^(sp500_top|nasdaq100|global_leaders|gold_commodities|crypto_majors|forex_majors)$",
+        pattern="^(sp500_top|nasdaq100|global_leaders|gold_commodities|crypto_majors|forex_majors|fx_metals)$",
     ),
-    period: str = Query(default="1D", pattern="^(1H|1D|1W|1M|3M|YTD)$"),
+    period: str = Query(default="24H", pattern="^(1H|24H|1D|7D|1W|1M|3M|1Y|YTD|ALL)$"),
     sector: str | None = None,
     size_by: str = Query(default="market_cap", pattern="^(market_cap|volume|equal)$"),
     q: str | None = None,
@@ -1745,7 +1745,8 @@ async def get_market_treemap(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Return real Market Treemap data grouped by sector (backed by MarketCache)."""
-    cache_key = f"treemap:{universe}:{period}"
+    norm_period = {"24H": "1D", "7D": "1W"}.get(period, period)
+    cache_key = f"treemap:{universe}:{norm_period}"
     cache_row = await db.get(MarketCache, cache_key)
     now = datetime.now(UTC)
     payload: dict[str, Any] | None = None
@@ -1758,7 +1759,7 @@ async def get_market_treemap(
             payload = dict(cache_row.payload_json)
 
     if payload is None:
-        payload = await refresh_treemap_universe(db, settings, universe, period)
+        payload = await refresh_treemap_universe(db, settings, universe, norm_period)
 
     # Apply sector, search query, and size_by weight calculation cleanly
     sec_filter = sector.strip().lower() if sector and sector.strip() else None
@@ -1785,21 +1786,22 @@ async def get_market_treemap(
         if items_out:
             filtered_sectors.append({"sector": sec["sector"], "items": items_out})
 
-    return {**payload, "size_by": size_by, "sectors": filtered_sectors}
+    return {**payload, "period": period, "size_by": size_by, "sectors": filtered_sectors}
 
 
 @router.post("/treemap/refresh")
 async def refresh_market_treemap(
     universe: str = Query(
         default="nasdaq100",
-        pattern="^(sp500_top|nasdaq100|global_leaders|gold_commodities|crypto_majors|forex_majors)$",
+        pattern="^(sp500_top|nasdaq100|global_leaders|gold_commodities|crypto_majors|forex_majors|fx_metals)$",
     ),
-    period: str = Query(default="1H", pattern="^(1H|1D|1W|1M|3M|YTD)$"),
+    period: str = Query(default="24H", pattern="^(1H|24H|1D|7D|1W|1M|3M|1Y|YTD|ALL)$"),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    return await refresh_treemap_universe(db, settings, universe, period)
+    norm_period = {"24H": "1D", "7D": "1W"}.get(period, period)
+    return await refresh_treemap_universe(db, settings, universe, norm_period)
 
 
 # ---------------------------------------------------------------------------

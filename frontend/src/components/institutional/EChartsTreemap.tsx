@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 
 import type { LiveRowQuote } from "@/framework/use-market-list-stream";
+import { getChartPalette, getResolvedThemeMode } from "@/lib/chart-theme";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 export interface TreemapItem {
   ticker: string;
@@ -22,27 +24,29 @@ export interface TreemapSector {
 }
 
 function useIsLightTheme(): boolean {
-  const [light, setLight] = useState(() =>
-    typeof document !== "undefined" ? document.documentElement.getAttribute("data-theme") === "light" : false,
-  );
+  const resolved = usePreferencesStore((s) => s.resolvedThemeMode);
+  const [domLight, setDomLight] = useState(() => getResolvedThemeMode() === "light");
+
   useEffect(() => {
-    const sync = () => setLight(document.documentElement.getAttribute("data-theme") === "light");
+    const sync = () => setDomLight(getResolvedThemeMode() === "light");
+    sync();
     const obs = new MutationObserver(sync);
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
     return () => obs.disconnect();
-  }, []);
-  return light;
+  }, [resolved]);
+
+  return resolved === "light" || domLight;
 }
 
 /** Discrete institutional color scale synchronized with dark/light theme */
 function getDiscreteTileColor(pct: number, isLight: boolean): string {
-  if (pct <= -5) return "#B91C1C";
-  if (pct <= -2) return "#DC2626";
-  if (pct <= -0.35) return isLight ? "#EF4444" : "#7F1D1D";
-  if (pct < 0.35) return isLight ? "#CBD5E1" : "#1E293B";
-  if (pct < 2) return isLight ? "#22C55E" : "#14532D";
-  if (pct < 5) return "#16A34A";
-  return "#15803D";
+  if (pct <= -5) return isLight ? "#BE123C" : "#991B1B";
+  if (pct <= -2) return isLight ? "#E11D48" : "#DC2626";
+  if (pct <= -0.35) return isLight ? "#FB7185" : "#7F1D1D";
+  if (pct < 0.35) return isLight ? "#E2E8F0" : "#1E293B";
+  if (pct < 2) return isLight ? "#34D399" : "#14532D";
+  if (pct < 5) return isLight ? "#059669" : "#16A34A";
+  return isLight ? "#047857" : "#15803D";
 }
 
 function fmtCompact(val: number | null | undefined): string {
@@ -68,23 +72,27 @@ export function EChartsTreemap({
   onSelectRef.current = onSelectSymbol;
   const isLight = useIsLightTheme();
 
-  const throttledQuotes = liveQuotes;
-
   // Build ECharts hierarchical treemap data
   const treeData = useMemo(() => {
-    const borderColor = isLight ? "#FFFFFF" : "#0B0E14";
-    const neutralTextColor = isLight ? "#0F172A" : "#E2E8F0";
+    const pal = getChartPalette(isLight ? "light" : "dark");
+    const tileBorder = isLight ? "#FFFFFF" : "#0B0E14";
+    const neutralTextColor = pal.textPrimary;
 
     return sectors.map((sec) => ({
       name: sec.sector,
+      itemStyle: {
+        color: isLight ? "#F1F5F9" : "#11161F",
+        borderColor: isLight ? "#CBD5E1" : "#1E2634",
+      },
       children: sec.items.map((item) => {
         const canon = item.canonical_symbol || item.ticker.replace("-USD", "USD").replace("=X", "").replace("=F", "");
-        const lq = throttledQuotes[canon] || throttledQuotes[item.ticker];
+        const lq = liveQuotes[canon] || liveQuotes[item.ticker];
         const price = lq?.price ?? item.price;
         const pct = lq && Number.isFinite(lq.changePct) && lq.changePct !== 0 ? lq.changePct : item.change_pct;
         const vol = lq?.volume24h ?? item.volume;
         const bg = getDiscreteTileColor(pct, isLight);
         const isNeutral = Math.abs(pct) < 0.35;
+        const isSoftLight = isLight && Math.abs(pct) < 2;
 
         return {
           name: item.ticker.replace("-USD", "").replace("=X", "").replace("=F", ""),
@@ -98,16 +106,16 @@ export function EChartsTreemap({
           marketCap: item.market_cap,
           itemStyle: {
             color: bg,
-            borderColor,
+            borderColor: tileBorder,
             borderWidth: 1,
           },
           label: {
-            color: isNeutral ? neutralTextColor : "#F8FAFC",
+            color: isNeutral || isSoftLight ? neutralTextColor : "#FFFFFF",
           },
         };
       }),
     }));
-  }, [sectors, throttledQuotes, isLight]);
+  }, [sectors, liveQuotes, isLight]);
 
   // Initialize ECharts instance once + resize observer
   useEffect(() => {
@@ -133,16 +141,14 @@ export function EChartsTreemap({
     };
   }, []);
 
-  // In-place lazyUpdate without recreating chart instance
+  // In-place update synchronized with Dark <-> Light theme (zero black canvas in light mode)
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
 
-    const bg = isLight ? "#F8FAFC" : "#0B0E14";
-    const panelBg = isLight ? "#FFFFFF" : "#11161F";
-    const border = isLight ? "#CBD5E1" : "#1E2634";
-    const textPrimary = isLight ? "#0F172A" : "#E2E8F0";
-    const textMuted = isLight ? "#475569" : "#94A3B8";
+    const pal = getChartPalette(isLight ? "light" : "dark");
+    const canvasGap = isLight ? "#E2E8F0" : "#0B0E14";
+    const sectorHeaderBg = isLight ? "#F1F5F9" : "#11161F";
 
     chart.setOption(
       {
@@ -150,14 +156,15 @@ export function EChartsTreemap({
         animation: false,
         tooltip: {
           confine: true,
-          backgroundColor: panelBg,
-          borderColor: border,
+          backgroundColor: pal.bgPanel,
+          borderColor: pal.borderStrong,
           borderWidth: 1,
           padding: [8, 10],
+          extraCssText: "border-radius: 4px; box-shadow: none;",
           textStyle: {
-            color: textPrimary,
+            color: pal.textPrimary,
             fontSize: 11,
-            fontFamily: '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif',
+            fontFamily: pal.fontSans,
           },
           formatter: (params: unknown) => {
             const p = params as {
@@ -173,30 +180,30 @@ export function EChartsTreemap({
             };
             const d = p.data;
             if (!d?.canonicalSymbol) {
-              return `<div style="font-weight:600">${p.name ?? ""}</div>`;
+              return `<div style="font-weight:600;color:${pal.textPrimary}">${p.name ?? ""}</div>`;
             }
             const pct = Number(d.changePct ?? 0);
-            const pctColor = pct > 0 ? "#22C55E" : pct < 0 ? "#EF4444" : textMuted;
+            const pctColor = pct > 0 ? pal.bull : pct < 0 ? pal.bear : pal.textMuted;
             const pxStr =
               d.price !== null && d.price !== undefined
                 ? `$${Number(d.price).toLocaleString("en-US", { maximumFractionDigits: d.price < 10 ? 4 : 2 })}`
                 : "—";
             return `
-              <div style="min-width:170px;font-variant-numeric:tabular-nums">
+              <div style="min-width:176px;font-variant-numeric:tabular-nums">
                 <div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:4px">
-                  <span style="font-weight:700;font-size:12px">${p.name}</span>
-                  <span style="font-weight:700;color:${pctColor}">${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%</span>
+                  <span style="font-weight:700;font-size:12px;font-family:${pal.fontMono}">${p.name}</span>
+                  <span style="font-weight:700;font-family:${pal.fontMono};color:${pctColor}">${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%</span>
                 </div>
-                <div style="color:${textMuted};font-size:10px;margin-bottom:6px">${d.fullName ?? ""} · ${d.sectorName ?? ""}</div>
+                <div style="color:${pal.textMuted};font-size:10px;margin-bottom:6px">${d.fullName ?? ""} · ${d.sectorName ?? ""}</div>
                 <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px">
-                  <span style="color:${textMuted}">Цена:</span>
-                  <span style="font-weight:600">${pxStr}</span>
+                  <span style="color:${pal.textMuted}">Цена:</span>
+                  <span style="font-weight:600;font-family:${pal.fontMono}">${pxStr}</span>
                 </div>
                 <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:6px">
-                  <span style="color:${textMuted}">Объём 24ч:</span>
-                  <span style="font-weight:600">${fmtCompact(d.volume)}</span>
+                  <span style="color:${pal.textMuted}">Объём 24ч:</span>
+                  <span style="font-weight:600;font-family:${pal.fontMono}">${fmtCompact(d.volume)}</span>
                 </div>
-                <div style="border-top:1px solid ${border};padding-top:4px;font-size:10px;color:#3B82F6">
+                <div style="border-top:1px solid ${pal.borderSubtle};padding-top:4px;font-size:10px;color:${pal.blue}">
                   Клик — открыть график ${d.canonicalSymbol}
                 </div>
               </div>
@@ -216,7 +223,7 @@ export function EChartsTreemap({
             label: {
               show: true,
               position: "inside",
-              fontFamily: "var(--app-font-sans, Inter, sans-serif)",
+              fontFamily: pal.fontMono,
               formatter: (params: unknown) => {
                 const p = params as { name?: string; data?: { changePct?: number } };
                 const pct = Number(p.data?.changePct ?? 0);
@@ -227,46 +234,52 @@ export function EChartsTreemap({
                   fontSize: 12,
                   fontWeight: 700,
                   lineHeight: 16,
+                  fontFamily: pal.fontMono,
                 },
                 pct: {
                   fontSize: 10,
                   fontWeight: 600,
                   lineHeight: 14,
+                  fontFamily: pal.fontMono,
                 },
               },
             },
             upperLabel: {
               show: true,
-              height: 18,
-              color: textPrimary,
-              backgroundColor: panelBg,
+              height: 20,
+              color: pal.textPrimary,
+              backgroundColor: sectorHeaderBg,
+              fontFamily: pal.fontSans,
               fontSize: 10,
               fontWeight: 700,
               padding: [2, 6],
             },
             itemStyle: {
-              borderColor: bg,
+              borderColor: canvasGap,
               borderWidth: 2,
               gapWidth: 2,
             },
             levels: [
               {
                 itemStyle: {
-                  borderColor: border,
+                  borderColor: canvasGap,
                   borderWidth: 2,
                   gapWidth: 3,
+                  color: canvasGap,
                 },
                 upperLabel: { show: false },
               },
               {
                 itemStyle: {
-                  borderColor: border,
+                  borderColor: pal.borderSubtle,
                   borderWidth: 1,
                   gapWidth: 2,
                 },
                 upperLabel: {
                   show: true,
-                  height: 18,
+                  height: 20,
+                  color: pal.textPrimary,
+                  backgroundColor: sectorHeaderBg,
                 },
               },
             ],
@@ -274,9 +287,9 @@ export function EChartsTreemap({
           },
         ],
       },
-      { lazyUpdate: true },
+      true,
     );
   }, [treeData, isLight]);
 
-  return <div ref={containerRef} className="h-full w-full min-h-[480px]" />;
+  return <div ref={containerRef} className="h-full w-full min-h-[480px] bg-transparent" />;
 }
