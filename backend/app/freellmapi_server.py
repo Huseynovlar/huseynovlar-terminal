@@ -73,7 +73,7 @@ def _build_routes() -> list[ProviderRoute]:
         model = _get(model_env, default_model) or default_model
         routes.append(ProviderRoute(name=name, base_url=url, api_key=key, default_model=model, kind=kind))
 
-    # Priority order: Groq, Gemini, OpenRouter :free, NVIDIA NIM, OrcaRouter, Cerebras, DeepSeek
+    # Priority order: Groq, Gemini, OpenRouter (:free auto), NVIDIA NIM, OrcaRouter, Cerebras, DeepSeek
     add(
         "groq",
         "GROQ_API_KEY",
@@ -82,20 +82,29 @@ def _build_routes() -> list[ProviderRoute]:
         "llama-3.3-70b-versatile",
         "GROQ_MODEL",
     )
-    add(
-        "gemini",
-        "GOOGLE_AI_API_KEY",
-        "https://generativelanguage.googleapis.com/v1beta/openai",
-        "GEMINI_OPENAI_BASE_URL",
-        "gemini-2.5-flash",
-        "GOOGLE_AI_DEFAULT_MODEL",
-    )
+    raw_gemini_model = _get("GOOGLE_AI_DEFAULT_MODEL", "gemini-2.5-flash")
+    # Guard against legacy non-existent model names (e.g. gemini-3.8-flash)
+    if raw_gemini_model.startswith("gemini-3.") or not raw_gemini_model:
+        raw_gemini_model = "gemini-2.5-flash"
+    gemini_key = _get("GOOGLE_AI_API_KEY") or _get("GEMINI_API_KEY")
+    if gemini_key:
+        routes.append(
+            ProviderRoute(
+                name="gemini",
+                base_url=_get(
+                    "GEMINI_OPENAI_BASE_URL",
+                    "https://generativelanguage.googleapis.com/v1beta/openai",
+                ).rstrip("/"),
+                api_key=gemini_key,
+                default_model=raw_gemini_model,
+            )
+        )
     add(
         "openrouter",
         "OPENROUTER_API_KEY",
         "https://openrouter.ai/api/v1",
         "OPENROUTER_BASE_URL",
-        "deepseek/deepseek-r1:free",
+        "openrouter/free",
         "OPENROUTER_MODEL",
     )
     add(
@@ -103,7 +112,7 @@ def _build_routes() -> list[ProviderRoute]:
         "NVIDIA_NIM_API_KEY",
         "https://integrate.api.nvidia.com/v1",
         "NVIDIA_NIM_BASE_URL",
-        "deepseek-ai/deepseek-v3.2",
+        "meta/llama-3.3-70b-instruct",
         "NVIDIA_NIM_MODEL",
     )
     add(
@@ -135,10 +144,23 @@ def _build_routes() -> list[ProviderRoute]:
         "LLM_API_KEY",
         "https://openrouter.ai/api/v1",
         "LLM_BASE_URL",
-        "auto",
+        "openrouter/free",
         "LLM_MODEL",
     )
     return routes
+
+
+def _clean_chat_payload(payload: dict[str, Any], model: str, stream: bool) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "model": model,
+        "messages": payload.get("messages") or [],
+        "stream": stream,
+    }
+    if payload.get("temperature") is not None:
+        out["temperature"] = payload["temperature"]
+    if payload.get("max_tokens") is not None:
+        out["max_tokens"] = payload["max_tokens"]
+    return out
 
 
 def _check_auth(authorization: str | None) -> None:
@@ -156,6 +178,7 @@ async def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "providers_configured": [r.name for r in routes],
+        "models": {r.name: r.default_model for r in routes},
         "count": len(routes),
     }
 
@@ -195,18 +218,18 @@ def _resolve_model_for_route(requested_model: str, route: ProviderRoute) -> str:
 
 
 async def _stream_failover(payload: dict[str, Any], routes: list[ProviderRoute]) -> AsyncIterator[bytes]:
-    last_error = "No LLM providers configured in /etc/huseynovlar/config.env"
+    errors: list[str] = []
     async with httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=60.0, write=15.0, pool=10.0)) as client:
         for route in routes:
-            req_body = dict(payload)
-            req_body["model"] = _resolve_model_for_route(str(payload.get("model") or "auto"), route)
-            req_body["stream"] = True
+            model_name = _resolve_model_for_route(str(payload.get("model") or "auto"), route)
+            req_body = _clean_chat_payload(payload, model=model_name, stream=True)
             headers = {
                 "Authorization": f"Bearer {route.api_key}",
                 "Content-Type": "application/json",
-                "HTTP-Referer": "https://terminal.huseynovlar.org",
-                "X-Title": "Huseynovlar Terminal",
             }
+            if route.name == "openrouter":
+                headers["HTTP-Referer"] = "https://terminal.huseynovlar.org"
+                headers["X-Title"] = "Huseynovlar Terminal"
             try:
                 async with client.stream(
                     "POST",
@@ -214,18 +237,19 @@ async def _stream_failover(payload: dict[str, Any], routes: list[ProviderRoute])
                     json=req_body,
                     headers=headers,
                 ) as resp:
-                    if resp.status_code in (429, 500, 502, 503, 504) or resp.status_code >= 400:
-                        body_txt = (await resp.aread()).decode("utf-8", errors="ignore")[:240]
-                        last_error = f"{route.name} HTTP {resp.status_code}: {body_txt}"
+                    if resp.status_code >= 400:
+                        body_txt = (await resp.aread()).decode("utf-8", errors="ignore")[:160]
+                        errors.append(f"{route.name}({model_name}) HTTP {resp.status_code}: {body_txt}")
                         continue
                     async for chunk in resp.aiter_bytes():
                         if chunk:
                             yield chunk
                     return
             except (httpx.HTTPError, ValueError, RuntimeError, OSError) as exc:
-                last_error = f"{route.name} error: {exc}"
+                errors.append(f"{route.name} error: {exc}")
                 continue
 
+    summary = " | ".join(errors) if errors else "No LLM providers configured in /etc/huseynovlar/config.env"
     err_chunk = {
         "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
         "object": "chat.completion.chunk",
@@ -236,7 +260,7 @@ async def _stream_failover(payload: dict[str, Any], routes: list[ProviderRoute])
                 "index": 0,
                 "delta": {
                     "content": (
-                        f"• AI-шлюз временно недоступен ({last_error}). "
+                        f"• AI-шлюз временно недоступен ({summary[:450]}). "
                         "Проверьте ключи провайдеров в /etc/huseynovlar/config.env."
                     )
                 },
@@ -257,26 +281,32 @@ async def chat_completions(request: Request, authorization: str | None = Header(
     if payload.get("stream"):
         return StreamingResponse(_stream_failover(payload, routes), media_type="text/event-stream")
 
-    last_error = "No LLM providers configured in /etc/huseynovlar/config.env"
+    errors: list[str] = []
     async with httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=60.0, write=15.0, pool=10.0)) as client:
         for route in routes:
-            req_body = dict(payload)
-            req_body["model"] = _resolve_model_for_route(str(payload.get("model") or "auto"), route)
-            req_body["stream"] = False
+            model_name = _resolve_model_for_route(str(payload.get("model") or "auto"), route)
+            req_body = _clean_chat_payload(payload, model=model_name, stream=False)
             headers = {
                 "Authorization": f"Bearer {route.api_key}",
                 "Content-Type": "application/json",
-                "HTTP-Referer": "https://terminal.huseynovlar.org",
-                "X-Title": "Huseynovlar Terminal",
             }
+            if route.name == "openrouter":
+                headers["HTTP-Referer"] = "https://terminal.huseynovlar.org"
+                headers["X-Title"] = "Huseynovlar Terminal"
             try:
                 resp = await client.post(f"{route.base_url}/chat/completions", json=req_body, headers=headers)
                 if resp.status_code >= 400:
-                    last_error = f"{route.name} HTTP {resp.status_code}: {resp.text[:240]}"
+                    errors.append(f"{route.name}({model_name}) HTTP {resp.status_code}: {resp.text[:160]}")
                     continue
-                return JSONResponse(status_code=200, content=resp.json())
+                data = resp.json()
+                return JSONResponse(
+                    status_code=200,
+                    content=data,
+                    headers={"X-FreeLLMAPI-Provider": route.name, "X-FreeLLMAPI-Model": model_name},
+                )
             except (httpx.HTTPError, ValueError, RuntimeError, OSError) as exc:
-                last_error = f"{route.name} error: {exc}"
+                errors.append(f"{route.name} error: {exc}")
                 continue
 
-    raise HTTPException(status_code=503, detail=last_error)
+    detail = " | ".join(errors) if errors else "No LLM providers configured in /etc/huseynovlar/config.env"
+    raise HTTPException(status_code=503, detail=detail[:600])

@@ -1012,28 +1012,30 @@ async def get_ai_settings(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    provider = await _vault_get(db, "ai_provider", settings) or "gemini"
-    base_url = await _vault_get(db, "ai_base_url", settings)
-    model_name = (
-        await _vault_get(db, "ai_model_name", settings) or settings.google_ai_default_model or "gemini-2.5-flash"
-    )
     timeout_raw = await _vault_get(db, "ai_timeout_sec", settings)
-    api_key = await _vault_get(db, "ai_api_key", settings)
-    if not api_key and provider == "gemini":
-        api_key, _ = await _resolve_integration_secret(
-            db,
-            settings,
-            settings_val=settings.google_ai_api_key,
-            vault_key="google_ai_api_key",
-            env_names=("GEMINI_API_KEY", "GOOGLE_AI_API_KEY"),
-        )
+    base_url = (settings.freellmapi_url or "http://freellmapi:3001/v1").rstrip("/")
+    health_url = base_url[:-3] + "/health" if base_url.endswith("/v1") else base_url + "/health"
+    providers: list[str] = []
+    gateway_ok = False
+    if settings.environment != "test":
+        with contextlib.suppress(Exception):
+            async with httpx.AsyncClient(timeout=2.5) as http:
+                hr = await http.get(health_url)
+                if hr.status_code == 200:
+                    hdata = hr.json()
+                    providers = list(hdata.get("providers_configured") or [])
+                    gateway_ok = True
+
+    model_label = f"auto ({', '.join(providers)})" if providers else (settings.freellmapi_model or "auto")
     return {
-        "provider": provider,
+        "provider": "freellmapi",
         "base_url": base_url,
-        "model_name": model_name,
+        "model_name": model_label,
+        "providers_configured": providers,
+        "gateway_ok": gateway_ok,
         "timeout_sec": int(timeout_raw) if timeout_raw.isdigit() else 60,
-        "api_key_configured": bool(api_key),
-        "api_key_masked": _mask_secret(api_key),
+        "api_key_configured": bool(providers or settings.freellmapi_api_key or settings.google_ai_api_key),
+        "api_key_masked": f"{len(providers)} пров. (/etc)" if providers else "Managed via /etc",
     }
 
 
@@ -1044,21 +1046,14 @@ async def update_ai_settings(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    await _vault_set(db, "ai_provider", body.provider, settings)
-    await _vault_set(db, "ai_base_url", body.base_url, settings)
-    await _vault_set(db, "ai_model_name", body.model_name, settings)
     await _vault_set(db, "ai_timeout_sec", str(body.timeout_sec), settings)
-    if body.api_key is not None and body.api_key.strip() and not body.api_key.strip().startswith("••"):
-        await _vault_set(db, "ai_api_key", body.api_key.strip(), settings)
-        if body.provider == "gemini":
-            await _vault_set(db, "google_ai_api_key", body.api_key.strip(), settings)
     await record_audit(
         db,
         user=user,
         action="settings.ai.updated",
         resource_type="settings",
-        resource_id=body.provider,
-        details={"provider": body.provider, "model_name": body.model_name},
+        resource_id="freellmapi",
+        details={"timeout_sec": body.timeout_sec},
     )
     await db.commit()
     return await get_ai_settings(user, db, settings)
@@ -1070,47 +1065,47 @@ async def test_ai_settings_connection(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    cfg = await get_ai_settings(_, db, settings)
-    provider = cfg["provider"]
-    api_key = await _vault_get(db, "ai_api_key", settings)
-    if not api_key and provider == "gemini":
-        api_key, _ = await _resolve_integration_secret(
-            db,
-            settings,
-            settings_val=settings.google_ai_api_key,
-            vault_key="google_ai_api_key",
-            env_names=("GEMINI_API_KEY", "GOOGLE_AI_API_KEY"),
-        )
-    if not api_key:
-        return {"ok": False, "provider": provider, "latency_ms": 0, "detail": "API Key не задан"}
+    """Test internal FreeLLMAPI gateway (http://freellmapi:3001/v1/chat/completions)."""
+    base_url = (settings.freellmapi_url or "http://freellmapi:3001/v1").rstrip("/")
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    if settings.freellmapi_api_key:
+        headers["Authorization"] = f"Bearer {settings.freellmapi_api_key}"
 
     started = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=min(15.0, float(cfg["timeout_sec"]))) as http:
-            if provider == "gemini":
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{cfg['model_name']}:generateContent"
-                r = await http.post(url, params={"key": api_key}, json={"contents": [{"parts": [{"text": "OK"}]}]})
-            elif provider == "anthropic":
-                url = (cfg["base_url"] or "https://api.anthropic.com").rstrip("/") + "/v1/messages"
-                r = await http.post(
-                    url,
-                    headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"},
-                    json={"model": cfg["model_name"], "max_tokens": 8, "messages": [{"role": "user", "content": "OK"}]},
-                )
-            else:
-                base = (cfg["base_url"] or "https://api.openai.com/v1").rstrip("/")
-                r = await http.get(f"{base}/models", headers={"Authorization": f"Bearer {api_key}"})
+        async with httpx.AsyncClient(timeout=20.0) as http:
+            r = await http.post(
+                f"{base_url}/chat/completions",
+                headers=headers,
+                json={
+                    "model": settings.freellmapi_model or "auto",
+                    "messages": [{"role": "user", "content": "Ответь одним словом: OK"}],
+                    "max_tokens": 16,
+                    "stream": False,
+                },
+            )
             ms = int((time.perf_counter() - started) * 1000)
-            ok = 200 <= r.status_code < 300
+            if 200 <= r.status_code < 300:
+                used_provider = r.headers.get("X-FreeLLMAPI-Provider", "freellmapi")
+                used_model = r.headers.get("X-FreeLLMAPI-Model", "auto")
+                return {
+                    "ok": True,
+                    "provider": used_provider,
+                    "latency_ms": ms,
+                    "detail": f"FreeLLMAPI OK · {used_provider} ({used_model})",
+                }
+            err_detail = r.text[:220]
+            with contextlib.suppress(Exception):
+                err_detail = str(r.json().get("detail") or err_detail)
             return {
-                "ok": ok,
-                "provider": provider,
+                "ok": False,
+                "provider": "freellmapi",
                 "latency_ms": ms,
-                "detail": "Соединение установлено" if ok else f"HTTP {r.status_code}",
+                "detail": f"HTTP {r.status_code}: {err_detail}",
             }
     except Exception as exc:  # noqa: BLE001
         ms = int((time.perf_counter() - started) * 1000)
-        return {"ok": False, "provider": provider, "latency_ms": ms, "detail": str(exc)[:180]}
+        return {"ok": False, "provider": "freellmapi", "latency_ms": ms, "detail": str(exc)[:220]}
 
 
 _MARKET_DATA_KEYS: list[tuple[str, str, tuple[str, ...]]] = [
