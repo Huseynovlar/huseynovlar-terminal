@@ -210,7 +210,7 @@ function MarketTickersPage() {
           next.delete(canon);
           return next;
         });
-        notify.success("Удалено из «Моих активов»", tk.symbol);
+        notify.success("Удалено из «Моего портфеля»", tk.symbol);
       } else {
         await apiRequest("/assets", {
           method: "POST",
@@ -224,7 +224,7 @@ function MarketTickersPage() {
           }),
         });
         setPortfolioSet((prev) => new Set(prev).add(canon));
-        notify.success("Добавлено в «Мои активы»", tk.symbol);
+        notify.success("Добавлено в «Мой портфель»", tk.symbol);
       }
     } catch (e) {
       notify.error("Ошибка", e instanceof Error ? e.message : String(e));
@@ -610,10 +610,10 @@ function MarketTickersPage() {
                               ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
                               : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)]"
                           }`}
-                          title={inPortfolio ? "Убрать из Моих активов" : "Добавить в Мои активы"}
+                          title={inPortfolio ? "Убрать из «Моего портфеля»" : "Добавить в «Мой портфель»"}
                         >
                           <Star className={`size-3 ${inPortfolio ? "fill-current" : ""}`} />
-                          {inPortfolio ? "В портфеле" : "В мои активы"}
+                          {inPortfolio ? "В портфеле" : "В мой портфель"}
                         </button>
                         <button
                           type="button"

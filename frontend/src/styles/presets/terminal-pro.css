@@ -1,5 +1,5 @@
 /*
-label: Bloomberg Pro
+label: Terminal Pro
 value: terminal-pro
 */
 
@@ -90,7 +90,7 @@ value: terminal-pro
   --shadow-2xl: none;
 }
 
-/* Global Anti-AI Pro UI enforcement when Bloomberg Pro preset is active */
+/* Global Anti-AI Pro UI enforcement when Terminal Pro preset is active */
 :root[data-theme-preset="terminal-pro"] [data-slot="card"] {
   border-radius: 4px;
   box-shadow: none !important;

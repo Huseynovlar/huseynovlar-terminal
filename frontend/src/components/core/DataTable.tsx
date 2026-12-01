@@ -1,0 +1,1000 @@
+import * as React from "react";
+
+import { cn } from "cn";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Bookmark,
+  Check,
+  Columns3,
+  Download,
+  Pin,
+  PinOff,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
+
+import { type ContextMenuItem, useContextMenu } from "./ContextMenu";
+import { TerminalModal } from "./TerminalModal";
+import { TableSkeleton } from "./TerminalSkeleton";
+
+export type SortDirection = "asc" | "desc";
+export type TableDensity = "compact" | "standard";
+
+export interface DataTableSortState {
+  field: string;
+  dir: SortDirection;
+}
+
+export interface DataTableColumn<T> {
+  id: string;
+  header: React.ReactNode;
+  /** Plain text label used in Column Manager & CSV headers */
+  label?: string;
+  accessor?: (row: T) => unknown;
+  render?: (row: T, index: number) => React.ReactNode;
+  align?: "left" | "right" | "center";
+  numeric?: boolean;
+  sortable?: boolean;
+  sortField?: string;
+  defaultVisible?: boolean;
+  defaultPinned?: boolean;
+  defaultWidth?: number;
+  minWidth?: number;
+  exportValue?: (row: T) => string | number | boolean | null | undefined;
+  headerClassName?: string;
+  cellClassName?: string;
+}
+
+export interface BulkAction<T> {
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  onAction: (selectedRows: T[], selectedIds: string[]) => void | Promise<void>;
+}
+
+export interface DataTablePreferences {
+  visibleIds: string[];
+  orderIds: string[];
+  pinnedIds: string[];
+  widths: Record<string, number>;
+  density: TableDensity;
+}
+
+export interface SavedTableView {
+  id: string;
+  name: string;
+  sort: DataTableSortState | null;
+  preferences: DataTablePreferences;
+  filters?: Record<string, string>;
+}
+
+export interface DataTableProps<T> {
+  /** Unique table identifier used to persist column layout, density, and saved views */
+  tableId: string;
+  data: T[];
+  columns: DataTableColumn<T>[];
+  getRowId: (row: T, index: number) => string;
+  loading?: boolean;
+  skeletonRows?: number;
+  emptyText?: string;
+  /** Sorting: controlled (server-side / URL-synced) or uncontrolled (client-side) */
+  sort?: DataTableSortState | null;
+  onSortChange?: (next: DataTableSortState) => void;
+  serverSort?: boolean;
+  /** Selection & Bulk Action Bar */
+  selectable?: boolean;
+  selectedIds?: string[];
+  onSelectionChange?: (ids: string[], rows: T[]) => void;
+  bulkActions?: BulkAction<T>[];
+  enableExport?: boolean;
+  exportFilename?: string;
+  /** Column Manager & Saved Views */
+  enableColumnManager?: boolean;
+  enableSavedViews?: boolean;
+  currentFilters?: Record<string, string>;
+  onApplySavedViewFilters?: (filters: Record<string, string>) => void;
+  onPreferencesChange?: (prefs: DataTablePreferences) => void;
+  /** Row interaction */
+  onRowClick?: (row: T, index: number) => void;
+  getRowContextMenu?: (row: T, index: number) => ContextMenuItem[];
+  rowClassName?: (row: T, index: number) => string | undefined;
+  toolbarLeft?: React.ReactNode;
+  toolbarRight?: React.ReactNode;
+  maxHeight?: number | string;
+  className?: string;
+}
+
+function buildDefaultPrefs<T>(columns: DataTableColumn<T>[]): DataTablePreferences {
+  const widths: Record<string, number> = {};
+  for (const col of columns) {
+    if (col.defaultWidth) widths[col.id] = col.defaultWidth;
+  }
+  return {
+    visibleIds: columns.filter((c) => c.defaultVisible !== false).map((c) => c.id),
+    orderIds: columns.map((c) => c.id),
+    pinnedIds: columns.filter((c) => c.defaultPinned).map((c) => c.id),
+    widths,
+    density: "standard",
+  };
+}
+
+function readStoredPrefs<T>(tableId: string, columns: DataTableColumn<T>[]): DataTablePreferences {
+  const defaults = buildDefaultPrefs(columns);
+  if (typeof window === "undefined") return defaults;
+  try {
+    const raw = window.localStorage.getItem(`ht_table_prefs_${tableId}`);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<DataTablePreferences>;
+    const validIds = new Set(columns.map((c) => c.id));
+    const orderIds = [
+      ...(parsed.orderIds ?? []).filter((id) => validIds.has(id)),
+      ...columns.map((c) => c.id).filter((id) => !(parsed.orderIds ?? []).includes(id)),
+    ];
+    const visibleIds = (parsed.visibleIds ?? defaults.visibleIds).filter((id) => validIds.has(id));
+    const pinnedIds = (parsed.pinnedIds ?? defaults.pinnedIds).filter((id) => validIds.has(id));
+    return {
+      visibleIds: visibleIds.length > 0 ? visibleIds : defaults.visibleIds,
+      orderIds,
+      pinnedIds,
+      widths: { ...defaults.widths, ...(parsed.widths ?? {}) },
+      density: parsed.density === "compact" ? "compact" : "standard",
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function readSavedViews(tableId: string): SavedTableView[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(`ht_table_views_${tableId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SavedTableView[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function triggerDownload(content: string, filename: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function escapeCsvCell(value: unknown): string {
+  const str = value == null ? "" : String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Unified institutional DataTable for Huseynovlar Terminal (`src/components/core/DataTable.tsx`).
+ * Includes Bulk Operations + Bulk Action Bar (`Cmd+A`, `Shift+Click`, `Esc`), Column Manager (`⚙ Столбцы`),
+ * Pin Left, mouse column resize, Density (`28px` / `36px`), Saved Table Views, CSV/JSON export,
+ * server/client sorting, `<TableSkeleton />`, and right-click `<ContextMenu />`.
+ */
+export function DataTable<T>({
+  tableId,
+  data,
+  columns,
+  getRowId,
+  loading = false,
+  skeletonRows = 8,
+  emptyText = "Нет данных",
+  sort: controlledSort,
+  onSortChange,
+  serverSort = false,
+  selectable = true,
+  selectedIds: controlledSelectedIds,
+  onSelectionChange,
+  bulkActions = [],
+  enableExport = true,
+  exportFilename,
+  enableColumnManager = true,
+  enableSavedViews = false,
+  currentFilters,
+  onApplySavedViewFilters,
+  onPreferencesChange,
+  onRowClick,
+  getRowContextMenu,
+  rowClassName,
+  toolbarLeft,
+  toolbarRight,
+  maxHeight,
+  className,
+}: DataTableProps<T>) {
+  const [internalSort, setInternalSort] = React.useState<DataTableSortState | null>(null);
+  const activeSort = controlledSort !== undefined ? controlledSort : internalSort;
+
+  const [internalSelected, setInternalSelected] = React.useState<string[]>([]);
+  const activeSelectedIds = controlledSelectedIds ?? internalSelected;
+  const selectedSet = React.useMemo(() => new Set(activeSelectedIds), [activeSelectedIds]);
+  const lastClickedIndexRef = React.useRef<number | null>(null);
+
+  const [prefs, setPrefs] = React.useState<DataTablePreferences>(() => readStoredPrefs(tableId, columns));
+  const [columnModalOpen, setColumnModalOpen] = React.useState(false);
+
+  const [savedViews, setSavedViews] = React.useState<SavedTableView[]>(() => readSavedViews(tableId));
+  const [viewModalOpen, setViewModalOpen] = React.useState(false);
+  const [newViewName, setNewViewName] = React.useState("");
+
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const { openMenu, contextMenuNode } = useContextMenu();
+
+  const updatePrefs = React.useCallback(
+    (updater: (prev: DataTablePreferences) => DataTablePreferences) => {
+      setPrefs((prev) => {
+        const next = updater(prev);
+        try {
+          window.localStorage.setItem(`ht_table_prefs_${tableId}`, JSON.stringify(next));
+        } catch {
+          // ignore storage quota
+        }
+        onPreferencesChange?.(next);
+        return next;
+      });
+    },
+    [tableId, onPreferencesChange],
+  );
+
+  const colMap = React.useMemo(() => new Map(columns.map((c) => [c.id, c])), [columns]);
+
+  const orderedVisibleColumns = React.useMemo(() => {
+    const visibleSet = new Set(prefs.visibleIds);
+    const pinnedSet = new Set(prefs.pinnedIds);
+    const ordered = prefs.orderIds
+      .filter((id) => visibleSet.has(id))
+      .map((id) => colMap.get(id))
+      .filter((c): c is DataTableColumn<T> => Boolean(c));
+    const pinned = ordered.filter((c) => pinnedSet.has(c.id));
+    const unpinned = ordered.filter((c) => !pinnedSet.has(c.id));
+    return [...pinned, ...unpinned];
+  }, [prefs.orderIds, prefs.visibleIds, prefs.pinnedIds, colMap]);
+
+  const sortedRows = React.useMemo(() => {
+    if (serverSort || !activeSort) return data;
+    const col = columns.find((c) => (c.sortField ?? c.id) === activeSort.field);
+    if (!col) return data;
+    const mult = activeSort.dir === "asc" ? 1 : -1;
+    return [...data].sort((a, b) => {
+      const av = col.accessor ? col.accessor(a) : (a as Record<string, unknown>)[col.id];
+      const bv = col.accessor ? col.accessor(b) : (b as Record<string, unknown>)[col.id];
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      if (typeof av === "number" && typeof bv === "number") return (av - bv) * mult;
+      return String(av).localeCompare(String(bv), "ru", { numeric: true }) * mult;
+    });
+  }, [data, columns, activeSort, serverSort]);
+
+  const rowIds = React.useMemo(() => sortedRows.map((row, idx) => getRowId(row, idx)), [sortedRows, getRowId]);
+
+  const commitSelection = React.useCallback(
+    (nextIds: string[]) => {
+      const unique = Array.from(new Set(nextIds));
+      if (controlledSelectedIds === undefined) {
+        setInternalSelected(unique);
+      }
+      if (onSelectionChange) {
+        const idSet = new Set(unique);
+        const rows = sortedRows.filter((row, idx) => idSet.has(getRowId(row, idx)));
+        onSelectionChange(unique, rows);
+      }
+    },
+    [controlledSelectedIds, onSelectionChange, sortedRows, getRowId],
+  );
+
+  // Keyboard shortcuts scoped to focused table: Cmd/Ctrl+A selects all, Esc clears selection
+  const handleContainerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!selectable) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      e.preventDefault();
+      commitSelection(rowIds);
+    } else if (e.key === "Escape" && activeSelectedIds.length > 0) {
+      e.preventDefault();
+      commitSelection([]);
+    }
+  };
+
+  const handleSortClick = (col: DataTableColumn<T>) => {
+    if (col.sortable === false) return;
+    const field = col.sortField ?? col.id;
+    const nextDir: SortDirection = activeSort?.field === field && activeSort.dir === "desc" ? "asc" : "desc";
+    const next = { field, dir: nextDir };
+    if (controlledSort === undefined) {
+      setInternalSort(next);
+    }
+    onSortChange?.(next);
+  };
+
+  const handleRowSelectToggle = (index: number, event: React.MouseEvent) => {
+    event.stopPropagation();
+    const id = rowIds[index];
+    if (!id) return;
+
+    if (event.shiftKey && lastClickedIndexRef.current !== null) {
+      const start = Math.min(lastClickedIndexRef.current, index);
+      const end = Math.max(lastClickedIndexRef.current, index);
+      const rangeIds = rowIds.slice(start, end + 1);
+      commitSelection([...activeSelectedIds, ...rangeIds]);
+      return;
+    }
+
+    lastClickedIndexRef.current = index;
+    if (selectedSet.has(id)) {
+      commitSelection(activeSelectedIds.filter((item) => item !== id));
+    } else {
+      commitSelection([...activeSelectedIds, id]);
+    }
+  };
+
+  const allSelected = rowIds.length > 0 && rowIds.every((id) => selectedSet.has(id));
+  const someSelected = rowIds.some((id) => selectedSet.has(id)) && !allSelected;
+
+  const selectedRows = React.useMemo(
+    () => sortedRows.filter((row, idx) => selectedSet.has(getRowId(row, idx))),
+    [sortedRows, selectedSet, getRowId],
+  );
+
+  const exportSelected = (format: "csv" | "json") => {
+    const targetRows = selectedRows.length > 0 ? selectedRows : sortedRows;
+    const baseName = exportFilename ?? `${tableId}-${new Date().toISOString().slice(0, 10)}`;
+
+    if (format === "json") {
+      const payload = targetRows.map((row) => {
+        const obj: Record<string, unknown> = {};
+        for (const col of orderedVisibleColumns) {
+          const val = col.exportValue
+            ? col.exportValue(row)
+            : col.accessor
+              ? col.accessor(row)
+              : (row as Record<string, unknown>)[col.id];
+          obj[col.id] = val ?? null;
+        }
+        return obj;
+      });
+      triggerDownload(JSON.stringify(payload, null, 2), `${baseName}.json`, "application/json;charset=utf-8");
+      return;
+    }
+
+    const headers = orderedVisibleColumns.map((col) => escapeCsvCell(col.label ?? (typeof col.header === "string" ? col.header : col.id)));
+    const lines = targetRows.map((row) =>
+      orderedVisibleColumns
+        .map((col) => {
+          const val = col.exportValue
+            ? col.exportValue(row)
+            : col.accessor
+              ? col.accessor(row)
+              : (row as Record<string, unknown>)[col.id];
+          return escapeCsvCell(val);
+        })
+        .join(","),
+    );
+    triggerDownload(`\uFEFF${[headers.join(","), ...lines].join("\n")}`, `${baseName}.csv`, "text/csv;charset=utf-8");
+  };
+
+  // Column drag-resize handler
+  const startResize = (colId: string, minWidth: number, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const th = (e.currentTarget as HTMLElement).parentElement;
+    const startX = e.clientX;
+    const startWidth = th?.getBoundingClientRect().width ?? prefs.widths[colId] ?? 120;
+
+    const onMove = (moveEvent: MouseEvent) => {
+      const nextWidth = Math.max(minWidth, Math.round(startWidth + (moveEvent.clientX - startX)));
+      updatePrefs((prev) => ({
+        ...prev,
+        widths: { ...prev.widths, [colId]: nextWidth },
+      }));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const resetColumnWidth = (colId: string) => {
+    updatePrefs((prev) => {
+      const nextWidths = { ...prev.widths };
+      delete nextWidths[colId];
+      return { ...prev, widths: nextWidths };
+    });
+  };
+
+  const saveCurrentView = () => {
+    const trimmed = newViewName.trim();
+    if (!trimmed) return;
+    const view: SavedTableView = {
+      id: `view_${Date.now()}`,
+      name: trimmed,
+      sort: activeSort,
+      preferences: prefs,
+      filters: currentFilters,
+    };
+    const next = [...savedViews, view];
+    setSavedViews(next);
+    try {
+      window.localStorage.setItem(`ht_table_views_${tableId}`, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    setNewViewName("");
+    setViewModalOpen(false);
+  };
+
+  const applySavedView = (view: SavedTableView) => {
+    updatePrefs(() => view.preferences);
+    if (view.sort) {
+      if (controlledSort === undefined) setInternalSort(view.sort);
+      onSortChange?.(view.sort);
+    }
+    if (view.filters && onApplySavedViewFilters) {
+      onApplySavedViewFilters(view.filters);
+    }
+  };
+
+  const deleteSavedView = (viewId: string) => {
+    const next = savedViews.filter((v) => v.id !== viewId);
+    setSavedViews(next);
+    try {
+      window.localStorage.setItem(`ht_table_views_${tableId}`, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  if (loading) {
+    return (
+      <TableSkeleton
+        rows={skeletonRows}
+        columns={Math.max(4, Math.min(orderedVisibleColumns.length, 8))}
+        className={className}
+      />
+    );
+  }
+
+  const rowHeightClass = prefs.density === "compact" ? "h-7" : "h-9";
+  const pinnedOffsets = new Map<string, number>();
+  let runningLeft = selectable ? 34 : 0;
+  for (const col of orderedVisibleColumns) {
+    if (prefs.pinnedIds.includes(col.id)) {
+      pinnedOffsets.set(col.id, runningLeft);
+      runningLeft += prefs.widths[col.id] ?? col.defaultWidth ?? 140;
+    }
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      tabIndex={-1}
+      onKeyDown={handleContainerKeyDown}
+      className={cn(
+        "flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] outline-none",
+        className,
+      )}
+    >
+      {/* Top Toolbar */}
+      {(toolbarLeft || toolbarRight || enableColumnManager || enableSavedViews) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">{toolbarLeft}</div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {toolbarRight}
+
+            {enableSavedViews ? (
+              <div className="flex items-center gap-1">
+                {savedViews.map((v) => (
+                  <span
+                    key={v.id}
+                    className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applySavedView(v)}
+                      className="px-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      {v.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteSavedView(v.id)}
+                      aria-label={`Удалить вид ${v.name}`}
+                      className="border-l border-[var(--border-subtle)] px-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setViewModalOpen(true)}
+                  className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <Bookmark className="size-3" />
+                  <span>Сохранить вид</span>
+                </button>
+              </div>
+            ) : null}
+
+            {enableColumnManager ? (
+              <button
+                type="button"
+                onClick={() => setColumnModalOpen(true)}
+                className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <Columns3 className="size-3.5" />
+                <span>Столбцы</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Action Bar (100% opaque, 4px radius, 1px border, zero backdrop-blur) */}
+      {selectable && activeSelectedIds.length > 0 ? (
+        <div className="ht-feed-enter flex flex-wrap items-center justify-between gap-2 border-b border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-3 py-1.5">
+          <div className="flex items-center gap-2">
+            <span className="rounded-[2px] bg-[var(--accent-blue)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white tabular-nums">
+              Выбрано: {activeSelectedIds.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => commitSelection([])}
+              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              Снять выделение (Esc)
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {bulkActions.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                disabled={action.disabled}
+                onClick={() => void action.onAction(selectedRows, activeSelectedIds)}
+                className={cn(
+                  "ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium disabled:opacity-45",
+                  action.danger
+                    ? "border-[var(--bear)] bg-[var(--bear-bg)] text-[var(--bear)] hover:bg-[var(--bear)] hover:text-white"
+                    : "border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)] hover:border-[var(--accent-blue)]",
+                )}
+              >
+                {action.icon}
+                <span>{action.label}</span>
+              </button>
+            ))}
+
+            {enableExport ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => exportSelected("csv")}
+                  className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <Download className="size-3" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportSelected("json")}
+                  className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <Download className="size-3" />
+                  <span>JSON</span>
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Scrollable Table Body */}
+      <div className="pro-scroll relative w-full overflow-auto" style={maxHeight ? { maxHeight } : undefined}>
+        <table className="w-full border-collapse text-[12px]">
+          <thead className="sticky top-0 z-20 bg-[var(--bg-elevated)]">
+            <tr className="border-b border-[var(--border-subtle)]">
+              {selectable ? (
+                <th
+                  style={{ width: 34, minWidth: 34, left: 0 }}
+                  className="sticky z-30 border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-2 text-center"
+                >
+                  <input
+                    type="checkbox"
+                    aria-label="Выбрать все строки"
+                    checked={allSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = someSelected;
+                    }}
+                    onChange={() => commitSelection(allSelected ? [] : rowIds)}
+                    className="size-3.5 cursor-pointer accent-[var(--accent-blue)]"
+                  />
+                </th>
+              ) : null}
+
+              {orderedVisibleColumns.map((col) => {
+                const field = col.sortField ?? col.id;
+                const isSorted = activeSort?.field === field;
+                const align = col.align ?? (col.numeric ? "right" : "left");
+                const isPinned = pinnedOffsets.has(col.id);
+                const pinnedLeft = pinnedOffsets.get(col.id);
+                const width = prefs.widths[col.id] ?? col.defaultWidth;
+
+                return (
+                  <th
+                    key={col.id}
+                    style={{
+                      width,
+                      minWidth: col.minWidth ?? 72,
+                      left: isPinned ? pinnedLeft : undefined,
+                    }}
+                    className={cn(
+                      "group relative select-none whitespace-nowrap border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]",
+                      align === "right" && "text-right",
+                      align === "center" && "text-center",
+                      align === "left" && "text-left",
+                      isPinned && "sticky z-20 border-r border-[var(--border-subtle)]",
+                      col.sortable !== false && "cursor-pointer hover:text-[var(--text-primary)]",
+                      col.headerClassName,
+                    )}
+                    onClick={() => handleSortClick(col)}
+                  >
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1",
+                        align === "right" && "flex-row-reverse",
+                      )}
+                    >
+                      <span>{col.header}</span>
+                      {col.sortable !== false ? (
+                        isSorted ? (
+                          activeSort.dir === "asc" ? (
+                            <ArrowUp className="size-3 text-[var(--accent-blue)]" />
+                          ) : (
+                            <ArrowDown className="size-3 text-[var(--accent-blue)]" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="size-3 opacity-35 group-hover:opacity-80" />
+                        )
+                      ) : null}
+                    </span>
+
+                    <span
+                      role="separator"
+                      aria-orientation="vertical"
+                      title="Перетащите для изменения ширины (двойной клик — авто)"
+                      onMouseDown={(e) => startResize(col.id, col.minWidth ?? 64, e)}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        resetColumnWidth(col.id);
+                      }}
+                      className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-[var(--accent-blue)]"
+                    />
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-[var(--border-subtle)]">
+            {sortedRows.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={orderedVisibleColumns.length + (selectable ? 1 : 0)}
+                  className="px-4 py-8 text-center text-[12px] text-[var(--text-muted)]"
+                >
+                  {emptyText}
+                </td>
+              </tr>
+            ) : (
+              sortedRows.map((row, rowIdx) => {
+                const id = rowIds[rowIdx];
+                const isSelected = selectedSet.has(id);
+                return (
+                  <tr
+                    key={id}
+                    onClick={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && selectable) {
+                        handleRowSelectToggle(rowIdx, e);
+                        return;
+                      }
+                      onRowClick?.(row, rowIdx);
+                    }}
+                    onContextMenu={
+                      getRowContextMenu
+                        ? (e) => {
+                            const items = getRowContextMenu(row, rowIdx);
+                            if (items.length > 0) openMenu(e, items);
+                          }
+                        : undefined
+                    }
+                    className={cn(
+                      rowHeightClass,
+                      "transition-colors hover:bg-[var(--bg-elevated)]",
+                      isSelected && "bg-[var(--bg-elevated)]",
+                      onRowClick && "cursor-pointer",
+                      rowClassName?.(row, rowIdx),
+                    )}
+                  >
+                    {selectable ? (
+                      <td
+                        style={{ left: 0 }}
+                        onClick={(e) => handleRowSelectToggle(rowIdx, e)}
+                        className="sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-center"
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`Выбрать строку ${rowIdx + 1}`}
+                          checked={isSelected}
+                          onChange={() => undefined}
+                          className="size-3.5 cursor-pointer accent-[var(--accent-blue)]"
+                        />
+                      </td>
+                    ) : null}
+
+                    {orderedVisibleColumns.map((col) => {
+                      const align = col.align ?? (col.numeric ? "right" : "left");
+                      const isPinned = pinnedOffsets.has(col.id);
+                      const pinnedLeft = pinnedOffsets.get(col.id);
+                      const content = col.render
+                        ? col.render(row, rowIdx)
+                        : String((col.accessor ? col.accessor(row) : (row as Record<string, unknown>)[col.id]) ?? "—");
+
+                      return (
+                        <td
+                          key={col.id}
+                          style={{ left: isPinned ? pinnedLeft : undefined }}
+                          className={cn(
+                            "whitespace-nowrap px-2.5",
+                            align === "right" && "text-right",
+                            align === "center" && "text-center",
+                            align === "left" && "text-left",
+                            col.numeric && "font-mono tabular-nums",
+                            isPinned && "sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)]",
+                            col.cellClassName,
+                          )}
+                        >
+                          {content}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Column Manager Modal (100% opaque <TerminalModal>) */}
+      <TerminalModal
+        open={columnModalOpen}
+        onClose={() => setColumnModalOpen(false)}
+        size="md"
+        title="Настройка столбцов и плотности"
+        icon={<Columns3 className="size-4" />}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => updatePrefs(() => buildDefaultPrefs(columns))}
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <RotateCcw className="size-3.5" />
+              <span>Сбросить по умолчанию</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setColumnModalOpen(false)}
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white"
+            >
+              Готово
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+            <span className="text-[12px] font-medium text-[var(--text-primary)]">Плотность строк</span>
+            <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-strong)]">
+              <button
+                type="button"
+                onClick={() => updatePrefs((p) => ({ ...p, density: "compact" }))}
+                className={cn(
+                  "px-2.5 py-1 text-[11px] font-medium",
+                  prefs.density === "compact"
+                    ? "bg-[var(--accent-blue)] text-white"
+                    : "bg-[var(--bg-panel)] text-[var(--text-secondary)]",
+                )}
+              >
+                Компактная (28px)
+              </button>
+              <button
+                type="button"
+                onClick={() => updatePrefs((p) => ({ ...p, density: "standard" }))}
+                className={cn(
+                  "border-l border-[var(--border-strong)] px-2.5 py-1 text-[11px] font-medium",
+                  prefs.density === "standard"
+                    ? "bg-[var(--accent-blue)] text-white"
+                    : "bg-[var(--bg-panel)] text-[var(--text-secondary)]",
+                )}
+              >
+                Стандартная (36px)
+              </button>
+            </div>
+          </div>
+
+          <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)]">
+            {prefs.orderIds.map((id, idx) => {
+              const col = colMap.get(id);
+              if (!col) return null;
+              const isVisible = prefs.visibleIds.includes(id);
+              const isPinned = prefs.pinnedIds.includes(id);
+              const title = col.label ?? (typeof col.header === "string" ? col.header : col.id);
+
+              return (
+                <div key={id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-[12px]">
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={isVisible}
+                      onChange={() => {
+                        updatePrefs((prev) => {
+                          const exists = prev.visibleIds.includes(id);
+                          const nextVisible = exists
+                            ? prev.visibleIds.filter((v) => v !== id)
+                            : [...prev.visibleIds, id];
+                          if (nextVisible.length === 0) return prev;
+                          return { ...prev, visibleIds: nextVisible };
+                        });
+                      }}
+                      className="size-3.5 accent-[var(--accent-blue)]"
+                    />
+                    <span className="text-[var(--text-primary)]">{title}</span>
+                  </label>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      title={isPinned ? "Открепить слева" : "Закрепить слева"}
+                      onClick={() =>
+                        updatePrefs((prev) => ({
+                          ...prev,
+                          pinnedIds: isPinned ? prev.pinnedIds.filter((p) => p !== id) : [...prev.pinnedIds, id],
+                        }))
+                      }
+                      className={cn(
+                        "inline-flex size-6 items-center justify-center rounded-[4px] border",
+                        isPinned
+                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                      )}
+                    >
+                      {isPinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      title="Переместить выше"
+                      onClick={() =>
+                        updatePrefs((prev) => {
+                          const next = [...prev.orderIds];
+                          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                          return { ...prev, orderIds: next };
+                        })
+                      }
+                      className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
+                    >
+                      <ArrowUp className="size-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === prefs.orderIds.length - 1}
+                      title="Переместить ниже"
+                      onClick={() =>
+                        updatePrefs((prev) => {
+                          const next = [...prev.orderIds];
+                          [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                          return { ...prev, orderIds: next };
+                        })
+                      }
+                      className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
+                    >
+                      <ArrowDown className="size-3" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </TerminalModal>
+
+      {/* Save Table View Modal */}
+      <TerminalModal
+        open={viewModalOpen}
+        onClose={() => setViewModalOpen(false)}
+        size="sm"
+        title="Сохранить вид таблицы"
+        icon={<Bookmark className="size-4" />}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setViewModalOpen(false)}
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] text-[var(--text-secondary)]"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={!newViewName.trim()}
+              onClick={saveCurrentView}
+              className="ht-pressable inline-flex h-8 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
+            >
+              <Check className="size-3.5" />
+              <span>Сохранить</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[12px] text-[var(--text-secondary)]">
+            Сохранит текущие столбцы, порядок, плотность строк, сортировку и активные фильтры.
+          </p>
+          <input
+            type="text"
+            value={newViewName}
+            onChange={(e) => setNewViewName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") saveCurrentView();
+            }}
+            placeholder="Например: Убыточные XAUUSD"
+            className="h-8 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+          />
+          {savedViews.length > 0 ? (
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Сохранённые виды
+              </div>
+              <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)]">
+                {savedViews.map((v) => (
+                  <div key={v.id} className="flex items-center justify-between px-2.5 py-1.5 text-[12px]">
+                    <span className="truncate text-[var(--text-primary)]">{v.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => deleteSavedView(v.id)}
+                      className="text-[var(--text-muted)] hover:text-[var(--bear)]"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </TerminalModal>
+
+      {contextMenuNode}
+    </div>
+  );
+}

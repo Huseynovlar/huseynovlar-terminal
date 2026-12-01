@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { Calculator, Check, Copy, X } from "lucide-react";
+import { Calculator, Check, Copy } from "lucide-react";
 
+import { DropSelect, TerminalModal } from "@/components/core";
 import { Button } from "@/components/ui/button";
-import { SearchSelect } from "@/components/ui/search-select";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 
@@ -206,65 +206,46 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
   }));
 
   return (
-    <div
-      className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
+    <TerminalModal
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title="Калькулятор риска и лота MT5 (CALC)"
+      icon={<Calculator className="size-4" />}
+      badge={calc.direction}
     >
-      <div
-        className="w-full max-w-2xl rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Calculator className="size-4 text-[var(--accent-blue)]" />
-            <span className="text-[12px] font-semibold tracking-wide uppercase">
-              Калькулятор риска и лота MT5 (CALC)
-            </span>
-            <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-              {calc.direction}
-            </span>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {/* Left inputs */}
+        <div className="space-y-2.5">
+          <div>
+            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Торговый счёт MT5 (USC ÷ 100 → USD)
+            </label>
+            <DropSelect
+              value={accountId}
+              onValueChange={handleAccountChange}
+              options={accountOptions}
+              placeholder="Выберите счёт…"
+            />
+            {selectedAccount?.currency === "USC" && (
+              <div className="mt-1 font-mono text-[10px] text-[var(--accent-amber)] tabular-nums">
+                Центовый счёт: {selectedAccount.equity_raw.toLocaleString("en-US")} USC ÷ 100 = $
+                {selectedAccount.equity_usd.toLocaleString("en-US")} USD
+              </div>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
 
-        <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2">
-          {/* Left inputs */}
-          <div className="space-y-2.5">
-            <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Торговый счёт MT5 (USC ÷ 100 → USD)
-              </label>
-              <SearchSelect
-                value={accountId}
-                onValueChange={handleAccountChange}
-                options={accountOptions}
-                placeholder="Выберите счёт..."
-              />
-              {selectedAccount?.currency === "USC" && (
-                <div className="mt-1 font-mono text-[10px] text-[var(--accent-amber)] tabular-nums">
-                  Центовый счёт: {selectedAccount.equity_raw.toLocaleString("en-US")} USC ÷ 100 = $
-                  {selectedAccount.equity_usd.toLocaleString("en-US")} USD
-                </div>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Инструмент (Contract: {activeSpec.contract_size.toLocaleString("en-US")} | Tick: {activeSpec.tick_size})
-              </label>
-              <SearchSelect
-                value={symbol}
-                onValueChange={handleSymbolChange}
-                options={symbolOptions}
-                placeholder="Тикер..."
-              />
-            </div>
+          <div>
+            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Инструмент (Contract: {activeSpec.contract_size.toLocaleString("en-US")} | Tick: {activeSpec.tick_size})
+            </label>
+            <DropSelect
+              value={symbol}
+              onValueChange={handleSymbolChange}
+              options={symbolOptions}
+              placeholder="Тикер…"
+            />
+          </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -446,7 +427,6 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </TerminalModal>
   );
 }

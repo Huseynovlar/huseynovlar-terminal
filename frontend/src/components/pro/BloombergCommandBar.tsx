@@ -364,7 +364,7 @@ export function BloombergCommandBar({
           }}
           onKeyDown={handleKeyDown}
           placeholder="XAUUSD GP | ARB ETH BTC | CALC | HELP"
-          aria-label="Bloomberg Command Bar"
+          aria-label="Huseynovlar Terminal Command Bar"
           className="h-full w-full bg-transparent font-mono text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
         />
         <kbd className="hidden shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[9px] text-[var(--text-muted)] sm:inline-block">
@@ -382,7 +382,7 @@ export function BloombergCommandBar({
           >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-[10px] text-[var(--text-muted)]">
               <span className="font-semibold uppercase tracking-[0.06em]">
-                Bloomberg Command Bar
+                Huseynovlar Terminal Command Bar
               </span>
               <span className="font-mono">Enter • Shift+Enter (новое окно) • ↑↓ история</span>
             </div>

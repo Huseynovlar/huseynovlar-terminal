@@ -68,7 +68,9 @@ export function ThemeBootScript() {
               : "light";
 
         root.classList.toggle("dark", resolvedMode === "dark");
+        root.setAttribute("data-theme", resolvedMode);
         root.style.colorScheme = resolvedMode;
+        root.style.setProperty("--app-font-mono", '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace');
 
         function applyFont(font) {
           root.style.setProperty("--app-font-sans", '"' + font.family + '", ' + font.fallback);

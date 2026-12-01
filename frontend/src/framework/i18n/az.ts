@@ -288,7 +288,7 @@ export const az: { [K in keyof I18nSchema]: { [P in keyof I18nSchema[K]]: string
     sidebarCollapsible: "Panelin yığılması",
     contentLayout: "Məzmun eni",
     navbarStyle: "Üst panel üslubu",
-    densityLocked: "İnterfeys sıxlığı: Bloomberg Compact (sabit)",
+    densityLocked: "İnterfeys sıxlığı: Terminal Compact (sabit)",
     localization: "Dil və saat qurşağı",
     language: "İnterfeys dili",
     timezone: "Saat qurşağı",

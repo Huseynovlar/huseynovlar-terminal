@@ -78,7 +78,7 @@ const HUB_TILES: Array<{
 const SOUND_CATEGORIES: Array<{ id: SoundCategory; label: string; desc: string }> = [
   { id: "charts", label: "Графики и алерты", desc: "Price Alert (880→1174 Hz), Зоны MT5, клики уровней, ликвидации" },
   { id: "trades", label: "Сделки и счёт", desc: "Открытие ордера, закрытие в прибыль/убыток, предупреждение маржи" },
-  { id: "news", label: "High-Impact новости", desc: "Выход CPI / FOMC / Breaking News (Bloomberg 3-импульсный бип)" },
+  { id: "news", label: "High-Impact новости", desc: "Выход CPI / FOMC / Breaking News (3-импульсный сигнал)" },
   { id: "infrastructure", label: "Инфраструктура", desc: "Потеря и восстановление связи с ExnessPanelBridge" },
 ];
 

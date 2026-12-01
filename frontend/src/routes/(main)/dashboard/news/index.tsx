@@ -267,7 +267,7 @@ function NewsWirePage() {
                 onChange={(e) => setPortfolioOnly(e.target.checked)}
                 className="accent-[var(--accent-blue)]"
               />
-              <span>Только мои активы</span>
+              <span>Только мой портфель</span>
             </label>
 
             {/* Search Input */}

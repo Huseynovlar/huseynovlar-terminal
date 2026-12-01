@@ -71,7 +71,7 @@ function PreferencesPage() {
     resetPreferences();
     setLanguage("ru");
     setTimezone("UTC");
-    notify.success(t.common.savedSuccess, "Tangerine / Floating / Bloomberg / UTC");
+    notify.success(t.common.savedSuccess, "Terminal Pro / Compact / UTC");
   }
 
   return (

@@ -671,7 +671,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         }),
       });
       setInPortfolio(true);
-      notify.success("Добавлено в «Мои активы»", created.code || canonSym);
+      notify.success("Добавлено в «Мой портфель»", created.code || canonSym);
       void navigate({ to: "/dashboard/hubs/$code", params: { code: created.code || canonSym } });
     } catch (err) {
       notify.error("Не удалось добавить актив", err instanceof Error ? err.message : String(err));
@@ -731,7 +731,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             <Link
               to={mode === "portfolio" ? "/dashboard/hubs" : "/dashboard/tickers"}
               className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors duration-75 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-              title={mode === "portfolio" ? "К списку «Мои активы»" : "К «Справочнику рынков»"}
+              title={mode === "portfolio" ? "К разделу «Мой портфель»" : "К «Справочнику рынков»"}
             >
               <ArrowLeft className="size-3.5" />
             </Link>
@@ -916,7 +916,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white transition-colors duration-75 hover:bg-[var(--accent-blue)]/90 disabled:opacity-60"
                 >
                   <Star className="size-3 shrink-0" />
-                  {addingPortfolio ? "Добавление..." : "Добавить в Мои активы"}
+                  {addingPortfolio ? "Добавление…" : "Добавить в Мой портфель"}
                 </button>
               )
             ) : (
@@ -1602,7 +1602,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         <ConfirmDialog
           open={deleteOpen}
           onOpenChange={setDeleteOpen}
-          title="Удалить актив из «Моих активов»?"
+          title="Удалить актив из «Моего портфеля»?"
           description={`${displayCode} — ${displayName}`}
           loading={deleting}
           onConfirm={handleDeletePortfolioAsset}

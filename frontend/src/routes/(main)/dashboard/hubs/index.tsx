@@ -275,7 +275,7 @@ function MyAssetsListPage() {
 
   return (
     <TerminalPageShell
-      title="Мои активы"
+      title="Мой портфель"
       badge={`${total}`}
       actions={
         <>

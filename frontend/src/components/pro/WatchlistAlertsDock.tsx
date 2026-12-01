@@ -371,7 +371,7 @@ export function WatchlistAlertsDock({
               onValueChange={(v) => setGroup(v as WatchlistGroup)}
               options={[
                 { value: "favorites", label: "Избранное" },
-                { value: "my", label: "Мои активы" },
+                { value: "my", label: "Мой портфель" },
                 { value: "crypto", label: "Крипто" },
                 { value: "metals_indices", label: "Металлы и Индексы" },
               ]}

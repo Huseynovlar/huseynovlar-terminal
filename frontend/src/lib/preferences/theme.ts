@@ -12,7 +12,7 @@ export type ResolvedThemeMode = "light" | "dark";
 
 export const THEME_PRESET_OPTIONS = [
   {
-    label: "Bloomberg Pro",
+    label: "Terminal Pro",
     value: "terminal-pro",
     primary: {
       light: "#3B82F6",

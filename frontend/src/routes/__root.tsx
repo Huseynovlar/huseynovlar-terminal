@@ -49,7 +49,11 @@ export const Route = createRootRoute({
       },
       {
         rel: "stylesheet",
-        href: fontRegistry[PREFERENCE_DEFAULTS.font].stylesheet,
+        href: fontRegistry.ibmPlexSans.stylesheet,
+      },
+      {
+        rel: "stylesheet",
+        href: fontRegistry.ibmPlexMono.stylesheet,
       },
       {
         rel: "icon",
@@ -109,6 +113,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="ru"
+      data-theme={theme_mode === "light" ? "light" : "dark"}
       data-theme-mode={theme_mode}
       data-theme-preset={theme_preset}
       data-content-layout={content_layout}

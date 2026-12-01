@@ -42,7 +42,7 @@ export const SECTION_ROUTES: Record<string, { path: string; label: string }> = {
   SET: { path: "/dashboard/settings", label: "Настройки" },
   SPLIT: { path: "/dashboard/multichart", label: "Мультичарт (Сплит)" },
   MULTI: { path: "/dashboard/multichart", label: "Мультичарт (Сплит)" },
-  ASSETS: { path: "/dashboard/default", label: "Мои активы" },
+  ASSETS: { path: "/dashboard/default", label: "Мой портфель" },
   NEWS: { path: "/dashboard/news", label: "Лента новостей" },
   TICKERS: { path: "/dashboard/tickers", label: "Справочник рынков" },
 };

@@ -7,10 +7,10 @@ export const APP_CONFIG = {
   shortName: "H-Terminal",
   domain: "terminal.huseynovlar.org",
   version: packageJson.version,
-  copyright: `© ${currentYear}, Huseynovlar Terminal.`,
+  copyright: `© ${currentYear} Haji Huseynov`,
   meta: {
-    title: "Huseynovlar Terminal — Exness MT5 Institutional Desk",
+    title: "Huseynovlar Terminal",
     description:
-      "Personal Bloomberg-grade trading, analytics, AI news, and Docker MT5 operations terminal for Exness accounts.",
+      "Huseynovlar Terminal — торговля, аналитика, портфель, макро, новости и инфраструктура MT5.",
   },
 };
