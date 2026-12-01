@@ -1,3 +1,46 @@
 fn main() {
-    tauri_build::build()
+    tauri_build::try_build(
+        tauri_build::Attributes::new().app_manifest(
+            tauri_build::AppManifest::new().commands(&[
+                "set_keep_awake",
+                "get_keep_awake",
+                "check_vpn_status",
+                "secure_store_set",
+                "secure_store_get",
+                "secure_store_delete",
+                "biometric_has_key",
+                "biometric_register_device",
+                "biometric_sign_challenge",
+                "biometric_get_device_id",
+                "biometric_delete_key",
+                "get_desktop_signature_headers",
+                "set_haptics_enabled",
+                "get_haptics_enabled",
+                "trigger_haptic",
+                "update_touchbar",
+                "trigger_touchbar_action",
+                "sync_tray_state",
+                "get_tray_state",
+                "update_menubar_ticker",
+                "append_error_log",
+                "read_error_log",
+                "clear_error_log",
+                "save_exported_file",
+                "open_external_url",
+                "open_external_window",
+                "open_monitor_window",
+                "gather_windows_to_primary",
+                "set_pip_window_visible",
+                "toggle_menubar_popover",
+                "broadcast_ticker_group",
+                "relay_ws_event",
+                "set_dock_badge",
+                "request_critical_attention",
+                "set_close_to_tray",
+                "get_close_to_tray",
+                "set_all_windows_theme",
+            ]),
+        ),
+    )
+    .expect("failed to run tauri-build");
 }
