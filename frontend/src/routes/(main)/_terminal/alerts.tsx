@@ -1,0 +1,673 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { createFileRoute } from "@tanstack/react-router";
+import { Bell, BellOff, BellRing, History, Pencil, Plus, Power, Trash2 } from "lucide-react";
+
+import {
+  ConfirmDialog,
+  DataTable,
+  type DataTableColumn,
+  DropSelect,
+  PageHeader,
+  TerminalModal,
+} from "@/components/core";
+import type { ProAlertHistoryItem, ProAlertItem } from "@/components/pro/WatchlistAlertsDock";
+import { notify } from "@/components/ui/toast";
+import { apiRequest } from "@/framework/api-client";
+import { formatUsd } from "@/lib/format-currency";
+
+export const Route = createFileRoute("/(main)/_terminal/alerts")({
+  component: AlertsCenterPage,
+});
+
+const ALERT_TYPE_LABELS: Record<ProAlertItem["alert_type"], string> = {
+  price_cross: "Цена",
+  stat_arb_z: "Z-Score",
+  mt5_risk: "MT5 Риск",
+  macro_pre: "Макро",
+};
+
+const CONDITION_LABELS: Record<ProAlertItem["condition"], string> = {
+  above: "Выше (≥)",
+  below: "Ниже (≤)",
+  abs_gte: "|Z| ≥",
+  lt: "Меньше (<)",
+  offline: "Офлайн",
+  pre_15m: "За 15 мин",
+};
+
+interface AlertDraft {
+  id?: string;
+  alert_type: ProAlertItem["alert_type"];
+  symbol: string;
+  pair_symbol: string;
+  condition: ProAlertItem["condition"];
+  threshold: string;
+  note: string;
+  channel_sound: boolean;
+  sound_tone: string;
+  channel_telegram: boolean;
+  channel_os: boolean;
+  repeatable: boolean;
+}
+
+const EMPTY_DRAFT: AlertDraft = {
+  alert_type: "price_cross",
+  symbol: "XAUUSD",
+  pair_symbol: "BTCUSD",
+  condition: "above",
+  threshold: "2650",
+  note: "",
+  channel_sound: true,
+  sound_tone: "priceAlert",
+  channel_telegram: true,
+  channel_os: true,
+  repeatable: false,
+};
+
+function AlertsCenterPage() {
+  const [tab, setTab] = useState<"active" | "history">("active");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [alerts, setAlerts] = useState<ProAlertItem[]>([]);
+  const [history, setHistory] = useState<ProAlertHistoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState<AlertDraft>(EMPTY_DRAFT);
+  const [deleteTarget, setDeleteTarget] = useState<ProAlertItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadData = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ alerts: ProAlertItem[]; history: ProAlertHistoryItem[] }>("/pro/alerts");
+      setAlerts(res.alerts ?? []);
+      setHistory(res.history ?? []);
+    } catch (err) {
+      notify.error("Ошибка загрузки алертов", err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const filteredAlerts = useMemo(() => {
+    if (typeFilter === "all") return alerts;
+    return alerts.filter((a) => a.alert_type === typeFilter);
+  }, [alerts, typeFilter]);
+
+  const openCreate = () => {
+    setDraft(EMPTY_DRAFT);
+    setModalOpen(true);
+  };
+
+  const openEdit = (item: ProAlertItem) => {
+    setDraft({
+      id: item.id,
+      alert_type: item.alert_type,
+      symbol: item.symbol,
+      pair_symbol: item.pair_symbol ?? "",
+      condition: item.condition,
+      threshold: String(item.threshold),
+      note: item.note ?? "",
+      channel_sound: item.channel_sound,
+      sound_tone: item.sound_tone || "priceAlert",
+      channel_telegram: item.channel_telegram,
+      channel_os: item.channel_os,
+      repeatable: item.repeatable,
+    });
+    setModalOpen(true);
+  };
+
+  const handleSave = async () => {
+    const threshold = Number.parseFloat(draft.threshold.replace(",", "."));
+    if (!draft.symbol.trim() || !Number.isFinite(threshold)) {
+      notify.error("Проверьте данные", "Укажите символ и корректный числовой порог.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const body = {
+        alert_type: draft.alert_type,
+        symbol: draft.symbol.trim().toUpperCase(),
+        pair_symbol: draft.alert_type === "stat_arb_z" ? draft.pair_symbol.trim().toUpperCase() : null,
+        condition: draft.alert_type === "stat_arb_z" ? "abs_gte" : draft.condition,
+        threshold,
+        note: draft.note.trim(),
+        channel_sound: draft.channel_sound,
+        sound_tone: draft.sound_tone,
+        channel_telegram: draft.channel_telegram,
+        channel_os: draft.channel_os,
+        repeatable: draft.repeatable,
+      };
+      if (draft.id) {
+        const updated = await apiRequest<ProAlertItem>(`/pro/alerts/${draft.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        });
+        setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+        notify.success("Алерт обновлён", updated.symbol);
+      } else {
+        const created = await apiRequest<ProAlertItem>("/pro/alerts", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        setAlerts((prev) => [created, ...prev]);
+        notify.success("Алерт создан", created.symbol);
+      }
+      setModalOpen(false);
+    } catch (err) {
+      notify.error("Ошибка сохранения", err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleAlert = async (item: ProAlertItem) => {
+    try {
+      const updated = await apiRequest<ProAlertItem>(`/pro/alerts/${item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled: !item.enabled }),
+      });
+      setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    } catch (err) {
+      notify.error("Ошибка", err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await apiRequest(`/pro/alerts/${deleteTarget.id}`, { method: "DELETE" });
+      setAlerts((prev) => prev.filter((a) => a.id !== deleteTarget.id));
+      notify.success("Алерт удалён", deleteTarget.symbol);
+      setDeleteTarget(null);
+    } catch (err) {
+      notify.error("Ошибка удаления", err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const activeColumns: DataTableColumn<ProAlertItem>[] = [
+    {
+      id: "status",
+      header: "Статус",
+      label: "Статус",
+      defaultWidth: 96,
+      accessor: (r) => (r.enabled ? "Активен" : "Пауза"),
+      render: (r) => (
+        <span
+          className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold"
+          style={{
+            color: r.enabled ? "var(--bull)" : "var(--text-muted)",
+            backgroundColor: r.enabled ? "var(--bull-bg)" : "var(--bg-elevated)",
+          }}
+        >
+          <span
+            className="size-1.5 rounded-full"
+            style={{ backgroundColor: r.enabled ? "var(--bull)" : "var(--text-muted)" }}
+          />
+          {r.enabled ? "Активен" : "Пауза"}
+        </span>
+      ),
+    },
+    {
+      id: "symbol",
+      header: "Инструмент",
+      label: "Инструмент",
+      defaultPinned: true,
+      accessor: (r) => (r.pair_symbol ? `${r.symbol}/${r.pair_symbol}` : r.symbol),
+      render: (r) => (
+        <span className="font-mono font-semibold text-[var(--text-primary)]">
+          {r.pair_symbol ? `${r.symbol} / ${r.pair_symbol}` : r.symbol}
+        </span>
+      ),
+    },
+    {
+      id: "alert_type",
+      header: "Тип",
+      label: "Тип",
+      accessor: (r) => ALERT_TYPE_LABELS[r.alert_type] ?? r.alert_type,
+      render: (r) => (
+        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+          {ALERT_TYPE_LABELS[r.alert_type] ?? r.alert_type}
+        </span>
+      ),
+    },
+    {
+      id: "condition",
+      header: "Условие",
+      label: "Условие",
+      accessor: (r) => CONDITION_LABELS[r.condition] ?? r.condition,
+    },
+    {
+      id: "threshold",
+      header: "Порог",
+      label: "Порог",
+      numeric: true,
+      accessor: (r) => r.threshold,
+      render: (r) =>
+        r.alert_type === "price_cross" ? formatUsd(r.threshold) : r.threshold.toFixed(2),
+    },
+    {
+      id: "channels",
+      header: "Каналы",
+      label: "Каналы",
+      sortable: false,
+      accessor: (r) =>
+        [r.channel_sound ? "Звук" : "", r.channel_telegram ? "Telegram" : "", r.channel_os ? "OS" : ""]
+          .filter(Boolean)
+          .join(", "),
+      render: (r) => (
+        <div className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+          {r.channel_sound ? (
+            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5">Звук</span>
+          ) : null}
+          {r.channel_telegram ? (
+            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5">TG</span>
+          ) : null}
+          {r.channel_os ? (
+            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5">OS</span>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: "triggered_count",
+      header: "Срабатываний",
+      label: "Срабатываний",
+      numeric: true,
+      accessor: (r) => r.triggered_count,
+    },
+    {
+      id: "note",
+      header: "Комментарий",
+      label: "Комментарий",
+      accessor: (r) => r.note || "—",
+      cellClassName: "max-w-[200px] truncate text-[var(--text-secondary)]",
+    },
+    {
+      id: "actions",
+      header: "",
+      label: "Действия",
+      sortable: false,
+      align: "right",
+      render: (r) => (
+        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            title={r.enabled ? "Поставить на паузу" : "Включить"}
+            onClick={() => void toggleAlert(r)}
+            className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <Power className="size-3" />
+          </button>
+          <button
+            type="button"
+            title="Редактировать"
+            onClick={() => openEdit(r)}
+            className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <Pencil className="size-3" />
+          </button>
+          <button
+            type="button"
+            title="Удалить"
+            onClick={() => setDeleteTarget(r)}
+            className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+          >
+            <Trash2 className="size-3" />
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const historyColumns: DataTableColumn<ProAlertHistoryItem>[] = [
+    {
+      id: "triggered_at",
+      header: "Время (UTC)",
+      label: "Время (UTC)",
+      accessor: (r) => r.triggered_at,
+      render: (r) => (
+        <span className="font-mono text-[11px] text-[var(--text-muted)]">
+          {new Date(r.triggered_at).toLocaleString("ru-RU", { timeZone: "UTC" })}
+        </span>
+      ),
+    },
+    {
+      id: "symbol",
+      header: "Инструмент",
+      label: "Инструмент",
+      accessor: (r) => r.symbol,
+      render: (r) => <span className="font-mono font-semibold">{r.symbol}</span>,
+    },
+    {
+      id: "threshold",
+      header: "Порог",
+      label: "Порог",
+      numeric: true,
+      accessor: (r) => r.threshold,
+      render: (r) => formatUsd(r.threshold),
+    },
+    {
+      id: "trigger_price",
+      header: "Цена срабатывания",
+      label: "Цена срабатывания",
+      numeric: true,
+      accessor: (r) => r.trigger_price ?? 0,
+      render: (r) => (r.trigger_price != null ? formatUsd(r.trigger_price) : "—"),
+    },
+    {
+      id: "message",
+      header: "Сообщение",
+      label: "Сообщение",
+      accessor: (r) => r.message,
+    },
+    {
+      id: "telegram_sent",
+      header: "Telegram",
+      label: "Telegram",
+      accessor: (r) => (r.telegram_sent ? "Отправлено" : "—"),
+    },
+  ];
+
+  return (
+    <div className="space-y-3">
+      <PageHeader
+        showBack
+        title="Центр алертов"
+        badge={`${alerts.filter((a) => a.enabled).length} акт.`}
+        actions={
+          <button
+            type="button"
+            onClick={openCreate}
+            className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white"
+          >
+            <Plus className="size-3.5" />
+            <span>Создать алерт</span>
+          </button>
+        }
+      />
+
+      {tab === "active" ? (
+        <DataTable
+          tableId="alerts_center_active"
+          data={filteredAlerts}
+          columns={activeColumns}
+          getRowId={(r) => r.id}
+          loading={loading}
+          emptyText="Активных алертов пока нет"
+          enableSavedViews
+          toolbarLeft={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                <button
+                  type="button"
+                  onClick={() => setTab("active")}
+                  className="inline-flex h-7 items-center gap-1 bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                >
+                  <BellRing className="size-3" />
+                  <span>Алерты ({alerts.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("history")}
+                  className="inline-flex h-7 items-center gap-1 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <History className="size-3" />
+                  <span>История ({history.length})</span>
+                </button>
+              </div>
+
+              <div className="w-40">
+                <DropSelect
+                  value={typeFilter}
+                  onValueChange={setTypeFilter}
+                  options={[
+                    { value: "all", label: "Все типы" },
+                    { value: "price_cross", label: "Цена" },
+                    { value: "stat_arb_z", label: "Z-Score" },
+                    { value: "mt5_risk", label: "MT5 Риск" },
+                    { value: "macro_pre", label: "Макро" },
+                  ]}
+                />
+              </div>
+            </div>
+          }
+          bulkActions={[
+            {
+              id: "toggle",
+              label: "Вкл / Выкл выбранные",
+              icon: <BellOff className="size-3" />,
+              onAction: async (rows) => {
+                await Promise.all(
+                  rows.map((r) =>
+                    apiRequest<ProAlertItem>(`/pro/alerts/${r.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ enabled: !r.enabled }),
+                    }),
+                  ),
+                );
+                await loadData();
+                notify.success("Статус алертов обновлён", `Обработано: ${rows.length}`);
+              },
+            },
+            {
+              id: "delete",
+              label: "Удалить выбранные",
+              icon: <Trash2 className="size-3" />,
+              danger: true,
+              onAction: async (rows) => {
+                await Promise.all(rows.map((r) => apiRequest(`/pro/alerts/${r.id}`, { method: "DELETE" })));
+                const removed = new Set(rows.map((r) => r.id));
+                setAlerts((prev) => prev.filter((a) => !removed.has(a.id)));
+                notify.success("Выбранные алерты удалены", `Удалено: ${rows.length}`);
+              },
+            },
+          ]}
+        />
+      ) : (
+        <DataTable
+          tableId="alerts_center_history"
+          data={history}
+          columns={historyColumns}
+          getRowId={(r) => r.id}
+          loading={loading}
+          emptyText="История срабатываний пуста"
+          toolbarLeft={
+            <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+              <button
+                type="button"
+                onClick={() => setTab("active")}
+                className="inline-flex h-7 items-center gap-1 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <Bell className="size-3" />
+                <span>Алерты ({alerts.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("history")}
+                className="inline-flex h-7 items-center gap-1 bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+              >
+                <History className="size-3" />
+                <span>История ({history.length})</span>
+              </button>
+            </div>
+          }
+        />
+      )}
+
+      <TerminalModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        size="md"
+        title={draft.id ? "Редактировать алерт" : "Новый алерт"}
+        icon={<BellRing className="size-4" />}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] text-[var(--text-secondary)]"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
+            >
+              {saving ? "Сохранение…" : "Сохранить"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-[12px]">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Тип алерта
+              </label>
+              <DropSelect
+                value={draft.alert_type}
+                onValueChange={(v) => setDraft((d) => ({ ...d, alert_type: v as ProAlertItem["alert_type"] }))}
+                options={[
+                  { value: "price_cross", label: "Ценовой уровень ($)" },
+                  { value: "stat_arb_z", label: "Стат-арбитраж |Z-Score|" },
+                  { value: "mt5_risk", label: "MT5 Риск / Просадка" },
+                  { value: "macro_pre", label: "Макро-событие (до релиза)" },
+                ]}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Условие
+              </label>
+              <DropSelect
+                value={draft.condition}
+                onValueChange={(v) => setDraft((d) => ({ ...d, condition: v as ProAlertItem["condition"] }))}
+                options={[
+                  { value: "above", label: "Выше или равно (≥)" },
+                  { value: "below", label: "Ниже или равно (≤)" },
+                  { value: "abs_gte", label: "|Z-Score| ≥" },
+                  { value: "lt", label: "Меньше (<)" },
+                  { value: "pre_15m", label: "За 15 минут" },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Тикер / Инструмент
+              </label>
+              <input
+                type="text"
+                value={draft.symbol}
+                onChange={(e) => setDraft((d) => ({ ...d, symbol: e.target.value.toUpperCase() }))}
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] uppercase outline-none focus:border-[var(--accent-blue)]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                {draft.alert_type === "price_cross" ? "Целевой уровень ($)" : "Порог"}
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={draft.threshold}
+                onChange={(e) => setDraft((d) => ({ ...d, threshold: e.target.value }))}
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] tabular-nums outline-none focus:border-[var(--accent-blue)]"
+              />
+            </div>
+          </div>
+
+          {draft.alert_type === "stat_arb_z" ? (
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Второй инструмент пары
+              </label>
+              <input
+                type="text"
+                value={draft.pair_symbol}
+                onChange={(e) => setDraft((d) => ({ ...d, pair_symbol: e.target.value.toUpperCase() }))}
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] uppercase outline-none focus:border-[var(--accent-blue)]"
+              />
+            </div>
+          ) : null}
+
+          <div>
+            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Комментарий
+            </label>
+            <input
+              type="text"
+              value={draft.note}
+              onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
+              placeholder="Например: Пробой дневного сопротивления"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[12px] outline-none focus:border-[var(--accent-blue)]"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 pt-1">
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={draft.channel_sound}
+                onChange={(e) => setDraft((d) => ({ ...d, channel_sound: e.target.checked }))}
+                className="accent-[var(--accent-blue)]"
+              />
+              <span>Звук</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={draft.channel_telegram}
+                onChange={(e) => setDraft((d) => ({ ...d, channel_telegram: e.target.checked }))}
+                className="accent-[var(--accent-blue)]"
+              />
+              <span>Telegram</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={draft.channel_os}
+                onChange={(e) => setDraft((d) => ({ ...d, channel_os: e.target.checked }))}
+                className="accent-[var(--accent-blue)]"
+              />
+              <span>Уведомление ОС</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={draft.repeatable}
+                onChange={(e) => setDraft((d) => ({ ...d, repeatable: e.target.checked }))}
+                className="accent-[var(--accent-blue)]"
+              />
+              <span>Повторяемый</span>
+            </label>
+          </div>
+        </div>
+      </TerminalModal>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        destructive
+        loading={deleting}
+        title="Удалить алерт?"
+        description={deleteTarget ? `Алерт ${deleteTarget.symbol} будет удалён безвозвратно.` : ""}
+        confirmLabel="Удалить"
+        onConfirm={confirmDelete}
+      />
+    </div>
+  );
+}

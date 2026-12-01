@@ -1,0 +1,460 @@
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+
+import { Outlet } from "@tanstack/react-router";
+import { cn } from "cn";
+import { Calculator, PanelRight, ShieldCheck, Sun } from "lucide-react";
+
+import { KpiGridSkeleton, TerminalSkeleton } from "@/components/core";
+import { BloombergCommandBar } from "@/components/pro/BloombergCommandBar";
+import { DesktopUpdateBanner } from "@/components/pro/DesktopUpdateBanner";
+import { HotkeysHelpModal } from "@/components/pro/HotkeysHelpModal";
+import { Mt5RiskCalcModal } from "@/components/pro/Mt5RiskCalcModal";
+import { VpnPreFlightGate } from "@/components/pro/VpnPreFlightGate";
+import { WatchlistAlertsDock } from "@/components/pro/WatchlistAlertsDock";
+import { WorkspacesBar } from "@/components/pro/WorkspacesBar";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { notify } from "@/components/ui/toast";
+import { apiRequest, authApi, clearAccessToken, getAccessToken } from "@/framework/api-client";
+import { BloombergTickerTape } from "@/framework/components/BloombergTickerTape";
+import { HotkeyEngine } from "@/framework/components/HotkeyEngine";
+import { LockScreenOverlay } from "@/framework/components/LockScreenOverlay";
+import { HeaderUtcClock, TerminalHeaderControls } from "@/framework/components/TerminalHeaderControls";
+import { queueServerPreferenceSync, useTerminalStore } from "@/framework/terminal-store";
+import { LiveSocketProvider } from "@/framework/use-live-socket";
+import { AccountSwitcher } from "@/routes/(main)/dashboard/-components/header/account-switcher";
+import { AppSidebar, type CurrentTerminalUser } from "@/routes/(main)/dashboard/-components/sidebar/app-sidebar";
+import {
+  isTauriDesktop,
+  setNativeKeepAwake,
+  syncNativeWindowTheme,
+  type VpnStatusResult,
+} from "@/services/tauriBridge";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
+import { registerPreferencesServerSync } from "@/stores/preferences/preferences-store";
+
+export interface TerminalShellLoaderData {
+  defaultOpen: boolean;
+  variant: "sidebar" | "floating" | "inset";
+  collapsible: "icon" | "offcanvas";
+}
+
+function BootShellSkeleton() {
+  return (
+    <div className="flex min-h-dvh w-full bg-[var(--bg-canvas)]" aria-hidden="true">
+      <div className="hidden w-64 shrink-0 flex-col gap-3 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 md:flex">
+        <TerminalSkeleton className="h-7 w-40" />
+        <div className="space-y-2 pt-2">
+          {Array.from({ length: 12 }).map((_, i) => (
+            <TerminalSkeleton key={i} className="h-6 w-full" />
+          ))}
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-[50px] items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4">
+          <TerminalSkeleton className="h-8 w-72" />
+          <div className="flex items-center gap-2">
+            <TerminalSkeleton className="h-8 w-24" />
+            <TerminalSkeleton className="size-8" />
+          </div>
+        </div>
+        <div className="flex-1 space-y-3 p-3">
+          <KpiGridSkeleton count={4} />
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
+            <TerminalSkeleton className="h-72 lg:col-span-8" />
+            <TerminalSkeleton className="h-72 lg:col-span-4" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Shared institutional shell for all authenticated terminal routes (clean root routes & legacy /dashboard/*).
+ * Implements fix-chunk-1 §3.1 (48-52px Header, Screen Bookmarks +, User DropMenu, compact WS dot),
+ * §7.1 (zero footer), §10.1 (Focus Mode Alt+Z), and §10.3 (Lock Screen Cmd/Ctrl+Shift+L).
+ */
+export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellLoaderData }) {
+  const { defaultOpen, variant, collapsible } = loaderData;
+  const [tokenReady, setTokenReady] = useState<boolean>(() => Boolean(getAccessToken()));
+  const [currentUser, setCurrentUser] = useState<CurrentTerminalUser | null>(null);
+  const hydrateTerminal = useTerminalStore((s) => s.hydrateFromServer);
+  const toggleSound = useTerminalStore((s) => s.toggleSound);
+  const setScreenLocked = useTerminalStore((s) => s.setScreenLocked);
+  const hydratePreferences = usePreferencesStore((s) => s.hydrateFromServer);
+  const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
+
+  const [dockOpen, setDockOpen] = useState(false);
+  const [dockTab, setDockTab] = useState<"watchlist" | "alerts">("watchlist");
+  const [alertsRefresh, setAlertsRefresh] = useState(0);
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [calcSymbol, setCalcSymbol] = useState<string | undefined>(undefined);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [keepAwake, setKeepAwake] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("ht_keep_awake_v1") === "1";
+  });
+  const [vpnStatus, setVpnStatus] = useState<VpnStatusResult | null>(null);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+
+  useEffect(() => {
+    void syncNativeWindowTheme(resolvedThemeMode === "light" ? "light" : "dark");
+  }, [resolvedThemeMode]);
+
+  useEffect(() => {
+    if (keepAwake) {
+      void setNativeKeepAwake(true);
+    }
+  }, []);
+
+  const handleToggleAwake = useCallback(async (nextState: boolean) => {
+    setKeepAwake(nextState);
+    try {
+      window.localStorage.setItem("ht_keep_awake_v1", nextState ? "1" : "0");
+    } catch {
+      // ignore
+    }
+    if (isTauriDesktop()) {
+      await setNativeKeepAwake(nextState);
+    } else {
+      try {
+        const nav = navigator as Navigator & {
+          wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+        };
+        if (nextState && nav.wakeLock) {
+          wakeLockRef.current = await nav.wakeLock.request("screen");
+        } else if (!nextState && wakeLockRef.current) {
+          await wakeLockRef.current.release();
+          wakeLockRef.current = null;
+        }
+      } catch {
+        // fallback state only
+      }
+    }
+    notify.info(
+      "Режим «Не гасить экран»",
+      nextState ? "Keep-Awake включён (экран активен)" : "Keep-Awake выключен",
+    );
+  }, []);
+
+  // Live profile updates from /profile edit or /ws/account entity.changed (Zero-Reload)
+  useEffect(() => {
+    const onProfileUpdated = (e: Event) => {
+      const patch = (e as CustomEvent<Partial<CurrentTerminalUser>>).detail;
+      if (!patch) return;
+      setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
+    };
+    window.addEventListener("ht:profile-updated", onProfileUpdated);
+    return () => window.removeEventListener("ht:profile-updated", onProfileUpdated);
+  }, []);
+
+  // Global Hotkeys: Cmd/Ctrl+M (Mute), Cmd/Ctrl+Shift+L (Lock Screen), Cmd/Ctrl+Shift+A (Keep-Awake), Alt+Z (Focus Mode), ? (Help), Esc
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+
+      if (e.key === "Escape") {
+        if (calcOpen) {
+          setCalcOpen(false);
+          return;
+        }
+        if (helpOpen) {
+          setHelpOpen(false);
+          return;
+        }
+        if (focusMode) {
+          setFocusMode(false);
+          return;
+        }
+        return;
+      }
+
+      if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "z" && !inInput) {
+        e.preventDefault();
+        setFocusMode((v) => !v);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        toggleSound();
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey) {
+        const up = e.key.toUpperCase();
+        if (up === "L") {
+          e.preventDefault();
+          setScreenLocked(true);
+          return;
+        }
+        if (up === "A") {
+          e.preventDefault();
+          void handleToggleAwake(!keepAwake);
+          return;
+        }
+      }
+
+      if (e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey && !inInput) {
+        e.preventDefault();
+        setHelpOpen((o) => !o);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [calcOpen, helpOpen, focusMode, keepAwake, toggleSound, setScreenLocked, handleToggleAwake]);
+
+  useEffect(() => {
+    registerPreferencesServerSync((patch) => {
+      queueServerPreferenceSync(patch as Record<string, unknown>);
+    });
+    return () => {
+      registerPreferencesServerSync(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (tokenReady) return;
+    let cancelled = false;
+    authApi
+      .refresh()
+      .then((tok) => {
+        if (cancelled) return;
+        if (!tok) {
+          clearAccessToken();
+          window.location.replace("/auth/v2/login");
+          return;
+        }
+        setTokenReady(true);
+      })
+      .catch(() => {
+        clearAccessToken();
+        if (!cancelled) {
+          window.location.replace("/auth/v2/login");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tokenReady]);
+
+  useEffect(() => {
+    if (!tokenReady) return;
+    let cancelled = false;
+    async function verifySession() {
+      try {
+        const profile = await apiRequest<{
+          id: string;
+          username: string;
+          email: string;
+          display_name: string;
+          avatar_url: string;
+          role: string;
+          preferences?: Record<string, unknown>;
+        }>("/profile/me");
+
+        let serverPrefs = profile.preferences;
+        if (!serverPrefs) {
+          try {
+            const res = await apiRequest<{ preferences?: Record<string, unknown> }>("/profile/preferences");
+            serverPrefs = res.preferences;
+          } catch {
+            // optional fallback
+          }
+        }
+
+        if (!cancelled) {
+          if (serverPrefs && typeof serverPrefs === "object") {
+            hydrateTerminal(serverPrefs);
+            hydratePreferences(serverPrefs as Record<string, string | null | undefined>);
+          }
+          setCurrentUser({
+            id: profile.id,
+            username: profile.username,
+            name: profile.display_name || profile.username,
+            email: profile.email || "",
+            avatar: profile.avatar_url || "",
+            role: profile.role || "ADMIN",
+          });
+        }
+      } catch {
+        clearAccessToken();
+        if (!cancelled) {
+          window.location.replace("/auth/v2/login");
+        }
+      }
+    }
+    void verifySession();
+    return () => {
+      cancelled = true;
+    };
+  }, [tokenReady, hydrateTerminal, hydratePreferences]);
+
+  if (!tokenReady || !currentUser) {
+    return <BootShellSkeleton />;
+  }
+
+  return (
+    <LiveSocketProvider>
+      <SidebarProvider
+        defaultOpen={defaultOpen}
+        style={
+          {
+            "--sidebar-width": "calc(var(--spacing) * 64)",
+          } as CSSProperties
+        }
+      >
+        <HotkeyEngine />
+        <VpnPreFlightGate onStatusChange={setVpnStatus} />
+        <DesktopUpdateBanner />
+        <LockScreenOverlay user={currentUser} />
+        <Mt5RiskCalcModal
+          open={calcOpen}
+          initialSymbol={calcSymbol}
+          onClose={() => setCalcOpen(false)}
+        />
+        <HotkeysHelpModal
+          open={helpOpen}
+          onClose={() => setHelpOpen(false)}
+          onRunCommand={(cmd) => {
+            window.dispatchEvent(new CustomEvent("ht:run-command", { detail: { command: cmd } }));
+          }}
+        />
+        {!focusMode ? (
+          <AppSidebar
+            variant={variant === "floating" ? "sidebar" : (variant ?? "sidebar")}
+            collapsible={collapsible ?? "icon"}
+            currentUser={currentUser}
+          />
+        ) : null}
+        <SidebarInset
+          className={cn(
+            "[html[data-content-layout=centered]_&>*]:mx-auto",
+            "[html[data-content-layout=centered]_&>*]:w-full",
+            "[html[data-content-layout=centered]_&>*]:max-w-screen-2xl",
+            "peer-data-[variant=inset]:border",
+            "[--dashboard-header-height:50px]",
+            "min-w-0 overflow-x-clip bg-[var(--bg-canvas)]",
+          )}
+        >
+          {!focusMode ? <BloombergTickerTape /> : null}
+          <header
+            data-tauri-drag-region
+            className={cn(
+              "flex h-[50px] shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] transition-[width,height] ease-linear",
+              "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50 [html[data-navbar-style=sticky]_&]:overflow-hidden",
+            )}
+          >
+            <div className="flex w-full items-center justify-between gap-2.5 px-4">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                {!focusMode ? <SidebarTrigger className="-ml-1 shrink-0" /> : null}
+                <Separator
+                  orientation="vertical"
+                  className="shrink-0 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
+                />
+                <BloombergCommandBar
+                  onOpenCalc={(sym) => {
+                    setCalcSymbol(sym);
+                    setCalcOpen(true);
+                  }}
+                  onOpenAlerts={() => {
+                    setDockTab("alerts");
+                    setDockOpen(true);
+                  }}
+                  onOpenHelp={() => setHelpOpen(true)}
+                  onAlertCreated={() => setAlertsRefresh((n) => n + 1)}
+                  onToggleAwake={(en) => void handleToggleAwake(en)}
+                />
+                <WorkspacesBar dockOpen={dockOpen} onSetDockOpen={setDockOpen} />
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                {focusMode ? (
+                  <button
+                    type="button"
+                    onClick={() => setFocusMode(false)}
+                    className="h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--accent-blue)]"
+                  >
+                    Выйти из фокуса (Esc)
+                  </button>
+                ) : null}
+                {vpnStatus ? (
+                  <span
+                    title={vpnStatus.message}
+                    className={`hidden h-8 items-center gap-1 rounded-[4px] border px-2 font-mono text-[10px] font-semibold xl:inline-flex ${
+                      vpnStatus.connected
+                        ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                        : "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
+                    }`}
+                  >
+                    <ShieldCheck className="size-3" />
+                    {vpnStatus.connected ? "VPN" : "VPN…"}
+                  </span>
+                ) : null}
+                <Button
+                  type="button"
+                  variant={keepAwake ? "secondary" : "ghost"}
+                  size="sm"
+                  onClick={() => void handleToggleAwake(!keepAwake)}
+                  title="Не гасить экран (Keep-Awake · Cmd/Ctrl+Shift+A)"
+                  className={`h-8 gap-1 rounded-[4px] px-2 font-mono text-[10px] font-semibold ${
+                    keepAwake ? "border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]" : ""
+                  }`}
+                >
+                  <Sun className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-1 rounded-[4px] px-2 font-mono text-[11px] font-semibold"
+                  onClick={() => {
+                    setCalcSymbol(undefined);
+                    setCalcOpen(true);
+                  }}
+                  title="Калькулятор риска и лота MT5 (CALC)"
+                >
+                  <Calculator className="size-3.5 text-[var(--accent-blue)]" />
+                  <span className="hidden sm:inline">CALC</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant={dockOpen ? "secondary" : "ghost"}
+                  size="sm"
+                  className="h-8 rounded-[4px] px-2 text-[11px]"
+                  onClick={() => setDockOpen((o) => !o)}
+                  title="Правый док (Watchlist и Алерты)"
+                >
+                  <PanelRight className="size-3.5" />
+                </Button>
+                <TerminalHeaderControls />
+                <HeaderUtcClock />
+                <AccountSwitcher user={currentUser} />
+              </div>
+            </div>
+          </header>
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div className="pro-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3 has-data-[content-padding=false]:p-0">
+              <Outlet />
+            </div>
+            {!focusMode ? (
+              <WatchlistAlertsDock
+                open={dockOpen}
+                activeTab={dockTab}
+                onTabChange={setDockTab}
+                onClose={() => setDockOpen(false)}
+                refreshSignal={alertsRefresh}
+              />
+            ) : null}
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
+    </LiveSocketProvider>
+  );
+}

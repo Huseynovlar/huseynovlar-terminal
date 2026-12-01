@@ -196,3 +196,18 @@ export async function openExternalWindow(url: string): Promise<boolean> {
     return false;
   }
 }
+
+export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo | null> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return null;
+  try {
+    const res = await invoke<{ version?: string; body?: string; date?: string } | null>("plugin:updater|check");
+    if (res && res.version) {
+      return { version: res.version, notes: res.body ?? "", pubDate: res.date };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+

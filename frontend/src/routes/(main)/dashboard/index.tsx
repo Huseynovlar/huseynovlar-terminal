@@ -1,7 +1,10 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+
+import { Route as HomeRoute } from "./home/index";
 
 export const Route = createFileRoute("/(main)/dashboard/")({
-  beforeLoad: () => {
-    throw redirect({ to: "/dashboard/home", replace: true });
+  component: function DashboardRootPage() {
+    const Comp = HomeRoute.options.component;
+    return Comp ? <Comp /> : null;
   },
 });

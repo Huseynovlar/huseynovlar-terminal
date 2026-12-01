@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useNavigate } from "@tanstack/react-router";
 import { CornerDownLeft, Terminal } from "lucide-react";
 
+import { TerminalSkeleton } from "@/components/core";
 import { notify } from "@/components/ui/toast";
-import { apiRequest } from "@/framework/api-client";
+import { apiRequest, apiRequestPaged } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
@@ -13,14 +14,14 @@ import { useMarketListStream } from "@/framework/use-market-list-stream";
 import {
   COMMAND_HINTS,
   loadCommandHistory,
-  parseBloombergCommand,
+  parseTerminalCommand,
   pushCommandHistory,
 } from "@/services/commandParser";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 const AUTOCOMPLETE_TICKERS = [
-  { symbol: "XAUUSD", name: "Gold / USD" },
-  { symbol: "XAGUSD", name: "Silver / USD" },
+  { symbol: "XAUUSD", name: "Золото / USD" },
+  { symbol: "XAGUSD", name: "Серебро / USD" },
   { symbol: "USTEC", name: "Nasdaq 100" },
   { symbol: "US500", name: "S&P 500" },
   { symbol: "US30", name: "Dow Jones 30" },
@@ -28,12 +29,23 @@ const AUTOCOMPLETE_TICKERS = [
   { symbol: "ETHUSD", name: "Ethereum / USD" },
   { symbol: "SOLUSD", name: "Solana / USD" },
   { symbol: "BNBUSD", name: "BNB / USD" },
-  { symbol: "EURUSD", name: "Euro / USD" },
-  { symbol: "GBPUSD", name: "British Pound / USD" },
+  { symbol: "EURUSD", name: "Евро / USD" },
+  { symbol: "GBPUSD", name: "Фунт / USD" },
   { symbol: "USDJPY", name: "USD / JPY" },
-  { symbol: "USOIL", name: "WTI Crude Oil" },
-  { symbol: "DXY", name: "US Dollar Index" },
+  { symbol: "USOIL", name: "Нефть WTI" },
+  { symbol: "DXY", name: "Индекс доллара США" },
 ];
+
+interface EntitySuggestion {
+  kind: "ticker" | "command" | "history" | "account" | "robot" | "news";
+  code: string;
+  label: string;
+  badge: string;
+  price?: number | null;
+  changePct?: number | null;
+  online?: boolean;
+  path?: string;
+}
 
 interface BloombergCommandBarProps {
   onOpenCalc: (symbol?: string) => void;
@@ -45,36 +57,127 @@ interface BloombergCommandBarProps {
 
 function fmtLivePrice(v?: number | null): string {
   if (!v || !Number.isFinite(v)) return "—";
-  if (v >= 1000) return v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (v >= 10) return v.toFixed(2);
-  return v.toFixed(4);
+  if (v >= 1000) return `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (v >= 10) return `$${v.toFixed(2)}`;
+  return `$${v.toFixed(4)}`;
 }
 
 export function BloombergCommandBar({
   onOpenCalc,
-  onOpenAlerts,
+  onOpenAlerts: _onOpenAlerts,
   onOpenHelp,
   onAlertCreated,
   onToggleAwake,
 }: BloombergCommandBarProps) {
   const navigate = useNavigate();
   const setSoundEnabled = useTerminalStore((s) => s.setSoundEnabled);
+  const toggleSound = useTerminalStore((s) => s.toggleSound);
+  const togglePrivacyMode = useTerminalStore((s) => s.togglePrivacyMode);
+  const setScreenLocked = useTerminalStore((s) => s.setScreenLocked);
+  const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
   const setPreference = usePreferencesStore((s) => s.setPreference);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [value, setValue] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [remoteEntities, setRemoteEntities] = useState<EntitySuggestion[]>([]);
   const [focused, setFocused] = useState(false);
   const [history, setHistory] = useState<string[]>(() => loadCommandHistory());
-  const [historyIdx, setHistoryIdx] = useState(-1);
   const [activeIdx, setActiveIdx] = useState(0);
   const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null);
 
   const streamSymbols = useMemo(() => (focused ? AUTOCOMPLETE_TICKERS.map((t) => t.symbol) : []), [focused]);
   const liveQuotes = useMarketListStream(streamSymbols);
 
-  // Sync dropdown position via portal so header overflow-hidden never clips it
+  // 150ms debounce for universal entity search
+  useEffect(() => {
+    const q = value.trim();
+    if (!q || q.length < 2) {
+      setDebouncedQuery("");
+      setRemoteEntities([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(q);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [value]);
+
+  // Fetch matching accounts / robots / news when debouncedQuery changes
+  useEffect(() => {
+    if (!focused || !debouncedQuery || debouncedQuery.length < 2) {
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    const ql = debouncedQuery.toLowerCase();
+
+    Promise.allSettled([
+      apiRequestPaged<{ id: string; name: string; mt5_login?: string; broker?: string }>("/accounts", 1, 20),
+      apiRequestPaged<{ id: string; name: string; magic_number?: number }>("/robots", 1, 20),
+      apiRequestPaged<{ id: string; title: string }>(`/news?q=${encodeURIComponent(debouncedQuery)}`, 1, 15),
+    ])
+      .then(([accRes, robRes, newsRes]) => {
+        if (cancelled) return;
+        const found: EntitySuggestion[] = [];
+
+        if (accRes.status === "fulfilled") {
+          for (const a of accRes.value.items ?? []) {
+            const hay = `${a.name} ${a.mt5_login ?? ""} ${a.broker ?? ""}`.toLowerCase();
+            if (hay.includes(ql)) {
+              found.push({
+                kind: "account",
+                code: a.mt5_login ? `#${a.mt5_login}` : a.name,
+                label: a.name,
+                badge: "Счёт",
+                path: "/accounts",
+              });
+            }
+          }
+        }
+        if (robRes.status === "fulfilled") {
+          for (const r of robRes.value.items ?? []) {
+            const hay = `${r.name} ${r.magic_number ?? ""}`.toLowerCase();
+            if (hay.includes(ql)) {
+              found.push({
+                kind: "robot",
+                code: r.magic_number ? `#${r.magic_number}` : r.name,
+                label: r.name,
+                badge: "Робот",
+                path: "/robots",
+              });
+            }
+          }
+        }
+        if (newsRes.status === "fulfilled") {
+          for (const n of (newsRes.value.items ?? []).slice(0, 3)) {
+            found.push({
+              kind: "news",
+              code: n.title.slice(0, 44),
+              label: n.title,
+              badge: "Новость",
+              path: "/news",
+            });
+          }
+        }
+
+        setRemoteEntities(found.slice(0, 6));
+      })
+      .finally(() => {
+        if (!cancelled) setSearching(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [focused, debouncedQuery]);
+
+  // Portal positioning
   useEffect(() => {
     if (!focused) {
       setDropdownRect(null);
@@ -84,7 +187,11 @@ export function BloombergCommandBar({
       const el = containerRef.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      setDropdownRect({ top: r.bottom + 4, left: r.left, width: Math.max(r.width, 420) });
+      setDropdownRect({
+        top: r.bottom + 4,
+        left: Math.max(8, Math.min(r.left, window.innerWidth - 460)),
+        width: Math.max(r.width, 440),
+      });
     };
     updateRect();
     window.addEventListener("resize", updateRect);
@@ -95,7 +202,7 @@ export function BloombergCommandBar({
     };
   }, [focused]);
 
-  // Global "/" and "Cmd/Ctrl + K" focus listener
+  // Global "/" and "Cmd/Ctrl + K" focus shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -118,179 +225,247 @@ export function BloombergCommandBar({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const suggestions = useMemo(() => {
-    const q = value.trim().toUpperCase();
-    const matchedTickers = AUTOCOMPLETE_TICKERS.filter(
-      (t) => !q || t.symbol.includes(q) || t.name.toUpperCase().includes(q),
-    ).slice(0, 5);
-    const matchedCommands = COMMAND_HINTS.filter(
-      (c) =>
-        !q ||
-        c.code.toUpperCase().includes(q) ||
-        c.syntax.toUpperCase().includes(q) ||
-        c.description.toUpperCase().includes(q),
-    ).slice(0, 6);
-
-    return [
-      ...matchedTickers.map((t) => ({ kind: "ticker" as const, symbol: t.symbol, label: t.name })),
-      ...matchedCommands.map((c) => ({ kind: "command" as const, code: c.code, syntax: c.syntax, desc: c.description })),
-    ];
-  }, [value]);
-
-  const executeCommand = async (rawText: string, openInNewTab: boolean) => {
-    const trimmed = rawText.trim();
-    if (!trimmed) return;
-
-    const nextHistory = pushCommandHistory(trimmed);
-    setHistory(nextHistory);
-    setHistoryIdx(-1);
-
-    const parsed = parseBloombergCommand(trimmed);
-    const goToPath = (path: string) => {
-      if (openInNewTab) {
-        window.open(path, "_blank", "noopener,noreferrer");
-      } else {
-        void navigate({ to: path as never });
-      }
-    };
-
-    switch (parsed.kind) {
-      case "ticker": {
-        const qs = parsed.mode === "portfolio" ? "?mode=portfolio" : "";
-        goToPath(`/dashboard/tickers/${encodeURIComponent(parsed.symbol)}${qs}`);
-        break;
-      }
-      case "stat_arb": {
-        const qs =
-          parsed.symA && parsed.symB
-            ? `?a=${encodeURIComponent(parsed.symA)}&b=${encodeURIComponent(parsed.symB)}`
-            : "";
-        goToPath(`/dashboard/stat-arb${qs}`);
-        break;
-      }
-      case "multi": {
-        const params = new URLSearchParams();
-        if (parsed.symbols?.length === 1 && parsed.timeframes?.length) {
-          params.set("symbol", parsed.symbols[0]);
-          params.set("tfs", parsed.timeframes.join(","));
-          params.set("syncSymbol", "1");
-          params.set("syncCrosshair", "1");
-        } else if (parsed.symbols?.length) {
-          params.set("symbols", parsed.symbols.join(","));
-        }
-        const qs = params.toString() ? `?${params.toString()}` : "";
-        goToPath(`/dashboard/multichart${qs}`);
-        break;
-      }
-      case "news": {
-        const qs = parsed.query ? `?q=${encodeURIComponent(parsed.query)}` : "";
-        goToPath(`/dashboard/news${qs}`);
-        break;
-      }
-      case "alert_price": {
-        try {
-          await apiRequest("/pro/alerts", {
-            method: "POST",
-            body: JSON.stringify({
-              alert_type: "price_cross",
-              symbol: parsed.symbol,
-              condition: "above",
-              threshold: parsed.price,
-              channel_sound: true,
-              channel_telegram: true,
-              channel_os: true,
-            }),
-          });
-          soundEngine.play("priceAlert");
-          notify.success("Ценовой алерт создан", `${parsed.symbol} → ${parsed.price} (Звук + Telegram)`);
-          onAlertCreated();
-          onOpenAlerts();
-        } catch (err) {
-          notify.error("Ошибка создания алерта", err instanceof Error ? err.message : String(err));
-        }
-        break;
-      }
-      case "alert_arb": {
-        try {
-          await apiRequest("/pro/alerts", {
-            method: "POST",
-            body: JSON.stringify({
-              alert_type: "stat_arb_z",
-              symbol: parsed.symA,
-              pair_symbol: parsed.symB,
-              condition: "abs_gte",
-              threshold: parsed.zScore,
-              channel_sound: true,
-              sound_tone: "mt5ZoneEnter",
-              channel_telegram: true,
-              channel_os: true,
-            }),
-          });
-          soundEngine.play("mt5ZoneEnter");
-          notify.success("Stat-Arb алерт создан", `${parsed.symA}/${parsed.symB} |Z| ≥ ${parsed.zScore}`);
-          onAlertCreated();
-          onOpenAlerts();
-        } catch (err) {
-          notify.error("Ошибка создания алерта", err instanceof Error ? err.message : String(err));
-        }
-        break;
-      }
-      case "alerts_open": {
-        onOpenAlerts();
-        break;
-      }
-      case "note": {
-        try {
-          await apiRequest("/pro/notes", {
-            method: "POST",
-            body: JSON.stringify({ symbol: parsed.symbol, text: parsed.text }),
-          });
-          soundEngine.play("levelClick");
-          notify.success(`Заметка [${parsed.symbol}] сохранена`, parsed.text);
-        } catch (err) {
-          notify.error("Ошибка сохранения заметки", err instanceof Error ? err.message : String(err));
-        }
-        break;
-      }
-      case "route": {
-        goToPath(parsed.path);
-        break;
-      }
-      case "calc": {
-        onOpenCalc(parsed.symbol);
-        break;
-      }
-      case "scanner": {
-        goToPath("/dashboard/tickers?tab=scanner");
-        break;
-      }
-      case "theme": {
-        setPreference("theme_mode", parsed.mode);
-        notify.info("Тема переключена", parsed.mode === "dark" ? "Dark Mode" : "Light Mode");
-        break;
-      }
-      case "mute": {
-        setSoundEnabled(!parsed.muted);
-        notify.info("SoundEngine", parsed.muted ? "Звук выключен (MUTE)" : "Звук включён (UNMUTE)");
-        break;
-      }
-      case "awake": {
-        onToggleAwake(parsed.enabled);
-        break;
-      }
-      case "help": {
-        onOpenHelp();
-        break;
-      }
-      case "unknown": {
-        notify.info("Неизвестная команда", `Введите HELP для списка команд («${parsed.raw}»)`);
-        break;
-      }
+  const suggestions = useMemo<EntitySuggestion[]>(() => {
+    const q = value.trim().toLowerCase();
+    if (!q) {
+      const histItems: EntitySuggestion[] = history.slice(0, 4).map((cmd) => ({
+        kind: "history",
+        code: cmd,
+        label: "Недавняя команда",
+        badge: "История",
+      }));
+      const quickCmds: EntitySuggestion[] = COMMAND_HINTS.slice(0, 6).map((h) => ({
+        kind: "command",
+        code: h.code,
+        label: h.description,
+        badge: h.category,
+      }));
+      return [...histItems, ...quickCmds];
     }
 
-    setValue("");
-    setFocused(false);
-    inputRef.current?.blur();
+    const tickerMatches: EntitySuggestion[] = AUTOCOMPLETE_TICKERS.filter(
+      (t) => t.symbol.toLowerCase().includes(q) || t.name.toLowerCase().includes(q),
+    )
+      .slice(0, 5)
+      .map((t) => {
+        const quote = liveQuotes[canonicalMarketSymbol(t.symbol)];
+        return {
+          kind: "ticker",
+          code: t.symbol,
+          label: t.name,
+          badge: "Актив",
+          price: quote?.price ?? null,
+          changePct: quote?.changePct ?? null,
+          online: Boolean(quote?.price && quote.price > 0),
+        };
+      });
+
+    const cmdMatches: EntitySuggestion[] = COMMAND_HINTS.filter(
+      (h) =>
+        h.code.toLowerCase().includes(q) ||
+        h.syntax.toLowerCase().includes(q) ||
+        h.description.toLowerCase().includes(q),
+    )
+      .slice(0, 6)
+      .map((h) => ({
+        kind: "command",
+        code: h.code,
+        label: h.description,
+        badge: h.category,
+      }));
+
+    return [...tickerMatches, ...cmdMatches, ...remoteEntities].slice(0, 12);
+  }, [value, history, liveQuotes, remoteEntities]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [suggestions.length, value]);
+
+  const executeCommand = useCallback(
+    async (raw: string, openInNewTab = false) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+
+      const parsed = parseTerminalCommand(trimmed);
+      setHistory(pushCommandHistory(trimmed));
+      setValue("");
+      setFocused(false);
+      inputRef.current?.blur();
+
+      const go = (path: string, search?: Record<string, string>) => {
+        if (openInNewTab) {
+          const qs = search ? `?${new URLSearchParams(search).toString()}` : "";
+          window.open(`${path}${qs}`, "_blank", "noopener,noreferrer");
+        } else {
+          void navigate({ to: path as never, search: search as never });
+        }
+      };
+
+      switch (parsed.kind) {
+        case "help":
+          onOpenHelp();
+          return;
+        case "calc":
+          onOpenCalc(parsed.symbol);
+          return;
+        case "alerts_open":
+          go("/alerts");
+          return;
+        case "scanner":
+          go("/markets", { tab: "screener" });
+          return;
+        case "theme": {
+          const nextMode = parsed.mode ?? (resolvedThemeMode === "light" ? "dark" : "light");
+          setPreference("theme_mode", nextMode);
+          notify.info("Тема переключена", nextMode === "dark" ? "Тёмная тема" : "Светлая тема");
+          return;
+        }
+        case "mute": {
+          if (parsed.muted === undefined) {
+            toggleSound();
+            soundEngine.toggleMute();
+          } else {
+            setSoundEnabled(!parsed.muted);
+            soundEngine.setMuted(parsed.muted);
+          }
+          return;
+        }
+        case "privacy":
+          togglePrivacyMode();
+          return;
+        case "lock":
+          setScreenLocked(true);
+          return;
+        case "edit_dashboard":
+          go("/dashboard", { edit: "1" });
+          window.dispatchEvent(new CustomEvent("ht:dashboard-edit-mode", { detail: { edit: true } }));
+          return;
+        case "layout":
+          go("/dashboard", { layout: parsed.name });
+          window.dispatchEvent(new CustomEvent("ht:dashboard-select-layout", { detail: { name: parsed.name } }));
+          return;
+        case "awake":
+          onToggleAwake(parsed.enabled);
+          return;
+        case "route":
+          go(parsed.path, parsed.search);
+          return;
+        case "news":
+          go("/news", parsed.query ? { q: parsed.query } : undefined);
+          return;
+        case "stat_arb":
+          go(
+            "/stat-arb",
+            parsed.symA && parsed.symB ? { a: parsed.symA, b: parsed.symB } : parsed.symA ? { a: parsed.symA } : undefined,
+          );
+          return;
+        case "multi": {
+          const s: Record<string, string> = {};
+          if (parsed.symbols?.length) s.symbols = parsed.symbols.join(",");
+          if (parsed.timeframes?.length) s.tfs = parsed.timeframes.join(",");
+          go("/multichart", Object.keys(s).length ? s : undefined);
+          return;
+        }
+        case "ticker": {
+          const path =
+            parsed.mode === "portfolio"
+              ? `/portfolio/${encodeURIComponent(parsed.symbol)}`
+              : `/markets/${encodeURIComponent(parsed.symbol)}`;
+          go(path, parsed.timeframe ? { tf: parsed.timeframe } : undefined);
+          return;
+        }
+        case "alert_price":
+          try {
+            await apiRequest("/pro/alerts", {
+              method: "POST",
+              body: JSON.stringify({
+                alert_type: "price_cross",
+                symbol: parsed.symbol,
+                condition: "above",
+                threshold: parsed.price,
+                channel_sound: true,
+                channel_telegram: true,
+              }),
+            });
+            onAlertCreated();
+            notify.success("Ценовой алерт создан", `${parsed.symbol} @ $${parsed.price}`);
+          } catch (err) {
+            notify.error("Ошибка создания алерта", err instanceof Error ? err.message : String(err));
+          }
+          return;
+        case "alert_arb":
+          try {
+            await apiRequest("/pro/alerts", {
+              method: "POST",
+              body: JSON.stringify({
+                alert_type: "stat_arb_z",
+                symbol: parsed.symA,
+                pair_symbol: parsed.symB,
+                condition: "abs_gte",
+                threshold: parsed.zScore,
+                channel_sound: true,
+                channel_telegram: true,
+              }),
+            });
+            onAlertCreated();
+            notify.success("Алерт стат-арбитража создан", `${parsed.symA}/${parsed.symB} |Z| ≥ ${parsed.zScore}`);
+          } catch (err) {
+            notify.error("Ошибка создания алерта", err instanceof Error ? err.message : String(err));
+          }
+          return;
+        case "note":
+          try {
+            await apiRequest("/pro/notes", {
+              method: "POST",
+              body: JSON.stringify({ symbol: parsed.symbol, content: parsed.text }),
+            });
+            notify.success("Заметка сохранена", `${parsed.symbol}: ${parsed.text}`);
+          } catch (err) {
+            notify.error("Ошибка сохранения заметки", err instanceof Error ? err.message : String(err));
+          }
+          return;
+        case "unknown":
+          notify.info("Команда не распознана", `Введите «?» для списка команд (запрос: ${parsed.raw})`);
+          return;
+      }
+    },
+    [
+      navigate,
+      onOpenCalc,
+      onOpenHelp,
+      onAlertCreated,
+      onToggleAwake,
+      resolvedThemeMode,
+      setPreference,
+      setSoundEnabled,
+      toggleSound,
+      togglePrivacyMode,
+      setScreenLocked,
+    ],
+  );
+
+  // Allow HotkeysHelpModal or Console to execute commands via event bus
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const cmd = (e as CustomEvent<{ command?: string }>).detail?.command;
+      if (cmd) void executeCommand(cmd);
+    };
+    window.addEventListener("ht:run-command", handler);
+    return () => window.removeEventListener("ht:run-command", handler);
+  }, [executeCommand]);
+
+  const handleSelectSuggestion = (item: EntitySuggestion, newTab = false) => {
+    if (item.path) {
+      setValue("");
+      setFocused(false);
+      if (newTab) {
+        window.open(item.path, "_blank", "noopener,noreferrer");
+      } else {
+        void navigate({ to: item.path as never });
+      }
+      return;
+    }
+    void executeCommand(item.code, newTab);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -300,75 +475,63 @@ export function BloombergCommandBar({
       inputRef.current?.blur();
       return;
     }
-    if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (!value.trim() && history.length > 0) {
-        const nextIdx = Math.min(history.length - 1, historyIdx + 1);
-        setHistoryIdx(nextIdx);
-        setValue(history[nextIdx]);
-      } else if (suggestions.length > 0) {
-        setActiveIdx((i) => (i - 1 + suggestions.length) % suggestions.length);
-      }
-      return;
-    }
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (historyIdx >= 0) {
-        const nextIdx = historyIdx - 1;
-        setHistoryIdx(nextIdx);
-        setValue(nextIdx >= 0 ? history[nextIdx] : "");
-      } else if (suggestions.length > 0) {
-        setActiveIdx((i) => (i + 1) % suggestions.length);
-      }
+      setActiveIdx((idx) => (suggestions.length > 0 ? (idx + 1) % suggestions.length : 0));
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIdx((idx) => (suggestions.length > 0 ? (idx - 1 + suggestions.length) % suggestions.length : 0));
       return;
     }
     if (e.key === "Tab" && suggestions[activeIdx]) {
       e.preventDefault();
-      const item = suggestions[activeIdx];
-      setValue(item.kind === "ticker" ? `${item.symbol} GP` : item.code);
+      setValue(`${suggestions[activeIdx].code} `);
       return;
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (value.trim()) {
-        void executeCommand(value, e.shiftKey);
+      const trimmed = value.trim();
+      if (!trimmed && suggestions[activeIdx]) {
+        handleSelectSuggestion(suggestions[activeIdx], e.shiftKey);
+        return;
+      }
+      const parsed = parseTerminalCommand(trimmed);
+      if (parsed.kind !== "unknown") {
+        void executeCommand(trimmed, e.shiftKey);
       } else if (suggestions[activeIdx]) {
-        const item = suggestions[activeIdx];
-        void executeCommand(item.kind === "ticker" ? `${item.symbol} GP` : item.code, e.shiftKey);
+        handleSelectSuggestion(suggestions[activeIdx], e.shiftKey);
+      } else {
+        void executeCommand(trimmed, e.shiftKey);
       }
     }
   };
 
   return (
-    <div ref={containerRef} className="relative flex w-full max-w-[360px] items-center">
+    <div ref={containerRef} className="relative min-w-[260px] max-w-[420px] flex-1">
       <div
-        className={`flex h-[30px] w-full items-center gap-1.5 rounded-[4px] border bg-[var(--bg-canvas)] px-2 font-mono text-[12px] transition-colors ${
+        className={`flex h-[34px] items-center gap-1.5 rounded-[4px] border px-2.5 transition-colors ${
           focused
-            ? "border-[var(--accent-amber)] ring-1 ring-[var(--accent-amber)]/35"
-            : "border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+            ? "border-[var(--accent-blue)] bg-[var(--bg-panel)]"
+            : "border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--border-strong)]"
         }`}
       >
-        <Terminal className="size-3.5 shrink-0 text-[var(--accent-amber)]" />
+        <Terminal className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
         <input
           ref={inputRef}
           type="text"
           value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-            setHistoryIdx(-1);
-            setActiveIdx(0);
-          }}
+          onChange={(e) => setValue(e.target.value)}
           onFocus={() => setFocused(true)}
-          onBlur={() => {
-            window.setTimeout(() => setFocused(false), 140);
-          }}
+          onBlur={() => window.setTimeout(() => setFocused(false), 160)}
           onKeyDown={handleKeyDown}
-          placeholder="XAUUSD GP | ARB ETH BTC | CALC | HELP"
+          placeholder="Команда или тикер: XAUUSD M5 · DCF AAPL · ALERTS · ?"
           aria-label="Huseynovlar Terminal Command Bar"
           className="h-full w-full bg-transparent font-mono text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
         />
-        <kbd className="hidden shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[9px] text-[var(--text-muted)] sm:inline-block">
-          /
+        <kbd className="hidden shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[9px] text-[var(--text-muted)] sm:inline-block">
+          ⌘K
         </kbd>
       </div>
 
@@ -378,79 +541,73 @@ export function BloombergCommandBar({
         createPortal(
           <div
             style={{ top: dropdownRect.top, left: dropdownRect.left, width: dropdownRect.width }}
-            className="fixed z-[9995] max-h-[380px] overflow-y-auto rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-2xl"
+            className="ht-modal-enter fixed z-[9995] overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]"
           >
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-[10px] text-[var(--text-muted)]">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] text-[var(--text-muted)]">
               <span className="font-semibold uppercase tracking-[0.06em]">
                 Huseynovlar Terminal Command Bar
               </span>
-              <span className="font-mono">Enter • Shift+Enter (новое окно) • ↑↓ история</span>
+              <span className="font-mono">Tab автодополнение · Enter запуск · ↑↓ выбор</span>
             </div>
 
-            {suggestions.map((item, idx) => {
-              const isSelected = idx === activeIdx;
-              if (item.kind === "ticker") {
-                const canon = canonicalMarketSymbol(item.symbol);
-                const q = liveQuotes[canon];
-                const online = Boolean(q?.price && q.price > 0);
-                return (
-                  <button
-                    key={`tk-${item.symbol}`}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      void executeCommand(`${item.symbol} GP`, e.shiftKey);
-                    }}
-                    className={`flex w-full items-center justify-between px-2.5 py-1.5 text-left text-[11.5px] transition-colors ${
-                      isSelected ? "bg-[var(--accent-blue)]/15" : "hover:bg-[var(--bg-surface)]"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-semibold text-[var(--text-primary)]">{item.symbol}</span>
-                      <span className="text-[11px] text-[var(--text-muted)]">{item.label}</span>
-                    </div>
-                    <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
-                      <span>{fmtLivePrice(q?.price)}</span>
-                      <span
-                        className={`rounded-[3px] px-1 py-0.5 text-[9px] font-semibold ${
-                          online
-                            ? "bg-[var(--bull)]/15 text-[var(--bull)]"
-                            : "bg-[var(--bg-surface)] text-[var(--text-muted)]"
-                        }`}
-                      >
-                        {online ? "ONLINE" : "OFFLINE"}
-                      </span>
-                    </div>
-                  </button>
-                );
-              }
-              return (
-                <button
-                  key={`cmd-${item.code}`}
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    if (item.syntax.includes("<")) {
-                      setValue(`${item.code} `);
-                      inputRef.current?.focus();
-                    } else {
-                      void executeCommand(item.code, e.shiftKey);
-                    }
-                  }}
-                  className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11.5px] transition-colors ${
-                    isSelected ? "bg-[var(--accent-blue)]/15" : "hover:bg-[var(--bg-surface)]"
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <code className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
-                      {item.syntax}
-                    </code>
-                    <span className="text-[11px] text-[var(--text-secondary)]">{item.desc}</span>
-                  </div>
-                  <CornerDownLeft className="size-3 shrink-0 text-[var(--text-muted)]" />
-                </button>
-              );
-            })}
+            {searching ? (
+              <div className="space-y-1.5 p-2.5">
+                <TerminalSkeleton className="h-6 w-full" />
+                <TerminalSkeleton className="h-6 w-5/6" />
+                <TerminalSkeleton className="h-6 w-4/6" />
+              </div>
+            ) : (
+              <div className="pro-scroll max-h-[340px] divide-y divide-[var(--border-subtle)] overflow-y-auto">
+                {suggestions.map((item, idx) => {
+                  const isActive = idx === activeIdx;
+                  return (
+                    <button
+                      key={`${item.kind}-${item.code}-${idx}`}
+                      type="button"
+                      onMouseEnter={() => setActiveIdx(idx)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectSuggestion(item, e.shiftKey);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11.5px] transition-colors ${
+                        isActive ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                          {item.badge}
+                        </span>
+                        <span className="shrink-0 font-mono font-semibold text-[var(--text-primary)]">
+                          {item.code}
+                        </span>
+                        <span className="truncate text-[11px] text-[var(--text-secondary)]">{item.label}</span>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {item.kind === "ticker" ? (
+                          <>
+                            <span className="font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
+                              {fmtLivePrice(item.price)}
+                            </span>
+                            <span
+                              className="rounded-[2px] px-1 py-0.5 font-mono text-[9.5px]"
+                              style={{
+                                color: item.online ? "var(--bull)" : "var(--text-muted)",
+                                backgroundColor: item.online ? "var(--bull-bg)" : "var(--bg-elevated)",
+                              }}
+                            >
+                              {item.online ? "Открыт" : "Закрыт"}
+                            </span>
+                          </>
+                        ) : (
+                          <CornerDownLeft className="size-3 text-[var(--text-muted)]" />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>,
           document.body,
         )}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import {
   Bell,
   Bot,
@@ -27,6 +27,9 @@ import { type SoundCategory, type SoundConfig, soundEngine } from "@/framework/s
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 
 export const Route = createFileRoute("/(main)/dashboard/settings/")({
+  beforeLoad: () => {
+    throw redirect({ to: "/settings", replace: true });
+  },
   component: SettingsHubPage,
 });
 

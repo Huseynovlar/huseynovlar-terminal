@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
-import { Bell, BellRing, Check, History, Plus, Star, Trash2, Volume2, X } from "lucide-react";
+import { Bell, BellRing, Check, History, Plus, Trash2, Volume2, X } from "lucide-react";
 
+import { DropSelect } from "@/components/core";
 import { Button } from "@/components/ui/button";
-import { SearchSelect } from "@/components/ui/search-select";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
@@ -45,23 +45,32 @@ export interface ProAlertHistoryItem {
 
 type DockTab = "watchlist" | "alerts";
 type AlertSubTab = "active" | "history";
-type WatchlistGroup = "my" | "crypto" | "metals_indices" | "favorites";
+type WatchlistGroup = "my" | "crypto" | "metals_indices";
 
-const CRYPTO_LIST = ["BTCUSD", "ETHUSD", "SOLUSD", "BNBUSD", "XRPUSD", "LINKUSD", "AVAXUSD", "DOGEUSD"];
-const METALS_INDICES_LIST = ["XAUUSD", "XAGUSD", "USTEC", "US500", "US30", "USOIL", "EURUSD", "GBPUSD"];
-const FAV_STORAGE_KEY = "ht_watchlist_favorites_v1";
-
-function loadFavorites(): string[] {
-  if (typeof window === "undefined") return ["XAUUSD", "USTEC", "BTCUSD", "ETHUSD"];
-  try {
-    const raw = window.localStorage.getItem(FAV_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed.filter((x): x is string => typeof x === "string");
-  } catch {
-    // ignore
-  }
-  return ["XAUUSD", "USTEC", "BTCUSD", "ETHUSD"];
-}
+const CRYPTO_LIST = [
+  "BTCUSD",
+  "ETHUSD",
+  "SOLUSD",
+  "BNBUSD",
+  "XRPUSD",
+  "ADAUSD",
+  "LINKUSD",
+  "AVAXUSD",
+  "DOGEUSD",
+  "SUIUSD",
+];
+const METALS_INDICES_LIST = [
+  "XAUUSD",
+  "XAGUSD",
+  "USTEC",
+  "US500",
+  "US30",
+  "DE40",
+  "USOIL",
+  "UKOIL",
+  "EURUSD",
+  "GBPUSD",
+];
 
 function fmtCompactPrice(val?: number | null): string {
   if (val == null || !Number.isFinite(val) || val <= 0) return "—";
@@ -111,9 +120,8 @@ export function WatchlistAlertsDock({
   refreshSignal = 0,
 }: WatchlistAlertsDockProps) {
   const navigate = useNavigate();
-  const [group, setGroup] = useState<WatchlistGroup>("favorites");
+  const [group, setGroup] = useState<WatchlistGroup>("my");
   const [myAssets, setMyAssets] = useState<string[]>(["XAUUSD", "USTEC", "BTCUSD"]);
-  const [favorites, setFavorites] = useState<string[]>(() => loadFavorites());
   const sparkMapRef = useRef<Record<string, number[]>>({});
 
   // Unified Alerts state
@@ -169,10 +177,8 @@ export function WatchlistAlertsDock({
         return CRYPTO_LIST;
       case "metals_indices":
         return METALS_INDICES_LIST;
-      case "favorites":
-        return favorites;
     }
-  }, [group, myAssets, favorites]);
+  }, [group, myAssets]);
 
   const alertSymbols = useMemo(
     () =>
@@ -241,18 +247,6 @@ export function WatchlistAlertsDock({
         });
     }
   }, [liveQuotes, alerts]);
-
-  const toggleFavorite = (sym: string) => {
-    setFavorites((prev) => {
-      const next = prev.includes(sym) ? prev.filter((x) => x !== sym) : [...prev, sym];
-      try {
-        window.localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
 
   const handleCreateAlert = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -366,31 +360,29 @@ export function WatchlistAlertsDock({
       {activeTab === "watchlist" ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="border-b border-[var(--border-subtle)] p-2">
-            <SearchSelect
+            <DropSelect
               value={group}
               onValueChange={(v) => setGroup(v as WatchlistGroup)}
               options={[
-                { value: "favorites", label: "Избранное" },
                 { value: "my", label: "Мой портфель" },
-                { value: "crypto", label: "Крипто" },
-                { value: "metals_indices", label: "Металлы и Индексы" },
+                { value: "crypto", label: "Крипта (Топ-10)" },
+                { value: "metals_indices", label: "Металлы и Индексы (Топ-10)" },
               ]}
-              placeholder="Список наблюдения..."
+              placeholder="Список наблюдения…"
             />
           </div>
-          <div className="min-h-0 flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+          <div className="pro-scroll min-h-0 flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
             {currentSymbols.map((sym) => {
               const canon = canonicalMarketSymbol(sym);
               const q = liveQuotes[canon];
               const pct = q?.changePct ?? 0;
               const online = Boolean(q?.price && q.price > 0);
-              const isFav = favorites.includes(sym);
               return (
                 <div
                   key={sym}
                   onClick={() =>
                     void navigate({
-                      to: "/dashboard/tickers/$symbol" as never,
+                      to: "/markets/$symbol" as never,
                       params: { symbol: sym } as never,
                     })
                   }
@@ -405,30 +397,17 @@ export function WatchlistAlertsDock({
                       <span className="truncate font-mono text-[11px] font-semibold text-[var(--text-primary)]">
                         {sym}
                       </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleFavorite(sym);
-                        }}
-                        className="opacity-40 hover:opacity-100"
-                        title="В избранное"
-                      >
-                        <Star
-                          className={`size-2.5 ${isFav ? "fill-[var(--accent-amber)] text-[var(--accent-amber)]" : "text-[var(--text-muted)]"}`}
-                        />
-                      </button>
                     </div>
                     <div
                       className="mt-0.5 font-mono text-[10px] tabular-nums"
-                      style={{ color: pct >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      style={{ color: online ? (pct >= 0 ? "var(--bull)" : "var(--bear)") : "var(--text-muted)" }}
                     >
-                      {online ? `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%` : "OFFLINE"}
+                      {online ? `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%` : "Закрыт"}
                     </div>
                   </div>
                   <MicroSparkline points={sparkMapRef.current[canon] ?? []} positive={pct >= 0} />
                   <div className="text-right font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
-                    {fmtCompactPrice(q?.price)}
+                    {online ? `$${fmtCompactPrice(q?.price)}` : "—"}
                   </div>
                 </div>
               );
@@ -438,6 +417,21 @@ export function WatchlistAlertsDock({
       ) : (
         /* ALERTS TAB */
         <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Быстрые алерты
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                void navigate({ to: "/alerts" as never });
+              }}
+              className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+            >
+              Все алерты →
+            </button>
+          </div>
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2 py-1.5">
             <div className="flex gap-1">
               <button
@@ -480,7 +474,7 @@ export function WatchlistAlertsDock({
               onSubmit={(e) => void handleCreateAlert(e)}
               className="space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]"
             >
-              <SearchSelect
+              <DropSelect
                 value={newType}
                 onValueChange={(v) => setNewType(v as ProAlertItem["alert_type"])}
                 options={[
@@ -505,7 +499,7 @@ export function WatchlistAlertsDock({
                     className="h-7 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] uppercase focus:border-[var(--accent-blue)] focus:outline-none"
                   />
                 ) : (
-                  <SearchSelect
+                  <DropSelect
                     value={newCond}
                     onValueChange={(v) => setNewCond(v as ProAlertItem["condition"])}
                     options={[
@@ -524,7 +518,7 @@ export function WatchlistAlertsDock({
                   placeholder="Порог"
                   className="h-7 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] tabular-nums focus:border-[var(--accent-blue)] focus:outline-none"
                 />
-                <SearchSelect
+                <DropSelect
                   value={newTone}
                   onValueChange={setNewTone}
                   options={[

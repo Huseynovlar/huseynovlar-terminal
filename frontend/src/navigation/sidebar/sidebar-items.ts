@@ -1,6 +1,7 @@
 import {
   Activity,
   Banknote,
+  Bell,
   BookOpen,
   Bot,
   Building2,
@@ -76,7 +77,8 @@ export function applySidebarOrder<T extends { id: string }>(items: T[], order: r
 }
 
 /**
- * Final 4-block, 19-item Bloomberg-grade navigation architecture (terminal_architecture_map.md §2).
+ * Clean root-route 4-block navigation architecture (fix-chunk-1 §3.2 & terminal_architecture_map.md §2).
+ * Supports reordering both groups and individual items across/within groups.
  */
 export function buildSidebarItems(
   dict: TranslationDict,
@@ -89,54 +91,80 @@ export function buildSidebarItems(
       id: 1,
       label: "Терминал",
       items: [
-        { id: "home", title: dict.nav.home, url: "/dashboard/home", icon: Home },
-        { id: "hubs", title: dict.nav.hubs, url: "/dashboard/hubs", icon: Layers },
-        { id: "accounts", title: "Счета и Брокеры", url: "/dashboard/accounts", icon: Wallet },
-        { id: "robots", title: dict.nav.robots, url: "/dashboard/robots", icon: Bot },
-        { id: "journal", title: dict.nav.journal, url: "/dashboard/journal", icon: BookOpen },
-        { id: "treasury", title: dict.nav.treasury, url: "/dashboard/treasury", icon: Banknote },
-        { id: "analytics", title: dict.nav.analytics, url: "/dashboard/analytics", icon: Gauge },
+        { id: "home", title: dict.nav.home, url: "/dashboard", icon: Home },
+        { id: "hubs", title: dict.nav.hubs, url: "/portfolio", icon: Layers },
+        { id: "accounts", title: "Счета и Брокеры", url: "/accounts", icon: Wallet },
+        { id: "robots", title: dict.nav.robots, url: "/robots", icon: Bot },
+        { id: "journal", title: dict.nav.journal, url: "/journal", icon: BookOpen },
+        { id: "treasury", title: dict.nav.treasury, url: "/treasury", icon: Banknote },
+        { id: "analytics", title: dict.nav.analytics, url: "/analytics", icon: Gauge },
+        { id: "alerts", title: "Центр алертов", url: "/alerts", icon: Bell },
       ],
     },
     {
       id: 2,
       label: "Рынки и Аналитика",
       items: [
-        { id: "tickers", title: "Справочник рынков", url: "/dashboard/tickers", icon: BookOpen },
-        { id: "multichart", title: "Мультиграфик", url: "/dashboard/multichart", icon: LayoutGrid },
-        { id: "treemap", title: dict.nav.treemap, url: "/dashboard/treemap", icon: Grid2x2 },
-        { id: "stat-arb", title: "Стат. арбитраж и Спреды", url: "/dashboard/stat-arb", icon: Scale },
-        { id: "derivatives", title: "Деривативы и Ончейн", url: "/dashboard/derivatives", icon: Activity },
+        { id: "tickers", title: "Справочник рынков", url: "/markets", icon: BookOpen },
+        { id: "multichart", title: "Мультиграфик", url: "/multichart", icon: LayoutGrid },
+        { id: "treemap", title: dict.nav.treemap, url: "/heatmap", icon: Grid2x2 },
+        { id: "stat-arb", title: "Стат. арбитраж и Спреды", url: "/stat-arb", icon: Scale },
+        { id: "derivatives", title: "Деривативы и Ончейн", url: "/onchain", icon: Activity },
       ],
     },
     {
       id: 3,
       label: "Институционал, Макро и Новости",
       items: [
-        { id: "macro", title: "Макро, Облигации и COT", url: "/dashboard/macro", icon: Landmark },
-        { id: "ownership", title: "Владение и Фонды", url: "/dashboard/ownership", icon: Building2 },
-        { id: "global-map", title: "Глобальная карта (BMAP)", url: "/dashboard/global-map", icon: Globe },
-        { id: "calendar", title: "Календари", url: "/dashboard/calendar", icon: Calendar },
-        { id: "news", title: dict.nav.news, url: "/dashboard/news", icon: Newspaper },
+        { id: "macro", title: "Макро, Облигации и COT", url: "/macro", icon: Landmark },
+        { id: "ownership", title: "Владение и Фонды", url: "/ownership", icon: Building2 },
+        { id: "global-map", title: "Глобальная карта (BMAP)", url: "/bmap", icon: Globe },
+        { id: "calendar", title: "Календари", url: "/calendars", icon: Calendar },
+        { id: "news", title: dict.nav.news, url: "/news", icon: Newspaper },
       ],
     },
     {
       id: 4,
       label: "Система",
       items: [
-        { id: "infrastructure", title: "Инфраструктура MT5", url: "/dashboard/infrastructure", icon: Server },
-        { id: "settings", title: "Настройки", url: "/dashboard/settings", icon: Settings },
+        { id: "infrastructure", title: "Инфраструктура MT5", url: "/infrastructure", icon: Server },
+        { id: "settings", title: "Настройки", url: "/settings", icon: Settings },
       ],
     },
   ];
 
+  // Check if sidebarOrder contains group:item mappings (`g:1:home`, etc.) for cross-group moves
+  const groupAssignments = new Map<string, number>();
+  for (const token of sidebarOrder) {
+    const match = /^g:(\d+):(.+)$/.exec(token);
+    if (match) {
+      groupAssignments.set(match[2], Number(match[1]));
+    }
+  }
+
+  let effectiveGroups = groups;
+  if (groupAssignments.size > 0) {
+    const allItems = groups.flatMap((g) => g.items);
+    const byGroup = new Map<number, NavMainItem[]>(groups.map((g) => [g.id, []]));
+    for (const item of allItems) {
+      const assigned = groupAssignments.get(item.id);
+      const origGroup = groups.find((g) => g.items.some((i) => i.id === item.id))?.id ?? 1;
+      const targetGroupId = assigned && byGroup.has(assigned) ? assigned : origGroup;
+      byGroup.get(targetGroupId)?.push(item);
+    }
+    effectiveGroups = groups.map((g) => ({
+      ...g,
+      items: byGroup.get(g.id) ?? [],
+    }));
+  }
+
   const orderedGroups =
     sidebarOrder.length > 0
       ? applySidebarOrder(
-          groups.map((g) => ({ ...g, _sortId: String(g.id), id: String(g.id) })),
+          effectiveGroups.map((g) => ({ ...g, _sortId: String(g.id), id: String(g.id) })),
           sidebarOrder,
         ).map((g) => ({ id: Number(g._sortId), label: g.label, items: g.items }))
-      : groups;
+      : effectiveGroups;
 
   return orderedGroups
     .map((group) => ({

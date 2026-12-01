@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 
 import { Link } from "@tanstack/react-router";
 import {
@@ -8,18 +8,13 @@ import {
   Download,
   ExternalLink,
   Link2,
-  Moon,
   Pencil,
   Plus,
-  Sun,
   Trash2,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
 import { AppLogo } from "@/components/app-logo";
-import { soundEngine } from "@/framework/sound-engine";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -38,7 +33,7 @@ import { notify } from "@/components/ui/toast";
 import { APP_CONFIG } from "@/config/app-config";
 import { useI18n } from "@/framework/i18n";
 import { useTerminalStore } from "@/framework/terminal-store";
-import { buildSidebarItems } from "@/navigation/sidebar/sidebar-items";
+import { buildSidebarItems, type NavGroup } from "@/navigation/sidebar/sidebar-items";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { NavMain } from "./nav-main";
@@ -52,9 +47,24 @@ export interface CurrentTerminalUser {
   readonly role: string;
 }
 
+function encodeSidebarOrder(groups: NavGroup[]): string[] {
+  const tokens: string[] = [];
+  for (const g of groups) {
+    tokens.push(String(g.id));
+  }
+  for (const g of groups) {
+    for (const item of g.items) {
+      tokens.push(item.id);
+      tokens.push(`g:${g.id}:${item.id}`);
+    }
+  }
+  return tokens;
+}
+
 /**
- * Floating Sidebar with inline "Edit Menu" reordering (#1) and Custom Links (#2),
- * persisted on the server via user.preferences.
+ * Institutional Sidebar with inline "Edit Menu" reordering (groups + individual links within & across groups)
+ * and Custom Links, persisted on the server via user.preferences.
+ * Theme & Sound buttons removed per fix-chunk-1 §3.2 (they live strictly in User DropMenu).
  */
 export function AppSidebar({
   currentUser: _currentUser,
@@ -71,36 +81,6 @@ export function AppSidebar({
   const [editMode, setEditMode] = useState(false);
   const [linkTitle, setLinkTitle] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
-  const [soundMuted, setSoundMuted] = useState(() => soundEngine.getConfig().muted);
-  const [isLightTheme, setIsLightTheme] = useState(() =>
-    typeof document !== "undefined" ? document.documentElement.getAttribute("data-theme") === "light" : false,
-  );
-
-  useEffect(() => {
-    const unsubSound = soundEngine.subscribe(() => setSoundMuted(soundEngine.getConfig().muted));
-    const syncTheme = () => setIsLightTheme(document.documentElement.getAttribute("data-theme") === "light");
-    const obs = new MutationObserver(syncTheme);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
-    return () => {
-      unsubSound();
-      obs.disconnect();
-    };
-  }, []);
-
-  function toggleTheme() {
-    const nextLight = !isLightTheme;
-    const root = document.documentElement;
-    if (nextLight) {
-      root.setAttribute("data-theme", "light");
-      root.classList.remove("dark");
-      root.classList.add("light");
-    } else {
-      root.setAttribute("data-theme", "dark");
-      root.classList.remove("light");
-      root.classList.add("dark");
-    }
-    setIsLightTheme(nextLight);
-  }
 
   const { sidebarVariant, sidebarCollapsible, isSynced } = usePreferencesStore(
     useShallow((s) => ({
@@ -110,16 +90,39 @@ export function AppSidebar({
     })),
   );
 
-  const variant = isSynced ? sidebarVariant : (props.variant ?? "floating");
+  const variant = isSynced ? sidebarVariant : (props.variant ?? "sidebar");
   const collapsible = isSynced ? sidebarCollapsible : (props.collapsible ?? "icon");
   const items = useMemo(() => buildSidebarItems(t, hiddenPageIds, sidebarOrder), [t, hiddenPageIds, sidebarOrder]);
 
   function moveGroup(index: number, delta: -1 | 1) {
-    const ids = items.map((g) => String(g.id));
+    const next = [...items];
     const target = index + delta;
-    if (target < 0 || target >= ids.length) return;
-    [ids[index], ids[target]] = [ids[target], ids[index]];
-    setSidebarOrder(ids);
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    setSidebarOrder(encodeSidebarOrder(next));
+  }
+
+  function moveItem(groupIdx: number, itemIdx: number, delta: -1 | 1) {
+    const next = items.map((g) => ({ ...g, items: [...g.items] }));
+    const group = next[groupIdx];
+    if (!group) return;
+    const targetIdx = itemIdx + delta;
+
+    if (targetIdx >= 0 && targetIdx < group.items.length) {
+      [group.items[itemIdx], group.items[targetIdx]] = [group.items[targetIdx], group.items[itemIdx]];
+    } else if (delta === -1 && groupIdx > 0) {
+      // Move item up into previous group
+      const [moved] = group.items.splice(itemIdx, 1);
+      if (moved) next[groupIdx - 1].items.push(moved);
+    } else if (delta === 1 && groupIdx < next.length - 1) {
+      // Move item down into next group
+      const [moved] = group.items.splice(itemIdx, 1);
+      if (moved) next[groupIdx + 1].items.unshift(moved);
+    } else {
+      return;
+    }
+
+    setSidebarOrder(encodeSidebarOrder(next));
   }
 
   function handleAddLink(e: FormEvent) {
@@ -139,7 +142,7 @@ export function AppSidebar({
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton render={<Link to="/dashboard/home" />}>
+            <SidebarMenuButton render={<Link to="/dashboard" />}>
               <AppLogo className="size-5 shrink-0" />
               <span className="text-sm font-semibold tracking-tight">{APP_CONFIG.name}</span>
             </SidebarMenuButton>
@@ -149,61 +152,96 @@ export function AppSidebar({
 
       <SidebarContent>
         {editMode ? (
-          <div className="space-y-2 px-2 py-1">
-            <div className="text-muted-foreground px-1 text-[10px] font-semibold uppercase tracking-wider">
-              Reorder sections
+          <div className="space-y-2.5 px-2 py-1">
+            <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Порядок блоков и пунктов
             </div>
-            {items.map((group, idx) => (
+            {items.map((group, gIdx) => (
               <div
                 key={group.id}
-                className="flex items-center justify-between rounded-md border border-border/60 bg-muted/40 px-2 py-1.5 text-xs"
+                className="space-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5"
               >
-                <span className="truncate font-medium">{group.label || group.id}</span>
-                <div className="flex items-center gap-0.5">
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    disabled={idx === 0}
-                    onClick={() => moveGroup(idx, -1)}
-                    aria-label="Move up"
-                  >
-                    <ArrowUp className="size-3" />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    disabled={idx === items.length - 1}
-                    onClick={() => moveGroup(idx, 1)}
-                    aria-label="Move down"
-                  >
-                    <ArrowDown className="size-3" />
-                  </Button>
+                <div className="flex items-center justify-between px-1 text-[11px] font-semibold text-[var(--text-primary)]">
+                  <span className="truncate">{group.label || group.id}</span>
+                  <div className="flex items-center gap-0.5">
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={gIdx === 0}
+                      onClick={() => moveGroup(gIdx, -1)}
+                      aria-label="Переместить блок вверх"
+                    >
+                      <ArrowUp className="size-3" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={gIdx === items.length - 1}
+                      onClick={() => moveGroup(gIdx, 1)}
+                      aria-label="Переместить блок вниз"
+                    >
+                      <ArrowDown className="size-3" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-0.5">
+                  {group.items.map((item, iIdx) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-[11px]"
+                    >
+                      <span className="truncate text-[var(--text-secondary)]">{item.title}</span>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          disabled={gIdx === 0 && iIdx === 0}
+                          onClick={() => moveItem(gIdx, iIdx, -1)}
+                          aria-label="Переместить пункт вверх"
+                        >
+                          <ArrowUp className="size-2.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          disabled={gIdx === items.length - 1 && iIdx === group.items.length - 1}
+                          onClick={() => moveItem(gIdx, iIdx, 1)}
+                          aria-label="Переместить пункт вниз"
+                        >
+                          <ArrowDown className="size-2.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             ))}
 
-            <div className="border-t border-border/60 pt-2">
-              <div className="text-muted-foreground mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider">
-                Custom links
+            <div className="border-t border-[var(--border-subtle)] pt-2">
+              <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Пользовательские ссылки
               </div>
               <form onSubmit={handleAddLink} className="space-y-1.5">
                 <Input
                   className="h-7 text-xs"
-                  placeholder="Title (e.g. TradingView)"
+                  placeholder="Название (напр. TradingView)"
                   value={linkTitle}
                   onChange={(e) => setLinkTitle(e.target.value)}
                 />
                 <Input
                   className="h-7 font-mono text-xs"
-                  placeholder="https://... or /dashboard/..."
+                  placeholder="https://… или /markets"
                   value={linkUrl}
                   onChange={(e) => setLinkUrl(e.target.value)}
                 />
                 <Button type="submit" size="xs" variant="secondary" className="w-full gap-1">
                   <Plus className="size-3" />
-                  Add link
+                  Добавить ссылку
                 </Button>
               </form>
               {customMenuLinks.length > 0 ? (
@@ -211,7 +249,7 @@ export function AppSidebar({
                   {customMenuLinks.map((lnk) => (
                     <div
                       key={lnk.id}
-                      className="flex items-center justify-between gap-1 rounded border border-border/50 px-2 py-1 text-xs"
+                      className="flex items-center justify-between gap-1 rounded-[4px] border border-[var(--border-subtle)] px-2 py-1 text-xs"
                     >
                       <span className="truncate">{lnk.title}</span>
                       <Button
@@ -235,7 +273,7 @@ export function AppSidebar({
             {customMenuLinks.length > 0 ? (
               <SidebarGroup>
                 <SidebarGroupLabel className="group-data-[collapsible=icon]:pointer-events-none">
-                  Links
+                  Ссылки
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
                   <SidebarMenu>
@@ -269,33 +307,11 @@ export function AppSidebar({
 
       <SidebarFooter className="border-t border-sidebar-border/60 p-2">
         <SidebarMenu className="gap-1">
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              tooltip={isLightTheme ? "Тёмная тема" : "Светлая тема"}
-              onClick={toggleTheme}
-            >
-              {isLightTheme ? <Moon className="size-4" /> : <Sun className="size-4" />}
-              <span>{isLightTheme ? "Тёмная тема" : "Светлая тема"}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              tooltip={soundMuted ? "Включить звук (Unmute)" : "Выключить звук (Mute)"}
-              onClick={() => setSoundMuted(soundEngine.toggleMute())}
-            >
-              {soundMuted ? (
-                <VolumeX className="size-4 text-[var(--text-muted)]" />
-              ) : (
-                <Volume2 className="size-4 text-[var(--bull)]" />
-              )}
-              <span>{soundMuted ? "Звук выключен" : "Звук включён"}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
           {typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window) ? (
             <SidebarMenuItem>
               <SidebarMenuButton
                 tooltip="Скачать Desktop-приложение"
-                render={<Link to={"/dashboard/settings?tab=desktop" as never} />}
+                render={<Link to={"/settings?section=desktop" as never} />}
                 className="text-[var(--accent-blue)]"
               >
                 <Download className="size-4" />
@@ -304,7 +320,7 @@ export function AppSidebar({
             </SidebarMenuItem>
           ) : null}
         </SidebarMenu>
-        <div className="mt-2 px-1 pb-1 group-data-[collapsible=icon]:hidden">
+        <div className="mt-1 px-1 pb-1 group-data-[collapsible=icon]:hidden">
           <Button
             type="button"
             size="sm"
@@ -313,7 +329,7 @@ export function AppSidebar({
             onClick={() => setEditMode((v) => !v)}
           >
             {editMode ? <Check className="size-3.5 shrink-0" /> : <Pencil className="size-3.5 shrink-0" />}
-            <span>{editMode ? t.common.save : "Edit menu"}</span>
+            <span>{editMode ? t.common.save : "Редактировать меню"}</span>
           </Button>
         </div>
       </SidebarFooter>

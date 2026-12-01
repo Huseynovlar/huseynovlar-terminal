@@ -1,92 +1,66 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Clock, Eye, EyeOff, Languages, Radio, Volume2, VolumeX } from "lucide-react";
+import { Clock } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { useI18n } from "@/framework/i18n";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { formatTerminalClock, useUtcClock } from "@/framework/use-utc-clock";
+import { formatUsd } from "@/lib/format-currency";
 
 /**
- * Header live status pill + institutional quick controls.
- * Currency switcher (USD/USC) and clickable timezone cycler are removed per F11.
+ * Compact Header status dot + Balance (fix-chunk-1 §3.1).
+ * - Compact online status dot ONLY (no "Онлайн" / "В реальном времени" label).
+ * - Hovering the dot shows all 6 WSS channels telemetry in a 100% opaque popover.
+ * - Privacy, Sound, Language, and Theme controls live inside User DropMenu.
  */
 export function TerminalHeaderControls() {
-  const { t } = useI18n();
   const { status, rttMs } = useLiveSocket();
-  const {
-    privacyMode,
-    language,
-    tickerEnabled,
-    soundEnabled,
-    livePortfolio,
-    wsTelemetry,
-    togglePrivacyMode,
-    toggleSound,
-    cycleLanguage,
-    setTickerEnabled,
-  } = useTerminalStore();
+  const { privacyMode, livePortfolio, wsTelemetry } = useTerminalStore();
 
-  const pillRef = useRef<HTMLDivElement | null>(null);
+  const dotRef = useRef<HTMLDivElement | null>(null);
   const [popoverPos, setPopoverPos] = useState<{ top: number; right: number } | null>(null);
 
   const openPopover = () => {
-    const rect = pillRef.current?.getBoundingClientRect();
+    const rect = dotRef.current?.getBoundingClientRect();
     if (!rect) return;
     setPopoverPos({
-      top: rect.bottom + 6,
+      top: rect.bottom + 8,
       right: Math.max(12, window.innerWidth - rect.right),
     });
   };
   const closePopover = () => setPopoverPos(null);
 
-  const wsBadgeColor =
-    status === "live"
-      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
-      : status === "connecting" || status === "reconnecting"
-        ? "border-amber-500/30 bg-amber-500/10 text-amber-500"
-        : "border-destructive/30 bg-destructive/10 text-destructive";
-
   const wsDotColor =
     status === "live"
-      ? "bg-emerald-500 animate-pulse"
+      ? "bg-[var(--bull)]"
       : status === "connecting" || status === "reconnecting"
-        ? "bg-amber-500 animate-pulse"
-        : "bg-destructive";
-
-  const livePhrase =
-    language === "en" ? "Real-time" : language === "az" ? "Real vaxt" : "В реальном времени";
-
-  const wsLabel =
-    status === "live"
-      ? `${livePhrase}${rttMs !== null ? ` • ${rttMs}ms` : ""}`
-      : status === "connecting"
-        ? t.header.wsConnecting
-        : status === "reconnecting"
-          ? t.header.wsReconnecting
-          : t.header.wsOffline;
+        ? "bg-[var(--accent-amber)]"
+        : "bg-[var(--bear)]";
 
   const accountLive = status === "live";
   const bridgeOnline = wsTelemetry.bridgeTotal > 0 ? wsTelemetry.bridgeOnline : (livePortfolio?.accounts_count ?? 0);
   const bridgeTotal = wsTelemetry.bridgeTotal > 0 ? wsTelemetry.bridgeTotal : (livePortfolio?.accounts_count ?? 0);
 
   return (
-    <div className="hidden items-center gap-1.5 md:flex">
+    <div className="flex items-center gap-2">
+      {livePortfolio ? (
+        <div
+          className="hidden items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums md:inline-flex"
+          title="Баланс портфеля ($ USD)"
+        >
+          {formatUsd(livePortfolio.total_balance_usd, 2, privacyMode)}
+        </div>
+      ) : null}
+
       <div
-        ref={pillRef}
+        ref={dotRef}
         onMouseEnter={openPopover}
         onMouseLeave={closePopover}
-        className={`inline-flex h-7 cursor-default items-center gap-1.5 rounded-full border px-2.5 font-sans text-[10px] font-semibold tracking-wide tabular-nums ${wsBadgeColor}`}
+        aria-label={status === "live" ? "Соединение активно" : "Переподключение"}
+        className="inline-flex size-8 cursor-default items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
       >
-        <span className="relative flex size-2">
-          {status === "live" ? (
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-          ) : null}
-          <span className={`relative inline-flex size-2 rounded-full ${wsDotColor}`} />
-        </span>
-        <span>{wsLabel}</span>
+        <span className={`inline-flex size-2.5 rounded-full ${wsDotColor}`} />
       </div>
 
       {popoverPos &&
@@ -94,25 +68,22 @@ export function TerminalHeaderControls() {
         createPortal(
           <div
             style={{ top: popoverPos.top, right: popoverPos.right }}
-            className="pointer-events-none fixed z-[9999] w-60 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2.5 font-sans text-[11px]"
+            className="pointer-events-none fixed z-[9999] w-60 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-2.5 font-sans text-[11px] text-[var(--text-primary)]"
           >
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Каналы телеметрии
+            <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <span>6 WSS-каналов</span>
+              {rttMs !== null ? <span className="font-mono tabular-nums">{rttMs}ms</span> : null}
             </div>
-            <div className="space-y-1.5 tabular-nums">
+            <div className="space-y-1.5 font-mono text-[11px] tabular-nums">
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">/ws/account</span>
-                <span
-                  className="font-semibold"
-                  style={{ color: accountLive ? "var(--bull)" : "var(--bear)" }}
-                >
-                  {accountLive ? "● LIVE" : "○ OFF"}
+                <span style={{ color: accountLive ? "var(--bull)" : "var(--bear)" }}>
+                  {accountLive ? "● Активен" : "○ Офлайн"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">/ws/market</span>
                 <span
-                  className="font-semibold"
                   style={{
                     color:
                       wsTelemetry.marketActiveCount > 0
@@ -125,84 +96,44 @@ export function TerminalHeaderControls() {
                   {wsTelemetry.marketActiveCount > 0
                     ? `● ${wsTelemetry.marketActiveCount} тик.`
                     : wsTelemetry.marketSubscribed
-                      ? "● SUB"
-                      : "○ IDLE"}
+                      ? "● Подписка"
+                      : "○ Ожидание"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">/ws/news</span>
-                <span
-                  className="font-semibold"
-                  style={{ color: wsTelemetry.newsConnected ? "var(--bull)" : "var(--text-muted)" }}
-                >
-                  {wsTelemetry.newsConnected ? "● LIVE" : "○ IDLE"}
+                <span style={{ color: wsTelemetry.newsConnected ? "var(--bull)" : "var(--text-muted)" }}>
+                  {wsTelemetry.newsConnected ? "● Активен" : "○ Ожидание"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[var(--text-secondary)]">MT5 Bridge</span>
-                <span
-                  className="font-semibold"
-                  style={{ color: bridgeOnline > 0 ? "var(--bull)" : "var(--text-muted)" }}
-                >
-                  {bridgeOnline}/{bridgeTotal} онл.
+                <span className="text-[var(--text-secondary)]">/ws/quant</span>
+                <span className="text-[var(--text-muted)]">○ По запросу</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">/ws/bmap</span>
+                <span className="text-[var(--text-muted)]">○ По запросу</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">/ws/ai</span>
+                <span className="text-[var(--text-muted)]">○ По запросу</span>
+              </div>
+              <div className="mt-1 flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5">
+                <span className="font-sans text-[var(--text-secondary)]">MT5 Мосты</span>
+                <span style={{ color: bridgeOnline > 0 ? "var(--bull)" : "var(--text-muted)" }}>
+                  {bridgeOnline}/{bridgeTotal} подкл.
                 </span>
               </div>
             </div>
           </div>,
           document.body,
         )}
-
-      <Button
-        variant={privacyMode ? "secondary" : "ghost"}
-        size="sm"
-        className="h-7 px-2 text-xs"
-        onClick={togglePrivacyMode}
-        title={`${privacyMode ? t.header.privacyOn : t.header.privacyOff} (Shift+M)`}
-      >
-        {privacyMode ? <EyeOff className="size-3.5 text-amber-500" /> : <Eye className="size-3.5" />}
-      </Button>
-
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-7 px-2"
-        onClick={toggleSound}
-        title={`${soundEnabled ? t.header.soundOn : t.header.soundOff} (Shift+S)`}
-      >
-        {soundEnabled ? (
-          <Volume2 className="size-3.5 text-emerald-500" />
-        ) : (
-          <VolumeX className="size-3.5 text-muted-foreground" />
-        )}
-      </Button>
-
-      <Button
-        variant={tickerEnabled ? "ghost" : "outline"}
-        size="sm"
-        className="h-7 px-2"
-        onClick={() => setTickerEnabled(!tickerEnabled)}
-        title={t.header.tickerToggle}
-      >
-        <Radio className={`size-3.5 ${tickerEnabled ? "text-emerald-500" : "text-muted-foreground"}`} />
-      </Button>
-
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-7 gap-1 px-2 text-[11px] font-semibold uppercase"
-        onClick={cycleLanguage}
-        title="RU / EN / AZ"
-      >
-        <Languages className="size-3" />
-        <span>{language}</span>
-      </Button>
     </div>
   );
 }
 
 /**
- * Smooth 1000ms read-only clock positioned directly next to the Profile avatar (F11).
- * Timezone is configured in /dashboard/preferences and synced to the server.
+ * Smooth 1000ms read-only clock positioned next to the Profile avatar.
  */
 export function HeaderUtcClock() {
   const timezone = useTerminalStore((s) => s.timezone);
@@ -211,12 +142,12 @@ export function HeaderUtcClock() {
 
   return (
     <div
-      className="hidden items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2 py-1 font-mono text-[11px] font-medium tabular-nums select-none sm:inline-flex"
-      title={`Server-synced timezone: ${timezone}`}
+      className="hidden h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] font-medium text-[var(--text-primary)] tabular-nums select-none sm:inline-flex"
+      title={`Часовой пояс: ${timezone}`}
     >
-      <Clock className="size-3 text-muted-foreground" />
+      <Clock className="size-3 text-[var(--text-muted)]" />
       <span>{time}</span>
-      <span className="text-muted-foreground text-[10px]">{label}</span>
+      <span className="text-[10px] text-[var(--text-muted)]">{label}</span>
     </div>
   );
 }

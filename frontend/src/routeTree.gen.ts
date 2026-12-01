@@ -10,8 +10,25 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as externalIndexRouteImport } from './routes/(external)/index'
+import { Route as mainTerminalRouteImport } from './routes/(main)/_terminal'
 import { Route as mainDashboardRouteRouteImport } from './routes/(main)/dashboard/route'
 import { Route as mainUnauthorizedRouteImport } from './routes/(main)/unauthorized'
+import { Route as mainTerminalAccountsRouteImport } from './routes/(main)/_terminal/accounts'
+import { Route as mainTerminalAlertsRouteImport } from './routes/(main)/_terminal/alerts'
+import { Route as mainTerminalAnalyticsRouteImport } from './routes/(main)/_terminal/analytics'
+import { Route as mainTerminalBmapRouteImport } from './routes/(main)/_terminal/bmap'
+import { Route as mainTerminalCalendarsRouteImport } from './routes/(main)/_terminal/calendars'
+import { Route as mainTerminalHeatmapRouteImport } from './routes/(main)/_terminal/heatmap'
+import { Route as mainTerminalInfrastructureRouteImport } from './routes/(main)/_terminal/infrastructure'
+import { Route as mainTerminalJournalRouteImport } from './routes/(main)/_terminal/journal'
+import { Route as mainTerminalMacroRouteImport } from './routes/(main)/_terminal/macro'
+import { Route as mainTerminalMultichartRouteImport } from './routes/(main)/_terminal/multichart'
+import { Route as mainTerminalNewsRouteImport } from './routes/(main)/_terminal/news'
+import { Route as mainTerminalOnchainRouteImport } from './routes/(main)/_terminal/onchain'
+import { Route as mainTerminalOwnershipRouteImport } from './routes/(main)/_terminal/ownership'
+import { Route as mainTerminalRobotsRouteImport } from './routes/(main)/_terminal/robots'
+import { Route as mainTerminalStatArbRouteImport } from './routes/(main)/_terminal/stat-arb'
+import { Route as mainTerminalTreasuryRouteImport } from './routes/(main)/_terminal/treasury'
 import { Route as mainAuthV2RouteRouteImport } from './routes/(main)/auth/v2/route'
 import { Route as mainDashboardIndexRouteImport } from './routes/(main)/dashboard/index'
 import { Route as mainDashboardSplatRouteImport } from './routes/(main)/dashboard/$'
@@ -25,6 +42,12 @@ import { Route as mainDashboardInfrastructureRouteRouteImport } from './routes/(
 import { Route as mainDashboardProfileRouteRouteImport } from './routes/(main)/dashboard/profile/route'
 import { Route as mainDashboardRolesRouteRouteImport } from './routes/(main)/dashboard/roles/route'
 import { Route as mainDashboardTreemapRouteRouteImport } from './routes/(main)/dashboard/treemap/route'
+import { Route as mainTerminalMarketsIndexRouteImport } from './routes/(main)/_terminal/markets.index'
+import { Route as mainTerminalMarketsSymbolRouteImport } from './routes/(main)/_terminal/markets.$symbol'
+import { Route as mainTerminalPortfolioIndexRouteImport } from './routes/(main)/_terminal/portfolio.index'
+import { Route as mainTerminalPortfolioCodeRouteImport } from './routes/(main)/_terminal/portfolio.$code'
+import { Route as mainTerminalSettingsIndexRouteImport } from './routes/(main)/_terminal/settings.index'
+import { Route as mainTerminalSettingsAboutRouteImport } from './routes/(main)/_terminal/settings.about'
 import { Route as mainAuthV2LoginRouteRouteImport } from './routes/(main)/auth/v2/login/route'
 import { Route as mainDashboardAccountsIndexRouteImport } from './routes/(main)/dashboard/accounts/index'
 import { Route as mainDashboardAccountsNewRouteImport } from './routes/(main)/dashboard/accounts/new'
@@ -94,6 +117,10 @@ const externalIndexRoute = externalIndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const mainTerminalRoute = mainTerminalRouteImport.update({
+  id: '/(main)/_terminal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const mainDashboardRouteRoute = mainDashboardRouteRouteImport.update({
   id: '/(main)/dashboard',
   path: '/dashboard',
@@ -103,6 +130,87 @@ const mainUnauthorizedRoute = mainUnauthorizedRouteImport.update({
   id: '/(main)/unauthorized',
   path: '/unauthorized',
   getParentRoute: () => rootRouteImport,
+} as any)
+const mainTerminalAccountsRoute = mainTerminalAccountsRouteImport.update({
+  id: '/accounts',
+  path: '/accounts',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalAlertsRoute = mainTerminalAlertsRouteImport.update({
+  id: '/alerts',
+  path: '/alerts',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalAnalyticsRoute = mainTerminalAnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalBmapRoute = mainTerminalBmapRouteImport.update({
+  id: '/bmap',
+  path: '/bmap',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalCalendarsRoute = mainTerminalCalendarsRouteImport.update({
+  id: '/calendars',
+  path: '/calendars',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalHeatmapRoute = mainTerminalHeatmapRouteImport.update({
+  id: '/heatmap',
+  path: '/heatmap',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalInfrastructureRoute =
+  mainTerminalInfrastructureRouteImport.update({
+    id: '/infrastructure',
+    path: '/infrastructure',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
+const mainTerminalJournalRoute = mainTerminalJournalRouteImport.update({
+  id: '/journal',
+  path: '/journal',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalMacroRoute = mainTerminalMacroRouteImport.update({
+  id: '/macro',
+  path: '/macro',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalMultichartRoute = mainTerminalMultichartRouteImport.update({
+  id: '/multichart',
+  path: '/multichart',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalNewsRoute = mainTerminalNewsRouteImport.update({
+  id: '/news',
+  path: '/news',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalOnchainRoute = mainTerminalOnchainRouteImport.update({
+  id: '/onchain',
+  path: '/onchain',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalOwnershipRoute = mainTerminalOwnershipRouteImport.update({
+  id: '/ownership',
+  path: '/ownership',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalRobotsRoute = mainTerminalRobotsRouteImport.update({
+  id: '/robots',
+  path: '/robots',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalStatArbRoute = mainTerminalStatArbRouteImport.update({
+  id: '/stat-arb',
+  path: '/stat-arb',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalTreasuryRoute = mainTerminalTreasuryRouteImport.update({
+  id: '/treasury',
+  path: '/treasury',
+  getParentRoute: () => mainTerminalRoute,
 } as any)
 const mainAuthV2RouteRoute = mainAuthV2RouteRouteImport.update({
   id: '/(main)/auth/v2',
@@ -176,6 +284,42 @@ const mainDashboardTreemapRouteRoute =
     id: '/treemap',
     path: '/treemap',
     getParentRoute: () => mainDashboardRouteRoute,
+  } as any)
+const mainTerminalMarketsIndexRoute =
+  mainTerminalMarketsIndexRouteImport.update({
+    id: '/markets/',
+    path: '/markets/',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
+const mainTerminalMarketsSymbolRoute =
+  mainTerminalMarketsSymbolRouteImport.update({
+    id: '/markets/$symbol',
+    path: '/markets/$symbol',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
+const mainTerminalPortfolioIndexRoute =
+  mainTerminalPortfolioIndexRouteImport.update({
+    id: '/portfolio/',
+    path: '/portfolio/',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
+const mainTerminalPortfolioCodeRoute =
+  mainTerminalPortfolioCodeRouteImport.update({
+    id: '/portfolio/$code',
+    path: '/portfolio/$code',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
+const mainTerminalSettingsIndexRoute =
+  mainTerminalSettingsIndexRouteImport.update({
+    id: '/settings/',
+    path: '/settings/',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
+const mainTerminalSettingsAboutRoute =
+  mainTerminalSettingsAboutRouteImport.update({
+    id: '/settings/about',
+    path: '/settings/about',
+    getParentRoute: () => mainTerminalRoute,
   } as any)
 const mainAuthV2LoginRouteRoute = mainAuthV2LoginRouteRouteImport.update({
   id: '/login',
@@ -545,8 +689,8 @@ const mainDashboardNewsSourcesSourceIdEditRoute =
 
 export interface FileRoutesByFullPath {
   '/dashboard': typeof mainDashboardRouteRouteWithChildren
-  '/unauthorized': typeof mainUnauthorizedRoute
   '/': typeof externalIndexRoute
+  '/unauthorized': typeof mainUnauthorizedRoute
   '/auth/v2': typeof mainAuthV2RouteRouteWithChildren
   '/dashboard/academy': typeof mainDashboardAcademyRouteRoute
   '/dashboard/analytics': typeof mainDashboardAnalyticsRouteRoute
@@ -558,9 +702,28 @@ export interface FileRoutesByFullPath {
   '/dashboard/profile': typeof mainDashboardProfileRouteRoute
   '/dashboard/roles': typeof mainDashboardRolesRouteRoute
   '/dashboard/treemap': typeof mainDashboardTreemapRouteRoute
+  '/accounts': typeof mainTerminalAccountsRoute
+  '/alerts': typeof mainTerminalAlertsRoute
+  '/analytics': typeof mainTerminalAnalyticsRoute
+  '/bmap': typeof mainTerminalBmapRoute
+  '/calendars': typeof mainTerminalCalendarsRoute
+  '/heatmap': typeof mainTerminalHeatmapRoute
+  '/infrastructure': typeof mainTerminalInfrastructureRoute
+  '/journal': typeof mainTerminalJournalRoute
+  '/macro': typeof mainTerminalMacroRoute
+  '/multichart': typeof mainTerminalMultichartRoute
+  '/news': typeof mainTerminalNewsRoute
+  '/onchain': typeof mainTerminalOnchainRoute
+  '/ownership': typeof mainTerminalOwnershipRoute
+  '/robots': typeof mainTerminalRobotsRoute
+  '/stat-arb': typeof mainTerminalStatArbRoute
+  '/treasury': typeof mainTerminalTreasuryRoute
   '/dashboard/$': typeof mainDashboardSplatRoute
   '/dashboard/': typeof mainDashboardIndexRoute
   '/auth/v2/login': typeof mainAuthV2LoginRouteRoute
+  '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
+  '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
+  '/settings/about': typeof mainTerminalSettingsAboutRoute
   '/dashboard/accounts/new': typeof mainDashboardAccountsNewRoute
   '/dashboard/containers/new': typeof mainDashboardContainersNewRoute
   '/dashboard/hubs/new': typeof mainDashboardHubsNewRoute
@@ -570,6 +733,9 @@ export interface FileRoutesByFullPath {
   '/dashboard/users/new': typeof mainDashboardUsersNewRoute
   '/dashboard/wiki/categories': typeof mainDashboardWikiCategoriesRoute
   '/dashboard/wiki/new': typeof mainDashboardWikiNewRoute
+  '/markets/': typeof mainTerminalMarketsIndexRoute
+  '/portfolio/': typeof mainTerminalPortfolioIndexRoute
+  '/settings/': typeof mainTerminalSettingsIndexRoute
   '/dashboard/accounts/': typeof mainDashboardAccountsIndexRoute
   '/dashboard/audit/': typeof mainDashboardAuditIndexRoute
   '/dashboard/calendar/': typeof mainDashboardCalendarIndexRoute
@@ -625,8 +791,8 @@ export interface FileRoutesByFullPath {
   '/dashboard/news/sources/$sourceId/': typeof mainDashboardNewsSourcesSourceIdIndexRoute
 }
 export interface FileRoutesByTo {
-  '/unauthorized': typeof mainUnauthorizedRoute
   '/': typeof externalIndexRoute
+  '/unauthorized': typeof mainUnauthorizedRoute
   '/auth/v2': typeof mainAuthV2RouteRouteWithChildren
   '/dashboard/academy': typeof mainDashboardAcademyRouteRoute
   '/dashboard/analytics': typeof mainDashboardAnalyticsRouteRoute
@@ -638,9 +804,28 @@ export interface FileRoutesByTo {
   '/dashboard/profile': typeof mainDashboardProfileRouteRoute
   '/dashboard/roles': typeof mainDashboardRolesRouteRoute
   '/dashboard/treemap': typeof mainDashboardTreemapRouteRoute
+  '/accounts': typeof mainTerminalAccountsRoute
+  '/alerts': typeof mainTerminalAlertsRoute
+  '/analytics': typeof mainTerminalAnalyticsRoute
+  '/bmap': typeof mainTerminalBmapRoute
+  '/calendars': typeof mainTerminalCalendarsRoute
+  '/heatmap': typeof mainTerminalHeatmapRoute
+  '/infrastructure': typeof mainTerminalInfrastructureRoute
+  '/journal': typeof mainTerminalJournalRoute
+  '/macro': typeof mainTerminalMacroRoute
+  '/multichart': typeof mainTerminalMultichartRoute
+  '/news': typeof mainTerminalNewsRoute
+  '/onchain': typeof mainTerminalOnchainRoute
+  '/ownership': typeof mainTerminalOwnershipRoute
+  '/robots': typeof mainTerminalRobotsRoute
+  '/stat-arb': typeof mainTerminalStatArbRoute
+  '/treasury': typeof mainTerminalTreasuryRoute
   '/dashboard/$': typeof mainDashboardSplatRoute
   '/dashboard': typeof mainDashboardIndexRoute
   '/auth/v2/login': typeof mainAuthV2LoginRouteRoute
+  '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
+  '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
+  '/settings/about': typeof mainTerminalSettingsAboutRoute
   '/dashboard/accounts/new': typeof mainDashboardAccountsNewRoute
   '/dashboard/containers/new': typeof mainDashboardContainersNewRoute
   '/dashboard/hubs/new': typeof mainDashboardHubsNewRoute
@@ -650,6 +835,9 @@ export interface FileRoutesByTo {
   '/dashboard/users/new': typeof mainDashboardUsersNewRoute
   '/dashboard/wiki/categories': typeof mainDashboardWikiCategoriesRoute
   '/dashboard/wiki/new': typeof mainDashboardWikiNewRoute
+  '/markets': typeof mainTerminalMarketsIndexRoute
+  '/portfolio': typeof mainTerminalPortfolioIndexRoute
+  '/settings': typeof mainTerminalSettingsIndexRoute
   '/dashboard/accounts': typeof mainDashboardAccountsIndexRoute
   '/dashboard/audit': typeof mainDashboardAuditIndexRoute
   '/dashboard/calendar': typeof mainDashboardCalendarIndexRoute
@@ -707,6 +895,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/(main)/dashboard': typeof mainDashboardRouteRouteWithChildren
+  '/(main)/_terminal': typeof mainTerminalRouteWithChildren
   '/(main)/unauthorized': typeof mainUnauthorizedRoute
   '/(external)/': typeof externalIndexRoute
   '/(main)/auth/v2': typeof mainAuthV2RouteRouteWithChildren
@@ -720,9 +909,28 @@ export interface FileRoutesById {
   '/(main)/dashboard/profile': typeof mainDashboardProfileRouteRoute
   '/(main)/dashboard/roles': typeof mainDashboardRolesRouteRoute
   '/(main)/dashboard/treemap': typeof mainDashboardTreemapRouteRoute
+  '/(main)/_terminal/accounts': typeof mainTerminalAccountsRoute
+  '/(main)/_terminal/alerts': typeof mainTerminalAlertsRoute
+  '/(main)/_terminal/analytics': typeof mainTerminalAnalyticsRoute
+  '/(main)/_terminal/bmap': typeof mainTerminalBmapRoute
+  '/(main)/_terminal/calendars': typeof mainTerminalCalendarsRoute
+  '/(main)/_terminal/heatmap': typeof mainTerminalHeatmapRoute
+  '/(main)/_terminal/infrastructure': typeof mainTerminalInfrastructureRoute
+  '/(main)/_terminal/journal': typeof mainTerminalJournalRoute
+  '/(main)/_terminal/macro': typeof mainTerminalMacroRoute
+  '/(main)/_terminal/multichart': typeof mainTerminalMultichartRoute
+  '/(main)/_terminal/news': typeof mainTerminalNewsRoute
+  '/(main)/_terminal/onchain': typeof mainTerminalOnchainRoute
+  '/(main)/_terminal/ownership': typeof mainTerminalOwnershipRoute
+  '/(main)/_terminal/robots': typeof mainTerminalRobotsRoute
+  '/(main)/_terminal/stat-arb': typeof mainTerminalStatArbRoute
+  '/(main)/_terminal/treasury': typeof mainTerminalTreasuryRoute
   '/(main)/dashboard/$': typeof mainDashboardSplatRoute
   '/(main)/dashboard/': typeof mainDashboardIndexRoute
   '/(main)/auth/v2/login': typeof mainAuthV2LoginRouteRoute
+  '/(main)/_terminal/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
+  '/(main)/_terminal/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
+  '/(main)/_terminal/settings/about': typeof mainTerminalSettingsAboutRoute
   '/(main)/dashboard/accounts/new': typeof mainDashboardAccountsNewRoute
   '/(main)/dashboard/containers/new': typeof mainDashboardContainersNewRoute
   '/(main)/dashboard/hubs/new': typeof mainDashboardHubsNewRoute
@@ -732,6 +940,9 @@ export interface FileRoutesById {
   '/(main)/dashboard/users/new': typeof mainDashboardUsersNewRoute
   '/(main)/dashboard/wiki/categories': typeof mainDashboardWikiCategoriesRoute
   '/(main)/dashboard/wiki/new': typeof mainDashboardWikiNewRoute
+  '/(main)/_terminal/markets/': typeof mainTerminalMarketsIndexRoute
+  '/(main)/_terminal/portfolio/': typeof mainTerminalPortfolioIndexRoute
+  '/(main)/_terminal/settings/': typeof mainTerminalSettingsIndexRoute
   '/(main)/dashboard/accounts/': typeof mainDashboardAccountsIndexRoute
   '/(main)/dashboard/audit/': typeof mainDashboardAuditIndexRoute
   '/(main)/dashboard/calendar/': typeof mainDashboardCalendarIndexRoute
@@ -790,8 +1001,8 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/dashboard'
-    | '/unauthorized'
     | '/'
+    | '/unauthorized'
     | '/auth/v2'
     | '/dashboard/academy'
     | '/dashboard/analytics'
@@ -803,9 +1014,28 @@ export interface FileRouteTypes {
     | '/dashboard/profile'
     | '/dashboard/roles'
     | '/dashboard/treemap'
+    | '/accounts'
+    | '/alerts'
+    | '/analytics'
+    | '/bmap'
+    | '/calendars'
+    | '/heatmap'
+    | '/infrastructure'
+    | '/journal'
+    | '/macro'
+    | '/multichart'
+    | '/news'
+    | '/onchain'
+    | '/ownership'
+    | '/robots'
+    | '/stat-arb'
+    | '/treasury'
     | '/dashboard/$'
     | '/dashboard/'
     | '/auth/v2/login'
+    | '/markets/$symbol'
+    | '/portfolio/$code'
+    | '/settings/about'
     | '/dashboard/accounts/new'
     | '/dashboard/containers/new'
     | '/dashboard/hubs/new'
@@ -815,6 +1045,9 @@ export interface FileRouteTypes {
     | '/dashboard/users/new'
     | '/dashboard/wiki/categories'
     | '/dashboard/wiki/new'
+    | '/markets/'
+    | '/portfolio/'
+    | '/settings/'
     | '/dashboard/accounts/'
     | '/dashboard/audit/'
     | '/dashboard/calendar/'
@@ -870,8 +1103,8 @@ export interface FileRouteTypes {
     | '/dashboard/news/sources/$sourceId/'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/unauthorized'
     | '/'
+    | '/unauthorized'
     | '/auth/v2'
     | '/dashboard/academy'
     | '/dashboard/analytics'
@@ -883,9 +1116,28 @@ export interface FileRouteTypes {
     | '/dashboard/profile'
     | '/dashboard/roles'
     | '/dashboard/treemap'
+    | '/accounts'
+    | '/alerts'
+    | '/analytics'
+    | '/bmap'
+    | '/calendars'
+    | '/heatmap'
+    | '/infrastructure'
+    | '/journal'
+    | '/macro'
+    | '/multichart'
+    | '/news'
+    | '/onchain'
+    | '/ownership'
+    | '/robots'
+    | '/stat-arb'
+    | '/treasury'
     | '/dashboard/$'
     | '/dashboard'
     | '/auth/v2/login'
+    | '/markets/$symbol'
+    | '/portfolio/$code'
+    | '/settings/about'
     | '/dashboard/accounts/new'
     | '/dashboard/containers/new'
     | '/dashboard/hubs/new'
@@ -895,6 +1147,9 @@ export interface FileRouteTypes {
     | '/dashboard/users/new'
     | '/dashboard/wiki/categories'
     | '/dashboard/wiki/new'
+    | '/markets'
+    | '/portfolio'
+    | '/settings'
     | '/dashboard/accounts'
     | '/dashboard/audit'
     | '/dashboard/calendar'
@@ -951,6 +1206,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/(main)/dashboard'
+    | '/(main)/_terminal'
     | '/(main)/unauthorized'
     | '/(external)/'
     | '/(main)/auth/v2'
@@ -964,9 +1220,28 @@ export interface FileRouteTypes {
     | '/(main)/dashboard/profile'
     | '/(main)/dashboard/roles'
     | '/(main)/dashboard/treemap'
+    | '/(main)/_terminal/accounts'
+    | '/(main)/_terminal/alerts'
+    | '/(main)/_terminal/analytics'
+    | '/(main)/_terminal/bmap'
+    | '/(main)/_terminal/calendars'
+    | '/(main)/_terminal/heatmap'
+    | '/(main)/_terminal/infrastructure'
+    | '/(main)/_terminal/journal'
+    | '/(main)/_terminal/macro'
+    | '/(main)/_terminal/multichart'
+    | '/(main)/_terminal/news'
+    | '/(main)/_terminal/onchain'
+    | '/(main)/_terminal/ownership'
+    | '/(main)/_terminal/robots'
+    | '/(main)/_terminal/stat-arb'
+    | '/(main)/_terminal/treasury'
     | '/(main)/dashboard/$'
     | '/(main)/dashboard/'
     | '/(main)/auth/v2/login'
+    | '/(main)/_terminal/markets/$symbol'
+    | '/(main)/_terminal/portfolio/$code'
+    | '/(main)/_terminal/settings/about'
     | '/(main)/dashboard/accounts/new'
     | '/(main)/dashboard/containers/new'
     | '/(main)/dashboard/hubs/new'
@@ -976,6 +1251,9 @@ export interface FileRouteTypes {
     | '/(main)/dashboard/users/new'
     | '/(main)/dashboard/wiki/categories'
     | '/(main)/dashboard/wiki/new'
+    | '/(main)/_terminal/markets/'
+    | '/(main)/_terminal/portfolio/'
+    | '/(main)/_terminal/settings/'
     | '/(main)/dashboard/accounts/'
     | '/(main)/dashboard/audit/'
     | '/(main)/dashboard/calendar/'
@@ -1033,6 +1311,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   mainDashboardRouteRoute: typeof mainDashboardRouteRouteWithChildren
+  mainTerminalRoute: typeof mainTerminalRouteWithChildren
   mainUnauthorizedRoute: typeof mainUnauthorizedRoute
   externalIndexRoute: typeof externalIndexRoute
   mainAuthV2RouteRoute: typeof mainAuthV2RouteRouteWithChildren
@@ -1045,6 +1324,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof externalIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/(main)/_terminal': {
+      id: '/(main)/_terminal'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof mainTerminalRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/(main)/dashboard': {
@@ -1060,6 +1346,118 @@ declare module '@tanstack/react-router' {
       fullPath: '/unauthorized'
       preLoaderRoute: typeof mainUnauthorizedRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/(main)/_terminal/accounts': {
+      id: '/(main)/_terminal/accounts'
+      path: '/accounts'
+      fullPath: '/accounts'
+      preLoaderRoute: typeof mainTerminalAccountsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/alerts': {
+      id: '/(main)/_terminal/alerts'
+      path: '/alerts'
+      fullPath: '/alerts'
+      preLoaderRoute: typeof mainTerminalAlertsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/analytics': {
+      id: '/(main)/_terminal/analytics'
+      path: '/analytics'
+      fullPath: '/analytics'
+      preLoaderRoute: typeof mainTerminalAnalyticsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/bmap': {
+      id: '/(main)/_terminal/bmap'
+      path: '/bmap'
+      fullPath: '/bmap'
+      preLoaderRoute: typeof mainTerminalBmapRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/calendars': {
+      id: '/(main)/_terminal/calendars'
+      path: '/calendars'
+      fullPath: '/calendars'
+      preLoaderRoute: typeof mainTerminalCalendarsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/heatmap': {
+      id: '/(main)/_terminal/heatmap'
+      path: '/heatmap'
+      fullPath: '/heatmap'
+      preLoaderRoute: typeof mainTerminalHeatmapRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/infrastructure': {
+      id: '/(main)/_terminal/infrastructure'
+      path: '/infrastructure'
+      fullPath: '/infrastructure'
+      preLoaderRoute: typeof mainTerminalInfrastructureRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/journal': {
+      id: '/(main)/_terminal/journal'
+      path: '/journal'
+      fullPath: '/journal'
+      preLoaderRoute: typeof mainTerminalJournalRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/macro': {
+      id: '/(main)/_terminal/macro'
+      path: '/macro'
+      fullPath: '/macro'
+      preLoaderRoute: typeof mainTerminalMacroRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/multichart': {
+      id: '/(main)/_terminal/multichart'
+      path: '/multichart'
+      fullPath: '/multichart'
+      preLoaderRoute: typeof mainTerminalMultichartRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/news': {
+      id: '/(main)/_terminal/news'
+      path: '/news'
+      fullPath: '/news'
+      preLoaderRoute: typeof mainTerminalNewsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/onchain': {
+      id: '/(main)/_terminal/onchain'
+      path: '/onchain'
+      fullPath: '/onchain'
+      preLoaderRoute: typeof mainTerminalOnchainRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/ownership': {
+      id: '/(main)/_terminal/ownership'
+      path: '/ownership'
+      fullPath: '/ownership'
+      preLoaderRoute: typeof mainTerminalOwnershipRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/robots': {
+      id: '/(main)/_terminal/robots'
+      path: '/robots'
+      fullPath: '/robots'
+      preLoaderRoute: typeof mainTerminalRobotsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/stat-arb': {
+      id: '/(main)/_terminal/stat-arb'
+      path: '/stat-arb'
+      fullPath: '/stat-arb'
+      preLoaderRoute: typeof mainTerminalStatArbRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/treasury': {
+      id: '/(main)/_terminal/treasury'
+      path: '/treasury'
+      fullPath: '/treasury'
+      preLoaderRoute: typeof mainTerminalTreasuryRouteImport
+      parentRoute: typeof mainTerminalRoute
     }
     '/(main)/auth/v2': {
       id: '/(main)/auth/v2'
@@ -1151,6 +1549,48 @@ declare module '@tanstack/react-router' {
       fullPath: '/dashboard/treemap'
       preLoaderRoute: typeof mainDashboardTreemapRouteRouteImport
       parentRoute: typeof mainDashboardRouteRoute
+    }
+    '/(main)/_terminal/markets/': {
+      id: '/(main)/_terminal/markets/'
+      path: '/markets'
+      fullPath: '/markets/'
+      preLoaderRoute: typeof mainTerminalMarketsIndexRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/markets/$symbol': {
+      id: '/(main)/_terminal/markets/$symbol'
+      path: '/markets/$symbol'
+      fullPath: '/markets/$symbol'
+      preLoaderRoute: typeof mainTerminalMarketsSymbolRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/portfolio/': {
+      id: '/(main)/_terminal/portfolio/'
+      path: '/portfolio'
+      fullPath: '/portfolio/'
+      preLoaderRoute: typeof mainTerminalPortfolioIndexRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/portfolio/$code': {
+      id: '/(main)/_terminal/portfolio/$code'
+      path: '/portfolio/$code'
+      fullPath: '/portfolio/$code'
+      preLoaderRoute: typeof mainTerminalPortfolioCodeRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/settings/': {
+      id: '/(main)/_terminal/settings/'
+      path: '/settings'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof mainTerminalSettingsIndexRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/settings/about': {
+      id: '/(main)/_terminal/settings/about'
+      path: '/settings/about'
+      fullPath: '/settings/about'
+      preLoaderRoute: typeof mainTerminalSettingsAboutRouteImport
+      parentRoute: typeof mainTerminalRoute
     }
     '/(main)/auth/v2/login': {
       id: '/(main)/auth/v2/login'
@@ -1764,6 +2204,60 @@ const mainDashboardRouteRouteChildren: mainDashboardRouteRouteChildren = {
 const mainDashboardRouteRouteWithChildren =
   mainDashboardRouteRoute._addFileChildren(mainDashboardRouteRouteChildren)
 
+interface mainTerminalRouteChildren {
+  mainTerminalAccountsRoute: typeof mainTerminalAccountsRoute
+  mainTerminalAlertsRoute: typeof mainTerminalAlertsRoute
+  mainTerminalAnalyticsRoute: typeof mainTerminalAnalyticsRoute
+  mainTerminalBmapRoute: typeof mainTerminalBmapRoute
+  mainTerminalCalendarsRoute: typeof mainTerminalCalendarsRoute
+  mainTerminalHeatmapRoute: typeof mainTerminalHeatmapRoute
+  mainTerminalInfrastructureRoute: typeof mainTerminalInfrastructureRoute
+  mainTerminalJournalRoute: typeof mainTerminalJournalRoute
+  mainTerminalMacroRoute: typeof mainTerminalMacroRoute
+  mainTerminalMultichartRoute: typeof mainTerminalMultichartRoute
+  mainTerminalNewsRoute: typeof mainTerminalNewsRoute
+  mainTerminalOnchainRoute: typeof mainTerminalOnchainRoute
+  mainTerminalOwnershipRoute: typeof mainTerminalOwnershipRoute
+  mainTerminalRobotsRoute: typeof mainTerminalRobotsRoute
+  mainTerminalStatArbRoute: typeof mainTerminalStatArbRoute
+  mainTerminalTreasuryRoute: typeof mainTerminalTreasuryRoute
+  mainTerminalMarketsSymbolRoute: typeof mainTerminalMarketsSymbolRoute
+  mainTerminalPortfolioCodeRoute: typeof mainTerminalPortfolioCodeRoute
+  mainTerminalSettingsAboutRoute: typeof mainTerminalSettingsAboutRoute
+  mainTerminalMarketsIndexRoute: typeof mainTerminalMarketsIndexRoute
+  mainTerminalPortfolioIndexRoute: typeof mainTerminalPortfolioIndexRoute
+  mainTerminalSettingsIndexRoute: typeof mainTerminalSettingsIndexRoute
+}
+
+const mainTerminalRouteChildren: mainTerminalRouteChildren = {
+  mainTerminalAccountsRoute: mainTerminalAccountsRoute,
+  mainTerminalAlertsRoute: mainTerminalAlertsRoute,
+  mainTerminalAnalyticsRoute: mainTerminalAnalyticsRoute,
+  mainTerminalBmapRoute: mainTerminalBmapRoute,
+  mainTerminalCalendarsRoute: mainTerminalCalendarsRoute,
+  mainTerminalHeatmapRoute: mainTerminalHeatmapRoute,
+  mainTerminalInfrastructureRoute: mainTerminalInfrastructureRoute,
+  mainTerminalJournalRoute: mainTerminalJournalRoute,
+  mainTerminalMacroRoute: mainTerminalMacroRoute,
+  mainTerminalMultichartRoute: mainTerminalMultichartRoute,
+  mainTerminalNewsRoute: mainTerminalNewsRoute,
+  mainTerminalOnchainRoute: mainTerminalOnchainRoute,
+  mainTerminalOwnershipRoute: mainTerminalOwnershipRoute,
+  mainTerminalRobotsRoute: mainTerminalRobotsRoute,
+  mainTerminalStatArbRoute: mainTerminalStatArbRoute,
+  mainTerminalTreasuryRoute: mainTerminalTreasuryRoute,
+  mainTerminalMarketsSymbolRoute: mainTerminalMarketsSymbolRoute,
+  mainTerminalPortfolioCodeRoute: mainTerminalPortfolioCodeRoute,
+  mainTerminalSettingsAboutRoute: mainTerminalSettingsAboutRoute,
+  mainTerminalMarketsIndexRoute: mainTerminalMarketsIndexRoute,
+  mainTerminalPortfolioIndexRoute: mainTerminalPortfolioIndexRoute,
+  mainTerminalSettingsIndexRoute: mainTerminalSettingsIndexRoute,
+}
+
+const mainTerminalRouteWithChildren = mainTerminalRoute._addFileChildren(
+  mainTerminalRouteChildren,
+)
+
 interface mainAuthV2RouteRouteChildren {
   mainAuthV2LoginRouteRoute: typeof mainAuthV2LoginRouteRoute
 }
@@ -1778,6 +2272,7 @@ const mainAuthV2RouteRouteWithChildren = mainAuthV2RouteRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   mainDashboardRouteRoute: mainDashboardRouteRouteWithChildren,
+  mainTerminalRoute: mainTerminalRouteWithChildren,
   mainUnauthorizedRoute: mainUnauthorizedRoute,
   externalIndexRoute: externalIndexRoute,
   mainAuthV2RouteRoute: mainAuthV2RouteRouteWithChildren,
