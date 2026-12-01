@@ -1449,6 +1449,39 @@ async def register_biometric_device(
     return {"ok": True, "device_id": row.device_id, "platform": row.platform, "device_name": row.device_name}
 
 
+@router.delete("/biometric/device/{device_id}")
+async def delete_biometric_device(
+    device_id: str,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.db.models import DesktopDeviceKey
+
+    row = (
+        await db.execute(
+            select(DesktopDeviceKey).where(
+                DesktopDeviceKey.device_id == device_id,
+                DesktopDeviceKey.user_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is not None:
+        await db.delete(row)
+        await record_audit(
+            db,
+            action="auth.biometric_device_revoked",
+            user_id=user.id,
+            resource_type="desktop_device_key",
+            resource_id=device_id,
+            verification_method="Touch ID",
+            ip_address=extract_client_ip(request),
+            request=request,
+        )
+        await db.commit()
+    return {"ok": True, "deleted": row is not None}
+
+
 @router.post("/biometric/challenge")
 async def create_biometric_challenge(
     body: BiometricChallengeRequest,

@@ -451,6 +451,10 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  biometricUnregister: (device_id: string) =>
+    apiRequest<{ ok: boolean; deleted: boolean }>(`/auth/biometric/device/${encodeURIComponent(device_id)}`, {
+      method: "DELETE",
+    }),
   biometricChallenge: (device_id: string) =>
     apiRequest<{ challenge_key: string; challenge: string }>("/auth/biometric/challenge", {
       method: "POST",

@@ -80,12 +80,12 @@ export function PersonalApiTokensPanel() {
   };
 
   return (
-    <div className="mt-3 space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 text-xs">
+    <div className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 text-xs">
       {twoFactorModal}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-        <div className="flex items-center gap-2">
-          <KeyRound className="size-4 text-[var(--accent-blue)]" />
-          <div>
+        <div className="flex min-w-0 items-center gap-2">
+          <KeyRound className="size-4 shrink-0 text-[var(--accent-blue)]" />
+          <div className="min-w-0">
             <div className="text-sm font-semibold text-[var(--text-primary)]">Личные Read-Only API Токены</div>
             <div className="text-[11px] text-[var(--text-muted)]">
               Для личных Python-скриптов, MT5 Watchdog и Telegram-бота (только чтение GET, без права торговли и изменений)
@@ -94,31 +94,31 @@ export function PersonalApiTokensPanel() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <input
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Название токена (например: Python Analytics / MT5 Watchdog)"
-          className="h-8 min-w-[240px] flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+          className="h-8 min-w-0 flex-1 basis-56 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
         />
         <button
           type="button"
           onClick={handleCreate}
-          className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white"
+          className="ht-pressable inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white"
         >
-          <Plus className="size-3.5" />
-          Выпустить токен (2FA)
+          <Plus className="size-3.5 shrink-0" />
+          <span>Выпустить токен (2FA)</span>
         </button>
       </div>
 
       {newlyCreatedToken ? (
-        <div className="space-y-1.5 rounded-[4px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] p-3">
+        <div className="min-w-0 space-y-1.5 rounded-[4px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] p-3">
           <div className="text-[11px] font-semibold text-[var(--bull)]">
             Сохраните токен сейчас — повторно он показан не будет:
           </div>
-          <div className="flex items-center gap-2">
-            <code className="flex-1 truncate rounded-[3px] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] select-text">
+          <div className="flex min-w-0 items-center gap-2">
+            <code className="min-w-0 flex-1 truncate rounded-[3px] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] select-text">
               {newlyCreatedToken}
             </code>
             <button
@@ -127,7 +127,7 @@ export function PersonalApiTokensPanel() {
                 void navigator.clipboard?.writeText(newlyCreatedToken);
                 notify.success("Токен скопирован");
               }}
-              className="inline-flex h-7 items-center gap-1 rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2 text-[11px]"
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2 text-[11px]"
             >
               <Copy className="size-3" />
               Копировать
@@ -136,8 +136,8 @@ export function PersonalApiTokensPanel() {
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)]">
-        <table className="w-full text-left text-xs">
+      <div className="min-w-0 w-full overflow-x-auto rounded-[4px] border border-[var(--border-subtle)]">
+        <table className="w-full min-w-[520px] text-left text-xs">
           <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
             <tr className="h-7">
               <th className="px-3">Название</th>
@@ -159,18 +159,18 @@ export function PersonalApiTokensPanel() {
                 <tr key={tok.id} className="h-8">
                   <td className="px-3 font-medium text-[var(--text-primary)]">{tok.name}</td>
                   <td className="px-3 font-mono text-[11px] text-[var(--text-secondary)]">{tok.token_prefix}…</td>
-                  <td className="px-3 font-mono text-[10px] text-[var(--bull)]">READ-ONLY</td>
-                  <td className="px-3 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                  <td className="px-3 font-mono text-[10px] whitespace-nowrap text-[var(--bull)]">Только чтение</td>
+                  <td className="px-3 font-mono text-[10.5px] whitespace-nowrap tabular-nums text-[var(--text-muted)]">
                     {tok.last_used_at ? formatTerminalDateTime(tok.last_used_at) : "Не использовался"}
                   </td>
                   <td className="px-3 text-right">
                     <button
                       type="button"
                       onClick={() => handleRevoke(tok)}
-                      className="inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[11px] text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] px-2 py-0.5 text-[11px] text-[var(--bear)] hover:bg-[var(--bear-bg)]"
                     >
-                      <Trash2 className="size-3" />
-                      Отозвать
+                      <Trash2 className="size-3 shrink-0" />
+                      <span>Отозвать</span>
                     </button>
                   </td>
                 </tr>
