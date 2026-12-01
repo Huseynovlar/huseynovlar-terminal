@@ -223,14 +223,9 @@ services:
         required: false
     environment:
       PORT: "3001"
-      FREELLMAPI_API_KEY: ${FREELLMAPI_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      NVIDIA_NIM_API_KEY: ${NVIDIA_NIM_API_KEY:-}
-      ORCAROUTER_API_KEY: ${ORCAROUTER_API_KEY:-}
-      GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      CEREBRAS_API_KEY: ${CEREBRAS_API_KEY:-}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      INTEGRATIONS_ENV_PATH: /etc/huseynovlar/config.env
+    volumes:
+      - /etc/huseynovlar:/etc/huseynovlar:ro
     networks: [huseynovlar_webhooks, panel_egress]
     dns: [1.1.1.1, 9.9.9.9]
     mem_limit: 256m

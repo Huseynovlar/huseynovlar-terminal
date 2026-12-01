@@ -32,8 +32,30 @@ class ProviderRoute:
     kind: str = "openai"  # "openai" | "gemini"
 
 
+def _load_etc_env(path: str = "/etc/huseynovlar/config.env") -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k and v:
+                    values[k] = v
+    except OSError:
+        pass
+    return values
+
+
 def _build_routes() -> list[ProviderRoute]:
     routes: list[ProviderRoute] = []
+    etc_env = _load_etc_env(os.getenv("INTEGRATIONS_ENV_PATH", "/etc/huseynovlar/config.env"))
+
+    def _get(env_name: str, default: str = "") -> str:
+        return (etc_env.get(env_name) or os.getenv(env_name, "") or default).strip()
 
     def add(
         name: str,
@@ -44,11 +66,11 @@ def _build_routes() -> list[ProviderRoute]:
         model_env: str,
         kind: str = "openai",
     ):
-        key = os.getenv(env_key, "").strip()
+        key = _get(env_key)
         if not key:
             return
-        url = os.getenv(url_env, default_url).strip().rstrip("/")
-        model = os.getenv(model_env, default_model).strip() or default_model
+        url = _get(url_env, default_url).rstrip("/")
+        model = _get(model_env, default_model) or default_model
         routes.append(ProviderRoute(name=name, base_url=url, api_key=key, default_model=model, kind=kind))
 
     # Priority order: Groq, Gemini, OpenRouter :free, NVIDIA NIM, OrcaRouter, Cerebras, DeepSeek
