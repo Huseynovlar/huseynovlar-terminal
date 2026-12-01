@@ -4,6 +4,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Clock, ExternalLink } from "lucide-react";
 
 import { TableSkeleton } from "@/components/core";
+import { CalendarFdaNowcastStrip } from "@/components/institutional/CalendarFdaNowcastStrip";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
@@ -770,6 +771,7 @@ function CalendarsHubPage() {
           )}
         </div>
       </div>
+      <CalendarFdaNowcastStrip />
     </TerminalPageShell>
   );
 }

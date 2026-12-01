@@ -10,6 +10,7 @@ import {
   YieldCurveChart,
   type YieldCurvePoint,
 } from "@/components/institutional/InstitutionalCharts";
+import { OpenMacroDeskPanels } from "@/components/institutional/OpenMacroDeskPanels";
 import { PolymarketMacroCard } from "@/components/institutional/PolymarketMacroCard";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
@@ -521,6 +522,7 @@ function MacroYieldPage() {
           </div>
 
           <PolymarketMacroCard horizon={horizon} />
+          <OpenMacroDeskPanels us10yYield={data.kpis.us10y_yield} />
         </div>
       ) : null}
     </TerminalPageShell>

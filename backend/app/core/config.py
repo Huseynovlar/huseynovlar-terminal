@@ -108,7 +108,17 @@ class Settings(BaseSettings):
     # Institutional, Macro, Calendar & BMAP providers (loaded from /etc/huseynovlar/config.env)
     fred_api_key: str = Field(default="", alias="FRED_API_KEY")
     eia_api_key: str = Field(default="", alias="EIA_API_KEY")
+    nasa_firms_map_key: str = Field(default="", alias="NASA_FIRMS_MAP_KEY")
     nasa_firms_api_key: str = Field(default="", alias="NASA_FIRMS_API_KEY")
+    bls_api_key: str = Field(default="", alias="BLS_API_KEY")
+    usda_api_key: str = Field(default="", alias="USDA_API_KEY")
+    gie_api_key: str = Field(default="", alias="GIE_API_KEY")
+    lda_api_key: str = Field(default="", alias="LDA_API_KEY")
+    openfda_api_key: str = Field(default="", alias="OPENFDA_API_KEY")
+    sec_user_agent: str = Field(
+        default="HuseynovlarTerminal/2.1 (research@huseynovlar.com)",
+        alias="SEC_USER_AGENT",
+    )
     coinmarketcal_api_key: str = Field(default="", alias="COINMARKETCAL_API_KEY")
     openwaters_api_key: str = Field(default="", alias="OPENWATERS_API_KEY")
     aisstream_api_key: str = Field(default="", alias="AISSTREAM_API_KEY")
@@ -194,7 +204,14 @@ class Settings(BaseSettings):
                 ("EXNESS_ACCOUNT_ID", "exness_account_id"),
                 ("FRED_API_KEY", "fred_api_key"),
                 ("EIA_API_KEY", "eia_api_key"),
+                ("NASA_FIRMS_MAP_KEY", "nasa_firms_map_key"),
                 ("NASA_FIRMS_API_KEY", "nasa_firms_api_key"),
+                ("BLS_API_KEY", "bls_api_key"),
+                ("USDA_API_KEY", "usda_api_key"),
+                ("GIE_API_KEY", "gie_api_key"),
+                ("LDA_API_KEY", "lda_api_key"),
+                ("OPENFDA_API_KEY", "openfda_api_key"),
+                ("SEC_USER_AGENT", "sec_user_agent"),
                 ("COINMARKETCAL_API_KEY", "coinmarketcal_api_key"),
                 ("OPENWATERS_API_KEY", "openwaters_api_key"),
                 ("AISSTREAM_API_KEY", "aisstream_api_key"),
@@ -214,6 +231,12 @@ class Settings(BaseSettings):
                 val = etc_values.get(env_key)
                 if val:
                     setattr(self, attr_name, val.strip())
+
+            # Normalize NASA FIRMS key alias
+            if not self.nasa_firms_map_key and self.nasa_firms_api_key:
+                self.nasa_firms_map_key = self.nasa_firms_api_key
+            elif not self.nasa_firms_api_key and self.nasa_firms_map_key:
+                self.nasa_firms_api_key = self.nasa_firms_map_key
 
             req_sig = etc_values.get("REQUIRE_DESKTOP_APP_SIGNATURE")
             if req_sig is not None:

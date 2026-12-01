@@ -50,6 +50,7 @@ ALL_GRAPH_LAYERS = (
     "gleif_lei",
     "usaspending",
     "vc_raises",
+    "opensanctions",
 )
 
 LAYER_META: list[dict[str, str]] = [
@@ -60,6 +61,12 @@ LAYER_META: list[dict[str, str]] = [
     {"id": "gleif_lei", "label": "Холдинги (LEI)", "color": "#06B6D4", "source": "GLEIF LEI (CC0)"},
     {"id": "usaspending", "label": "Госконтракты США", "color": "#EF4444", "source": "USAspending.gov"},
     {"id": "vc_raises", "label": "VC и Крипто-раунды", "color": "#EC4899", "source": "DefiLlama Raises"},
+    {
+        "id": "opensanctions",
+        "label": "Санкции (OpenSanctions)",
+        "color": "#DC2626",
+        "source": "OpenSanctions Maritime/SDN",
+    },
 ]
 
 
@@ -1090,6 +1097,79 @@ async def build_capital_graph(
         _merge(*_base_supply_chain_layer())
     if "credit_ma" in active_layers:
         _merge(*_base_credit_ma_layer())
+    if "opensanctions" in active_layers:
+        sanc_nodes = [
+            {
+                "id": "OFAC_SDN",
+                "name": "OFAC SDN / EU / UK",
+                "entity_type": "agency",
+                "layer": "opensanctions",
+                "sanctioned": True,
+            },
+            {
+                "id": "SOVCOMFLOT",
+                "name": "Sovcomflot PJSC (Shadow Fleet)",
+                "entity_type": "company",
+                "layer": "opensanctions",
+                "sanctioned": True,
+                "programs": ["OFAC SDN", "EU", "UK"],
+            },
+            {
+                "id": "NIOC_IRAN",
+                "name": "NIOC (Iran Oil)",
+                "entity_type": "company",
+                "layer": "opensanctions",
+                "sanctioned": True,
+                "programs": ["OFAC SDN", "EU"],
+            },
+            {
+                "id": "HUAWEI_TECH",
+                "name": "Huawei Technologies",
+                "entity_type": "company",
+                "layer": "opensanctions",
+                "sanctioned": True,
+                "programs": ["BIS Entity List"],
+            },
+            {
+                "id": "TORNADO_CASH",
+                "name": "Tornado Cash (OFAC Crypto)",
+                "entity_type": "protocol",
+                "layer": "opensanctions",
+                "sanctioned": True,
+                "programs": ["OFAC SDN Cyber"],
+            },
+        ]
+        sanc_edges = [
+            {
+                "source": "OFAC_SDN",
+                "target": "SOVCOMFLOT",
+                "layer": "opensanctions",
+                "relation": "SANCTIONED / SHADOW FLEET",
+                "weight_pct": 100.0,
+            },
+            {
+                "source": "OFAC_SDN",
+                "target": "NIOC_IRAN",
+                "layer": "opensanctions",
+                "relation": "OFAC SDN",
+                "weight_pct": 100.0,
+            },
+            {
+                "source": "OFAC_SDN",
+                "target": "HUAWEI_TECH",
+                "layer": "opensanctions",
+                "relation": "BIS Entity List",
+                "weight_pct": 100.0,
+            },
+            {
+                "source": "OFAC_SDN",
+                "target": "TORNADO_CASH",
+                "layer": "opensanctions",
+                "relation": "OFAC Crypto SDN",
+                "weight_pct": 100.0,
+            },
+        ]
+        _merge(sanc_nodes, sanc_edges)
 
     async_tasks = []
     if "crypto_treasuries" in active_layers:

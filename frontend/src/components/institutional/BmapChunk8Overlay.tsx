@@ -1,0 +1,461 @@
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+
+import { useNavigate } from "@tanstack/react-router";
+import { CloudLightning, Flame, Globe, Orbit, Radio, ShieldAlert, Ship, Waves } from "lucide-react";
+import * as maplibregl from "maplibre-gl";
+import type { OMMJsonObject } from "satellite.js";
+
+import { BmapCountryDrawer, type CountryDossierData } from "@/components/institutional/BmapCountryDrawer";
+import { apiRequest } from "@/framework/api-client";
+import {
+  compileSatelliteRecords,
+  computeGroundTrackSegments,
+  type PropagatedSatellite,
+  propagateSatellitesAt,
+} from "@/lib/satellite-propagator";
+
+interface BmapGeoLayers {
+  firms: {
+    configured: boolean;
+    note: string | null;
+    points: Array<{ id: string; lat: number; lon: number; frp: number; satellite: string; acq_time: string; near_infra: string; note: string }>;
+  };
+  earthquakes: {
+    source: string;
+    items: Array<{ id: string; title: string; mag: number; lat: number; lon: number; depth_km: number; risk_tag: string }>;
+  };
+  cloudflare_radar: {
+    anomalies: Array<{ country: string; iso2: string; severity: string; drop_pct: number; reason: string }>;
+  };
+}
+
+interface BmapWeatherPayload {
+  hubs: Array<{ id: string; name: string; lat: number; lon: number; wind_kmh: number; pressure_hpa: number; temp_c: number; anomaly: string; severity: string; tickers: string[] }>;
+  noaa_nhc_storms: Array<{ id: string; name: string; classification: string; lat: number; lon: number; intensity_kt: number; pressure_mb: number; tickers: string[] }>;
+}
+
+interface PortWatchPayload {
+  chokepoints: Array<{ id: string; name: string; lat: number; lon: number; daily_vessels: number; transit_index_pct: number; yoy_pct: number; oil_mbd: number; status: string; tickers: string[] }>;
+  recent_disruptions: Array<{ id: string; chokepoint: string; severity: string; impact: string; tickers: string[] }>;
+}
+
+interface CountriesPayload {
+  metrics: Array<{ id: string; label: string }>;
+  countries: CountryDossierData[];
+}
+
+const SAT_GROUPS = [
+  { id: "stations", label: "Станции (МКС)" },
+  { id: "gnss", label: "GPS / GLONASS" },
+  { id: "starlink", label: "Starlink / Связь" },
+  { id: "weather", label: "Метео / ДЗЗ" },
+  { id: "military", label: "Военные" },
+] as const;
+
+export function BmapChunk8Overlay({
+  mapRef,
+  sanctionedVesselsCount = 0,
+}: {
+  mapRef: RefObject<maplibregl.Map | null>;
+  sanctionedVesselsCount?: number;
+}) {
+  const navigate = useNavigate();
+
+  // All heavy layers OFF by default for zero-lag map startup
+  const [showFirms, setShowFirms] = useState(false);
+  const [showQuakes, setShowQuakes] = useState(false);
+  const [showWeather, setShowWeather] = useState(false);
+  const [showPortWatch, setShowPortWatch] = useState(false);
+  const [showCloudflare, setShowCloudflare] = useState(false);
+  const [showSatellites, setShowSatellites] = useState(false);
+  const [satGroup, setSatGroup] = useState<string>("stations");
+  const [choroplethMetric, setChoroplethMetric] = useState<string>("off");
+
+  const [geoLayers, setGeoLayers] = useState<BmapGeoLayers | null>(null);
+  const [weather, setWeather] = useState<BmapWeatherPayload | null>(null);
+  const [portwatch, setPortwatch] = useState<PortWatchPayload | null>(null);
+  const [countriesData, setCountriesData] = useState<CountriesPayload | null>(null);
+  const [selectedCountry, setSelectedCountry] = useState<CountryDossierData | null>(null);
+  const [selectedSat, setSelectedSat] = useState<PropagatedSatellite | null>(null);
+  const [panelOpen, setPanelOpen] = useState(true);
+
+  const extraMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const satMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const satRecordsRef = useRef<ReturnType<typeof compileSatelliteRecords>>([]);
+
+  // Lazy-fetch layer datasets only when toggled ON
+  useEffect(() => {
+    if ((showFirms || showQuakes || showCloudflare) && !geoLayers) {
+      void apiRequest<BmapGeoLayers>("/institutional/bmap/layers").then(setGeoLayers).catch(() => {});
+    }
+  }, [geoLayers, showCloudflare, showFirms, showQuakes]);
+
+  useEffect(() => {
+    if (showWeather && !weather) {
+      void apiRequest<BmapWeatherPayload>("/institutional/bmap/weather").then(setWeather).catch(() => {});
+    }
+  }, [showWeather, weather]);
+
+  useEffect(() => {
+    if (showPortWatch && !portwatch) {
+      void apiRequest<PortWatchPayload>("/institutional/bmap/portwatch").then(setPortwatch).catch(() => {});
+    }
+  }, [portwatch, showPortWatch]);
+
+  useEffect(() => {
+    if (choroplethMetric !== "off" && !countriesData) {
+      void apiRequest<CountriesPayload>(`/institutional/bmap/countries?metric=${encodeURIComponent(choroplethMetric)}`)
+        .then(setCountriesData)
+        .catch(() => {});
+    }
+  }, [choroplethMetric, countriesData]);
+
+  // Draw Ground Track polyline on MapLibre when a satellite is clicked
+  const drawGroundTrack = useCallback(
+    (sat: PropagatedSatellite | null) => {
+      const map = mapRef.current;
+      if (!map || !map.isStyleLoaded()) return;
+      const srcId = "bmap-sat-groundtrack";
+      const layerId = "bmap-sat-groundtrack-line";
+      if (!sat) {
+        if (map.getLayer(layerId)) map.removeLayer(layerId);
+        if (map.getSource(srcId)) map.removeSource(srcId);
+        return;
+      }
+      const segments = computeGroundTrackSegments(sat.satrec, new Date(), 95, 2);
+      const geojson = {
+        type: "FeatureCollection" as const,
+        features: segments.map((coords) => ({
+          type: "Feature" as const,
+          properties: {},
+          geometry: { type: "LineString" as const, coordinates: coords },
+        })),
+      };
+      const existing = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
+      if (existing) {
+        existing.setData(geojson);
+      } else {
+        map.addSource(srcId, { type: "geojson", data: geojson });
+        map.addLayer({
+          id: layerId,
+          type: "line",
+          source: srcId,
+          paint: { "line-color": "#38BDF8", "line-width": 1.6, "line-dasharray": [3, 2] },
+        });
+      }
+    },
+    [mapRef],
+  );
+
+  // 60 FPS client-side satellite.js propagation loop (updates markers at smooth cadence without backend requests)
+  useEffect(() => {
+    for (const m of satMarkersRef.current) m.remove();
+    satMarkersRef.current = [];
+    satRecordsRef.current = [];
+    setSelectedSat(null);
+    drawGroundTrack(null);
+
+    if (!showSatellites) return;
+    let alive = true;
+    let rafId = 0;
+    let lastFrame = 0;
+
+    void apiRequest<{ satellites: OMMJsonObject[] }>(`/institutional/bmap/satellites?group=${encodeURIComponent(satGroup)}&limit=35`)
+      .then((res) => {
+        if (!alive) return;
+        const compiled = compileSatelliteRecords(res.satellites || []);
+        satRecordsRef.current = compiled;
+
+        const map = mapRef.current;
+        if (!map) return;
+
+        const tick = (ts: number) => {
+          if (!alive) return;
+          // 60 FPS loop throttled to ~250ms DOM marker updates for crisp zero-lag rendering
+          if (ts - lastFrame >= 250) {
+            lastFrame = ts;
+            const liveSats = propagateSatellitesAt(satRecordsRef.current, new Date());
+            if (satMarkersRef.current.length !== liveSats.length) {
+              for (const m of satMarkersRef.current) m.remove();
+              satMarkersRef.current = liveSats.map((sat) => {
+                const el = document.createElement("button");
+                el.type = "button";
+                el.title = `${sat.name} · ${sat.altitudeKm} км · ${sat.velocityKmS} км/с`;
+                el.style.width = "10px";
+                el.style.height = "10px";
+                el.style.borderRadius = "9999px";
+                el.style.backgroundColor = "#38BDF8";
+                el.style.border = "1.5px solid #0F172A";
+                el.style.cursor = "pointer";
+                el.addEventListener("click", (ev) => {
+                  ev.stopPropagation();
+                  setSelectedSat(sat);
+                  drawGroundTrack(sat);
+                });
+                return new maplibregl.Marker({ element: el }).setLngLat([sat.lon, sat.lat]).addTo(map);
+              });
+            } else {
+              for (let i = 0; i < liveSats.length; i++) {
+                satMarkersRef.current[i]?.setLngLat([liveSats[i].lon, liveSats[i].lat]);
+              }
+            }
+          }
+          rafId = window.requestAnimationFrame(tick);
+        };
+        rafId = window.requestAnimationFrame(tick);
+      })
+      .catch(() => {});
+
+    return () => {
+      alive = false;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      for (const m of satMarkersRef.current) m.remove();
+      satMarkersRef.current = [];
+      drawGroundTrack(null);
+    };
+  }, [drawGroundTrack, mapRef, satGroup, showSatellites]);
+
+  // Render FIRMS / Earthquakes / Weather / PortWatch / Country Choropleth markers
+  useEffect(() => {
+    for (const m of extraMarkersRef.current) m.remove();
+    extraMarkersRef.current = [];
+    const map = mapRef.current;
+    if (!map) return;
+
+    const addMarker = (lon: number, lat: number, color: string, size: number, title: string, onClick?: () => void) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.title = title;
+      el.style.width = `${size}px`;
+      el.style.height = `${size}px`;
+      el.style.borderRadius = "9999px";
+      el.style.backgroundColor = color;
+      el.style.border = "1.5px solid #0F172A";
+      el.style.cursor = "pointer";
+      if (onClick) {
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          onClick();
+        });
+      }
+      const mk = new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
+      extraMarkersRef.current.push(mk);
+    };
+
+    if (showFirms && geoLayers) {
+      for (const p of geoLayers.firms.points) {
+        addMarker(p.lon, p.lat, "#F97316", 11, `NASA FIRMS: ${p.near_infra} | FRP ${p.frp} MW (${p.satellite}, ${p.acq_time}) — ${p.note}`);
+      }
+    }
+
+    if (showQuakes && geoLayers) {
+      for (const q of geoLayers.earthquakes.items) {
+        const sz = Math.min(20, Math.max(10, Math.round(q.mag * 2.4)));
+        addMarker(q.lon, q.lat, "#EF4444", sz, `USGS ${q.title} · Глубина ${q.depth_km} км · Риск: ${q.risk_tag}`);
+      }
+    }
+
+    if (showWeather && weather) {
+      for (const h of weather.hubs) {
+        const col = h.severity === "high" ? "#A855F7" : h.severity === "medium" ? "#38BDF8" : "#10B981";
+        addMarker(
+          h.lon,
+          h.lat,
+          col,
+          13,
+          `${h.name}: ${h.temp_c}°C, ветер ${h.wind_kmh} км/ч, ${h.pressure_hpa} гПа — ${h.anomaly} (${h.tickers.join(", ")})`,
+          () => {
+            if (h.tickers[0]) void navigate({ to: "/markets/$symbol", params: { symbol: h.tickers[0] } });
+          },
+        );
+      }
+      for (const st of weather.noaa_nhc_storms) {
+        addMarker(st.lon, st.lat, "#DC2626", 16, `NOAA NHC ${st.name} (${st.classification}) · ${st.intensity_kt} kt · ${st.pressure_mb} mb`);
+      }
+    }
+
+    if (showPortWatch && portwatch) {
+      for (const cp of portwatch.chokepoints) {
+        const col = cp.status === "disrupted" ? "#DC2626" : cp.status === "elevated" ? "#F59E0B" : "#10B981";
+        addMarker(
+          cp.lon,
+          cp.lat,
+          col,
+          14,
+          `IMF PortWatch ${cp.name}: Индекс транзита ${cp.transit_index_pct}% (YoY ${cp.yoy_pct}%), ${cp.daily_vessels} судов/д, нефть ${cp.oil_mbd}M б/д`,
+        );
+      }
+    }
+
+    if (choroplethMetric !== "off" && countriesData) {
+      for (const c of countriesData.countries) {
+        const rawVal =
+          choroplethMetric === "copper_mt"
+            ? c.minerals.copper_mt
+            : Number((c as unknown as Record<string, unknown>)[choroplethMetric] ?? 0);
+        const sz = Math.min(26, Math.max(12, Math.round(12 + Math.log10(Math.max(1, Math.abs(rawVal))) * 4.5)));
+        addMarker(
+          c.lon,
+          c.lat,
+          "#2563EB",
+          sz,
+          `${c.name} (${c.iso3}): ${rawVal} — Нажмите для открытия Досье страны`,
+          () => setSelectedCountry(c),
+        );
+      }
+    }
+
+    return () => {
+      for (const m of extraMarkersRef.current) m.remove();
+      extraMarkersRef.current = [];
+    };
+  }, [choroplethMetric, countriesData, geoLayers, mapRef, navigate, portwatch, showFirms, showPortWatch, showQuakes, showWeather, weather]);
+
+  return (
+    <>
+      {/* Bottom-left Chunk 8 Layers & Choropleth Control Dock */}
+      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 w-[330px] max-w-[92vw] rounded border border-border bg-card text-xs">
+        <button
+          type="button"
+          onClick={() => setPanelOpen((o) => !o)}
+          className="flex w-full items-center justify-between border-b border-border px-2.5 py-1.5 text-left font-semibold text-foreground"
+        >
+          <span className="flex items-center gap-1.5">
+            <Globe className="h-3.5 w-3.5 text-primary" />
+            Слои BMAP (Спутники · FIRMS · USGS · Страны)
+          </span>
+          <span className="font-mono text-[10px] text-muted-foreground">{panelOpen ? "−" : "+"}</span>
+        </button>
+
+        {panelOpen && (
+          <div className="space-y-2 p-2.5 text-[11px]">
+            {/* Sanctioned vessels badge */}
+            <div className="flex items-center justify-between rounded border border-red-500/30 bg-red-500/10 px-2 py-1 text-[10px] text-red-500">
+              <span className="flex items-center gap-1 font-semibold">
+                <ShieldAlert className="h-3 w-3" />
+                OpenSanctions / Теневой флот
+              </span>
+              <span className="font-mono font-bold tabular-nums">{sanctionedVesselsCount} судов</span>
+            </div>
+
+            {/* Layer checkboxes */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input type="checkbox" checked={showSatellites} onChange={(e) => setShowSatellites(e.target.checked)} />
+                <Orbit className="h-3 w-3 text-sky-400" />
+                <span>Спутники (60 FPS)</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input type="checkbox" checked={showFirms} onChange={(e) => setShowFirms(e.target.checked)} />
+                <Flame className="h-3 w-3 text-orange-500" />
+                <span>NASA FIRMS</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input type="checkbox" checked={showQuakes} onChange={(e) => setShowQuakes(e.target.checked)} />
+                <Waves className="h-3 w-3 text-red-500" />
+                <span>USGS M≥4.5</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input type="checkbox" checked={showWeather} onChange={(e) => setShowWeather(e.target.checked)} />
+                <CloudLightning className="h-3 w-3 text-purple-400" />
+                <span>Погода / NOAA</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input type="checkbox" checked={showPortWatch} onChange={(e) => setShowPortWatch(e.target.checked)} />
+                <Ship className="h-3 w-3 text-amber-500" />
+                <span>IMF PortWatch</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input type="checkbox" checked={showCloudflare} onChange={(e) => setShowCloudflare(e.target.checked)} />
+                <Radio className="h-3 w-3 text-emerald-500" />
+                <span>Cloudflare Radar</span>
+              </label>
+            </div>
+
+            {/* Satellite group switcher */}
+            {showSatellites && (
+              <div className="space-y-1 border-t border-border pt-1.5">
+                <div className="text-[10px] text-muted-foreground">Группа CelesTrak (клик по спутнику → орбита):</div>
+                <div className="flex flex-wrap gap-1">
+                  {SAT_GROUPS.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => setSatGroup(g.id)}
+                      className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                        satGroup === g.id ? "border-sky-400 bg-sky-500/20 text-sky-400 font-semibold" : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+                {selectedSat && (
+                  <div className="rounded border border-sky-500/40 bg-sky-500/10 p-1.5 font-mono text-[10px] tabular-nums">
+                    <div className="font-sans font-semibold text-foreground">{selectedSat.name} (NORAD {selectedSat.noradId})</div>
+                    <div>Высота: {selectedSat.altitudeKm} км · Скорость: {selectedSat.velocityKmS} км/с</div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Choropleth selector */}
+            <div className="border-t border-border pt-1.5">
+              <label className="block text-[10px] text-muted-foreground mb-1">
+                Тепловая карта стран (клик по стране → Досье):
+              </label>
+              <select
+                value={choroplethMetric}
+                onChange={(e) => setChoroplethMetric(e.target.value)}
+                className="w-full rounded border border-border bg-background px-2 py-1 text-[11px] text-foreground outline-none focus:border-primary"
+              >
+                <option value="off">Выкл</option>
+                <option value="oil_reserves_bb">Запасы нефти (млрд барр.)</option>
+                <option value="oil_production_mbd">Добыча нефти (млн барр./д)</option>
+                <option value="gold_reserves_t">Золотой запас ЦБ (тонны)</option>
+                <option value="copper_mt">Запасы меди / металлов (Мт)</option>
+                <option value="gdp_b">ВВП ($B)</option>
+                <option value="public_debt_gdp_pct">Госдолг (% ВВП)</option>
+                <option value="external_debt_b">Внешний долг ($B)</option>
+                <option value="private_credit_gdp_pct">Кредит частн. сектору (% ВВП)</option>
+                <option value="cpi_pct">Инфляция CPI (%)</option>
+                <option value="population_m">Население (млн)</option>
+              </select>
+            </div>
+
+            {/* Cloudflare Radar / PortWatch inline alerts */}
+            {showCloudflare && geoLayers && (
+              <div className="space-y-1 border-t border-border pt-1.5 text-[10px]">
+                <div className="font-semibold text-foreground">Сбои интернета (Cloudflare Radar):</div>
+                {geoLayers.cloudflare_radar.anomalies.map((a) => (
+                  <div key={a.iso2} className="flex justify-between gap-2 text-muted-foreground">
+                    <span>{a.country}: {a.reason}</span>
+                    <span className="shrink-0 font-mono text-red-500">{a.drop_pct}%</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {showPortWatch && portwatch && (
+              <div className="space-y-1 border-t border-border pt-1.5 text-[10px]">
+                <div className="font-semibold text-foreground">Сбои морской торговли (IMF PortWatch):</div>
+                {portwatch.recent_disruptions.map((d) => (
+                  <div key={d.id} className="text-muted-foreground">
+                    <strong className="text-foreground">{d.chokepoint}:</strong> {d.impact}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Country Dossier Drawer */}
+      <BmapCountryDrawer
+        country={selectedCountry}
+        onClose={() => setSelectedCountry(null)}
+        onOpenSymbol={(sym) => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
+      />
+    </>
+  );
+}

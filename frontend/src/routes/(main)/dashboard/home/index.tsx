@@ -26,6 +26,7 @@ import {
   PortfolioEquityChart,
 } from "@/components/dashboard/PortfolioEquityChart";
 import { WidgetErrorBoundary } from "@/components/dashboard/WidgetErrorBoundary";
+import { DashboardOpenApisStrip } from "@/components/institutional/DashboardOpenApisStrip";
 import {
   formatCountdown,
   formatSignedUsd,
@@ -417,6 +418,9 @@ function HomeCommandCenterPage() {
         onAddWidget={layoutCtrl.addWidget}
         onRestoreUndo={layoutCtrl.restoreUndo}
       />
+
+      {/* 1.5. OPEN INSTITUTIONAL APIS PULSE (Chunk 8 Section 13) */}
+      <DashboardOpenApisStrip />
 
       {/* 2. KPI STRIP (56px, 6 cells separated by 1px, strictly server-computed USD) */}
       {kpis && (

@@ -23,6 +23,7 @@ import * as maplibregl from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
 import { TerminalSkeleton } from "@/components/core";
+import { BmapChunk8Overlay } from "@/components/institutional/BmapChunk8Overlay";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { useBmapStream } from "@/framework/use-bmap-stream";
@@ -66,6 +67,11 @@ interface VesselItem {
   track?: Array<[number, number]>;
   destination_coords?: [number, number] | null;
   linked_commodities?: string[];
+  sanctioned?: boolean;
+  shadow_fleet?: boolean;
+  sanction_programs?: string[];
+  sanction_owners?: string[];
+  sanction_reason?: string;
   updated_at_utc: string;
 }
 
@@ -1061,13 +1067,19 @@ function GlobalBmapPage() {
                     <div className="flex items-center gap-1.5">
                       <span
                         className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: vesselColor(v.cargo_category, v.cargo_type) }}
+                        style={{ backgroundColor: v.sanctioned ? "#DC2626" : vesselColor(v.cargo_category, v.cargo_type) }}
                       />
                       <span className="truncate font-semibold text-[var(--text-primary)]">{v.name}</span>
+                      {v.sanctioned && (
+                        <span className="shrink-0 rounded bg-red-600/20 px-1 py-0.5 font-mono text-[8.5px] font-bold text-red-500">
+                          SANCTIONED / SHADOW FLEET
+                        </span>
+                      )}
                     </div>
                     <div className="truncate text-[10px] text-[var(--text-muted)]">
                       {v.cargo_type} · {v.origin ? `${v.origin} → ` : ""}
                       {v.destination}
+                      {v.sanctioned && v.sanction_programs?.length ? ` · ${v.sanction_programs.join("/")}` : ""}
                     </div>
                   </div>
                   <span className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
@@ -1078,6 +1090,10 @@ function GlobalBmapPage() {
             </div>
           </aside>
         )}
+        <BmapChunk8Overlay
+          mapRef={mapRef}
+          sanctionedVesselsCount={vessels.filter((v) => v.sanctioned).length}
+        />
       </div>
     </div>
   );

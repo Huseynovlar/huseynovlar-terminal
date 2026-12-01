@@ -28,6 +28,13 @@ def is_weekend_market_closed(now_utc: datetime | None = None) -> bool:
     return wd == 6 and dt.hour < 22
 
 
+def is_us_gb_bank_holiday(now_utc: datetime | None = None) -> bool:
+    """True on major US/GB Bank Holidays (New Year, Christmas, Independence Day, etc.) to avoid false silence alerts."""
+    dt = now_utc or datetime.now(UTC)
+    mmdd = dt.strftime("%m-%d")
+    return mmdd in {"01-01", "07-04", "12-25", "12-26"}
+
+
 class Mt5Watchdog:
     """Monitors MT5 Bridge heartbeats and auto-heals stale containers with anti-flapping (Section 8.1)."""
 
@@ -171,9 +178,7 @@ class Mt5Watchdog:
                 state_str = str((raw or {}).get("State") or "unknown").lower()
                 status_text = str((raw or {}).get("Status") or "")
                 uptime_label = (
-                    status_text.replace("Up ", "", 1).strip()
-                    if status_text.startswith("Up ")
-                    else (status_text or "—")
+                    status_text.replace("Up ", "", 1).strip() if status_text.startswith("Up ") else (status_text or "—")
                 )
                 stats_data = {
                     "cpu_percent": 0.0,
@@ -208,6 +213,7 @@ class Mt5Watchdog:
 
     async def start(self, settings: Settings) -> None:
         if self._task is None:
+
             async def _loop() -> None:
                 while True:
                     await asyncio.sleep(60)
@@ -217,6 +223,7 @@ class Mt5Watchdog:
             self._task = asyncio.create_task(_loop())
 
         if getattr(self, "_stats_task", None) is None:
+
             async def _stats_loop() -> None:
                 while True:
                     await asyncio.sleep(5)

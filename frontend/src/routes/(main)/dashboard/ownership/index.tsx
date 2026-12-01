@@ -6,6 +6,7 @@ import { ExternalLink, Search, X } from "lucide-react";
 import { ChartSkeleton, KpiGridSkeleton, TableSkeleton } from "@/components/core";
 import { CotNetPositionChart, type CotPoint } from "@/components/institutional/InstitutionalCharts";
 import { Ownership13FGraph } from "@/components/institutional/Ownership13FGraph";
+import { OwnershipChunk8Panels } from "@/components/institutional/OwnershipChunk8Panels";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
@@ -830,6 +831,7 @@ function OwnershipInstitutionalPage() {
           ) : null}
         </div>
       )}
+      <OwnershipChunk8Panels initialQuery={params.q ?? ""} />
     </TerminalPageShell>
   );
 }

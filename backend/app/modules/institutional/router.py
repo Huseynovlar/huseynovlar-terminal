@@ -2002,8 +2002,31 @@ async def get_bmap_maritime(
             if len(alerts) >= 12:
                 break
 
+    # Screen AIS vessels against OpenSanctions Maritime dataset by IMO / MMSI
+    from app.modules.institutional.open_apis_service import get_sanctioned_vessel_index
+
+    sanc_idx = get_sanctioned_vessel_index()
+    enriched_vessels: list[dict[str, Any]] = []
+    for v in fleet.get("vessels", []):
+        v_copy = dict(v)
+        imo_key = f"imo:{str(v_copy.get('imo') or '').strip()}"
+        mmsi_key = f"mmsi:{str(v_copy.get('mmsi') or '').strip()}"
+        match = sanc_idx.get(imo_key) or sanc_idx.get(mmsi_key)
+        if match:
+            v_copy["sanctioned"] = True
+            v_copy["shadow_fleet"] = True
+            v_copy["sanction_programs"] = match.get("programs", [])
+            v_copy["sanction_owners"] = match.get("linked_entities", [])
+            v_copy["sanction_reason"] = match.get("reason", "")
+        else:
+            v_copy.setdefault("sanctioned", False)
+            v_copy.setdefault("shadow_fleet", False)
+        enriched_vessels.append(v_copy)
+
     return {
         **fleet,
+        "vessels": enriched_vessels,
+        "sanctioned_vessels_count": sum(1 for v in enriched_vessels if v.get("sanctioned")),
         "alert_banner": alerts[0] if alerts else None,
         "alerts": alerts,
     }
@@ -2334,3 +2357,191 @@ async def delete_onchain_wallet(
     nxt = [w for w in saved if w.get("id") != wallet_id]
     await _save_user_wallets(db, user.id, nxt)
     return await list_onchain_wallets(user, db)
+
+
+# ---------------------------------------------------------------------------
+# CHUNK 8: OPEN INSTITUTIONAL APIs (BIS, ECB, EIA, OpenSanctions, CelesTrak,
+# Country Dossier, Frankfurter, Weather/NOAA, PortWatch, Treasury/NYFed/Cboe,
+# COMEX, FRED Regime, FTD/Reg SHO, SEC XBRL DCF, SEC EFTS, Senate LDA, openFDA)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/macro/open-desk")
+async def get_open_macro_desk_endpoint(
+    us10y: float = Query(default=4.38, ge=0.0, le=20.0),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Chunk 8 open macro desk: BIS, ECB, EIA, GIE, BLS, USDA, Treasury, FedWatch, COMEX, NY Fed, Cboe, TIC, OECD."""
+    from app.modules.institutional.open_apis_service import get_macro_open_desk
+
+    return await get_macro_open_desk(us10y_yield=us10y)
+
+
+@router.get("/fx/frankfurter")
+async def get_frankfurter_fx_endpoint(
+    base: str = Query(default="USD", min_length=3, max_length=6),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Frankfurter API v2 reference FX rates (112 central banks) for Total Net Worth / Treasury / multi-currency MT5."""
+    from app.modules.institutional.open_apis_service import get_frankfurter_rates
+
+    return await get_frankfurter_rates(base=base)
+
+
+@router.get("/bmap/layers")
+async def get_bmap_layers_endpoint(
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """BMAP Section 2 geopolitical layers: NASA FIRMS, USGS M>=4.5 earthquakes, Cloudflare Radar outages."""
+    from app.modules.institutional.open_apis_service import get_bmap_geopolitical_layers
+
+    return await get_bmap_geopolitical_layers()
+
+
+@router.get("/bmap/satellites")
+async def get_bmap_satellites_endpoint(
+    group: str = Query(default="stations", pattern="^(stations|gnss|starlink|weather|military)$"),
+    limit: int = Query(default=40, ge=1, le=120),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """CelesTrak GP JSON (cached 12h) for client-side 60 FPS satellite.js propagation and ground tracks."""
+    from app.modules.institutional.open_apis_service import get_celestrak_satellites
+
+    return await get_celestrak_satellites(group=group, limit=limit)
+
+
+@router.get("/bmap/weather")
+async def get_bmap_weather_endpoint(
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Open-Meteo + NOAA NHC + NWS Alerts commodities weather & storms layer."""
+    from app.modules.institutional.open_apis_service import get_bmap_weather_and_storms
+
+    return await get_bmap_weather_and_storms()
+
+
+@router.get("/bmap/portwatch")
+async def get_bmap_portwatch_endpoint(
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """IMF PortWatch maritime chokepoints transit index & recent disruptions."""
+    from app.modules.institutional.open_apis_service import get_imf_portwatch
+
+    return await get_imf_portwatch()
+
+
+@router.get("/bmap/countries")
+async def get_bmap_countries_endpoint(
+    metric: str = Query(default="oil_reserves_bb", max_length=40),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """BMAP Country Choropleth dataset (World Bank + IMF + BIS + EIA + USGS Minerals + TIC)."""
+    from app.modules.institutional.open_apis_service import get_country_choropleth_data
+
+    return get_country_choropleth_data(metric=metric)
+
+
+@router.get("/bmap/countries/{iso3}")
+async def get_bmap_country_dossier_endpoint(
+    iso3: str,
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Detailed Country Dossier for BMAP Country Drawer."""
+    from app.modules.institutional.open_apis_service import get_country_dossier
+
+    dossier = get_country_dossier(iso3)
+    if dossier is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Страна не найдена в справочнике")
+    return dossier
+
+
+@router.get("/sanctions")
+async def get_opensanctions_screener_endpoint(
+    q: str = Query(default="", max_length=120),
+    kind: str = Query(default="all", pattern="^(all|company|vessel|crypto|person)$"),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """OpenSanctions universal screener (companies, vessels IMO/MMSI, OFAC SDN crypto wallets)."""
+    from app.modules.institutional.open_apis_service import search_opensanctions
+
+    return search_opensanctions(q=q, kind=kind)
+
+
+@router.get("/ftd")
+async def get_ftd_monitor_endpoint(
+    q: str = Query(default="", max_length=64),
+    sort_by: str = Query(default="squeeze_score", max_length=32),
+    sort_dir: str = Query(default="desc", pattern="^(asc|desc)$"),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """SEC Fails-to-Deliver (FTD) & FINRA Reg SHO Short Squeeze Monitor."""
+    from app.modules.institutional.open_apis_service import get_ftd_short_squeeze
+
+    return get_ftd_short_squeeze(q=q, sort_by=sort_by, sort_dir=sort_dir)
+
+
+@router.get("/xbrl/{ticker}")
+async def get_sec_xbrl_dcf_endpoint(
+    ticker: str,
+    wacc: float = Query(default=9.0, ge=4.0, le=22.0),
+    terminal_growth: float = Query(default=3.0, ge=0.5, le=8.0),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """SEC EDGAR XBRL fundamentals, interactive DCF / Reverse-DCF and 10-K Risk Diff."""
+    from app.modules.institutional.open_apis_service import get_sec_xbrl_valuation
+
+    return await get_sec_xbrl_valuation(ticker=ticker, wacc_pct=wacc, terminal_growth_pct=terminal_growth)
+
+
+@router.get("/efts")
+async def get_sec_efts_endpoint(
+    q: str = Query(default="", max_length=120),
+    preset: str = Query(default="", max_length=40),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """SEC EDGAR EFTS Full-Text Search Radar (Buyback, Going Concern, SEC Investigation, ATM Dilution)."""
+    from app.modules.institutional.open_apis_service import search_sec_efts
+
+    return await search_sec_efts(q=q, preset=preset)
+
+
+@router.get("/lobbying")
+async def get_senate_lda_lobbying_endpoint(
+    q: str = Query(default="", max_length=80),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """US Senate LDA Corporate Lobbying Disclosures."""
+    from app.modules.institutional.open_apis_service import get_senate_lda_lobbying
+
+    return await get_senate_lda_lobbying(q=q)
+
+
+@router.get("/onchain/sentiment-dex")
+async def get_onchain_sentiment_dex_endpoint(
+    horizon: str = Query(default="90D", pattern="^(30D|90D|1Y|ALL)$"),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Alternative.me Crypto Fear & Greed (30D/90D/1Y/ALL) + DEX Screener Live Pairs Radar."""
+    from app.modules.institutional.open_apis_service import get_fear_greed_and_dex
+
+    return await get_fear_greed_and_dex(horizon=horizon)
+
+
+@router.get("/fda")
+async def get_openfda_events_endpoint(
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """openFDA Drug Approvals & Recalls feed for /calendars and /news."""
+    from app.modules.institutional.open_apis_service import get_openfda_events
+
+    return await get_openfda_events()
+
+
+@router.get("/ai-snapshot")
+async def get_institutional_ai_snapshot_endpoint(
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Cross-cutting institutional snapshot for Dashboard widgets and AI /ws/ai."""
+    from app.modules.institutional.open_apis_service import get_ai_institutional_snapshot
+
+    return await get_ai_institutional_snapshot()

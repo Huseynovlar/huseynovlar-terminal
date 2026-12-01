@@ -314,6 +314,13 @@ async def stream_ai_response(
 ) -> AsyncIterator[tuple[str, str]]:
     """Stream (chunk_text, provider_model) from FreeLLMAPI -> OpenAI-compatible fallback -> Gemini -> fallback."""
     clean_ctx = sanitize_context(context)
+    if "institutional_snapshot" not in clean_ctx:
+        try:
+            from app.modules.institutional.open_apis_service import get_ai_institutional_snapshot
+
+            clean_ctx["institutional_snapshot"] = await get_ai_institutional_snapshot()
+        except Exception:  # noqa: BLE001
+            pass
     clean_prompt = (
         sanitize_text(user_prompt.strip())
         if user_prompt

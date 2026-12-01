@@ -8,6 +8,7 @@ import { defineConfig } from "vite";
 
 const config = defineConfig({
   resolve: { tsconfigPaths: true },
+  worker: { format: "es" },
   // MapLibre v6 must be bundled by Vite for TanStack Start SSR.
   ssr: { noExternal: ["maplibre-gl"] },
   plugins: [

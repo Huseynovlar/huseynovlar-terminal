@@ -5,6 +5,7 @@ import { AlertTriangle, Bell, ExternalLink } from "lucide-react";
 
 import { ChartSkeleton, KpiGridSkeleton, TableSkeleton } from "@/components/core";
 import { CexNetFlowChart, StablecoinsMcapChart } from "@/components/institutional/InstitutionalCharts";
+import { OnchainSentimentDexPanel } from "@/components/institutional/OnchainSentimentDexPanel";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
@@ -867,6 +868,7 @@ function OnchainDerivativesPage() {
               </table>
             </div>
           ) : null}
+          <OnchainSentimentDexPanel />
         </div>
       ) : null}
     </TerminalPageShell>
