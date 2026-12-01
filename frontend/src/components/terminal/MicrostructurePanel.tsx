@@ -286,13 +286,15 @@ export function MicrostructurePanel({
       const bull = cs.getPropertyValue("--bull").trim() || "#00D488";
       const bear = cs.getPropertyValue("--bear").trim() || "#FF4757";
       const borderCol = cs.getPropertyValue("--border-subtle").trim() || "#1E2634";
-      const fontFam = cs.getPropertyValue("--app-font-sans").trim() || "Inter, sans-serif";
+      const textMuted = cs.getPropertyValue("--text-muted").trim() || "#848E9C";
+      const monoFam = '"IBM Plex Mono", monospace';
+      const fontFam = monoFam;
 
-      const PAD_R = 58;
+      const PAD_R = 62;
       const PAD_T = 10;
-      const PAD_B = 10;
+      const PAD_B = 18;
       const plotW = W - PAD_R;
-      const plotH = H - PAD_T - PAD_B;
+      const plotH = Math.max(30, H - PAD_T - PAD_B);
 
       let minP = Infinity;
       let maxP = -Infinity;
@@ -309,18 +311,46 @@ export function MicrostructurePanel({
       const denom = Math.max(1, visible.length - 1);
       const toX = (i: number) => (visible.length === 1 ? plotW : (i / denom) * plotW);
 
-      // Dashed horizontal grid
+      // Dashed horizontal grid + numeric Y-axis price labels (IBM Plex Mono)
       ctx.strokeStyle = borderCol;
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
-      for (const r of [0.2, 0.5, 0.8]) {
+      ctx.font = `9.5px ${monoFam}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      const decimals = hi >= 1000 ? 2 : hi >= 10 ? 2 : 4;
+      for (const r of [0.18, 0.5, 0.82]) {
         const y = Math.round(PAD_T + plotH * r) + 0.5;
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(plotW, y);
         ctx.stroke();
+        const priceAtY = hi - (hi - lo) * r;
+        ctx.fillStyle = textMuted;
+        ctx.fillText(priceAtY.toFixed(decimals), plotW + 4, y);
       }
       ctx.setLineDash([]);
+
+      // X-axis HH:MM:SS time labels (start, mid, end) in IBM Plex Mono
+      const fmtTime = (ms: number) => {
+        const d = new Date(ms);
+        return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")}`;
+      };
+      ctx.fillStyle = textMuted;
+      ctx.font = `9px ${monoFam}`;
+      ctx.textBaseline = "bottom";
+      const xIndices =
+        visible.length >= 3
+          ? [0, Math.floor((visible.length - 1) / 2), visible.length - 1]
+          : visible.length === 2
+            ? [0, 1]
+            : [0];
+      for (const idx of xIndices) {
+        const pt = visible[idx]!;
+        const x = toX(idx);
+        ctx.textAlign = idx === 0 ? "left" : idx === visible.length - 1 ? "right" : "center";
+        ctx.fillText(fmtTime(pt.ts), Math.max(2, Math.min(plotW - 2, x)), H - 2);
+      }
 
       // Ask line (red)
       ctx.strokeStyle = bear;

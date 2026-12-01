@@ -32,7 +32,6 @@ import {
   formatUsd,
 } from "@/components/m5/chart-indicators";
 import { apiRequest } from "@/framework/api-client";
-import { AssetLogo } from "@/framework/components/AssetLogo";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
@@ -131,24 +130,6 @@ const CURRENCY_FLAGS: Record<string, string> = {
   NZD: "NZD",
   CNY: "CNY",
 };
-
-function formatTickerPrice(price: number): string {
-  if (!Number.isFinite(price) || price <= 0) return "—";
-  if (price >= 10_000) {
-    return price.toLocaleString("en-US", {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    });
-  }
-  if (price >= 100) {
-    return price.toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  }
-  if (price >= 1) return price.toFixed(4);
-  return price.toFixed(5);
-}
 
 function formatAgeSec(isoStr: string | null | undefined, nowMs: number): {
   label: string;
@@ -437,141 +418,7 @@ function HomeCommandCenterPage() {
         onRestoreUndo={layoutCtrl.restoreUndo}
       />
 
-      {/* 1b. 4 NEW COMPACT INSTITUTIONAL BLOCKS (WSS + $ Currency + 12-Column Editable Grid) */}
-      <section className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-12">
-        {layoutCtrl.widgets
-          .filter((w) =>
-            ["net_worth_dd", "open_risk_guard", "high_impact_timer", "hot_signals", "ticker_kpi"].includes(
-              w.widget_type,
-            ),
-          )
-          .map((w, idx, arr) => {
-            const spanClass =
-              w.w >= 12
-                ? "xl:col-span-12"
-                : w.w >= 8
-                  ? "xl:col-span-8"
-                  : w.w >= 6
-                    ? "xl:col-span-6"
-                    : w.w >= 4
-                      ? "xl:col-span-4"
-                      : "xl:col-span-3";
-            const renderBody = () => {
-              switch (w.widget_type) {
-                case "net_worth_dd":
-                  return (
-                    <TotalNetWorthGuardWidget
-                      mt5EquityUsd={kpis?.total_equity_usd ?? 0}
-                      todayPnlUsd={kpis?.today_pnl_usd ?? 0}
-                      privacyMode={privacyMode}
-                    />
-                  );
-                case "open_risk_guard":
-                  return (
-                    <OpenRiskGuardWidget
-                      openPositionsCount={kpis?.open_positions_count ?? 0}
-                      floatingPnlUsd={kpis?.total_floating_pnl_usd ?? 0}
-                      totalEquityUsd={kpis?.total_equity_usd ?? 0}
-                      privacyMode={privacyMode}
-                    />
-                  );
-                case "high_impact_timer":
-                  return <HighImpactTimerWidget events={summary?.upcoming_events ?? []} nowMs={nowMs} />;
-                case "hot_signals":
-                  return <HotSignalsWidget quotes={liveQuotes} />;
-                case "ticker_kpi": {
-                  const sym = canonicalMarketSymbol(w.config.symbol || "XAUUSD");
-                  const q = liveQuotes[sym];
-                  const px = q?.price ?? summary?.initial_ticker_quotes?.[sym]?.price ?? 0;
-                  const pct = q?.changePct ?? summary?.initial_ticker_quotes?.[sym]?.change_pct ?? 0;
-                  return (
-                    <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-[12px] font-semibold">{w.config.customTitle || sym}</span>
-                        <span className="text-[10px] text-[var(--text-muted)]">{px > 0 ? "Открыт" : "Закрыт"}</span>
-                      </div>
-                      <div className="font-mono text-[18px] font-bold tabular-nums">
-                        {px > 0 ? formatUsd(px) : "—"}
-                      </div>
-                      <div
-                        className="font-mono text-[11px] font-semibold tabular-nums"
-                        style={{ color: pct >= 0 ? "var(--bull)" : "var(--bear)" }}
-                      >
-                        {pct >= 0 ? "+" : ""}
-                        {pct.toFixed(2)}% (24ч)
-                      </div>
-                    </div>
-                  );
-                }
-                default:
-                  return null;
-              }
-            };
-            return (
-              <div key={w.instance_id} className={spanClass}>
-                <EditableWidgetFrame
-                  widget={w}
-                  editMode={layoutCtrl.editMode}
-                  isFirst={idx === 0}
-                  isLast={idx === arr.length - 1}
-                  onMove={(delta) => layoutCtrl.moveWidget(w.instance_id, delta)}
-                  onResizeW={(nw) => layoutCtrl.resizeWidgetWidth(w.instance_id, nw)}
-                  onUpdateConfig={(cfg) => layoutCtrl.updateWidgetConfig(w.instance_id, cfg)}
-                  onRemove={() => layoutCtrl.removeWidget(w.instance_id)}
-                >
-                  <WidgetErrorBoundary
-                    widgetTitle={w.config.customTitle || w.widget_type}
-                    onRemove={layoutCtrl.editMode ? () => layoutCtrl.removeWidget(w.instance_id) : undefined}
-                  >
-                    {renderBody()}
-                  </WidgetErrorBoundary>
-                </EditableWidgetFrame>
-              </div>
-            );
-          })}
-      </section>
-
-      {/* 2. LIVE TICKER STRIP (34px) — Real WS prices only */}
-      <section className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 [scrollbar-width:none]">
-        {tickerSymbols.map((rawSym) => {
-          const sym = canonicalMarketSymbol(rawSym);
-          const q = liveQuotes[sym];
-          const fallback = summary?.initial_ticker_quotes?.[sym];
-          const displayPrice = q?.price ?? fallback?.price ?? null;
-          const chg = q?.changePct ?? fallback?.change_pct ?? null;
-          const chgColor =
-            chg == null
-              ? "var(--text-muted)"
-              : chg > 0
-                ? "var(--bull)"
-                : chg < 0
-                  ? "var(--bear)"
-                  : "var(--text-secondary)";
-
-          return (
-            <Link
-              key={sym}
-              to="/dashboard/tickers/$symbol"
-              params={{ symbol: sym }}
-              className="flex shrink-0 items-center gap-1.5 rounded-[3px] border border-transparent px-2 py-1 text-[11px] tabular-nums transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]"
-            >
-              <AssetLogo symbol={sym} size={16} />
-              <span className="font-semibold text-[var(--text-primary)]">{sym}</span>
-              <span className="font-medium text-[var(--text-secondary)]">
-                {displayPrice != null ? formatTickerPrice(displayPrice) : "—"}
-              </span>
-              {chg != null && (
-                <span className="text-[10px] font-semibold" style={{ color: chgColor }}>
-                  {chg >= 0 ? "+" : ""}
-                  {chg.toFixed(2)}%
-                </span>
-              )}
-            </Link>
-          );
-        })}
-      </section>
-
-      {/* 3. KPI STRIP (56px, 6 cells separated by 1px, strictly server-computed USD) */}
+      {/* 2. KPI STRIP (56px, 6 cells separated by 1px, strictly server-computed USD) */}
       {kpis && (
         <section className="grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
           {/* 1. Баланс портфеля */}
@@ -697,7 +544,7 @@ function HomeCommandCenterPage() {
               </span>
               {liveStaleRobotsCount > 0 ? (
                 <span className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[var(--bear)]">
-                  STALE {liveStaleRobotsCount}
+                  Задержка {liveStaleRobotsCount}
                 </span>
               ) : (
                 <span className="text-[10px] font-medium text-[var(--bull)]">
@@ -899,11 +746,11 @@ function HomeCommandCenterPage() {
                               <div className="flex shrink-0 items-center gap-1.5 text-[10px] tabular-nums">
                                 {isStale ? (
                                   <span className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1.5 py-0.5 font-semibold text-[var(--bear)]">
-                                    STALE · {age.label}
+                                    Задержка · {age.label}
                                   </span>
                                 ) : (
                                   <span className="rounded-[3px] border border-[var(--bull)]/30 bg-[var(--bull)]/10 px-1.5 py-0.5 font-medium text-[var(--bull)]">
-                                    ● WS · seq #{r.seq} · {age.label}
+                                    ● {age.label}
                                   </span>
                                 )}
                               </div>
@@ -932,7 +779,7 @@ function HomeCommandCenterPage() {
           />
         </div>
 
-        {/* Col 3 (34% / 4 cols): Срочные новости (/ws/news, sanitized plain text) */}
+        {/* Col 3 (34% / 4 cols): Срочные новости */}
         <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
             <div className="flex items-center gap-2">
@@ -940,13 +787,12 @@ function HomeCommandCenterPage() {
                 Срочные новости
               </span>
               <span
-                className="text-[10px] font-medium tabular-nums"
+                className="size-1.5 rounded-full"
+                title={newsWsConnected ? "Поток новостей активен" : "Подключение к потоку новостей"}
                 style={{
-                  color: newsWsConnected ? "var(--bull)" : "var(--text-muted)",
+                  backgroundColor: newsWsConnected ? "var(--bull)" : "var(--text-muted)",
                 }}
-              >
-                {newsWsConnected ? "● /ws/news" : "○ /ws/news"}
-              </span>
+              />
             </div>
             <Link
               to="/dashboard/news"
@@ -974,17 +820,17 @@ function HomeCommandCenterPage() {
                       <div className="flex items-center gap-1.5">
                         {isHigh && (
                           <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bear)]">
-                            HIGH
+                            Важно
                           </span>
                         )}
                         {isBull && (
                           <span className="rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bull)]">
-                            BULL
+                            Бычий
                           </span>
                         )}
                         {isBear && (
                           <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bear)]">
-                            BEAR
+                            Медвежий
                           </span>
                         )}
                         <span className="truncate font-medium text-[var(--text-muted)]">
@@ -992,7 +838,7 @@ function HomeCommandCenterPage() {
                         </span>
                       </div>
                       <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
-                        {age.label} ago
+                        {age.label} назад
                       </span>
                     </div>
                     <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-primary)]">
@@ -1003,11 +849,184 @@ function HomeCommandCenterPage() {
               })
             ) : (
               <div className="flex h-full items-center justify-center px-3 py-8 text-[11px] text-[var(--text-muted)]">
-                Ожидание новостей по /ws/news...
+                Ожидание новостей...
               </div>
             )}
           </div>
         </div>
+      </section>
+
+      {/* 5. ДОПОЛНИТЕЛЬНЫЕ И ПОЛЬЗОВАТЕЛЬСКИЕ ВИДЖЕТЫ (все 10 типов каталога, ниже основной раскладки) */}
+      <section className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-12">
+        {layoutCtrl.widgets
+          .filter(
+            (w) =>
+              !["w_equity", "w_accounts", "w_treemap", "w_news", "w_high_impact"].includes(w.instance_id),
+          )
+          .map((w, idx, arr) => {
+            const spanClass =
+              w.w >= 12
+                ? "xl:col-span-12"
+                : w.w >= 8
+                  ? "xl:col-span-8"
+                  : w.w >= 6
+                    ? "xl:col-span-6"
+                    : w.w >= 4
+                      ? "xl:col-span-4"
+                      : "xl:col-span-3";
+            const renderBody = () => {
+              switch (w.widget_type) {
+                case "net_worth_dd":
+                  return (
+                    <TotalNetWorthGuardWidget
+                      mt5EquityUsd={kpis?.total_equity_usd ?? 0}
+                      todayPnlUsd={kpis?.today_pnl_usd ?? 0}
+                      privacyMode={privacyMode}
+                    />
+                  );
+                case "open_risk_guard":
+                  return (
+                    <OpenRiskGuardWidget
+                      openPositionsCount={kpis?.open_positions_count ?? 0}
+                      floatingPnlUsd={kpis?.total_floating_pnl_usd ?? 0}
+                      totalEquityUsd={kpis?.total_equity_usd ?? 0}
+                      privacyMode={privacyMode}
+                    />
+                  );
+                case "high_impact_timer":
+                  return <HighImpactTimerWidget events={summary?.upcoming_events ?? []} nowMs={nowMs} />;
+                case "hot_signals":
+                  return <HotSignalsWidget quotes={liveQuotes} />;
+                case "ticker_kpi": {
+                  const sym = canonicalMarketSymbol(w.config.symbol || "XAUUSD");
+                  const q = liveQuotes[sym];
+                  const px = q?.price ?? summary?.initial_ticker_quotes?.[sym]?.price ?? 0;
+                  const pct = q?.changePct ?? summary?.initial_ticker_quotes?.[sym]?.change_pct ?? 0;
+                  return (
+                    <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[12px] font-semibold">{w.config.customTitle || sym}</span>
+                        <span className="text-[10px] text-[var(--text-muted)]">{px > 0 ? "Открыта" : "Закрыта"}</span>
+                      </div>
+                      <div className="font-mono text-[18px] font-bold tabular-nums">
+                        {px > 0 ? formatUsd(px) : "—"}
+                      </div>
+                      <div
+                        className="font-mono text-[11px] font-semibold tabular-nums"
+                        style={{ color: pct >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      >
+                        {pct >= 0 ? "+" : ""}
+                        {pct.toFixed(2)}% (24ч)
+                      </div>
+                    </div>
+                  );
+                }
+                case "equity_curve":
+                  return (
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                      <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                        <span>{w.config.customTitle || "Кривая эквити"}</span>
+                        <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                          {formatUsd(kpis?.total_equity_usd ?? 0)}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                        Точек за период: {(summary?.equity_curve ?? []).length} · PnL сегодня:{" "}
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {formatSignedUsd(kpis?.today_pnl_usd ?? 0)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                case "accounts_pulse":
+                  return (
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                      <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                        <span>{w.config.customTitle || "Счета MT5"}</span>
+                        <Link to="/accounts" className="text-[10px] text-[var(--accent-blue)] hover:underline">
+                          Открыть →
+                        </Link>
+                      </div>
+                      <div className="space-y-1 font-mono text-[11px] tabular-nums">
+                        {(summary?.accounts_pulse ?? []).slice(0, 4).map((a) => (
+                          <div key={a.id} className="flex items-center justify-between">
+                            <span className="truncate text-[var(--text-secondary)]">{a.name}</span>
+                            <span className="font-semibold text-[var(--text-primary)]">{formatUsd(a.equity_usd)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                case "robots_pulse":
+                  return (
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                      <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                        <span>{w.config.customTitle || "Роботы MT5"}</span>
+                        <Link to="/robots" className="text-[10px] text-[var(--accent-blue)] hover:underline">
+                          Все роботы →
+                        </Link>
+                      </div>
+                      <div className="font-mono text-[12px] tabular-nums text-[var(--text-primary)]">
+                        Активных: {kpis?.active_robots_count ?? 0} · Задержка: {liveStaleRobotsCount}
+                      </div>
+                    </div>
+                  );
+                case "market_treemap":
+                  return (
+                    <MarketMiniTreemap
+                      usItems={summary?.treemap_us ?? []}
+                      cryptoItems={summary?.treemap_crypto ?? []}
+                      fearGreed={summary?.fear_greed ?? null}
+                    />
+                  );
+                case "breaking_news":
+                  return (
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                      <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                        <span>{w.config.customTitle || "Лента новостей"}</span>
+                        <Link to="/news" className="text-[10px] text-[var(--accent-blue)] hover:underline">
+                          Все новости →
+                        </Link>
+                      </div>
+                      <div className="space-y-1.5">
+                        {(summary?.breaking_news ?? []).slice(0, 4).map((n) => (
+                          <div key={n.id} className="truncate text-[11px] text-[var(--text-primary)]">
+                            • {stripHtmlSafe(n.title)}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                default:
+                  return (
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-xs text-[var(--text-muted)]">
+                      Виджет: {w.config.customTitle || w.widget_type}
+                    </div>
+                  );
+              }
+            };
+            return (
+              <div key={w.instance_id} className={spanClass}>
+                <EditableWidgetFrame
+                  widget={w}
+                  editMode={layoutCtrl.editMode}
+                  isFirst={idx === 0}
+                  isLast={idx === arr.length - 1}
+                  onMove={(delta) => layoutCtrl.moveWidget(w.instance_id, delta)}
+                  onResizeW={(nw) => layoutCtrl.resizeWidgetWidth(w.instance_id, nw)}
+                  onUpdateConfig={(cfg) => layoutCtrl.updateWidgetConfig(w.instance_id, cfg)}
+                  onRemove={() => layoutCtrl.removeWidget(w.instance_id)}
+                >
+                  <WidgetErrorBoundary
+                    widgetTitle={w.config.customTitle || w.widget_type}
+                    onRemove={layoutCtrl.editMode ? () => layoutCtrl.removeWidget(w.instance_id) : undefined}
+                  >
+                    {renderBody()}
+                  </WidgetErrorBoundary>
+                </EditableWidgetFrame>
+              </div>
+            );
+          })}
       </section>
     </div>
   );

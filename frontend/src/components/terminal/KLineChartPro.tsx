@@ -547,6 +547,23 @@ export function KLineChartPro({
       chart.createIndicator(isMainOverlay ? { name, paneId: "candle_pane" } : name, isMainOverlay);
     }
 
+    // Detect manual Y-axis stretch/compress (right 76px strip) so live ticks never reset candle height
+    const onPointerDown = (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      if (e.clientX >= rect.right - 76) {
+        yAutoPausedRef.current = true;
+      }
+    };
+    const onDblClick = (e: MouseEvent) => {
+      const rect = el.getBoundingClientRect();
+      if (e.clientX >= rect.right - 76) {
+        yAutoPausedRef.current = false;
+        chart.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+      }
+    };
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("dblclick", onDblClick);
+
     const ro = new ResizeObserver(() => {
       chart.resize();
     });
@@ -554,6 +571,8 @@ export function KLineChartPro({
 
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("dblclick", onDblClick);
       chart.unsubscribeAction("onVisibleRangeChange", handleVisibleRangeChange);
       ro.disconnect();
       liveCallbackRef.current = null;

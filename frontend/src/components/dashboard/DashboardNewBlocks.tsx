@@ -64,7 +64,12 @@ export function HighImpactTimerWidget({ events, nowMs }: { events: HighImpactEve
                 <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--text-primary)]">
                   {ev.currency || "USD"}
                 </span>
-                <span className="truncate font-medium text-[var(--text-primary)]">{ev.title}</span>
+                <span className="truncate font-medium text-[var(--text-primary)]">
+                  {ev.title.replace(
+                    new RegExp(`^${(ev.currency || "USD").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+`, "i"),
+                    "",
+                  )}
+                </span>
               </div>
               <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--accent-amber)] tabular-nums">
                 {formatLiveCountdown(ev.event_time, nowMs)}
@@ -276,7 +281,7 @@ export function OpenRiskGuardWidget({
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
           <ShieldAlert className="size-3.5 text-[var(--bear)]" />
-          Open Risk Guard
+          Контроль открытого риска
         </span>
         <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums">
           Позиций: {openPositionsCount}

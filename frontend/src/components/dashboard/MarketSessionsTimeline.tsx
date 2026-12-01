@@ -120,7 +120,7 @@ export function MarketSessionsTimeline({ now }: MarketSessionsTimelineProps) {
                     isOpen ? "text-[var(--bull)]" : "text-[var(--text-muted)]"
                   }`}
                 >
-                  {isOpen ? "OPEN" : "OFF"}
+                  {isOpen ? "Открыта" : "Закрыта"}
                 </span>
               </div>
             );

@@ -195,13 +195,17 @@ export function WatchlistAlertsDock({
 
   const liveQuotes = useMarketListStream(streamSymbols);
 
-  // Maintain micro-sparkline buffers from live WS frames
+  // Maintain micro-sparkline buffers hydrated from rolling-windows + live WS frames
   useEffect(() => {
     for (const [sym, q] of Object.entries(liveQuotes)) {
+      const existing = sparkMapRef.current[sym] ?? [];
+      if (existing.length < 2 && q?.spark && q.spark.length >= 2) {
+        sparkMapRef.current[sym] = [...q.spark.slice(-24)];
+      }
       if (q?.price && Number.isFinite(q.price)) {
         const arr = sparkMapRef.current[sym] ?? [];
         if (arr[arr.length - 1] !== q.price) {
-          sparkMapRef.current[sym] = [...arr.slice(-19), q.price];
+          sparkMapRef.current[sym] = [...arr.slice(-23), q.price];
         }
       }
     }
