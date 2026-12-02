@@ -233,7 +233,8 @@ def create_app() -> FastAPI:
 
     @app.get("/downloads/{filename}", tags=["releases"])
     async def public_release_download(filename: str):
-        """Direct hosting of desktop installers (.pkg/.dmg/.exe/.AppImage/.deb), latest.json, .sig, changelog.json."""
+        """Direct hosting of desktop installers (.pkg/.exe/.AppImage/.deb), latest.json, .sig, changelog.json."""
+        import json as _json
         from pathlib import Path
 
         from fastapi import HTTPException
@@ -243,9 +244,25 @@ def create_app() -> FastAPI:
         if safe_name != filename or ".." in filename or "/" in filename:
             raise HTTPException(status_code=400, detail="Invalid filename")
 
+        if safe_name.lower().endswith(".dmg"):
+            raise HTTPException(status_code=404, detail="macOS .dmg installer is discontinued; use the .pkg installer")
+
         base_dir = Path(settings.desktop_releases_dir)
         target = base_dir / safe_name
         if target.is_file():
+            if safe_name == "latest.json":
+                try:
+                    payload = _json.loads(target.read_text(encoding="utf-8"))
+                    if isinstance(payload, dict):
+                        downloads = payload.get("downloads")
+                        if isinstance(downloads, dict):
+                            downloads.pop("macos_dmg", None)
+                        return JSONResponse(
+                            content=payload,
+                            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+                        )
+                except Exception:
+                    pass
             is_json = safe_name.endswith(".json")
             headers = {} if is_json else {"Content-Disposition": f'attachment; filename="{safe_name}"'}
             return FileResponse(path=str(target), filename=safe_name, headers=headers)
@@ -253,11 +270,17 @@ def create_app() -> FastAPI:
         if safe_name == "latest.json":
             from app.modules.pro_tools.router import get_desktop_latest_release
 
-            return JSONResponse(content=await get_desktop_latest_release())
+            return JSONResponse(
+                content=await get_desktop_latest_release(),
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+            )
         if safe_name == "changelog.json":
             from app.modules.pro_tools.router import get_desktop_changelog
 
-            return JSONResponse(content=await get_desktop_changelog())
+            return JSONResponse(
+                content=await get_desktop_changelog(),
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+            )
 
         raise HTTPException(status_code=404, detail="Release artifact not found")
 

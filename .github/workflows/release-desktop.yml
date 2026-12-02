@@ -80,7 +80,7 @@ jobs:
           releaseBody: "Huseynovlar Terminal desktop release for macOS Apple Silicon (M1 / ARM64) only. Tauri updater artifacts are signed."
           releaseDraft: false
           prerelease: false
-          args: "--target aarch64-apple-darwin"
+          args: "--target aarch64-apple-darwin --bundles app"
 
       - name: Verify macOS application signature
         shell: bash
@@ -102,10 +102,15 @@ jobs:
           set -euo pipefail
           VERSION="$(node -p "require('./apps/desktop/tauri.conf.json').version")"
           APP_PATH="$(find apps/desktop/target -type d -path '*/bundle/macos/*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::The macOS .app bundle was not found for .pkg packaging."
+            exit 1
+          fi
           PKG_NAME="Huseynovlar.Terminal_${VERSION}_aarch64.pkg"
           PKG_OUT="$RUNNER_TEMP/${PKG_NAME}"
           chmod +x apps/desktop/installer/macos/build-pkg.sh
           ./apps/desktop/installer/macos/build-pkg.sh "$APP_PATH" "$VERSION" "$PKG_OUT"
+          test -s "$PKG_OUT"
           gh release upload "v${VERSION}" "$PKG_OUT" --clobber
 
       - name: Keep only the current macOS M1 release
@@ -129,7 +134,6 @@ jobs:
 
             const expectedAssets = new Set([
               `Huseynovlar.Terminal_${version}_aarch64.pkg`,
-              `Huseynovlar.Terminal_${version}_aarch64.dmg`,
               `Huseynovlar.Terminal_${version}_aarch64.app.tar.gz`,
               `Huseynovlar.Terminal_${version}_aarch64.app.tar.gz.sig`,
               "latest.json"

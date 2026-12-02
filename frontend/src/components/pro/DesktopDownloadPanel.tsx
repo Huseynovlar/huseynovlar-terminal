@@ -19,7 +19,6 @@ interface ReleaseManifest {
   version: string;
   downloads?: {
     macos_pkg?: string;
-    macos_dmg?: string;
     windows_nsis?: string;
     linux_deb?: string;
   };
@@ -74,6 +73,10 @@ export function DesktopDownloadPanel() {
     windows_nsis: `/downloads/Huseynovlar.Terminal_${version}_x64-setup.exe`,
     linux_deb: `/downloads/Huseynovlar.Terminal_${version}_amd64.deb`,
   };
+  const macosPkgUrl =
+    dl.macos_pkg && !dl.macos_pkg.toLowerCase().endsWith(".dmg")
+      ? dl.macos_pkg
+      : `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`;
 
   const handleCheckUpdate = async () => {
     setChecking(true);
@@ -97,7 +100,7 @@ export function DesktopDownloadPanel() {
       title: "macOS (Apple Silicon M1–M4)",
       files: "4-экранный мастер-установщик .pkg (автоустановка в /Applications + автозапуск)",
       badge: "macOS 12+",
-      url: dl.macos_pkg ?? `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`,
+      url: macosPkgUrl,
       recommended: userOs === "macos",
     },
     {

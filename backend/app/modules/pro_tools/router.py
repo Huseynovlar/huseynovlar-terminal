@@ -1490,28 +1490,32 @@ async def get_etc_diagnostics(
 @router.get("/releases/latest.json")
 async def get_desktop_latest_release() -> dict[str, Any]:
     """Tauri v2 updater manifest served behind private VPN (no GitHub token needed on clients)."""
+    settings = get_settings()
+    version = settings.app_version
     raw_override = os.getenv("DESKTOP_LATEST_RELEASE_JSON", "").strip()
     if raw_override:
         with contextlib.suppress(Exception):
             parsed = json.loads(raw_override)
             if isinstance(parsed, dict) and parsed.get("version"):
+                downloads = parsed.get("downloads")
+                if isinstance(downloads, dict):
+                    downloads.pop("macos_dmg", None)
                 return parsed
 
     return {
-        "version": "2.1.1",
+        "version": version,
         "notes": (
-            "Huseynovlar Terminal v2.1.1 — Tauri v2 ACL fixes, native macOS Touch ID (LAContext), "
-            "native Apple Touch Bar & Web Audio UI sounds, auth-gated Tray/Menu & Keep Awake, "
-            "UTF-8 HTML EULA 4-screen macOS .pkg wizard, Dukascopy Public Datafeed charts, ETF Holdings, "
+            f"Huseynovlar Terminal v{version} — persistent native OS Keychain (Touch ID Ed25519 keys), "
+            "4-screen macOS .pkg wizard installer with UTF-8 HTML EULA and auto-launch, "
+            "native Apple Touch Bar & Web Audio UI sounds, Dukascopy Public Datafeed charts, ETF Holdings, "
             "dynamic price precision, persisted route filters & PostgreSQL calculator presets."
         ),
         "pub_date": datetime.now(UTC).isoformat(),
         "downloads": {
-            "macos_pkg": "/downloads/Huseynovlar.Terminal_2.1.1_aarch64.pkg",
-            "macos_dmg": "/downloads/Huseynovlar.Terminal_2.1.1_aarch64.dmg",
-            "windows_nsis": "/downloads/Huseynovlar.Terminal_2.1.1_x64-setup.exe",
-            "linux_appimage": "/downloads/Huseynovlar.Terminal_2.1.1_amd64.AppImage",
-            "linux_deb": "/downloads/Huseynovlar.Terminal_2.1.1_amd64.deb",
+            "macos_pkg": f"/downloads/Huseynovlar.Terminal_{version}_aarch64.pkg",
+            "windows_nsis": f"/downloads/Huseynovlar.Terminal_{version}_x64-setup.exe",
+            "linux_appimage": f"/downloads/Huseynovlar.Terminal_{version}_amd64.AppImage",
+            "linux_deb": f"/downloads/Huseynovlar.Terminal_{version}_amd64.deb",
         },
         "platforms": {},
     }
@@ -1527,7 +1531,7 @@ async def get_desktop_changelog() -> dict[str, Any]:
             data = json.loads(changelog_path.read_text(encoding="utf-8"))
             if isinstance(data, dict) and data.get("releases"):
                 return data
-    return {"current_version": "2.1.1", "releases": []}
+    return {"current_version": settings.app_version, "releases": []}
 
 
 # ---------------------------------------------------------------------------

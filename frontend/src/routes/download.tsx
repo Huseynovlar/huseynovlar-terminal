@@ -17,7 +17,6 @@ interface LatestReleaseResponse {
   version: string;
   downloads?: {
     macos_pkg?: string;
-    macos_dmg?: string;
     windows_nsis?: string;
     linux_appimage?: string;
     linux_deb?: string;
@@ -52,11 +51,14 @@ function DownloadDesktopPage() {
   const version = manifest.version || APP_CONFIG.version;
   const dl = manifest.downloads ?? {
     macos_pkg: `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`,
-    macos_dmg: `/downloads/Huseynovlar.Terminal_${version}_aarch64.dmg`,
     windows_nsis: `/downloads/Huseynovlar.Terminal_${version}_x64-setup.exe`,
     linux_appimage: `/downloads/Huseynovlar.Terminal_${version}_amd64.AppImage`,
     linux_deb: `/downloads/Huseynovlar.Terminal_${version}_amd64.deb`,
   };
+  const macosPkgUrl =
+    dl.macos_pkg && !dl.macos_pkg.toLowerCase().endsWith(".dmg")
+      ? dl.macos_pkg
+      : `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`;
 
   const handleCheckUpdate = async () => {
     setChecking(true);
@@ -81,7 +83,7 @@ function DownloadDesktopPage() {
       title: "macOS (Apple Silicon M1–M4)",
       subtitle: "Фирменный 4-экранный мастер-установщик .pkg: автоустановка в /Applications и автозапуск",
       req: "macOS 12.0+ · ARM64",
-      primaryUrl: dl.macos_pkg ?? `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`,
+      primaryUrl: macosPkgUrl,
       primaryLabel: "Скачать установщик (.pkg)",
     },
     {

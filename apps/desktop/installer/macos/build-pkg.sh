@@ -15,7 +15,7 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 RES_DIR="$WORK_DIR/resources"
-mkdir -p "$RES_DIR/ru.lproj" "$RES_DIR/en.lproj" "$RES_DIR/az.lproj"
+mkdir -p "$RES_DIR/ru.lproj" "$RES_DIR/en.lproj" "$RES_DIR/az.lproj" "$RES_DIR/Base.lproj"
 
 cp "$DESKTOP_DIR/icons/128x128.png" "$RES_DIR/logo.png"
 cp "$DESKTOP_DIR/installer/eula/ru.html" "$RES_DIR/ru.lproj/eula.html"
@@ -23,7 +23,7 @@ cp "$DESKTOP_DIR/installer/eula/en.html" "$RES_DIR/en.lproj/eula.html"
 cp "$DESKTOP_DIR/installer/eula/az.html" "$RES_DIR/az.lproj/eula.html"
 
 cat > "$RES_DIR/ru.lproj/welcome.html" <<HTML
-<!doctype html><html lang="ru"><head><meta charset="UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
+<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
 <h2>Добро пожаловать в Huseynovlar Terminal v${VERSION}</h2>
 <p>Мастер автоматически установит нативное десктопное приложение Huseynovlar Terminal в папку <b>/Applications («Программы»)</b> без ручного перетаскивания.</p>
 <p>Включает поддержку Touch ID, Apple Touch Bar, Force Touch Haptics, мультиоконного режима (до 4 мониторов) и защищённых автообновлений (Ed25519).</p>
@@ -31,7 +31,7 @@ cat > "$RES_DIR/ru.lproj/welcome.html" <<HTML
 HTML
 
 cat > "$RES_DIR/en.lproj/welcome.html" <<HTML
-<!doctype html><html lang="en"><head><meta charset="UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
 <h2>Welcome to Huseynovlar Terminal v${VERSION}</h2>
 <p>This wizard will automatically install the native Huseynovlar Terminal desktop client into <b>/Applications</b>.</p>
 <p>Includes Touch ID, Apple Touch Bar, Force Touch Haptics, multi-monitor workspaces (up to 4 windows), and Ed25519 signed updates.</p>
@@ -39,7 +39,7 @@ cat > "$RES_DIR/en.lproj/welcome.html" <<HTML
 HTML
 
 cat > "$RES_DIR/az.lproj/welcome.html" <<HTML
-<!doctype html><html lang="az"><head><meta charset="UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
+<!doctype html><html lang="az"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
 <h2>Huseynovlar Terminal v${VERSION} tətbiqinə xoş gəlmisiniz</h2>
 <p>Bu quraşdırıcı Huseynovlar Terminal masaüstü tətbiqini avtomatik olaraq <b>/Applications (Proqramlar)</b> qovluğuna quraşdıracaq.</p>
 <p>Touch ID, Apple Touch Bar, Force Touch Haptics, 4 monitor rejimi və Ed25519 yenilənmələrini dəstəkləyir.</p>
@@ -47,7 +47,7 @@ cat > "$RES_DIR/az.lproj/welcome.html" <<HTML
 HTML
 
 cat > "$RES_DIR/ru.lproj/conclusion.html" <<HTML
-<!doctype html><html lang="ru"><head><meta charset="UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
+<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
 <h2>Установка завершена</h2>
 <p>Huseynovlar Terminal v${VERSION} установлен в <b>/Applications</b> и запускается автоматически.</p>
 <p>При необходимости вы всегда можете открыть его из папки «Программы» или Spotlight.</p>
@@ -55,7 +55,7 @@ cat > "$RES_DIR/ru.lproj/conclusion.html" <<HTML
 HTML
 
 cat > "$RES_DIR/en.lproj/conclusion.html" <<HTML
-<!doctype html><html lang="en"><head><meta charset="UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
 <h2>Installation Complete</h2>
 <p>Huseynovlar Terminal v${VERSION} has been installed to <b>/Applications</b> and is launching automatically.</p>
 <p>You can also open it anytime from Applications or Spotlight.</p>
@@ -63,11 +63,17 @@ cat > "$RES_DIR/en.lproj/conclusion.html" <<HTML
 HTML
 
 cat > "$RES_DIR/az.lproj/conclusion.html" <<HTML
-<!doctype html><html lang="az"><head><meta charset="UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
+<!doctype html><html lang="az"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
 <h2>Quraşdırma tamamlandı</h2>
 <p>Huseynovlar Terminal v${VERSION} <b>/Applications</b> qovluğuna quraşdırıldı və avtomatik açılır.</p>
 </body></html>
 HTML
+
+# Fallback resources for Base.lproj and root resources dir so Installer.app always resolves HTML files
+for page in welcome.html eula.html conclusion.html; do
+  cp "$RES_DIR/en.lproj/$page" "$RES_DIR/Base.lproj/$page"
+  cp "$RES_DIR/en.lproj/$page" "$RES_DIR/$page"
+done
 
 SCRIPTS_DIR="$WORK_DIR/scripts"
 mkdir -p "$SCRIPTS_DIR"
@@ -76,8 +82,18 @@ chmod +x "$SCRIPTS_DIR/postinstall"
 
 sed "s/__VERSION__/${VERSION}/g" "$SCRIPT_DIR/distribution.xml" > "$WORK_DIR/distribution.xml"
 
+# Stage .app into a payload root and disable BundleIsRelocatable so macOS Installer
+# ALWAYS installs directly into /Applications/Huseynovlar Terminal.app
+PAYLOAD_DIR="$WORK_DIR/payload"
+mkdir -p "$PAYLOAD_DIR"
+ditto "$APP_BUNDLE" "$PAYLOAD_DIR/$(basename "$APP_BUNDLE")"
+
+pkgbuild --analyze --root "$PAYLOAD_DIR" "$WORK_DIR/components.plist"
+/usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$WORK_DIR/components.plist"
+
 pkgbuild \
-  --component "$APP_BUNDLE" \
+  --root "$PAYLOAD_DIR" \
+  --component-plist "$WORK_DIR/components.plist" \
   --install-location "/Applications" \
   --scripts "$SCRIPTS_DIR" \
   --identifier "com.huseynovlar.terminal.app" \

@@ -78,7 +78,7 @@ const HUB_TILES: Array<{
   { id: "ai", title: "AI-провайдеры (LLM Adapter)", meta: "OpenAI, Anthropic, Gemini, Custom OpenAI-Compatible", icon: Bot },
   { id: "market_keys", title: "Источники рыночных данных", meta: "Alpaca, Finnhub, FRED, AISStream, CoinMarketCal, Exness", icon: Database },
   { id: "telegram", title: "Уведомления и Telegram Bot", meta: "Внутренняя Docker-сеть huseynovlar_webhooks и алерты", icon: Bell },
-  { id: "desktop", title: "Десктоп-клиент (Скачать)", meta: "Установщики macOS (.dmg), Windows (.exe), Linux (.AppImage)", icon: Download },
+  { id: "desktop", title: "Десктоп-клиент (Скачать)", meta: "Установщики macOS (.pkg), Windows (.exe), Linux (.deb / .AppImage)", icon: Download },
 ];
 
 const SOUND_CATEGORIES: Array<{ id: SoundCategory; label: string; desc: string }> = [
