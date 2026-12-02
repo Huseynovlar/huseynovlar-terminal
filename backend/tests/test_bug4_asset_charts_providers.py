@@ -165,9 +165,33 @@ async def test_ops_market_keys_excludes_cboe_and_exposes_telemetry(client) -> No
     items = resp.json()["items"]
     ids = {it["id"] for it in items}
     assert "cboe" not in ids
-    assert {"dukascopy", "binance_vision", "okx_public", "itick", "tiingo", "alpaca", "fred"} <= ids
+    assert {
+        "dukascopy",
+        "binance_vision",
+        "okx_public",
+        "bybit_public",
+        "kraken_public",
+        "deribit_public",
+        "stooq_daily",
+        "digitraffic",
+        "gdelt",
+        "bls",
+        "itick",
+        "tiingo",
+        "alpaca",
+        "finnhub",
+        "siftingio",
+        "twelvedata",
+        "oanor",
+        "fred",
+        "eia",
+        "openwaters",
+        "coinmarketcal",
+    } <= ids
     duka = next(it for it in items if it["id"] == "dukascopy")
     assert duka["status"] == "Доступен"
+    assert duka["connected"] is True
+    assert duka["category"] == "market_keys"
     assert "provider_status" in duka
     assert "reconnect_count" in duka
     assert duka["latency_ms"] == 42

@@ -13,6 +13,7 @@ import {
   Keyboard,
   Play,
   Radio,
+  RefreshCw,
   Save,
   Send,
   ShieldCheck,
@@ -104,8 +105,11 @@ interface AiSettingsDto {
 interface MarketKeyItem {
   id: string;
   label: string;
+  category?: string;
   configured: boolean;
+  connected?: boolean;
   status: string;
+  status_reason?: string;
   provider_status?: string;
   last_message_at?: number | null;
   reconnect_count?: number;
@@ -269,6 +273,7 @@ function SettingsHubPage() {
   });
   const [testingAi, setTestingAi] = useState(false);
   const [marketKeys, setMarketKeys] = useState<MarketKeyItem[]>([]);
+  const [refreshingSources, setRefreshingSources] = useState(false);
   const [tgCfg, setTgCfg] = useState<TelegramSettingsDto>({
     internal_url: "",
     docker_network: "huseynovlar_webhooks",
@@ -300,6 +305,23 @@ function SettingsHubPage() {
       if (tg) setTgCfg(tg);
     } catch {
       // ignore if non-operator
+    }
+  }, []);
+
+  const handleRefreshMarketSources = useCallback(async () => {
+    setRefreshingSources(true);
+    try {
+      const mk = await apiRequest<{ items: MarketKeyItem[] }>("/ops/settings/market-keys?refresh=true");
+      if (mk?.items) {
+        const filtered = mk.items.filter((item) => item.id !== "exness" && !item.label.toLowerCase().includes("exness"));
+        setMarketKeys(filtered);
+        const okCount = filtered.filter((item) => item.connected).length;
+        notify.info("Проверка источников", `Связь активна: ${okCount} из ${filtered.length}`);
+      }
+    } catch {
+      notify.error("Ошибка проверки", "Не удалось выполнить проверку источников данных");
+    } finally {
+      setRefreshingSources(false);
     }
   }, []);
 
@@ -762,40 +784,147 @@ function SettingsHubPage() {
               </div>
 
               {/* Market Data Sources */}
-              <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-                <p className="text-[12px] text-[var(--text-muted)]">
-                  Все API-ключи провайдеров хранятся строго на сервере в `/etc/huseynovlar/config.env` и не редактируются из
-                  браузера.
-                </p>
-                <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px]">
-                  {marketKeys.map((mk) => (
-                    <div key={mk.id} className="flex items-center justify-between gap-2 px-3 py-2">
-                      <div>
-                        <div className="font-medium text-[var(--text-primary)]">{mk.label}</div>
-                        <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
-                          {mk.source}
-                          {mk.provider_status ? ` · ${mk.provider_status}` : ""}
-                          {typeof mk.latency_ms === "number" ? ` · ${mk.latency_ms} ms` : ""}
-                          {typeof mk.reconnect_count === "number" && mk.reconnect_count > 0
-                            ? ` · reconn ${mk.reconnect_count}`
-                            : ""}
-                          {typeof mk.last_message_at === "number" && mk.last_message_at > 0
-                            ? ` · msg ${new Date(mk.last_message_at).toISOString().slice(11, 19)} UTC`
-                            : ""}
-                        </div>
-                      </div>
-                      <span
-                        className="rounded-[2px] px-2 py-0.5 font-mono text-[10px] font-semibold"
-                        style={{
-                          color: mk.configured ? "var(--bull)" : "var(--text-muted)",
-                          backgroundColor: mk.configured ? "var(--bull-bg)" : "var(--bg-elevated)",
-                        }}
-                      >
-                        {mk.status || (mk.configured ? "Подключён" : "Не настроен")}
-                      </span>
+              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                  <div>
+                    <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                      Источники рыночных и макроданных ({marketKeys.length})
                     </div>
-                  ))}
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Ключи хранятся на сервере в `/etc/huseynovlar/config.env`. Статус связи проверяется живыми запросами.
+                    </p>
+                  </div>
+                  <AsyncButton
+                    variant="outline"
+                    loading={refreshingSources}
+                    onClick={handleRefreshMarketSources}
+                    className="h-7 gap-1.5 rounded-[4px] px-2.5 text-[11px]"
+                  >
+                    <RefreshCw className="size-3" />
+                    Проверить связь
+                  </AsyncButton>
                 </div>
+
+                {/* Live Connectivity Summary Strip */}
+                {marketKeys.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[11px] tabular-nums">
+                    <span className="flex items-center gap-1.5 text-[var(--bull)]">
+                      <span className="inline-block size-2 rounded-full bg-[var(--bull)]" />
+                      Работает: {marketKeys.filter((mk) => mk.connected === true).length}
+                    </span>
+                    <span className="flex items-center gap-1.5 text-[var(--bear)]">
+                      <span className="inline-block size-2 rounded-full bg-[var(--bear)]" />
+                      Нет связи:{" "}
+                      {
+                        marketKeys.filter(
+                          (mk) =>
+                            mk.connected === false &&
+                            mk.provider_status !== "unconfigured" &&
+                            mk.provider_status !== "disabled" &&
+                            mk.provider_status !== "rate_limited",
+                        ).length
+                      }
+                    </span>
+                    {marketKeys.some((mk) => mk.provider_status === "rate_limited") ? (
+                      <span className="flex items-center gap-1.5 text-[#d97706]">
+                        <span className="inline-block size-2 rounded-full bg-[#d97706]" />
+                        Лимит: {marketKeys.filter((mk) => mk.provider_status === "rate_limited").length}
+                      </span>
+                    ) : null}
+                    <span className="flex items-center gap-1.5 text-[var(--text-muted)]">
+                      <span className="inline-block size-2 rounded-full bg-[var(--text-muted)]" />
+                      Не задано / откл.:{" "}
+                      {
+                        marketKeys.filter(
+                          (mk) => mk.provider_status === "unconfigured" || mk.provider_status === "disabled",
+                        ).length
+                      }
+                    </span>
+                  </div>
+                ) : null}
+
+                {(
+                  [
+                    { id: "crypto_options", title: "Крипто и Опционы (Публичные)" },
+                    { id: "market_keys", title: "Рынки, ETF и Опционы США" },
+                    { id: "macro_intel", title: "Макро, Геополитика и Морской AIS" },
+                  ] as const
+                ).map((group) => {
+                  const groupItems = marketKeys.filter((mk) => (mk.category || "market_keys") === group.id);
+                  if (groupItems.length === 0) return null;
+                  return (
+                    <div key={group.id} className="space-y-1.5">
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        {group.title} ({groupItems.filter((mk) => mk.connected).length}/{groupItems.length})
+                      </div>
+                      <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px]">
+                        {groupItems.map((mk) => {
+                          const isConnected = mk.connected === true;
+                          const isRateLimited = mk.provider_status === "rate_limited";
+                          const isDisabledOrUnset =
+                            mk.provider_status === "unconfigured" || mk.provider_status === "disabled";
+                          const dotColor = isConnected
+                            ? "var(--bull)"
+                            : isRateLimited
+                              ? "#d97706"
+                              : isDisabledOrUnset
+                                ? "var(--text-muted)"
+                                : "var(--bear)";
+                          const badgeColor = dotColor;
+                          const badgeBg = isConnected
+                            ? "var(--bull-bg)"
+                            : isRateLimited
+                              ? "rgba(217, 119, 6, 0.14)"
+                              : isDisabledOrUnset
+                                ? "var(--bg-elevated)"
+                                : "var(--bear-bg)";
+
+                          return (
+                            <div key={mk.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <span
+                                  className="inline-block size-2 shrink-0 rounded-full"
+                                  style={{ backgroundColor: dotColor }}
+                                  title={mk.status}
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                                    <span className="truncate">{mk.label}</span>
+                                    {mk.masked ? (
+                                      <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
+                                        {mk.masked}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                    {mk.source}
+                                    {mk.status_reason ? ` · ${mk.status_reason}` : ""}
+                                    {typeof mk.latency_ms === "number" ? ` · ${mk.latency_ms} ms` : ""}
+                                    {typeof mk.reconnect_count === "number" && mk.reconnect_count > 0
+                                      ? ` · reconn ${mk.reconnect_count}`
+                                      : ""}
+                                    {typeof mk.last_message_at === "number" && mk.last_message_at > 0
+                                      ? ` · msg ${new Date(mk.last_message_at).toISOString().slice(11, 19)} UTC`
+                                      : ""}
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                className="shrink-0 rounded-[2px] px-2 py-0.5 font-mono text-[10px] font-semibold"
+                                style={{
+                                  color: badgeColor,
+                                  backgroundColor: badgeBg,
+                                }}
+                              >
+                                {mk.status || (isConnected ? "Доступен" : "Не настроен")}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ) : null}

@@ -41,7 +41,8 @@ _PREV_PROC_CPU: tuple[int, int] | None = None
 _CONTAINER_STATS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CONTAINER_STATS_TTL_SEC = 8.0
 _PROVIDER_PROBE_CACHE: dict[str, tuple[float, bool, int | None]] = {}
-_PROVIDER_PROBE_TTL_SEC = 60.0
+_PROVIDER_PROBE_REASONS: dict[str, str] = {}
+_PROVIDER_PROBE_TTL_SEC = 90.0
 
 router = APIRouter(prefix="/ops", tags=["ops"])
 
@@ -1240,69 +1241,247 @@ async def test_ai_settings_connection(
 
 
 _MARKET_DATA_KEYS: list[tuple[str, str, tuple[str, ...]]] = [
-    ("twelvedata", "Twelve Data", ("TWELVEDATA_API_KEY",)),
-    ("alpaca", "Alpaca Paper / IEX (US Stocks & ETFs)", ("ALPACA_API_KEY", "ALPACA_KEY_ID")),
-    ("itick", "iTick Free (Gold / FX / Commodities)", ("ITICK_API_KEY",)),
-    ("tiingo", "Tiingo FX (Live In-Memory WSS)", ("TIINGO_API_KEY",)),
+    ("tiingo", "Tiingo FX (Forex & Metals)", ("TIINGO_API_KEY",)),
+    ("alpaca", "Alpaca IEX & Options (US Stocks / ETFs)", ("ALPACA_API_KEY", "ALPACA_KEY_ID")),
+    ("finnhub", "Finnhub API (Quotes & News)", ("FINNHUB_API_KEY",)),
+    ("itick", "iTick Free (FX / Gold WSS & REST)", ("ITICK_API_KEY",)),
     ("siftingio", "SiftingIO (5-Symbol LRU WSS)", ("SIFTINGIO_API_KEY",)),
-    ("finnhub", "Finnhub API", ("FINNHUB_API_KEY",)),
+    ("twelvedata", "Twelve Data (Rate-Limited Fallback)", ("TWELVEDATA_API_KEY",)),
+    ("oanor", "Oanor (US ETF / Equity Options)", ("OANOR_API_KEY",)),
     ("fred", "FRED Macro & Volatility (VIX/GVZ/OVX)", ("FRED_API_KEY",)),
+    ("eia", "EIA Energy & Oil Inventories", ("EIA_API_KEY",)),
     ("openwaters", "Open Waters AIS (Maritime)", ("OPENWATERS_API_KEY",)),
-    ("coinmarketcal", "CoinMarketCal", ("COINMARKETCAL_API_KEY",)),
+    ("coinmarketcal", "CoinMarketCal (Crypto Events)", ("COINMARKETCAL_API_KEY",)),
 ]
 
 _PUBLIC_MARKET_PROVIDERS: list[tuple[str, str, str]] = [
     (
-        "dukascopy",
-        "Dukascopy (Public Datafeed)",
-        "dukascopy://healthcheck",
-    ),
-    (
         "binance_vision",
-        "Binance Vision (Public Crypto :443)",
+        "Binance Vision (Crypto :443)",
         "https://data-api.binance.vision/api/v3/ping",
     ),
     (
         "okx_public",
-        "OKX Public Crypto (WSS :443)",
+        "OKX Public (Crypto WSS :443)",
         "https://www.okx.com/api/v5/public/time",
+    ),
+    (
+        "bybit_public",
+        "Bybit V5 (Spot & Options)",
+        "https://api.bybit.com/v5/market/time",
+    ),
+    (
+        "kraken_public",
+        "Kraken Public (Crypto Spot)",
+        "https://api.kraken.com/0/public/Time",
+    ),
+    (
+        "deribit_public",
+        "Deribit Public (BTC/ETH/SOL Options & DVOL)",
+        "https://www.deribit.com/api/v2/public/test",
+    ),
+    (
+        "stooq_daily",
+        "Stooq Daily (EOD Fallback)",
+        "https://stooq.com/q/l/?s=spy.us&f=sd2t2ohlcv&h&e=csv",
+    ),
+    (
+        "dukascopy",
+        "Dukascopy (Legacy / Отключён на VPS)",
+        "dukascopy://healthcheck",
+    ),
+    (
+        "digitraffic",
+        "Digitraffic AIS (Maritime Finland)",
+        "https://meri.digitraffic.fi/api/ais/v1/metadata",
+    ),
+    (
+        "gdelt",
+        "GDELT Global Events (Geopolitics)",
+        "http://data.gdeltproject.org/gdeltv2/lastupdate.txt",
+    ),
+    (
+        "bls",
+        "BLS Macro Calendar (Public API v2)",
+        "https://api.bls.gov/publicAPI/v2/timeseries/data/CUSR0000SA0?latest=true",
     ),
 ]
 
+_PROVIDER_CATEGORIES: dict[str, str] = {
+    "binance_vision": "crypto_options",
+    "okx_public": "crypto_options",
+    "bybit_public": "crypto_options",
+    "kraken_public": "crypto_options",
+    "deribit_public": "crypto_options",
+    "tiingo": "market_keys",
+    "alpaca": "market_keys",
+    "finnhub": "market_keys",
+    "itick": "market_keys",
+    "siftingio": "market_keys",
+    "twelvedata": "market_keys",
+    "oanor": "market_keys",
+    "stooq_daily": "market_keys",
+    "dukascopy": "market_keys",
+    "fred": "macro_intel",
+    "eia": "macro_intel",
+    "bls": "macro_intel",
+    "digitraffic": "macro_intel",
+    "openwaters": "macro_intel",
+    "gdelt": "macro_intel",
+    "coinmarketcal": "macro_intel",
+}
 
-async def _probe_public_provider(slug: str, url: str) -> tuple[bool, int | None]:
+
+async def _probe_public_provider(
+    slug: str,
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    force_refresh: bool = False,
+) -> tuple[bool, int | None]:
+    from urllib.parse import urlparse
+
     from app.core import dukascopy_feed
 
     now_mono = time.monotonic()
     cached = _PROVIDER_PROBE_CACHE.get(slug)
-    if cached and (now_mono - cached[0]) < _PROVIDER_PROBE_TTL_SEC:
+    if not force_refresh and cached and (now_mono - cached[0]) < _PROVIDER_PROBE_TTL_SEC:
         return cached[1], cached[2]
     t0 = time.monotonic()
     ok = False
     latency_ms: int | None = None
+    reason = ""
     try:
-        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as http:
-            if slug == "dukascopy":
+        if slug == "dukascopy":
+            async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as http:
                 ok, latency_ms = await dukascopy_feed.probe_dukascopy_health(http)
+            reason = "HTTP 200" if ok else "timeout / blocked"
+        elif url.startswith("tcp://"):
+            parsed = urlparse(url)
+            host = parsed.hostname or ""
+            port = parsed.port or 443
+            if host:
+                reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=4.5)
+                latency_ms = max(1, int((time.monotonic() - t0) * 1000))
+                writer.close()
+                with contextlib.suppress(Exception):
+                    await writer.wait_closed()
+                del reader
+                ok = True
+                reason = f"TCP {port} OK"
             else:
-                headers = {
-                    "User-Agent": (
-                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-                        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-                    )
-                }
-                resp = await http.get(url, headers=headers)
+                reason = "invalid host"
+        else:
+            req_headers = {
+                "User-Agent": (
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                )
+            }
+            if slug == "digitraffic":
+                req_headers["Accept-Encoding"] = "gzip"
+                req_headers["Digitraffic-User"] = "HuseynovlarTerminal/1.0"
+            if headers:
+                req_headers.update(headers)
+            async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as http:
+                resp = await http.get(url, headers=req_headers)
                 latency_ms = max(1, int((time.monotonic() - t0) * 1000))
                 ok = 200 <= resp.status_code < 400
-    except Exception:
+                reason = f"HTTP {resp.status_code}"
+    except httpx.TimeoutException:
         ok = False
         latency_ms = None
+        reason = "timeout"
+    except TimeoutError:
+        ok = False
+        latency_ms = None
+        reason = "timeout"
+    except Exception as exc:  # noqa: BLE001
+        ok = False
+        latency_ms = None
+        reason = type(exc).__name__
     _PROVIDER_PROBE_CACHE[slug] = (now_mono, ok, latency_ms)
+    _PROVIDER_PROBE_REASONS[slug] = reason
     return ok, latency_ms
+
+
+async def _probe_keyed_provider(
+    slug: str,
+    api_key: str,
+    *,
+    settings: Settings,
+    env_file: dict[str, str],
+    tel: dict[str, Any],
+    force_refresh: bool = False,
+) -> tuple[bool, int | None, str]:
+    from urllib.parse import urlparse
+
+    # If WebSocket hub already reports an active connection, report live without burning REST quota
+    if tel.get("provider_status") == "connected" and not force_refresh:
+        return True, tel.get("latency_ms"), "WSS active"
+
+    probe_slug = f"keyed_{slug}"
+    url = ""
+    headers: dict[str, str] = {}
+
+    if slug == "tiingo":
+        url = f"https://api.tiingo.com/tiingo/fx/top?tickers=eurusd&token={api_key}"
+    elif slug == "alpaca":
+        secret = (
+            os.getenv("ALPACA_API_SECRET", "")
+            or os.getenv("ALPACA_SECRET_KEY", "")
+            or env_file.get("ALPACA_API_SECRET", "")
+            or env_file.get("ALPACA_SECRET_KEY", "")
+            or settings.alpaca_api_secret
+        )
+        headers = {
+            "APCA-API-KEY-ID": api_key,
+            "APCA-API-SECRET-KEY": secret,
+        }
+        url = "https://data.alpaca.markets/v2/stocks/SPY/quotes/latest?feed=iex"
+    elif slug == "finnhub":
+        url = f"https://finnhub.io/api/v1/quote?symbol=AAPL&token={api_key}"
+    elif slug == "itick":
+        base = (settings.itick_rest_base or "https://api-free.itick.org").rstrip("/")
+        url = f"{base}/forex/tick?region=GB&code=EURUSD"
+        headers = {"token": api_key, "accept": "application/json"}
+    elif slug == "siftingio":
+        ws_parsed = urlparse(settings.siftingio_ws_url or "wss://ws.sifting.io/v1/stream")
+        host = ws_parsed.hostname or "ws.sifting.io"
+        port = ws_parsed.port or 443
+        url = f"tcp://{host}:{port}"
+    elif slug == "twelvedata":
+        # /api_usage does not consume quote credits
+        url = f"https://api.twelvedata.com/api_usage?apikey={api_key}"
+    elif slug == "oanor":
+        url = "https://api.oanor.com/v1/options/chain/SPY"
+        headers = {"Authorization": f"Bearer {api_key}"}
+    elif slug == "fred":
+        url = f"https://api.stlouisfed.org/fred/series?series_id=VIXCLS&api_key={api_key}&file_type=json"
+    elif slug == "eia":
+        url = f"https://api.eia.gov/v2/petroleum/sum/sndw/data/?api_key={api_key}&length=1"
+    elif slug == "openwaters":
+        url = "https://api.openwaters.io/v1/health"
+        headers = {"Authorization": f"Bearer {api_key}"}
+    elif slug == "coinmarketcal":
+        url = "https://developers.coinmarketcal.com/v1/categories"
+        headers = {"x-api-key": api_key, "Accept": "application/json"}
+    else:
+        return True, tel.get("latency_ms"), "configured"
+
+    ok, latency_ms = await _probe_public_provider(
+        probe_slug,
+        url,
+        headers=headers or None,
+        force_refresh=force_refresh,
+    )
+    reason = _PROVIDER_PROBE_REASONS.get(probe_slug, "HTTP 200" if ok else "unavailable")
+    return ok, latency_ms, reason
 
 
 @router.get("/settings/market-keys")
 async def get_market_data_keys(
+    refresh: bool = False,
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -1315,9 +1494,12 @@ async def get_market_data_keys(
     runtime_status = dukascopy_feed.get_provider_runtime_status()
     items: list[dict[str, Any]] = []
 
-    # Keyless public chart & crypto feeds with weekend-safe availability probes
+    # 1. Public keyless feeds (crypto, options, EOD, maritime, geopolitics, macro)
     probe_results = await asyncio.gather(
-        *(_probe_public_provider(slug, url) for slug, _, url in _PUBLIC_MARKET_PROVIDERS),
+        *(
+            _probe_public_provider(slug, url, force_refresh=refresh) if refresh else _probe_public_provider(slug, url)
+            for slug, _, url in _PUBLIC_MARKET_PROVIDERS
+        ),
         return_exceptions=True,
     )
     for (slug, label, _url), probe in zip(_PUBLIC_MARKET_PROVIDERS, probe_results, strict=True):
@@ -1328,20 +1510,22 @@ async def get_market_data_keys(
         tel = telemetry_map.get(slug) or {}
         rt = runtime_status.get(slug) or {}
         eff_latency = tel.get("latency_ms") if tel.get("latency_ms") is not None else latency_ms
-        reason = str(rt.get("reason") or "")
-        status_text = "Доступен" if ok else (f"Недоступен ({reason})" if reason else "Недоступен")
+        reason = str(rt.get("reason") or _PROVIDER_PROBE_REASONS.get(slug) or "")
+        status_text = "Доступен" if ok else (f"Нет связи ({reason})" if reason else "Нет связи")
+        prov_status = rt.get("status") or tel.get("provider_status") or ("connected" if ok else "unavailable")
         if slug == "dukascopy" and not ok and not settings.enable_dukascopy_default:
             status_text = f"Отключён на VPS ({reason or 'timeout'})"
+            prov_status = "disabled"
         items.append(
             {
                 "id": slug,
                 "label": label,
+                "category": _PROVIDER_CATEGORIES.get(slug, "market_keys"),
                 "configured": ok,
+                "connected": ok,
                 "status": status_text,
                 "status_reason": reason,
-                "provider_status": rt.get("status")
-                or tel.get("provider_status")
-                or ("connected" if ok else "unavailable"),
+                "provider_status": prov_status,
                 "last_message_at": tel.get("last_message_at"),
                 "reconnect_count": int(tel.get("reconnect_count") or 0),
                 "source": "public_datafeed",
@@ -1350,6 +1534,7 @@ async def get_market_data_keys(
             }
         )
 
+    # 2. Keyed providers (resolve keys first, then run live connectivity probes concurrently)
     _tel_slug_map = {
         "alpaca": "alpaca_iex",
         "itick": "itick_free",
@@ -1358,6 +1543,7 @@ async def get_market_data_keys(
         "finnhub": "finnhub",
     }
 
+    resolved_keyed: list[tuple[str, str, str, str, dict[str, Any], dict[str, Any]]] = []
     for slug, label, env_names in _MARKET_DATA_KEYS:
         val = await _vault_get(db, f"md_key_{slug}", settings)
         source = "vault" if val else "none"
@@ -1371,25 +1557,65 @@ async def get_market_data_keys(
         tel_key = _tel_slug_map.get(slug, slug)
         tel = telemetry_map.get(tel_key) or {}
         rt = runtime_status.get(tel_key) or runtime_status.get(slug) or {}
-        reason = str(rt.get("reason") or "")
-        latency_ms = tel.get("latency_ms")
-        status_label = "Подключён" if val else "Не задан"
-        if val and rt.get("status") == "rate_limited":
+        resolved_keyed.append((slug, label, val, source, tel, rt))
+
+    async def _run_keyed_probe(
+        entry: tuple[str, str, str, str, dict[str, Any], dict[str, Any]],
+    ) -> tuple[bool, int | None, str]:
+        slug, _label, val, _source, tel, rt = entry
+        if not val:
+            return False, None, "key not set"
+        if rt.get("status") == "rate_limited":
+            return False, tel.get("latency_ms"), str(rt.get("reason") or "429 quota")
+        return await _probe_keyed_provider(
+            slug,
+            val,
+            settings=settings,
+            env_file=env_file,
+            tel=tel,
+            force_refresh=refresh,
+        )
+
+    keyed_probes = await asyncio.gather(
+        *(_run_keyed_probe(entry) for entry in resolved_keyed),
+        return_exceptions=True,
+    )
+
+    for (slug, label, val, source, tel, rt), probe in zip(resolved_keyed, keyed_probes, strict=True):
+        if isinstance(probe, tuple):
+            ok, probe_ms, probe_reason = probe
+        else:
+            ok, probe_ms, probe_reason = False, None, "probe error"
+        reason = str(rt.get("reason") or probe_reason or "")
+        latency_ms = probe_ms if probe_ms is not None else tel.get("latency_ms")
+
+        if not val:
+            status_label = "Не задан"
+            prov_status = "unconfigured"
+            connected = False
+        elif rt.get("status") == "rate_limited":
             status_label = f"Лимит ({reason or '429 quota'})"
-        elif slug == "twelvedata" and val:
-            ok, probe_ms = await _probe_public_provider(
-                "twelvedata_api",
-                f"https://api.twelvedata.com/api_usage?apikey={val}",
-            )
-            latency_ms = probe_ms if probe_ms is not None else latency_ms
-            status_label = "Доступен" if ok else (f"Недоступен ({reason})" if reason else "Недоступен")
+            prov_status = "rate_limited"
+            connected = False
+        elif ok:
+            status_label = "Доступен (WSS)" if probe_reason == "WSS active" else "Доступен"
+            prov_status = tel.get("provider_status") or "connected"
+            connected = True
+        else:
+            status_label = f"Нет связи ({reason})" if reason else "Нет связи"
+            prov_status = "unavailable"
+            connected = False
+
         items.append(
             {
                 "id": slug,
                 "label": label,
+                "category": _PROVIDER_CATEGORIES.get(slug, "market_keys"),
                 "configured": bool(val),
+                "connected": connected,
                 "status": status_label,
-                "provider_status": tel.get("provider_status") or ("configured" if val else "unconfigured"),
+                "status_reason": reason,
+                "provider_status": prov_status,
                 "last_message_at": tel.get("last_message_at"),
                 "reconnect_count": int(tel.get("reconnect_count") or 0),
                 "source": source,
@@ -1427,7 +1653,7 @@ async def update_market_data_keys(
             details={"updated": updated},
         )
         await db.commit()
-    return await get_market_data_keys(user, db, settings)
+    return await get_market_data_keys(refresh=True, _=user, db=db, settings=settings)
 
 
 class TelegramSettingsUpdate(BaseModel):
