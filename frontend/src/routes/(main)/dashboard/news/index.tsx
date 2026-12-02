@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, ExternalLink, Search, Shie
 
 import { SegmentedTabs, SplitViewInspector, TableSkeleton, useContextMenu } from "@/components/core";
 import { notify } from "@/components/ui/toast";
-import { apiRequestPaged } from "@/framework/api-client";
+import { apiRequest, apiRequestPaged } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useTerminalStore } from "@/framework/terminal-store";
@@ -138,12 +138,26 @@ function NewsWirePage() {
         if (portfolioOnly) qs.set("portfolio_only", "true");
         if (searchQuery.trim()) qs.set("q", searchQuery.trim());
         const res = await apiRequestPaged<NewsArticle>(`/intelligence/news?${qs.toString()}`, pageNum, pageSize);
-        setArticles(res.items);
+        let nextItems = res.items;
+        const urlSel =
+          typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("selected") : null;
+        if (urlSel && !nextItems.some((a) => a.id === urlSel)) {
+          try {
+            const single = await apiRequest<NewsArticle>(`/intelligence/news/${encodeURIComponent(urlSel)}`);
+            if (single && single.id) {
+              nextItems = [single, ...nextItems];
+            }
+          } catch {
+            // ignore if article no longer exists
+          }
+        }
+        setArticles(nextItems);
         setTotal(res.total);
         setPendingItems([]);
         setSelectedId((prev) => {
-          if (prev && res.items.some((a) => a.id === prev)) return prev;
-          return res.items[0]?.id ?? null;
+          if (urlSel && nextItems.some((a) => a.id === urlSel)) return urlSel;
+          if (prev && nextItems.some((a) => a.id === prev)) return prev;
+          return nextItems[0]?.id ?? null;
         });
       } catch (err) {
         if (!silent) notify.error("Ошибка загрузки ленты", err instanceof Error ? err.message : String(err));

@@ -175,6 +175,7 @@ function CalendarsHubPage() {
     ? params.tab
     : "macro") as CalTab;
   const [selectedEvent, setSelectedEvent] = useState<{
+    id?: string;
     title: string;
     date: string;
     currency?: string;
@@ -187,6 +188,8 @@ function CalendarsHubPage() {
     symbol?: string;
     description?: string;
   } | null>(null);
+  const urlSelectedId =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("selected") : null;
   const preset = (PERIOD_PRESETS.some((p) => p.id === params.period) ? params.period : "this_week") as PeriodPreset;
   const sortField = params.sort ?? (tab === "macro" ? "event_time" : "date");
   const sortDir = params.dir === "asc" ? "asc" : "desc";
@@ -250,7 +253,24 @@ function CalendarsHubPage() {
         if (highOnly) qs.set("impact", "High");
         if (portfolioOnly) qs.set("portfolio_only", "true");
         const rows = await apiRequest<MacroCalendarEvent[]>(`/intelligence/calendar?${qs.toString()}`);
-        setMacroEvents(Array.isArray(rows) ? rows : []);
+        const list = Array.isArray(rows) ? rows : [];
+        setMacroEvents(list);
+        if (urlSelectedId) {
+          const found = list.find((ev) => ev.id === urlSelectedId);
+          if (found) {
+            setSelectedEvent({
+              id: found.id,
+              title: found.title,
+              date: formatTerminalDateTime(found.event_time, { timezone: "UTC" }),
+              currency: found.currency,
+              impact: found.impact,
+              actual: found.actual,
+              forecast: found.forecast,
+              previous: found.previous,
+              source: "Экономический календарь",
+            });
+          }
+        }
       } catch (err) {
         if (!silent) notify.error("Ошибка загрузки календаря", err instanceof Error ? err.message : String(err));
       } finally {
@@ -547,11 +567,14 @@ function CalendarsHubPage() {
                     </td>
                   </tr>
                 ) : (
-                  macroEvents.map((ev) => (
+                  macroEvents.map((ev) => {
+                    const isSelectedRow = selectedEvent?.id === ev.id;
+                    return (
                     <tr
                       key={ev.id}
                       onClick={() =>
                         setSelectedEvent({
+                          id: ev.id,
                           title: ev.title,
                           date: formatTerminalDateTime(ev.event_time, { timezone: "UTC" }),
                           currency: ev.currency,
@@ -562,7 +585,9 @@ function CalendarsHubPage() {
                           source: "Экономический календарь",
                         })
                       }
-                      className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                      className={`h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40 ${
+                        isSelectedRow ? "bg-[var(--accent-blue)]/12" : ""
+                      }`}
                     >
                       <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">
                         {formatTerminalDateTime(ev.event_time, { timezone: "UTC" })}
@@ -594,7 +619,8 @@ function CalendarsHubPage() {
                         {ev.previous || "—"}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

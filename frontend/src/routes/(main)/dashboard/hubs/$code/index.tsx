@@ -8,5 +8,5 @@ export const Route = createFileRoute("/(main)/dashboard/hubs/$code/")({
 
 function PortfolioAssetTerminalRoute() {
   const { code } = Route.useParams();
-  return <AssetTerminalView symbol={code} mode="portfolio" />;
+  return <AssetTerminalView key={code} symbol={code} mode="portfolio" />;
 }

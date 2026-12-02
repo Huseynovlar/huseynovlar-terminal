@@ -97,9 +97,17 @@ class Settings(BaseSettings):
 
     # Market-data WebSocket & REST providers (loaded from /etc/huseynovlar/config.env)
     alpaca_endpoint: str = Field(default="https://paper-api.alpaca.markets/v2", alias="ALPACA_ENDPOINT")
+    alpaca_iex_ws_url: str = Field(default="wss://stream.data.alpaca.markets/v2/iex", alias="ALPACA_IEX_WS_URL")
     alpaca_api_key: str = Field(default="", alias="ALPACA_API_KEY")
     alpaca_api_secret: str = Field(default="", alias="ALPACA_API_SECRET")
+    itick_api_key: str = Field(default="", alias="ITICK_API_KEY")
+    itick_rest_base: str = Field(default="https://api-free.itick.org", alias="ITICK_REST_BASE")
+    itick_fx_ws_url: str = Field(default="wss://api-free.itick.org/forex", alias="ITICK_FX_WS_URL")
     tiingo_api_key: str = Field(default="", alias="TIINGO_API_KEY")
+    tiingo_fx_ws_url: str = Field(default="wss://api.tiingo.com/fx", alias="TIINGO_FX_WS_URL")
+    siftingio_api_key: str = Field(default="", alias="SIFTINGIO_API_KEY")
+    siftingio_ws_url: str = Field(default="wss://ws.sifting.io/v1/stream", alias="SIFTINGIO_WS_URL")
+    okx_public_ws_url: str = Field(default="wss://ws.okx.com/ws/v5/public", alias="OKX_PUBLIC_WS_URL")
     finnhub_api_key: str = Field(default="", alias="FINNHUB_API_KEY")
     twelvedata_api_key: str = Field(default="", alias="TWELVEDATA_API_KEY")
     kraken_api_key: str = Field(default="", alias="KRAKEN_API_KEY")
@@ -196,9 +204,17 @@ class Settings(BaseSettings):
 
             for env_key, attr_name in (
                 ("ALPACA_ENDPOINT", "alpaca_endpoint"),
+                ("ALPACA_IEX_WS_URL", "alpaca_iex_ws_url"),
                 ("ALPACA_API_KEY", "alpaca_api_key"),
                 ("ALPACA_API_SECRET", "alpaca_api_secret"),
+                ("ITICK_API_KEY", "itick_api_key"),
+                ("ITICK_REST_BASE", "itick_rest_base"),
+                ("ITICK_FX_WS_URL", "itick_fx_ws_url"),
                 ("TIINGO_API_KEY", "tiingo_api_key"),
+                ("TIINGO_FX_WS_URL", "tiingo_fx_ws_url"),
+                ("SIFTINGIO_API_KEY", "siftingio_api_key"),
+                ("SIFTINGIO_WS_URL", "siftingio_ws_url"),
+                ("OKX_PUBLIC_WS_URL", "okx_public_ws_url"),
                 ("FINNHUB_API_KEY", "finnhub_api_key"),
                 ("TWELVEDATA_API_KEY", "twelvedata_api_key"),
                 ("KRAKEN_API_KEY", "kraken_api_key"),

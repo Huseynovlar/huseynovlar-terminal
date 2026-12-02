@@ -106,6 +106,9 @@ interface MarketKeyItem {
   label: string;
   configured: boolean;
   status: string;
+  provider_status?: string;
+  last_message_at?: number | null;
+  reconnect_count?: number;
   source: string;
   masked: string;
   latency_ms?: number | null;
@@ -769,9 +772,16 @@ function SettingsHubPage() {
                     <div key={mk.id} className="flex items-center justify-between gap-2 px-3 py-2">
                       <div>
                         <div className="font-medium text-[var(--text-primary)]">{mk.label}</div>
-                        <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                        <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
                           {mk.source}
+                          {mk.provider_status ? ` · ${mk.provider_status}` : ""}
                           {typeof mk.latency_ms === "number" ? ` · ${mk.latency_ms} ms` : ""}
+                          {typeof mk.reconnect_count === "number" && mk.reconnect_count > 0
+                            ? ` · reconn ${mk.reconnect_count}`
+                            : ""}
+                          {typeof mk.last_message_at === "number" && mk.last_message_at > 0
+                            ? ` · msg ${new Date(mk.last_message_at).toISOString().slice(11, 19)} UTC`
+                            : ""}
                         </div>
                       </div>
                       <span

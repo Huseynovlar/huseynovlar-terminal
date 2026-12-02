@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Layers } from "lucide-react";
 
-import { TerminalSkeleton } from "@/components/core";
+import { TableSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 
 interface EtfHoldingRow {
@@ -47,9 +47,12 @@ export function EtfHoldingsPanel({ symbol }: { symbol: string }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     setLoading(true);
-    apiRequest<EtfHoldingsResponse>(`/pro-analytics/etf/${encodeURIComponent(symbol)}/holdings`)
+    apiRequest<EtfHoldingsResponse>(`/pro-analytics/etf/${encodeURIComponent(symbol)}/holdings`, {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (active) setData(res);
       })
@@ -61,14 +64,14 @@ export function EtfHoldingsPanel({ symbol }: { symbol: string }) {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [symbol]);
 
   if (loading) {
     return (
-      <div className="space-y-2 p-2">
-        <TerminalSkeleton className="h-8 w-full" />
-        <TerminalSkeleton className="h-32 w-full" />
+      <div className="p-2">
+        <TableSkeleton rows={6} columns={4} />
       </div>
     );
   }

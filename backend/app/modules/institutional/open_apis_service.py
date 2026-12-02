@@ -1477,37 +1477,61 @@ async def get_cleveland_fed_nowcast() -> dict[str, Any]:
 
 
 async def get_cboe_volatility() -> dict[str, Any]:
-    """Cboe Historical Volatility Data (keyless): VIX9D, VIX, VIX3M, VVIX, GVZ, OVX."""
-    ck = "c8:cboe_vol"
+    """Market Volatility Indices (FRED API: VIXCLS, VXVCLS, GVZCLS, OVXCLS — zero Cboe CSV dependency)."""
+    from app.core.config import get_settings
+
+    ck = "c8:fred_vol"
     cached = _cache_get(ck)
     if cached is not None:
         return cached
 
     vals = {"VIX9D": 14.8, "VIX": 16.2, "VIX3M": 18.4, "VVIX": 94.5, "GVZ": 17.6, "OVX": 31.4}
-    source = "cboe_cached"
+    fred_map = {"VIX": "VIXCLS", "VIX3M": "VXVCLS", "GVZ": "GVZCLS", "OVX": "OVXCLS"}
+    source = "fred_cached"
 
     if not _is_test_env():
+        fred_key = get_settings().fred_api_key.strip()
 
-        async def _fetch_cboe_last(http: httpx.AsyncClient, code: str) -> float | None:
-            url = f"https://cdn.cboe.com/api/global/us_indices/daily_prices/{code}_History.csv"
+        async def _fetch_fred_last(http: httpx.AsyncClient, series_id: str) -> float | None:
             try:
-                r = await http.get(url, headers=_http_headers())
+                if fred_key:
+                    r = await http.get(
+                        "https://api.stlouisfed.org/fred/series/observations",
+                        params={
+                            "series_id": series_id,
+                            "api_key": fred_key,
+                            "file_type": "json",
+                            "sort_order": "desc",
+                            "limit": 5,
+                        },
+                        headers=_http_headers(),
+                    )
+                    if r.status_code == 200:
+                        for obs in (r.json() or {}).get("observations") or []:
+                            v = str(obs.get("value") or "").strip()
+                            if v and v != ".":
+                                return round(float(v), 2)
+                r = await http.get(
+                    "https://fred.stlouisfed.org/graph/fredgraph.csv",
+                    params={"id": series_id},
+                    headers=_http_headers(),
+                )
                 if r.status_code == 200 and r.text:
-                    lines = [ln for ln in r.text.strip().splitlines() if "," in ln]
-                    if len(lines) >= 2:
-                        last_parts = lines[-1].split(",")
-                        return round(float(last_parts[-1]), 2)
+                    for ln in reversed(r.text.strip().splitlines()[1:]):
+                        parts = ln.split(",")
+                        if len(parts) >= 2 and parts[1].strip() not in ("", "."):
+                            return round(float(parts[1].strip()), 2)
             except Exception:  # noqa: BLE001
                 pass
             return None
 
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-                res = await asyncio.gather(*[_fetch_cboe_last(http, k) for k in vals])
-                for k, v in zip(vals.keys(), res, strict=True):
+                res = await asyncio.gather(*[_fetch_fred_last(http, sid) for sid in fred_map.values()])
+                for k, v in zip(fred_map.keys(), res, strict=True):
                     if v is not None:
                         vals[k] = v
-                        source = "cboe_live"
+                        source = "fred_live"
         except Exception:  # noqa: BLE001
             pass
 
@@ -1526,8 +1550,8 @@ async def get_cboe_volatility() -> dict[str, Any]:
             {"tenor": "90D", "symbol": "VIX3M", "value": vals["VIX3M"]},
         ],
         "asset_vol_links": {
-            "XAUUSD": {"symbol": "GVZ", "name": "Cboe Gold ETF Volatility (GVZ)", "value": vals["GVZ"]},
-            "USOIL": {"symbol": "OVX", "name": "Cboe Crude Oil ETF Volatility (OVX)", "value": vals["OVX"]},
+            "XAUUSD": {"symbol": "GVZ", "name": "Gold Volatility Index (FRED GVZCLS)", "value": vals["GVZ"]},
+            "USOIL": {"symbol": "OVX", "name": "Crude Oil Volatility Index (FRED OVXCLS)", "value": vals["OVX"]},
         },
     }
     return _cache_set(ck, result, 3600.0)

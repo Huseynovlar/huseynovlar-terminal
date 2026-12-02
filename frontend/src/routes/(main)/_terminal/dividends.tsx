@@ -1179,7 +1179,7 @@ function DividendsPage() {
                     getRowId={(b) => b.symbol}
                     searchable={goalData.basket.length > 5}
                     searchPlaceholder="Фильтр тикера…"
-                    onRowClick={(b) => void navigate({ to: "/portfolio/$symbol" as never, params: { symbol: b.symbol } as never })}
+                    onRowClick={(b) => void navigate({ to: "/markets/$symbol", params: { symbol: b.symbol } })}
                     getRowContextMenu={(b) =>
                       buildDividendsContextMenu({
                         symbol: b.symbol,
@@ -1372,7 +1372,7 @@ function DividendsPage() {
                   searchable={calendarData.upcoming.length > 5}
                   searchPlaceholder="Поиск по тикеру…"
                   emptyText="Нет запланированных выплат для выбранного источника."
-                  onRowClick={(u) => void navigate({ to: "/portfolio/$symbol" as never, params: { symbol: u.symbol } as never })}
+                  onRowClick={(u) => void navigate({ to: "/markets/$symbol", params: { symbol: u.symbol } })}
                   columns={[
                     {
                       id: "symbol",

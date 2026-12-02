@@ -53,6 +53,7 @@ import { Route as mainDashboardInfrastructureRouteRouteImport } from './routes/(
 import { Route as mainDashboardProfileRouteRouteImport } from './routes/(main)/dashboard/profile/route'
 import { Route as mainDashboardRolesRouteRouteImport } from './routes/(main)/dashboard/roles/route'
 import { Route as mainDashboardTreemapRouteRouteImport } from './routes/(main)/dashboard/treemap/route'
+import { Route as mainTerminalAssetSymbolRouteImport } from './routes/(main)/_terminal/asset.$symbol'
 import { Route as mainTerminalMarketsIndexRouteImport } from './routes/(main)/_terminal/markets.index'
 import { Route as mainTerminalMarketsSymbolRouteImport } from './routes/(main)/_terminal/markets.$symbol'
 import { Route as mainTerminalPortfolioIndexRouteImport } from './routes/(main)/_terminal/portfolio.index'
@@ -353,6 +354,11 @@ const mainDashboardTreemapRouteRoute =
     path: '/treemap',
     getParentRoute: () => mainDashboardRouteRoute,
   } as any)
+const mainTerminalAssetSymbolRoute = mainTerminalAssetSymbolRouteImport.update({
+  id: '/asset/$symbol',
+  path: '/asset/$symbol',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
 const mainTerminalMarketsIndexRoute =
   mainTerminalMarketsIndexRouteImport.update({
     id: '/markets/',
@@ -806,6 +812,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/$': typeof mainDashboardSplatRoute
   '/dashboard/': typeof mainDashboardIndexRoute
   '/auth/v2/login': typeof mainAuthV2LoginRouteRoute
+  '/asset/$symbol': typeof mainTerminalAssetSymbolRoute
   '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
   '/settings/about': typeof mainTerminalSettingsAboutRoute
@@ -920,6 +927,7 @@ export interface FileRoutesByTo {
   '/dashboard/$': typeof mainDashboardSplatRoute
   '/dashboard': typeof mainDashboardIndexRoute
   '/auth/v2/login': typeof mainAuthV2LoginRouteRoute
+  '/asset/$symbol': typeof mainTerminalAssetSymbolRoute
   '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
   '/settings/about': typeof mainTerminalSettingsAboutRoute
@@ -1037,6 +1045,7 @@ export interface FileRoutesById {
   '/(main)/dashboard/$': typeof mainDashboardSplatRoute
   '/(main)/dashboard/': typeof mainDashboardIndexRoute
   '/(main)/auth/v2/login': typeof mainAuthV2LoginRouteRoute
+  '/(main)/_terminal/asset/$symbol': typeof mainTerminalAssetSymbolRoute
   '/(main)/_terminal/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/(main)/_terminal/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
   '/(main)/_terminal/settings/about': typeof mainTerminalSettingsAboutRoute
@@ -1154,6 +1163,7 @@ export interface FileRouteTypes {
     | '/dashboard/$'
     | '/dashboard/'
     | '/auth/v2/login'
+    | '/asset/$symbol'
     | '/markets/$symbol'
     | '/portfolio/$code'
     | '/settings/about'
@@ -1268,6 +1278,7 @@ export interface FileRouteTypes {
     | '/dashboard/$'
     | '/dashboard'
     | '/auth/v2/login'
+    | '/asset/$symbol'
     | '/markets/$symbol'
     | '/portfolio/$code'
     | '/settings/about'
@@ -1384,6 +1395,7 @@ export interface FileRouteTypes {
     | '/(main)/dashboard/$'
     | '/(main)/dashboard/'
     | '/(main)/auth/v2/login'
+    | '/(main)/_terminal/asset/$symbol'
     | '/(main)/_terminal/markets/$symbol'
     | '/(main)/_terminal/portfolio/$code'
     | '/(main)/_terminal/settings/about'
@@ -1775,6 +1787,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/dashboard/treemap'
       preLoaderRoute: typeof mainDashboardTreemapRouteRouteImport
       parentRoute: typeof mainDashboardRouteRoute
+    }
+    '/(main)/_terminal/asset/$symbol': {
+      id: '/(main)/_terminal/asset/$symbol'
+      path: '/asset/$symbol'
+      fullPath: '/asset/$symbol'
+      preLoaderRoute: typeof mainTerminalAssetSymbolRouteImport
+      parentRoute: typeof mainTerminalRoute
     }
     '/(main)/_terminal/markets/': {
       id: '/(main)/_terminal/markets/'
@@ -2462,6 +2481,7 @@ interface mainTerminalRouteChildren {
   mainTerminalStatArbRoute: typeof mainTerminalStatArbRoute
   mainTerminalTreasuryRoute: typeof mainTerminalTreasuryRoute
   mainTerminalValuationRoute: typeof mainTerminalValuationRoute
+  mainTerminalAssetSymbolRoute: typeof mainTerminalAssetSymbolRoute
   mainTerminalMarketsSymbolRoute: typeof mainTerminalMarketsSymbolRoute
   mainTerminalPortfolioCodeRoute: typeof mainTerminalPortfolioCodeRoute
   mainTerminalSettingsAboutRoute: typeof mainTerminalSettingsAboutRoute
@@ -2496,6 +2516,7 @@ const mainTerminalRouteChildren: mainTerminalRouteChildren = {
   mainTerminalStatArbRoute: mainTerminalStatArbRoute,
   mainTerminalTreasuryRoute: mainTerminalTreasuryRoute,
   mainTerminalValuationRoute: mainTerminalValuationRoute,
+  mainTerminalAssetSymbolRoute: mainTerminalAssetSymbolRoute,
   mainTerminalMarketsSymbolRoute: mainTerminalMarketsSymbolRoute,
   mainTerminalPortfolioCodeRoute: mainTerminalPortfolioCodeRoute,
   mainTerminalSettingsAboutRoute: mainTerminalSettingsAboutRoute,

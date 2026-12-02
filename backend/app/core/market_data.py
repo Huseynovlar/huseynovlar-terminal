@@ -129,10 +129,31 @@ def new_client(timeout: float = 8.0) -> httpx.AsyncClient:
 # ---------------------------------------------------------------------------
 
 
+_NON_CRYPTO_USD_PAIRS: set[str] = {
+    "XAUUSD",
+    "XAGUSD",
+    "XPTUSD",
+    "XPDUSD",
+    "EURUSD",
+    "GBPUSD",
+    "AUDUSD",
+    "NZDUSD",
+    "CADUSD",
+    "CHFUSD",
+    "JPYUSD",
+    "USOIL",
+    "UKOIL",
+}
+
+
 def to_binance_symbol(sym: str) -> str | None:
-    s = sym.upper()
+    s = sym.strip().upper()
     if s.endswith("-USD") and len(s) > 4:
         return f"{s[:-4]}USDT"
+    if s.endswith("USDT") and len(s) > 5 and s.isalpha():
+        return s
+    if s.endswith("USD") and len(s) > 4 and s.isalpha() and s not in _NON_CRYPTO_USD_PAIRS:
+        return f"{s[:-3]}USDT"
     return None
 
 
@@ -608,22 +629,6 @@ _YAHOO_TO_TIINGO_FX: dict[str, str] = {
     "EURCHF=X": "eurchf",
 }
 
-_INDEX_ETF_PROXY: dict[str, str] = {
-    "^NDX": "QQQ",
-    "^GSPC": "SPY",
-    "^DJI": "DIA",
-    "^GDAXI": "EWG",
-    "^FTSE": "EWU",
-    "^N225": "EWJ",
-    "^RUT": "IWM",
-    "^FCHI": "EWQ",
-    "^HSI": "EWH",
-    "^STOXX50E": "FEZ",
-    "DX-Y.NYB": "UUP",
-    "^VIX": "VIXY",
-    "^TNX": "IEF",
-}
-
 _STOOQ_INDEX_MAP: dict[str, str] = {
     "^NDX": "^ndq",
     "^GSPC": "^spx",
@@ -637,12 +642,92 @@ _STOOQ_INDEX_MAP: dict[str, str] = {
     "^TNX": "10usy.b",
 }
 
-_INDEX_ETF_SCALE: dict[str, float] = {
-    "^NDX": 41.35,
-    "^GSPC": 10.0,
-    "^DJI": 100.0,
-    "^RUT": 10.0,
-}
+
+def sanitize_ohlc_bars(
+    bars: list[dict[str, Any]],
+    *,
+    max_deviation_ratio: float = 0.40,
+) -> list[dict[str, Any]]:
+    """Strict server-side OHLCV sanitizer before returning candles to clients.
+
+    - Rejects/drops any candle with open/high/low/close <= 0, NaN, Inf, or None.
+    - Enforces low <= min(open, close) <= max(open, close) <= high.
+    - Deduplicates by UTC timestamp and sorts strictly ascending.
+    - Rejects corrupt outlier candles whose price deviates by > 40% from the rolling median of neighbors.
+    """
+    import math
+    from statistics import median
+
+    dedup: dict[int, dict[str, Any]] = {}
+    for raw in bars or []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            ts = int(raw.get("time") or 0)
+            o_raw = raw.get("open")
+            h_raw = raw.get("high")
+            l_raw = raw.get("low")
+            c_raw = raw.get("close")
+            if ts <= 0 or o_raw is None or h_raw is None or l_raw is None or c_raw is None:
+                continue
+            o = float(o_raw)
+            h = float(h_raw)
+            lo = float(l_raw)
+            c = float(c_raw)
+            v_raw = raw.get("volume", 0.0)
+            vol = float(v_raw) if v_raw is not None else 0.0
+        except (ValueError, TypeError):
+            continue
+
+        if not (math.isfinite(o) and math.isfinite(h) and math.isfinite(lo) and math.isfinite(c)):
+            continue
+        if o <= 0.0 or h <= 0.0 or lo <= 0.0 or c <= 0.0:
+            continue
+        if not math.isfinite(vol) or vol < 0.0:
+            vol = 0.0
+
+        hi_fixed = max(h, o, c, lo)
+        lo_fixed = min(lo, o, c, h)
+        if lo_fixed <= 0.0 or hi_fixed < lo_fixed:
+            continue
+
+        dedup[ts] = {
+            "time": ts,
+            "open": o,
+            "high": hi_fixed,
+            "low": lo_fixed,
+            "close": c,
+            "volume": vol,
+        }
+
+    ordered = [dedup[k] for k in sorted(dedup.keys())]
+    n = len(ordered)
+    if n < 3:
+        return ordered
+
+    closes = [b["close"] for b in ordered]
+    cleaned: list[dict[str, Any]] = []
+    half_win = 5
+    for idx, bar in enumerate(ordered):
+        lo_i = max(0, idx - half_win)
+        hi_i = min(n, idx + half_win + 1)
+        neighbors = [closes[j] for j in range(lo_i, hi_i) if j != idx]
+        if not neighbors:
+            cleaned.append(bar)
+            continue
+        med = median(neighbors)
+        if med <= 0:
+            continue
+        # Reject candle if close, open, high, or low deviates > 40% from rolling neighbor median
+        if (
+            abs(bar["close"] - med) / med > max_deviation_ratio
+            or abs(bar["open"] - med) / med > max_deviation_ratio
+            or abs(bar["high"] - med) / med > max_deviation_ratio
+            or abs(bar["low"] - med) / med > max_deviation_ratio
+        ):
+            continue
+        cleaned.append(bar)
+    return cleaned
 
 
 async def binance_bars(
@@ -960,23 +1045,64 @@ async def fetch_chart_with_fallback(
             "timeframe": timeframe,
         }
 
-    async def _try_cboe() -> dict[str, Any] | None:
-        c_bars = await cached_call(
-            f"cboe:bars:{yahoo_sym.upper()}",
+    async def _try_fred_vol() -> dict[str, Any] | None:
+        settings = get_settings()
+        f_bars = await cached_call(
+            f"fred:vol:{yahoo_sym.upper()}",
             QUOTE_TTL_SEC * 5,
-            lambda: dukascopy_feed.fetch_cboe_volatility_bars(client, yahoo_sym, before_ts=before_ts),
+            lambda: dukascopy_feed.fetch_fred_volatility_bars(
+                client, yahoo_sym, settings.fred_api_key, before_ts=before_ts
+            ),
         )
-        if not c_bars:
+        if not f_bars:
             return None
-        prev = c_bars[-2]["close"] if len(c_bars) >= 2 else None
+        clean_bars = sanitize_ohlc_bars(f_bars)[-1000:]
+        if not clean_bars:
+            return None
+        prev = clean_bars[-2]["close"] if len(clean_bars) >= 2 else None
         return {
-            "bars": c_bars[-1000:],
-            "price": c_bars[-1]["close"],
+            "bars": clean_bars,
+            "price": clean_bars[-1]["close"],
             "prev_close": prev,
             "name": None,
             "currency": "USD",
-            "source": "cboe",
+            "source": "fred",
             "timeframe": "D1",
+        }
+
+    async def _try_itick() -> dict[str, Any] | None:
+        settings = get_settings()
+        if not settings.itick_api_key:
+            return None
+        cursor_tag = f":b{int(before_ts) // 300}" if before_ts else ""
+        ttl = 45.0 if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
+
+        async def _go() -> list[dict[str, Any]] | None:
+            return await dukascopy_feed.fetch_itick_bars(
+                client,
+                yahoo_sym,
+                timeframe,
+                settings.itick_api_key,
+                rest_base=settings.itick_rest_base,
+                limit=500,
+                before_ts=before_ts,
+            )
+
+        i_bars = await cached_call(f"itick:bars:{yahoo_sym.upper()}:{timeframe}{cursor_tag}", ttl, _go)
+        if not i_bars:
+            return None
+        clean_bars = sanitize_ohlc_bars(i_bars)[-1000:]
+        if not clean_bars:
+            return None
+        prev = clean_bars[-2]["close"] if len(clean_bars) >= 2 else None
+        return {
+            "bars": clean_bars,
+            "price": clean_bars[-1]["close"],
+            "prev_close": prev,
+            "name": None,
+            "currency": "USD",
+            "source": "itick_free",
+            "timeframe": timeframe,
         }
 
     async def _try_stooq() -> dict[str, Any] | None:
@@ -1028,13 +1154,13 @@ async def fetch_chart_with_fallback(
         if is_crypto:
             default_chain = [_try_binance, _try_twelvedata, _try_dukascopy]
         elif is_vol:
-            default_chain = [_try_cboe, _try_stooq, _try_twelvedata]
+            default_chain = [_try_fred_vol, _try_twelvedata, _try_dukascopy, _try_stooq]
         else:
-            # Twelve Data first when TWELVEDATA_API_KEY is configured (real-time intraday commodities/FX/indices/ETFs)
+            # Historical candles from Dukascopy .bi5 + Twelve Data + iTick Free + Alpaca (stocks/ETFs only)
             default_chain = [
                 _try_twelvedata,
                 _try_dukascopy,
-                _try_tiingo,
+                _try_itick,
                 _try_alpaca,
                 _try_stooq,
                 _try_frankfurter,
@@ -1043,14 +1169,14 @@ async def fetch_chart_with_fallback(
         preferred_map = {
             "dukascopy": _try_dukascopy,
             "twelvedata": _try_twelvedata,
+            "itick": _try_itick,
+            "itick_free": _try_itick,
             "binance": _try_binance,
             "binance_ws": _try_binance,
             "binance_vision": _try_binance,
-            "tiingo": _try_tiingo,
-            "tiingo_fx": _try_tiingo,
             "alpaca": _try_alpaca,
             "alpaca_iex": _try_alpaca,
-            "cboe": _try_cboe,
+            "fred": _try_fred_vol,
             "stooq": _try_stooq,
             "frankfurter": _try_frankfurter,
         }
@@ -1059,8 +1185,13 @@ async def fetch_chart_with_fallback(
 
         for fn in chain:
             res = await fn()
-            if res:
-                return res
+            if res and res.get("bars"):
+                cleaned = sanitize_ohlc_bars(res["bars"])[-1000:]
+                if cleaned:
+                    res["bars"] = cleaned
+                    res["price"] = cleaned[-1]["close"]
+                    res["prev_close"] = cleaned[-2]["close"] if len(cleaned) >= 2 else res.get("prev_close")
+                    return res
         return None
     finally:
         if owns:

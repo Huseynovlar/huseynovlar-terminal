@@ -87,6 +87,16 @@ _YAHOO_SYMBOL_ALIASES: dict[str, str] = {
     "DOGEUSD": "DOGE-USD",
     "TONUSD": "TON11419-USD",
     "LTCUSD": "LTC-USD",
+    "AVAXUSD": "AVAX-USD",
+    "LINKUSD": "LINK-USD",
+    "DOTUSD": "DOT-USD",
+    "UNIUSD": "UNI-USD",
+    "ATOMUSD": "ATOM-USD",
+    "NEARUSD": "NEAR-USD",
+    "ARBUSD": "ARB-USD",
+    "OPUSD": "OP-USD",
+    "SUIUSD": "SUI-USD",
+    "APTUSD": "APT-USD",
 }
 
 _TF_TO_YAHOO: dict[str, tuple[str, str]] = {
@@ -136,7 +146,7 @@ async def fetch_yahoo_chart(
     if not res:
         raise ValueError(f"Symbol '{clean}' unavailable: all market data providers failed or rate-limited")
 
-    bars = res["bars"]
+    bars = market_data.sanitize_ohlc_bars(res["bars"])
     if timeframe == "H4" and interval == "60m" and bars:
         # Aggregate 1-hour bars into genuine 4-hour UTC buckets
         buckets: dict[int, dict[str, Any]] = {}
@@ -157,9 +167,9 @@ async def fetch_yahoo_chart(
                 cur["low"] = min(cur["low"], float(b["low"]))
                 cur["close"] = float(b["close"])
                 cur["volume"] += float(b.get("volume") or 0)
-        bars = [buckets[k] for k in sorted(buckets.keys())]
+        bars = market_data.sanitize_ohlc_bars([buckets[k] for k in sorted(buckets.keys())])
 
-    reg_price = float(res["price"])
+    reg_price = float(bars[-1]["close"]) if bars else float(res["price"])
     prev_close = float(res.get("prev_close") or (bars[-2]["close"] if len(bars) >= 2 else reg_price) or 1.0)
     change_pct = round(((reg_price - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
 
@@ -172,7 +182,7 @@ async def fetch_yahoo_chart(
         "change_pct": change_pct,
         "timeframe": timeframe if timeframe == "H4" else (res.get("timeframe") or timeframe),
         "requested_timeframe": timeframe,
-        "source": res.get("source", "yahoo"),
+        "source": res.get("source", "dukascopy"),
         "logo_url": f"/api/v1/assets/logo/{clean}",
         "bars": bars[-1500:],
     }
@@ -831,12 +841,14 @@ async def get_asset_chart_bundle(
 ) -> dict[str, Any]:
     """Return multi-day OHLCV candles, server-computed 24h market stats, positions, deals, and chart state."""
     t0_ms = int(datetime.now(UTC).timestamp() * 1000)
+    user_id = str(user.id)
     raw_code = asset_code.strip().upper()
     code = canonical_asset_code(raw_code) or raw_code
     asset = (await db.execute(select(AssetHub).where(AssetHub.code == code))).scalar_one_or_none()
     if asset is None and raw_code != code:
         asset = (await db.execute(select(AssetHub).where(AssetHub.code == raw_code))).scalar_one_or_none()
-    broker_syms = asset.broker_symbols if asset and asset.broker_symbols else [code]
+    broker_syms = list(asset.broker_symbols) if asset and asset.broker_symbols else [code]
+    asset_logo_url = str(asset.logo_url) if asset and asset.logo_url else f"/api/v1/assets/logo/{code}"
     symbols = expand_symbol_variants(code, broker_syms)
 
     mt5_bars: list[dict[str, Any]] = []
@@ -920,6 +932,7 @@ async def get_asset_chart_bundle(
                     bars_out = [merged_by_time[t] for t in sorted(merged_by_time.keys())][-limit:]
                     source = "mt5_merged"
             if bars_out and before is None:
+                bars_out = market_data.sanitize_ohlc_bars(bars_out)[-limit:]
                 cache_key = f"chart_bars:{code}:{timeframe}"
                 try:
                     existing_cache = await db.get(MarketCache, cache_key)
@@ -938,11 +951,14 @@ async def get_asset_chart_bundle(
                 for tf_try in (timeframe, "H1", "D1"):
                     cached_row = await db.get(MarketCache, f"chart_bars:{code}:{tf_try}")
                     if cached_row and isinstance(cached_row.payload_json, dict) and cached_row.payload_json.get("bars"):
-                        bars_out = list(cached_row.payload_json["bars"])[-limit:]
+                        bars_out = market_data.sanitize_ohlc_bars(list(cached_row.payload_json["bars"]))[-limit:]
                         source = f"{cached_row.payload_json.get('source', 'cache')}_cached"
                         break
             if not bars_out:
                 source = "mt5_live" if mt5_bars else "unavailable"
+
+    # Always enforce strict server-side OHLC sanitization before stats & response
+    bars_out = market_data.sanitize_ohlc_bars(bars_out)[-limit:]
 
     # Server-side 24h market statistics
     latency_ms = max(1, int(datetime.now(UTC).timestamp() * 1000) - t0_ms)
@@ -1012,14 +1028,14 @@ async def get_asset_chart_bundle(
 
     # 6. Saved chart state for current user
     saved_state = (
-        await db.execute(select(ChartState).where(ChartState.user_id == user.id, ChartState.symbol == code))
+        await db.execute(select(ChartState).where(ChartState.user_id == user_id, ChartState.symbol == code))
     ).scalar_one_or_none()
 
     return {
         "asset_code": code,
         "timeframe": timeframe,
         "source": source,
-        "logo_url": asset.logo_url if asset and asset.logo_url else f"/api/v1/assets/logo/{code}",
+        "logo_url": asset_logo_url,
         "symbols": symbols[:25],
         "bars": bars_out,
         "market_stats": market_stats,

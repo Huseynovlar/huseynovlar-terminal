@@ -5,7 +5,7 @@ import { cn } from "cn";
 import { ArrowLeft, Bot } from "lucide-react";
 
 import { useTerminalStore } from "@/framework/terminal-store";
-import { readSavedRouteFilters } from "@/hooks/usePersistedRouteFilters";
+import { navigateBackWithState, useHasInAppOrigin } from "@/hooks/usePersistedRouteFilters";
 
 export interface PageHeaderProps {
   title: React.ReactNode;
@@ -23,14 +23,14 @@ export interface PageHeaderProps {
 }
 
 /**
- * Compact institutional page header (`4px` geometry, optional `← Назад` button, built-in `AI Сводка`, zero marketing subtitles).
+ * Compact institutional page header (`4px` geometry, stateful `← Назад` button when navigated in-app, built-in `AI Сводка`).
  */
 export function PageHeader({
   title,
   badge,
   meta,
   actions,
-  showBack = false,
+  showBack,
   backLabel = "Назад",
   backTo,
   onBack,
@@ -41,22 +41,15 @@ export function PageHeader({
 }: PageHeaderProps) {
   const router = useRouter();
   const openAiDrawer = useTerminalStore((s) => s.openAiDrawer);
+  const hasOrigin = useHasInAppOrigin();
+  const effectiveShowBack = showBack === true || (showBack === undefined && hasOrigin);
 
   const handleBack = () => {
     if (onBack) {
       onBack();
       return;
     }
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.history.back();
-      return;
-    }
-    const target = backTo || "/dashboard";
-    const saved = readSavedRouteFilters(target);
-    void router.navigate({
-      to: target as never,
-      search: (Object.keys(saved).length > 0 ? saved : undefined) as never,
-    });
+    navigateBackWithState(router, backTo || "/dashboard");
   };
 
   return (
@@ -67,7 +60,7 @@ export function PageHeader({
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        {showBack ? (
+        {effectiveShowBack ? (
           <button
             type="button"
             onClick={handleBack}

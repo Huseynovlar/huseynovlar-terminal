@@ -80,7 +80,7 @@ class EquityStreamBridge:
             return
         if symbols:
             merged = list(dict.fromkeys([*DEFAULT_US_EQUITIES, *[s.upper() for s in symbols if s]]))
-            self._symbols = merged[:45]
+            self._symbols = merged[:30]
         self._stop_event.clear()
         self._task = asyncio.create_task(self._run_loop(settings))
 
@@ -99,7 +99,11 @@ class EquityStreamBridge:
         while not self._stop_event.is_set():
             try:
                 if settings.alpaca_api_key and settings.alpaca_api_secret:
-                    await self._run_alpaca_iex(settings.alpaca_api_key, settings.alpaca_api_secret)
+                    await self._run_alpaca_iex(
+                        settings.alpaca_api_key,
+                        settings.alpaca_api_secret,
+                        ws_url=settings.alpaca_iex_ws_url or ALPACA_IEX_WS_URL,
+                    )
                 elif settings.finnhub_api_key:
                     await self._run_finnhub(settings.finnhub_api_key)
                 backoff = 2.0
@@ -122,11 +126,17 @@ class EquityStreamBridge:
                     await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
                 backoff = min(30.0, backoff * 2.0)
 
-    async def _run_alpaca_iex(self, api_key: str, api_secret: str) -> None:
+    async def _run_alpaca_iex(
+        self,
+        api_key: str,
+        api_secret: str,
+        *,
+        ws_url: str = ALPACA_IEX_WS_URL,
+    ) -> None:
         import websockets
 
         logger.info("equity_ws_bridge: connecting to Alpaca IEX WS (%d symbols)", len(self._symbols))
-        async with websockets.connect(ALPACA_IEX_WS_URL, ping_interval=20, ping_timeout=20) as ws:
+        async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as ws:
             # 1. Read welcome message
             _ = await asyncio.wait_for(ws.recv(), timeout=10.0)
             # 2. Authenticate

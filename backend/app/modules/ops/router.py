@@ -1241,9 +1241,12 @@ async def test_ai_settings_connection(
 
 _MARKET_DATA_KEYS: list[tuple[str, str, tuple[str, ...]]] = [
     ("twelvedata", "Twelve Data", ("TWELVEDATA_API_KEY",)),
-    ("alpaca", "Alpaca Market Data", ("ALPACA_API_KEY", "ALPACA_KEY_ID")),
+    ("alpaca", "Alpaca Paper / IEX (US Stocks & ETFs)", ("ALPACA_API_KEY", "ALPACA_KEY_ID")),
+    ("itick", "iTick Free (Gold / FX / Commodities)", ("ITICK_API_KEY",)),
+    ("tiingo", "Tiingo FX (Live In-Memory WSS)", ("TIINGO_API_KEY",)),
+    ("siftingio", "SiftingIO (5-Symbol LRU WSS)", ("SIFTINGIO_API_KEY",)),
     ("finnhub", "Finnhub API", ("FINNHUB_API_KEY",)),
-    ("fred", "FRED Macro API", ("FRED_API_KEY",)),
+    ("fred", "FRED Macro & Volatility (VIX/GVZ/OVX)", ("FRED_API_KEY",)),
     ("openwaters", "Open Waters AIS (Maritime)", ("OPENWATERS_API_KEY",)),
     ("coinmarketcal", "CoinMarketCal", ("COINMARKETCAL_API_KEY",)),
 ]
@@ -1252,17 +1255,24 @@ _PUBLIC_MARKET_PROVIDERS: list[tuple[str, str, str]] = [
     (
         "dukascopy",
         "Dukascopy (Public Datafeed)",
-        "https://datafeed.dukascopy.com/datafeed/EURUSD/2025/00/02/BID_candles_hour_1.bi5",
+        "dukascopy://healthcheck",
     ),
     (
-        "cboe",
-        "Cboe (VIX / GVZ / OVX)",
-        "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
+        "binance_vision",
+        "Binance Vision (Public Crypto :443)",
+        "https://data-api.binance.vision/api/v3/ping",
+    ),
+    (
+        "okx_public",
+        "OKX Public Crypto (WSS :443)",
+        "https://www.okx.com/api/v5/public/time",
     ),
 ]
 
 
 async def _probe_public_provider(slug: str, url: str) -> tuple[bool, int | None]:
+    from app.core import dukascopy_feed
+
     now_mono = time.monotonic()
     cached = _PROVIDER_PROBE_CACHE.get(slug)
     if cached and (now_mono - cached[0]) < _PROVIDER_PROBE_TTL_SEC:
@@ -1271,12 +1281,19 @@ async def _probe_public_provider(slug: str, url: str) -> tuple[bool, int | None]
     ok = False
     latency_ms: int | None = None
     try:
-        async with httpx.AsyncClient(timeout=3.0, follow_redirects=True) as http:
-            resp = await http.head(url, headers={"User-Agent": "HuseynovlarTerminal/2.0"})
-            if resp.status_code == 405:
-                resp = await http.get(url, headers={"User-Agent": "HuseynovlarTerminal/2.0", "Range": "bytes=0-63"})
-            latency_ms = int((time.monotonic() - t0) * 1000)
-            ok = resp.status_code < 500
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as http:
+            if slug == "dukascopy":
+                ok, latency_ms = await dukascopy_feed.probe_dukascopy_health(http)
+            else:
+                headers = {
+                    "User-Agent": (
+                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                    )
+                }
+                resp = await http.get(url, headers=headers)
+                latency_ms = max(1, int((time.monotonic() - t0) * 1000))
+                ok = 200 <= resp.status_code < 400
     except Exception:
         ok = False
         latency_ms = None
@@ -1290,10 +1307,13 @@ async def get_market_data_keys(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    from app.core.market_ws_hub import market_ws_hub
+
     env_file = load_integrations_env(settings.integrations_env_path)
+    telemetry_map = market_ws_hub.get_provider_telemetry()
     items: list[dict[str, Any]] = []
 
-    # Keyless public chart & volatility feeds with real availability probes
+    # Keyless public chart & crypto feeds with weekend-safe availability probes
     probe_results = await asyncio.gather(
         *(_probe_public_provider(slug, url) for slug, _, url in _PUBLIC_MARKET_PROVIDERS),
         return_exceptions=True,
@@ -1303,17 +1323,30 @@ async def get_market_data_keys(
             ok, latency_ms = probe
         else:
             ok, latency_ms = False, None
+        tel = telemetry_map.get(slug) or {}
+        eff_latency = tel.get("latency_ms") if tel.get("latency_ms") is not None else latency_ms
         items.append(
             {
                 "id": slug,
                 "label": label,
                 "configured": ok,
-                "status": "Доступен (Public)" if ok else "Недоступен",
+                "status": "Доступен" if ok else "Недоступен",
+                "provider_status": tel.get("provider_status") or ("connected" if ok else "unavailable"),
+                "last_message_at": tel.get("last_message_at"),
+                "reconnect_count": int(tel.get("reconnect_count") or 0),
                 "source": "public_datafeed",
                 "masked": "",
-                "latency_ms": latency_ms,
+                "latency_ms": eff_latency,
             }
         )
+
+    _tel_slug_map = {
+        "alpaca": "alpaca_iex",
+        "itick": "itick_free",
+        "tiingo": "tiingo_fx",
+        "siftingio": "siftingio",
+        "finnhub": "finnhub",
+    }
 
     for slug, label, env_names in _MARKET_DATA_KEYS:
         val = await _vault_get(db, f"md_key_{slug}", settings)
@@ -1325,13 +1358,15 @@ async def get_market_data_keys(
                     val = cand
                     source = "env"
                     break
-        latency_ms = None
+        tel = telemetry_map.get(_tel_slug_map.get(slug, slug)) or {}
+        latency_ms = tel.get("latency_ms")
         status_label = "Подключён" if val else "Не задан"
         if slug == "twelvedata" and val:
-            ok, latency_ms = await _probe_public_provider(
+            ok, probe_ms = await _probe_public_provider(
                 "twelvedata_api",
                 f"https://api.twelvedata.com/api_usage?apikey={val}",
             )
+            latency_ms = probe_ms if probe_ms is not None else latency_ms
             status_label = "Доступен" if ok else "Недоступен"
         items.append(
             {
@@ -1339,6 +1374,9 @@ async def get_market_data_keys(
                 "label": label,
                 "configured": bool(val),
                 "status": status_label,
+                "provider_status": tel.get("provider_status") or ("configured" if val else "unconfigured"),
+                "last_message_at": tel.get("last_message_at"),
+                "reconnect_count": int(tel.get("reconnect_count") or 0),
                 "source": source,
                 "masked": _mask_secret(val),
                 "latency_ms": latency_ms,

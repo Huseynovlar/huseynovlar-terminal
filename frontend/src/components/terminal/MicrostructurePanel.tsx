@@ -101,6 +101,7 @@ export function MicrostructurePanel({
   const [topTab, setTopTab] = useState<"dom" | "tape" | "liq">("dom");
   const [tickWindow, setTickWindow] = useState<10 | 50 | 100 | 250>(50);
   const [hasTicks, setHasTicks] = useState(false);
+  const [loadingHydrate, setLoadingHydrate] = useState(true);
 
   const [rawBids, setRawBids] = useState<Array<[number, number]>>([]);
   const [rawAsks, setRawAsks] = useState<Array<[number, number]>>([]);
@@ -121,7 +122,9 @@ export function MicrostructurePanel({
 
   // Hydrate initial ticks & orderbook strictly from direct market sources (`market_only=true`)
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
+    setLoadingHydrate(true);
     setRawBids([]);
     setRawAsks([]);
     setTapeRows([]);
@@ -130,7 +133,9 @@ export function MicrostructurePanel({
     hasL2Ref.current = false;
     dirtyRef.current = true;
 
-    apiRequest<TicksApiResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?limit=250&market_only=true`)
+    apiRequest<TicksApiResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?limit=250&market_only=true`, {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res.ticks) ? res.ticks : [];
@@ -163,10 +168,14 @@ export function MicrostructurePanel({
           setServerSpread({ usd: res.spread_usd, bps: res.spread_bps });
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingHydrate(false);
+      });
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [canonSym]);
 
@@ -598,7 +607,17 @@ export function MicrostructurePanel({
                   <span className="text-right">Цена</span>
                   <span className="text-right">Объём</span>
                 </div>
-                {tapeRows.length === 0 ? (
+                {loadingHydrate && tapeRows.length === 0 ? (
+                  <div className="space-y-1 py-1">
+                    {Array.from({ length: 8 }).map((_, i) => (
+                      <div key={`tape-sk-${i}`} className="grid h-6 grid-cols-3 items-center gap-2">
+                        <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                        <div className="ml-auto h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                        <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                      </div>
+                    ))}
+                  </div>
+                ) : tapeRows.length === 0 ? (
                   <div className="py-6 text-center text-[10px] text-[var(--text-muted)]">Нет тиков в потоке</div>
                 ) : (
                   tapeRows.map((t, idx) => (

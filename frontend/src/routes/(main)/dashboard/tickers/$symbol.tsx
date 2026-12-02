@@ -8,5 +8,5 @@ export const Route = createFileRoute("/(main)/dashboard/tickers/$symbol")({
 
 function MarketAssetTerminalRoute() {
   const { symbol } = Route.useParams();
-  return <AssetTerminalView symbol={symbol} mode="market" />;
+  return <AssetTerminalView key={symbol} symbol={symbol} mode="market" />;
 }

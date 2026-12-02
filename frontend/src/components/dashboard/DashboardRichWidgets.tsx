@@ -81,11 +81,11 @@ export function TickerKpiWidget({
     <div
       role="button"
       tabIndex={0}
-      onClick={() => void navigate({ to: "/portfolio/$symbol" as never, params: { symbol } as never })}
+      onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol } })}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          void navigate({ to: "/portfolio/$symbol" as never, params: { symbol } as never });
+          void navigate({ to: "/markets/$symbol", params: { symbol } });
         }
       }}
       className={`flex h-full cursor-pointer flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors hover:border-[var(--accent-blue)] ${
@@ -410,8 +410,8 @@ export function CommoditiesPulseWidget({
           return (
             <Link
               key={sym}
-              to={"/portfolio/$symbol" as never}
-              params={{ symbol: sym } as never}
+              to="/markets/$symbol"
+              params={{ symbol: sym }}
               className="flex items-center justify-between px-2 py-1 font-mono text-[11px] hover:bg-[var(--bg-elevated)]"
             >
               <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">

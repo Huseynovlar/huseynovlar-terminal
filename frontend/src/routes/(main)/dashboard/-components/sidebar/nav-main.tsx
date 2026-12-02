@@ -24,6 +24,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { markTopLevelNavigation } from "@/hooks/usePersistedRouteFilters";
 import type {
   AppPath,
   NavBadge,
@@ -194,6 +195,7 @@ function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
           <Link
             to={item.url}
             search={{} as never}
+            onClick={() => markTopLevelNavigation()}
             target={item.newTab ? "_blank" : undefined}
             rel={item.newTab ? "noreferrer" : undefined}
           />
@@ -248,6 +250,7 @@ function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemPro
                   render={
                     <Link
                       to={subItem.url}
+                      onClick={() => markTopLevelNavigation()}
                       target={subItem.newTab ? "_blank" : undefined}
                       rel={subItem.newTab ? "noreferrer" : undefined}
                       aria-current={isSubItemActive(subItem.url) ? "page" : undefined}
@@ -297,6 +300,7 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
                   render={
                     <Link
                       to={subItem.url}
+                      onClick={() => markTopLevelNavigation()}
                       target={subItem.newTab ? "_blank" : undefined}
                       rel={subItem.newTab ? "noreferrer" : undefined}
                     />

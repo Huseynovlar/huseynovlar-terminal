@@ -1,6 +1,6 @@
 import { type CSSProperties, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bot, Link2, PanelRight, Sun } from "lucide-react";
 
@@ -25,6 +25,7 @@ import { HotkeyEngine } from "@/framework/components/HotkeyEngine";
 import { LockScreenOverlay } from "@/framework/components/LockScreenOverlay";
 import { HeaderUtcClock, TerminalHeaderControls } from "@/framework/components/TerminalHeaderControls";
 import { queueServerPreferenceSync, useTerminalStore } from "@/framework/terminal-store";
+import { trackRouteTransition } from "@/hooks/usePersistedRouteFilters";
 import { AccountSwitcher } from "@/routes/(main)/dashboard/-components/header/account-switcher";
 import { AppSidebar, type CurrentTerminalUser } from "@/routes/(main)/dashboard/-components/sidebar/app-sidebar";
 import {
@@ -79,6 +80,12 @@ function BootShellSkeleton() {
  */
 export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellLoaderData }) {
   const { defaultOpen, collapsible } = loaderData;
+  const routeLoc = useRouterState({
+    select: (s) => ({ pathname: s.location.pathname, searchStr: s.location.searchStr }),
+  });
+  useEffect(() => {
+    trackRouteTransition(routeLoc.pathname, routeLoc.searchStr);
+  }, [routeLoc.pathname, routeLoc.searchStr]);
   const cachedUser = useTerminalStore((s) => s.cachedUser);
   const setCachedUser = useTerminalStore((s) => s.setCachedUser);
   const [tokenReady, setTokenReady] = useState<boolean>(() => Boolean(getAccessToken()) || Boolean(cachedUser));

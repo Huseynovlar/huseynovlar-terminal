@@ -27,7 +27,7 @@ export function TerminalPageShell({
   badge,
   meta,
   actions,
-  showBack = false,
+  showBack,
   backTo,
   backLabel,
   onBack,

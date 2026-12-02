@@ -34,6 +34,8 @@ export interface DividendDetailDto {
   yield_valuation_signal: string;
   history_15y: Array<{ year: number; dps_usd: number; yoy_growth_pct: number }>;
   yield_vs_price: Array<{ year: string; price_usd: number; yield_pct: number }>;
+  applicable?: boolean;
+  message?: string;
   safety_breakdown: {
     eps_payout_pct: number;
     fcf_payout_pct: number;
@@ -61,9 +63,14 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     setLoading(true);
-    apiRequest<DividendDetailDto>(`/pro-analytics/dividends/detail/${encodeURIComponent(symbol)}?env=${encodeURIComponent(env)}`)
+    setData(null);
+    apiRequest<DividendDetailDto>(
+      `/pro-analytics/dividends/detail/${encodeURIComponent(symbol)}?env=${encodeURIComponent(env)}`,
+      { signal: controller.signal },
+    )
       .then((res) => {
         if (active) setData(res);
       })
@@ -75,11 +82,12 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [symbol, env]);
 
   const historyOption = useMemo(() => {
-    if (!data) return {};
+    if (!data || data.applicable === false) return {};
     return {
       tooltip: { trigger: "axis" as const },
       xAxis: { type: "category" as const, data: data.history_15y.map((h) => String(h.year)) },
@@ -100,7 +108,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
   }, [data]);
 
   const yieldVsPriceOption = useMemo(() => {
-    if (!data) return {};
+    if (!data || data.applicable === false) return {};
     return {
       tooltip: { trigger: "axis" as const },
       grid: { top: 52, left: 50, right: 50, bottom: 26 },
@@ -135,20 +143,36 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
 
   if (loading) {
     return (
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-        <TerminalSkeleton className="h-5 w-48" />
-        <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
-          <TerminalSkeleton className="h-12 w-full" />
-          <TerminalSkeleton className="h-12 w-full" />
-          <TerminalSkeleton className="h-12 w-full" />
-          <TerminalSkeleton className="h-12 w-full" />
+      <div className="space-y-2 p-2">
+        <TerminalSkeleton className="h-4 w-48" />
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          <TerminalSkeleton className="h-10 w-full" />
+          <TerminalSkeleton className="h-10 w-full" />
+          <TerminalSkeleton className="h-10 w-full" />
+          <TerminalSkeleton className="h-10 w-full" />
         </div>
-        <TerminalSkeleton className="mt-2 h-40 w-full" />
+        <TerminalSkeleton className="h-32 w-full" />
       </div>
     );
   }
 
-  if (!data) return null;
+  if (!data || data.applicable === false) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-[4px] bg-[var(--bg-panel)] px-3 py-4 text-[11.5px] text-[var(--text-muted)]">
+        <span>{data?.message || "Дивиденды применимы только к акциям и ETF"}</span>
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Закрыть карточку дивидендов"
+            className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <X className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
+    );
+  }
 
   const scoreTone =
     data.safety_score >= 80

@@ -637,7 +637,7 @@ function AnalyticsLabPage() {
                     getRowId={(s) => s.symbol}
                     searchable={data.by_symbol.length > 5}
                     searchPlaceholder="Фильтр тикера…"
-                    onRowClick={(s) => void navigate({ to: "/portfolio/$symbol" as never, params: { symbol: s.symbol } as never })}
+                    onRowClick={(s) => void navigate({ to: "/portfolio/$code", params: { code: s.symbol } })}
                     columns={[
                       {
                         id: "symbol",

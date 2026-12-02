@@ -677,7 +677,7 @@ function ConsolePage() {
                           searchPlaceholder="Фильтр строк…"
                           onRowClick={(row) => {
                             if (row.symbol) {
-                              void navigate({ to: "/portfolio/$symbol" as never, params: { symbol: row.symbol } as never });
+                              void navigate({ to: "/markets/$symbol", params: { symbol: row.symbol } });
                             }
                           }}
                           className="w-full"

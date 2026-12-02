@@ -40,6 +40,7 @@ import {
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { formatHotkeyLabel } from "@/framework/hotkeys";
+import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { TerminalDropdown } from "@/framework/templates";
 import { useLiveEvents } from "@/framework/use-live-socket";
@@ -252,11 +253,10 @@ const MARKET_PROVIDERS = [
   { id: "auto", label: "Auto (Лучший)" },
   { id: "dukascopy", label: "Dukascopy (Public Datafeed)" },
   { id: "twelvedata", label: "Twelve Data" },
-  { id: "cboe", label: "Cboe" },
+  { id: "itick", label: "iTick Free" },
   { id: "binance", label: "Binance Vision" },
-  { id: "tiingo", label: "Tiingo FX" },
   { id: "alpaca", label: "Alpaca IEX" },
-  { id: "yahoo", label: "Yahoo Finance" },
+  { id: "fred", label: "FRED Volatility" },
   { id: "stooq", label: "Stooq Daily" },
 ] as const;
 
@@ -774,14 +774,72 @@ export function KLineChartPro({
     chartRef.current?.setStyles(buildKLineChartStyles(isDark));
   }, [isDark]);
 
-  // Configure DataLoader with initial load + dynamic older-history scroll pagination (type === "forward")
+  const requestSeqRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const activeStreamKeyRef = useRef<string>("");
+
+  // Configure DataLoader with strict ${symbol}:${timeframe} request isolation + AbortController + precision/scale reset
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !symbol) return;
 
-    const precision = getSymbolPricePrecision(symbol);
+    const cleanSym = canonicalMarketSymbol(symbol);
+    const streamKey = `${cleanSym}:${timeframe}:${provider}`;
+    activeStreamKeyRef.current = streamKey;
+    const seq = ++requestSeqRef.current;
+
+    // Abort any in-flight candle fetch from previous symbol/timeframe
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    // Cleanly reset last bar, Y-axis auto-fit, and precision on symbol/timeframe change
+    lastBarRef.current = null;
+    scrolledAwayRef.current = false;
+    yAutoPausedRef.current = false;
+    setScrolledAway(false);
+
+    const precision = getSymbolPricePrecision(cleanSym);
     setLoadingBars(true);
     setLoadingOlder(false);
+
+    const sanitizeBars = (rawBars: ChartBundleResponse["bars"] | undefined): KLineData[] => {
+      const byTs = new Map<number, KLineData>();
+      for (const b of rawBars ?? []) {
+        const tsMs = Number(b.time) * 1000;
+        const o = Number(b.open);
+        const h = Number(b.high);
+        const l = Number(b.low);
+        const c = Number(b.close);
+        const v = Number(b.volume ?? 0);
+        if (
+          !Number.isFinite(tsMs) ||
+          tsMs <= 0 ||
+          !Number.isFinite(o) ||
+          !Number.isFinite(h) ||
+          !Number.isFinite(l) ||
+          !Number.isFinite(c) ||
+          o <= 0 ||
+          h <= 0 ||
+          l <= 0 ||
+          c <= 0
+        ) {
+          continue;
+        }
+        const hi = Math.max(h, o, c, l);
+        const lo = Math.min(l, o, c, h);
+        if (lo <= 0) continue;
+        byTs.set(tsMs, {
+          timestamp: tsMs,
+          open: o,
+          high: hi,
+          low: lo,
+          close: c,
+          volume: Number.isFinite(v) && v >= 0 ? v : 0,
+        });
+      }
+      return Array.from(byTs.values()).sort((a, b) => a.timestamp - b.timestamp);
+    };
 
     chart.setDataLoader({
       getBars: async ({ type, timestamp, callback }) => {
@@ -806,30 +864,31 @@ export function KLineChartPro({
             qs.set("before", String(Math.floor(timestamp / 1000)));
           }
           const bundle = await apiRequest<ChartBundleResponse>(
-            `/charts/${encodeURIComponent(symbol)}?${qs.toString()}`,
+            `/charts/${encodeURIComponent(cleanSym)}?${qs.toString()}`,
+            { signal: controller.signal },
           );
-          const klineBars: KLineData[] = (bundle.bars ?? []).map((b) => ({
-            timestamp: Number(b.time) * 1000,
-            open: Number(b.open),
-            high: Number(b.high),
-            low: Number(b.low),
-            close: Number(b.close),
-            volume: Number(b.volume ?? 0),
-          }));
+
+          // Discard stale response if symbol/timeframe changed while request was in flight
+          if (
+            controller.signal.aborted ||
+            seq !== requestSeqRef.current ||
+            activeStreamKeyRef.current !== streamKey
+          ) {
+            return;
+          }
+
+          const klineBars = sanitizeBars(bundle.bars);
 
           if (!isOlderChunk) {
             lastBarRef.current = klineBars.length > 0 ? { ...klineBars[klineBars.length - 1]! } : null;
             const refPx = lastBarRef.current?.close ?? bundle.market_stats?.price ?? null;
-            const dynPrec = getSymbolPricePrecision(symbol, refPx);
-            chart.setSymbol({
-              ticker: symbol,
-              pricePrecision: dynPrec,
-              volumePrecision: 2,
-            });
+            const dynPrec = getSymbolPricePrecision(cleanSym, refPx);
+            // Update price precision WITHOUT calling chart.setSymbol() inside getBars (which wipes history!)
             (chart as unknown as { setPriceVolumePrecision?: (p: number, v: number) => void }).setPriceVolumePrecision?.(
               dynPrec,
               2,
             );
+            chart.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
             setResolvedSource(bundle.market_stats?.provider || bundle.source || "market_ws");
             setBundleLatencyMs(bundle.market_stats?.latency_ms ?? null);
             setBundleDeals(Array.isArray(bundle.deals) ? bundle.deals : []);
@@ -840,17 +899,28 @@ export function KLineChartPro({
           const hasMore = Boolean(bundle.has_more && klineBars.length > 0);
           callback(klineBars, { forward: hasMore, backward: false });
         } catch {
+          if (
+            controller.signal.aborted ||
+            seq !== requestSeqRef.current ||
+            activeStreamKeyRef.current !== streamKey
+          ) {
+            return;
+          }
           callback([], { forward: false, backward: false });
         } finally {
-          if (isOlderChunk) {
-            setLoadingOlder(false);
-          } else {
-            setLoadingBars(false);
+          if (seq === requestSeqRef.current && activeStreamKeyRef.current === streamKey) {
+            if (isOlderChunk) {
+              setLoadingOlder(false);
+            } else {
+              setLoadingBars(false);
+            }
           }
         }
       },
       subscribeBar: ({ callback }) => {
-        liveCallbackRef.current = callback;
+        if (seq === requestSeqRef.current && activeStreamKeyRef.current === streamKey) {
+          liveCallbackRef.current = callback;
+        }
       },
       unsubscribeBar: () => {
         liveCallbackRef.current = null;
@@ -858,11 +928,16 @@ export function KLineChartPro({
     });
 
     chart.setSymbol({
-      ticker: symbol,
+      ticker: cleanSym,
       pricePrecision: precision,
       volumePrecision: 2,
     });
     chart.setPeriod(TF_TO_PERIOD[timeframe]);
+
+    return () => {
+      controller.abort();
+      liveCallbackRef.current = null;
+    };
   }, [symbol, timeframe, provider]);
 
   // Render portfolio BUY/SELL deal entry/exit markers on chart in mode="portfolio"
@@ -909,17 +984,32 @@ export function KLineChartPro({
     dealOverlayIdsRef.current = createdIds;
   }, [mode, showDealMarkers, bundleDeals, timeframe]);
 
-  // Apply live tick updates from /ws/market directly into KLineChart v10 current bar
+  // Non-destructive live tick merge into KLineChart v10 current bar (never wipes historical candles)
   useEffect(() => {
     if (!latestTick || !liveCallbackRef.current) return;
+    // Strict symbol isolation: never apply ticks from another symbol
+    if (canonicalMarketSymbol(latestTick.symbol) !== canonicalMarketSymbol(symbol)) return;
     const price = latestTick.price > 0 ? latestTick.price : latestTick.bid;
-    if (!(price > 0)) return;
-    const tfMs = TF_SECONDS[timeframe] * 1000;
-    const bucketMs = Math.floor(latestTick.ts_ms / tfMs) * tfMs;
+    if (!Number.isFinite(price) || price <= 0) return;
+
+    // Wait for historical bars to load before applying live tick updates (prevents wiping/replacing history)
     const prev = lastBarRef.current;
+    if (!prev || !(prev.close > 0)) return;
+
+    // Outlier guard: ignore extreme >25% single-tick jump from last known valid close
+    if (Math.abs(price - prev.close) / prev.close > 0.25) return;
+
+    const tickMs = Number(latestTick.ts_ms);
+    if (!Number.isFinite(tickMs) || tickMs <= 0) return;
+    const tfMs = TF_SECONDS[timeframe] * 1000;
+    const bucketMs = Math.floor(tickMs / tfMs) * tfMs;
+
+    // Ignore stale ticks older than the last candle's bucket start
+    if (bucketMs < prev.timestamp) return;
 
     let nextBar: KLineData;
-    if (prev && prev.timestamp === bucketMs) {
+    const isNewBar = bucketMs > prev.timestamp;
+    if (!isNewBar) {
       nextBar = {
         timestamp: bucketMs,
         open: prev.open,
@@ -928,10 +1018,10 @@ export function KLineChartPro({
         close: price,
         volume: (prev.volume ?? 0) + (latestTick.bid_size ?? 0),
       };
-    } else if (!prev || bucketMs > prev.timestamp) {
+    } else {
       // Never stitch open to a stale close across a >2x timeframe gap (avoids giant jumping spikes)
-      const hasLargeGap = Boolean(prev && bucketMs - prev.timestamp > 2 * tfMs);
-      const openPx = !prev || hasLargeGap ? price : prev.close;
+      const hasLargeGap = bucketMs - prev.timestamp > 2 * tfMs;
+      const openPx = hasLargeGap ? price : prev.close;
       nextBar = {
         timestamp: bucketMs,
         open: openPx,
@@ -940,11 +1030,8 @@ export function KLineChartPro({
         close: price,
         volume: latestTick.bid_size ?? 0,
       };
-    } else {
-      return;
     }
 
-    const isNewBar = !prev || bucketMs > prev.timestamp;
     lastBarRef.current = nextBar;
     liveCallbackRef.current(nextBar);
 
@@ -957,7 +1044,7 @@ export function KLineChartPro({
         chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
       }
     }
-  }, [latestTick, timeframe]);
+  }, [latestTick, symbol, timeframe]);
 
   // Persistent Chart Drawings (PostgreSQL + cross-window sync via /ws/account)
   const saveDrawingsToServer = useCallback(() => {

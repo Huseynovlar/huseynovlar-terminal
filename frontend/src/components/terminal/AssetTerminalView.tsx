@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { EtfHoldingsPanel } from "@/components/terminal/EtfHoldingsPanel";
-import { readSavedRouteFilters } from "@/hooks/usePersistedRouteFilters";
+import { navigateBackWithState } from "@/hooks/usePersistedRouteFilters";
 import {
   ArrowLeft,
   ChevronDown,
@@ -114,6 +114,8 @@ interface NewsRow {
   title: string;
   source: string;
   sentiment: string;
+  is_breaking?: boolean;
+  impact_score?: number;
   verification_count?: number;
   verified_source_count?: number;
   published_at: string;
@@ -373,74 +375,129 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     },
   });
 
-  // Load initial portfolio or market metadata (zero REST polling!)
+  // Load initial portfolio or market metadata with AbortController + full state isolation
+  const [loadingMeta, setLoadingMeta] = useState(true);
+  const metaAbortRef = useRef<AbortController | null>(null);
+  const metaSeqRef = useRef<number>(0);
+
   const loadData = useCallback(async () => {
-    if (mode === "portfolio") {
-      try {
-        const [h, dRes] = await Promise.all([
-          apiRequest<AssetHubDetail>(`/assets/${encodeURIComponent(symbol)}`),
-          apiRequestPaged<DealRow>(`/journal/deals?symbol=${encodeURIComponent(symbol)}`, 1, 50).catch(() => ({
-            items: [] as DealRow[],
-            total: 0,
-          })),
-        ]);
-        setHub(h);
-        setDeals(dRes.items);
-        setMarketNews(h.recent_news ?? []);
-        setMarketCalendar(h.calendar_events ?? []);
-      } catch (err) {
-        notify.error("Ошибка загрузки актива", err instanceof Error ? err.message : String(err));
+    metaAbortRef.current?.abort();
+    const controller = new AbortController();
+    metaAbortRef.current = controller;
+    const seq = ++metaSeqRef.current;
+    const isStale = () => controller.signal.aborted || seq !== metaSeqRef.current;
+
+    setLoadingMeta(true);
+    try {
+      if (mode === "portfolio") {
+        try {
+          const [h, dRes] = await Promise.all([
+            apiRequest<AssetHubDetail>(`/assets/${encodeURIComponent(canonSym)}`, { signal: controller.signal }),
+            apiRequestPaged<DealRow>(`/journal/deals?symbol=${encodeURIComponent(canonSym)}`, 1, 50).catch(() => ({
+              items: [] as DealRow[],
+              total: 0,
+            })),
+          ]);
+          if (isStale()) return;
+          setHub(h);
+          setDeals(dRes.items);
+          setMarketNews(h.recent_news ?? []);
+          setMarketCalendar(h.calendar_events ?? []);
+        } catch (err) {
+          if (isStale()) return;
+          notify.error("Ошибка загрузки актива", err instanceof Error ? err.message : String(err));
+        }
+      } else {
+        try {
+          const [tRes, nRes, cRes] = await Promise.all([
+            apiRequest<MarketTickerMeta[]>(`/assets/tickers?q=${encodeURIComponent(canonSym)}&limit=5`, {
+              signal: controller.signal,
+            }).catch(() => []),
+            apiRequest<NewsRow[]>(`/intelligence/news/explore?symbol=${encodeURIComponent(canonSym)}`, {
+              signal: controller.signal,
+            }).catch(() => []),
+            apiRequestPaged<CalendarRow>("/intelligence/calendar", 1, 20).catch(() => ({
+              items: [] as CalendarRow[],
+            })),
+          ]);
+          if (isStale()) return;
+          const list = Array.isArray(tRes) ? tRes : [];
+          const exact = list.find((r) => r.symbol.toUpperCase() === canonSym) ?? list[0] ?? null;
+          setTickerMeta(exact);
+          setMarketNews(Array.isArray(nRes) ? nRes : []);
+          setMarketCalendar(Array.isArray(cRes.items) ? cRes.items : []);
+          // Auto-detect portfolio asset without ever polluting another symbol's state
+          apiRequest<AssetHubDetail>(`/assets/${encodeURIComponent(canonSym)}`, { signal: controller.signal })
+            .then((foundHub) => {
+              if (isStale()) return;
+              if (foundHub && foundHub.id && canonicalMarketSymbol(foundHub.code) === canonSym) {
+                setHub(foundHub);
+                setInPortfolio(true);
+                void apiRequestPaged<DealRow>(`/journal/deals?symbol=${encodeURIComponent(canonSym)}`, 1, 50)
+                  .then((dRes) => {
+                    if (!isStale()) setDeals(dRes.items ?? []);
+                  })
+                  .catch(() => {});
+              } else {
+                setHub(null);
+                setInPortfolio(false);
+              }
+            })
+            .catch(() => {
+              if (!isStale()) {
+                setHub(null);
+                setInPortfolio(false);
+              }
+            });
+        } catch {
+          // ignore
+        }
       }
-    } else {
-      try {
-        const [tRes, nRes, cRes] = await Promise.all([
-          apiRequest<MarketTickerMeta[]>(`/assets/tickers?q=${encodeURIComponent(canonSym)}&limit=5`).catch(() => []),
-          apiRequest<NewsRow[]>(`/intelligence/news/explore?symbol=${encodeURIComponent(canonSym)}`).catch(() => []),
-          apiRequestPaged<CalendarRow>("/intelligence/calendar", 1, 20).catch(() => ({ items: [] as CalendarRow[] })),
-        ]);
-        const list = Array.isArray(tRes) ? tRes : [];
-        const exact = list.find((r) => r.symbol.toUpperCase() === canonSym) ?? list[0] ?? null;
-        setTickerMeta(exact);
-        setMarketNews(Array.isArray(nRes) ? nRes : []);
-        setMarketCalendar(Array.isArray(cRes.items) ? cRes.items : []);
-        // Auto-detect portfolio asset when navigating from anywhere (Markets, Command Bar, Treemap, News)
-        apiRequest<AssetHubDetail>(`/assets/${encodeURIComponent(canonSym)}`)
-          .then((foundHub) => {
-            if (foundHub && foundHub.id) {
-              setHub(foundHub);
-              setInPortfolio(true);
-              void apiRequestPaged<DealRow>(`/journal/deals?symbol=${encodeURIComponent(canonSym)}`, 1, 50)
-                .then((dRes) => setDeals(dRes.items ?? []))
-                .catch(() => {});
-            } else {
-              setInPortfolio(false);
-            }
-          })
-          .catch(() => setInPortfolio(false));
-      } catch {
-        // ignore
-      }
+      // Load MTF Confluence (M5 | M15 | H1 | H4 | D1)
+      apiRequest<{
+        overall: string;
+        timeframes: Array<{
+          timeframe: string;
+          bias: string;
+          rsi: number;
+          adx: number;
+          ema_trend: string;
+          supertrend: string;
+        }>;
+      }>(`/charts/mtf-confluence/${encodeURIComponent(canonSym)}`, { signal: controller.signal })
+        .then((res) => {
+          if (!isStale() && res && Array.isArray(res.timeframes)) setMtfConfluence(res);
+        })
+        .catch(() => {});
+    } finally {
+      if (!isStale()) setLoadingMeta(false);
     }
-    // Load MTF Confluence (M5 | M15 | H1 | H4 | D1)
-    apiRequest<{
-      overall: string;
-      timeframes: Array<{ timeframe: string; bias: string; rsi: number; adx: number; ema_trend: string; supertrend: string }>;
-    }>(`/charts/mtf-confluence/${encodeURIComponent(canonSym)}`)
-      .then((res) => {
-        if (res && Array.isArray(res.timeframes)) setMtfConfluence(res);
-      })
-      .catch(() => {});
-  }, [mode, symbol, canonSym]);
+  }, [mode, canonSym]);
 
   useEffect(() => {
+    // Immediate full state reset on symbol/mode change — URL route param is the single source of truth
+    setHub(null);
+    setTickerMeta(null);
+    setDeals([]);
+    setMarketNews([]);
+    setMarketCalendar([]);
+    setMarketStats(null);
+    setDerivativesData(null);
+    setMtfConfluence(null);
     setSelectedRobotId(null);
+    setSelectedAccountId("ALL");
     setLatestTick(null);
     setLatestOrderbook(null);
     setLiquidations([]);
     setLivePrice(null);
+    setLiveZoneSeries([]);
+    setInPortfolio(mode === "portfolio");
     prevPriceRef.current = null;
     void loadData();
-  }, [loadData]);
+    return () => {
+      metaAbortRef.current?.abort();
+    };
+  }, [loadData, mode]);
 
   // Live `/ws/account` (and `/ws/live`) telemetry updates in portfolio mode (zero polling)
   useLiveEvents(["snapshot", "robot_state", "robot_telemetry", "trade_event", "breaking_news", "calendar_alert"], (evt) => {
@@ -752,9 +809,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     }
   }
 
-  const displayCode = hub?.code || canonSym;
-  const displayName = hub?.name || tickerMeta?.name || canonSym;
-  const displayClass = hub?.group || tickerMeta?.asset_class || "MARKET";
+  const displayCode = canonSym;
+  const displayName = (hub && canonicalMarketSymbol(hub.code) === canonSym ? hub.name : null) || tickerMeta?.name || canonSym;
+  const displayClass = (hub && canonicalMarketSymbol(hub.code) === canonSym ? hub.group : null) || tickerMeta?.asset_class || "MARKET";
   const displayPrice = livePrice ?? marketStats?.price ?? null;
   const changePct = marketStats?.change_pct ?? 0;
 
@@ -762,8 +819,32 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     "SPY", "QQQ", "VOO", "VTI", "IWM", "DIA", "SCHD", "VYM", "JEPI", "JEPQ",
     "TLT", "IEF", "HYG", "GLD", "SLV", "USO", "XLF", "XLK", "XLE", "XLV", "SMH", "VNQ", "EEM",
   ]);
+  const NON_EQUITY_SYMBOLS = new Set([
+    "XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "GOLD", "SILVER", "USOIL", "UKOIL", "WTI", "BRENT", "NGAS", "NATGAS", "COPPER",
+    "USTEC", "NAS100", "NASDAQ", "US500", "SPX", "US30", "DJI", "US2000", "DE40", "GER40", "DAX", "UK100", "FR40", "EU50",
+    "HK50", "JP225", "DXY", "US10Y", "VIX", "GVZ", "OVX",
+    "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "USDCAD", "NZDUSD", "EURGBP", "EURJPY", "GBPJPY", "AUDJPY", "EURAUD", "EURCHF",
+    "BTCUSD", "ETHUSD", "SOLUSD", "BNBUSD", "XRPUSD", "ADAUSD", "DOGEUSD", "TONUSD", "LTCUSD", "AVAXUSD", "LINKUSD", "DOTUSD", "PAXGUSD",
+  ]);
   const isEtfAsset =
     displayClass.toLowerCase() === "etf" || KNOWN_ETFS.has(canonSym.toUpperCase());
+  const clsLow = displayClass.toLowerCase();
+  const isNonEquityClass =
+    clsLow.includes("crypto") ||
+    clsLow.includes("forex") ||
+    clsLow.includes("fx") ||
+    clsLow.includes("metal") ||
+    clsLow.includes("commod") ||
+    clsLow.includes("index") ||
+    clsLow.includes("indices") ||
+    clsLow.includes("future") ||
+    clsLow.includes("bond");
+  const isDividendEligible =
+    !isNonEquityClass &&
+    !NON_EQUITY_SYMBOLS.has(canonSym.toUpperCase()) &&
+    !canonSym.toUpperCase().endsWith("USD") &&
+    !canonSym.toUpperCase().endsWith("USDT") &&
+    /^[A-Z]{1,5}(\.[A-Z])?$/.test(canonSym.toUpperCase());
 
   const dockTabs: Array<{ id: DockTab; label: string }> =
     mode === "portfolio"
@@ -774,14 +855,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
-          { id: "dividends", label: "Дивиденды" },
+          ...(isDividendEligible ? [{ id: "dividends" as const, label: "Дивиденды" }] : []),
           ...(isEtfAsset ? [{ id: "etf_holdings" as const, label: "Состав ETF (Holdings)" }] : []),
         ]
       : [
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
-          { id: "dividends", label: "Дивиденды" },
+          ...(isDividendEligible ? [{ id: "dividends" as const, label: "Дивиденды" }] : []),
           ...(isEtfAsset ? [{ id: "etf_holdings" as const, label: "Состав ETF (Holdings)" }] : []),
         ];
 
@@ -789,16 +870,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const router = useRouter();
 
   const handleBackNavigation = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.history.back();
-      return;
-    }
-    const fallback = mode === "portfolio" ? "/portfolio" : "/markets";
-    const saved = readSavedRouteFilters(fallback);
-    void navigate({
-      to: fallback as never,
-      search: (Object.keys(saved).length > 0 ? saved : undefined) as never,
-    });
+    navigateBackWithState(router, mode === "portfolio" ? "/portfolio" : "/markets");
   };
 
   return (
@@ -1486,6 +1558,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 <DataTable
                   tableId="asset-robots-v1"
                   data={robots}
+                  loading={loadingMeta}
+                  skeletonRows={4}
                   getRowId={(r) => r.id}
                   selectable={false}
                   enableColumnManager={false}
@@ -1596,6 +1670,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               <DataTable
                 tableId="asset-positions-v1"
                 data={openPositions}
+                loading={loadingMeta}
+                skeletonRows={4}
                 getRowId={(p) => String(p.position_ticket)}
                 selectable={false}
                 enableColumnManager={false}
@@ -1692,6 +1768,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               <DataTable
                 tableId="asset-deals-v1"
                 data={deals}
+                loading={loadingMeta}
+                skeletonRows={4}
                 getRowId={(d) => d.id}
                 selectable={false}
                 enableColumnManager={false}
@@ -1762,6 +1840,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               <DataTable
                 tableId="asset-news-v2"
                 data={marketNews}
+                loading={loadingMeta}
+                skeletonRows={5}
                 getRowId={(n) => n.id}
                 selectable={false}
                 enableColumnManager={false}
@@ -1770,8 +1850,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 searchPlaceholder="Поиск по новостям…"
                 emptyText={`Нет свежих новостей по ${displayCode}`}
                 onRowClick={(n) => {
-                  if (n.url) window.open(n.url, "_blank", "noopener,noreferrer");
-                  else void navigate({ to: "/news" as never, search: { q: displayCode } as never });
+                  void navigate({
+                    to: "/news" as never,
+                    search: { selected: n.id } as never,
+                  });
                 }}
                 columns={
                   [
@@ -1863,6 +1945,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               <DataTable
                 tableId="asset-calendar-v2"
                 data={marketCalendar}
+                loading={loadingMeta}
+                skeletonRows={5}
                 getRowId={(ev) => ev.id}
                 selectable={false}
                 enableColumnManager={false}
@@ -1870,7 +1954,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 searchable
                 searchPlaceholder="Поиск по календарю…"
                 emptyText="Ближайших макрособытий не найдено"
-                onRowClick={() => void navigate({ to: "/calendars" as never })}
+                onRowClick={(ev) =>
+                  void navigate({
+                    to: "/calendars" as never,
+                    search: { selected: ev.id, tab: "macro" } as never,
+                  })
+                }
                 columns={
                   [
                     {
@@ -1893,16 +1982,42 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         const imp = String(ev.impact || "medium").toLowerCase();
                         const isHigh = imp.includes("high") || imp === "3";
                         const isMed = imp.includes("med") || imp === "2";
+                        const activeColor = isHigh
+                          ? "var(--bear)"
+                          : isMed
+                            ? "var(--accent-amber)"
+                            : "var(--bull)";
+                        const level = isHigh ? 3 : isMed ? 2 : 1;
+                        const label = isHigh ? "Высокая важность" : isMed ? "Средняя важность" : "Низкая важность";
                         return (
                           <span
-                            className="rounded-[2px] border px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase"
+                            title={label}
+                            aria-label={label}
+                            className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5"
                             style={{
-                              borderColor: isHigh ? "var(--bear)" : isMed ? "var(--accent-amber)" : "var(--border-subtle)",
-                              backgroundColor: isHigh ? "var(--bear-bg)" : "var(--bg-elevated)",
-                              color: isHigh ? "var(--bear)" : isMed ? "var(--accent-amber)" : "var(--text-muted)",
+                              backgroundColor: isHigh
+                                ? "var(--bear-bg)"
+                                : isMed
+                                  ? "rgba(217, 119, 6, 0.14)"
+                                  : "var(--bull-bg)",
                             }}
                           >
-                            {isHigh ? "ВЫСОКАЯ" : isMed ? "СРЕДНЯЯ" : "НИЗКАЯ"}
+                            <span className="inline-flex items-end gap-[2px]" aria-hidden="true">
+                              {[1, 2, 3].map((bar) => (
+                                <span
+                                  key={bar}
+                                  className="inline-block w-[3px] rounded-[1px]"
+                                  style={{
+                                    height: bar === 1 ? "5px" : bar === 2 ? "8px" : "11px",
+                                    backgroundColor: bar <= level ? activeColor : "var(--border-subtle)",
+                                  }}
+                                />
+                              ))}
+                            </span>
+                            <span
+                              className="inline-block size-1.5 rounded-full"
+                              style={{ backgroundColor: activeColor }}
+                            />
                           </span>
                         );
                       },

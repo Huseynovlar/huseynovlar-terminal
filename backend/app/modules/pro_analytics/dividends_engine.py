@@ -1023,32 +1023,137 @@ async def _fetch_sec_xbrl_dividends(cik: str | None) -> dict[str, Any] | None:
         return None
 
 
+_NON_EQUITY_DIVIDEND_EXCLUDED: set[str] = {
+    "XAUUSD",
+    "XAGUSD",
+    "XPTUSD",
+    "XPDUSD",
+    "GOLD",
+    "SILVER",
+    "USOIL",
+    "UKOIL",
+    "WTI",
+    "BRENT",
+    "NGAS",
+    "NATGAS",
+    "COPPER",
+    "USTEC",
+    "NAS100",
+    "NASDAQ",
+    "US500",
+    "SPX",
+    "US30",
+    "DJI",
+    "US2000",
+    "DE40",
+    "GER40",
+    "DAX",
+    "UK100",
+    "FR40",
+    "EU50",
+    "HK50",
+    "JP225",
+    "DXY",
+    "US10Y",
+    "VIX",
+    "GVZ",
+    "OVX",
+    "EURUSD",
+    "GBPUSD",
+    "USDJPY",
+    "USDCHF",
+    "AUDUSD",
+    "USDCAD",
+    "NZDUSD",
+    "EURGBP",
+    "EURJPY",
+    "GBPJPY",
+    "AUDJPY",
+    "EURAUD",
+    "EURCHF",
+    "BTCUSD",
+    "ETHUSD",
+    "SOLUSD",
+    "BNBUSD",
+    "XRPUSD",
+    "ADAUSD",
+    "DOGEUSD",
+    "TONUSD",
+    "LTCUSD",
+    "AVAXUSD",
+    "LINKUSD",
+    "DOTUSD",
+    "PAXGUSD",
+}
+
+
+def is_dividend_eligible_symbol(symbol: str) -> bool:
+    """Return True only for genuine Stocks and ETFs (never Commodities, Forex, Crypto, or Indices)."""
+    sym = symbol.strip().upper()
+    if not sym:
+        return False
+    if sym in _NON_EQUITY_DIVIDEND_EXCLUDED:
+        return False
+    if sym.startswith("^") or sym.endswith("=X") or sym.endswith("=F") or sym.endswith("-USD"):
+        return False
+    if sym.endswith("USDT") or (sym.endswith("USD") and len(sym) >= 6):
+        return False
+    if len(sym) == 6 and sym.isalpha() and sym[:3] in {"EUR", "GBP", "USD", "AUD", "NZD", "CAD", "CHF", "JPY"}:
+        return False
+    return 1 <= len(sym) <= 5 and sym.replace(".", "").replace("-", "").isalpha()
+
+
 async def get_dividend_detail(ticker: str, portfolio_symbols: set[str] | None = None) -> dict[str, Any]:
-    """Full Dividend Card for any stock/ETF (10-15Y history, Yield vs Price, Safety Score)."""
+    """Full Dividend Card for genuine Stocks & ETFs only (never synthesizes '{SYMBOL} Corp.')."""
     sym = ticker.strip().upper()
     p_syms = {s.upper() for s in (portfolio_symbols or set())}
     raw = next((r for r in DIVIDEND_UNIVERSE if r["symbol"].upper() == sym), None)
-    if raw is None:
-        # Synthesize clean fallback for arbitrary tickers (e.g. non-dividend or custom stocks)
-        raw = {
+    if raw is None or not is_dividend_eligible_symbol(sym):
+        eligible = is_dividend_eligible_symbol(sym)
+        return {
             "symbol": sym,
-            "name": f"{sym} Corp.",
-            "asset_type": "STOCK",
-            "sector": "Рынок США",
-            "price": 100.0,
-            "annual_div": 1.60,
-            "frequency": "quarterly",
-            "payout_months": [3, 6, 9, 12],
-            "eps_payout_pct": 42.0,
-            "fcf_payout_pct": 45.0,
-            "cagr_5y_pct": 5.0,
-            "streak_years": 5,
-            "net_debt_ebitda": 1.5,
-            "cik": None,
-            "ex_day_offset": 14,
+            "name": sym,
+            "applicable": False,
+            "asset_type": "STOCK" if eligible else "NON_EQUITY",
+            "message": (
+                f"Дивидендные выплаты по {sym} отсутствуют или не подтверждены."
+                if eligible
+                else "Дивиденды применимы только к акциям и ETF"
+            ),
+            "sector": "",
+            "price": 0.0,
+            "yield_pct": 0.0,
+            "annual_div_usd": 0.0,
+            "period_div_usd": 0.0,
+            "frequency": "none",
+            "frequency_label": "Нет выплат",
+            "eps_payout_pct": 0.0,
+            "fcf_payout_pct": 0.0,
+            "cagr_5y_pct": 0.0,
+            "streak_years": 0,
+            "net_debt_ebitda": 0.0,
+            "safety_score": 0,
+            "safety_label": "Н/Д",
+            "cut_risk": False,
+            "ex_date": "",
+            "pay_date": "",
+            "sec_xbrl_live": False,
+            "avg_historical_yield_pct": 0.0,
+            "yield_valuation_signal": "",
+            "history_15y": [],
+            "yield_vs_price": [],
+            "safety_breakdown": {
+                "eps_payout_pct": 0.0,
+                "fcf_payout_pct": 0.0,
+                "net_debt_ebitda": 0.0,
+                "streak_years": 0,
+                "cut_risk": False,
+                "cut_risk_reason": "",
+            },
         }
 
     item = _enrich_item(raw, p_syms)
+    item["applicable"] = True
     xbrl = await _fetch_sec_xbrl_dividends(item.get("cik"))
 
     current_year = date.today().year

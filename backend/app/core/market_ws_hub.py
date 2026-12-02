@@ -16,9 +16,14 @@ from app.core.ws_hub import ws_hub
 
 logger = logging.getLogger(__name__)
 
-# Binance Vision public endpoint (never geo-blocked on cloud VPS IPs, unlike stream.binance.com:9443)
+# Binance Vision public endpoint (port 443, never geo-blocked on cloud VPS IPs)
 BINANCE_VISION_WS_BASE = "wss://data-stream.binance.vision/stream?streams="
+OKX_PUBLIC_WS_URL = "wss://ws.okx.com/ws/v5/public"
 ALPACA_IEX_WS_URL = "wss://stream.data.alpaca.markets/v2/iex"
+ITICK_FX_WS_URL = "wss://api-free.itick.org/forex"
+ITICK_REST_BASE = "https://api-free.itick.org"
+TIINGO_FX_WS_URL = "wss://api.tiingo.com/fx"
+SIFTINGIO_WS_URL = "wss://ws.sifting.io/v1/stream"
 
 BINANCE_STREAMS: dict[str, str] = {
     "btcusdt": "BTCUSD",
@@ -30,10 +35,21 @@ BINANCE_STREAMS: dict[str, str] = {
     "dogeusdt": "DOGEUSD",
     "tonusdt": "TONUSD",
     "ltcusdt": "LTCUSD",
+    "avaxusdt": "AVAXUSD",
+    "linkusdt": "LINKUSD",
+    "dotusdt": "DOTUSD",
+    "suiusdt": "SUIUSD",
     "paxgusdt": "PAXGUSD",
 }
 
-TIINGO_FX_WS_URL = "wss://api.tiingo.com/fx"
+OKX_SPOT_INSTS: dict[str, str] = {
+    "BTC-USDT": "BTCUSD",
+    "ETH-USDT": "ETHUSD",
+    "SOL-USDT": "SOLUSD",
+    "AVAX-USDT": "AVAXUSD",
+    "XRP-USDT": "XRPUSD",
+    "DOGE-USDT": "DOGEUSD",
+}
 
 TIINGO_FX_TICKERS: dict[str, str] = {
     "xauusd": "XAUUSD",
@@ -51,6 +67,73 @@ TIINGO_FX_TICKERS: dict[str, str] = {
     "audjpy": "AUDJPY",
     "euraud": "EURAUD",
     "eurchf": "EURCHF",
+}
+
+ITICK_FX_CODES: dict[str, str] = {
+    "XAUUSD": "XAUUSD",
+    "XAGUSD": "XAGUSD",
+    "USOIL": "USOIL",
+    "UKOIL": "UKOIL",
+    "NATGAS": "NGAS",
+    "EURUSD": "EURUSD",
+    "GBPUSD": "GBPUSD",
+    "USDJPY": "USDJPY",
+    "USDCHF": "USDCHF",
+    "USDCAD": "USDCAD",
+    "AUDUSD": "AUDUSD",
+    "NZDUSD": "NZDUSD",
+}
+
+SIFTINGIO_SYMBOL_MAP: dict[str, str] = {
+    "XAUUSD": "XAUUSD",
+    "XAGUSD": "XAGUSD",
+    "WTIUSD": "USOIL",
+    "UKOUSD": "UKOIL",
+    "NATGAS": "NGAS",
+}
+
+_KNOWN_ETFS: set[str] = {
+    "SPY",
+    "QQQ",
+    "VOO",
+    "VTI",
+    "IWM",
+    "DIA",
+    "SCHD",
+    "VYM",
+    "JEPI",
+    "JEPQ",
+    "TLT",
+    "IEF",
+    "HYG",
+    "GLD",
+    "SLV",
+    "USO",
+    "XLF",
+    "XLK",
+    "XLE",
+    "XLV",
+    "SMH",
+    "VNQ",
+    "EEM",
+}
+
+_COMMODITY_SET: set[str] = {"XAUUSD", "XAGUSD", "USOIL", "UKOIL", "NGAS", "NATGAS", "COPPER", "PLATINUM", "PALLADIUM"}
+_CASH_INDEX_SET: set[str] = {
+    "USTEC",
+    "US500",
+    "US30",
+    "DE40",
+    "UK100",
+    "JP225",
+    "FR40",
+    "EU50",
+    "HK50",
+    "DXY",
+    "US10Y",
+    "VIX",
+    "GVZ",
+    "OVX",
 }
 
 _YAHOO_QUOTE_MAP: dict[str, str] = {
@@ -79,26 +162,29 @@ _YAHOO_QUOTE_MAP: dict[str, str] = {
 
 _CRYPTO_CANON_SET = set(BINANCE_STREAMS.values())
 _FX_METAL_SET = set(TIINGO_FX_TICKERS.values())
-_INDEX_COMMODITY_SET = {
-    "USTEC",
-    "US500",
-    "US30",
-    "DE40",
-    "UK100",
-    "JP225",
-    "DXY",
-    "US10Y",
-    "VIX",
-    "USOIL",
-    "UKOIL",
-    "NGAS",
-}
+_INDEX_COMMODITY_SET = _COMMODITY_SET | _CASH_INDEX_SET
 
 _HTTP_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     )
 }
+
+
+def classify_instrument_type(sym: str) -> str:
+    """Classify canonical symbol into normalized instrument_type."""
+    s = (sym or "").strip().upper()
+    if s in _COMMODITY_SET:
+        return "commodity"
+    if s in _CASH_INDEX_SET:
+        return "cash_index"
+    if s in _FX_METAL_SET:
+        return "forex"
+    if s in _KNOWN_ETFS:
+        return "etf"
+    if s in _CRYPTO_CANON_SET or (s.endswith("USD") and len(s) > 4):
+        return "spot"
+    return "spot"
 
 
 def _is_us_equity_symbol(sym: str) -> bool:
@@ -124,11 +210,11 @@ def _estimate_half_spread(sym: str, price: float) -> float:
 class ServerMarketWsHub:
     """Subscription-aware multi-asset real-time WebSocket & on-demand market hub:
     - Streams ONLY symbols with active /ws/market subscribers (zero all-market flood)
-    - Binance Vision WS + Futures Liquidations -> Crypto (ticks, L2 DOM, liquidations)
-    - Tiingo FX WS -> Spot Metals (XAUUSD, XAGUSD) & 13 Forex pairs
-    - Alpaca IEX WS -> US Equities & ETFs (AAPL, NVDA, TSLA, SPY, QQQ, etc.)
-    - On-demand real-time quote streamer -> Indices (USTEC, US500, US30, DE40), Commodities (USOIL, UKOIL, NGAS),
-      Metals, and after-hours/weekend Equities via Alpaca REST / Finnhub / Binance Vision / Yahoo
+    - Binance Vision WS (:443) + OKX Public WS (:443) + Futures Liquidations -> Crypto (ticks, L2 DOM, liquidations)
+    - iTick Free WS (`wss://api-free.itick.org/forex`) -> Gold, Silver, Forex, Commodities (env-configured)
+    - Tiingo FX WS (`wss://api.tiingo.com/fx`) -> In-memory live Forex Top-of-Book quotes ONLY (never archived to DB)
+    - Alpaca IEX WS (`wss://stream.data.alpaca.markets/v2/iex`) -> Up to 30 real US Equities/ETFs (NO proxies)
+    - Optional SiftingIO WS -> 5-symbol LRU pool (XAUUSD, XAGUSD, WTIUSD->USOIL, UKOUSD->UKOIL, NATGAS)
     """
 
     def __init__(self) -> None:
@@ -141,9 +227,50 @@ class ServerMarketWsHub:
         self._tick_ring: dict[str, deque[dict[str, Any]]] = {}
         self._orderbook_cache: dict[str, dict[str, Any]] = {}
         self._tiingo_key: str = ""
+        self._tiingo_fx_ws_url: str = TIINGO_FX_WS_URL
         self._alpaca_key: str = ""
         self._alpaca_secret: str = ""
+        self._alpaca_iex_ws_url: str = ALPACA_IEX_WS_URL
+        self._alpaca_endpoint: str = "https://paper-api.alpaca.markets/v2"
+        self._itick_key: str = ""
+        self._itick_rest_base: str = ITICK_REST_BASE
+        self._itick_fx_ws_url: str = ITICK_FX_WS_URL
+        self._siftingio_key: str = ""
+        self._siftingio_ws_url: str = SIFTINGIO_WS_URL
+        self._okx_public_ws_url: str = OKX_PUBLIC_WS_URL
         self._finnhub_key: str = ""
+        self._provider_telemetry: dict[str, dict[str, Any]] = {}
+
+    def _update_provider_telemetry(
+        self,
+        provider: str,
+        *,
+        status: str | None = None,
+        inc_reconnect: bool = False,
+        latency_ms: int | None = None,
+        got_message: bool = False,
+    ) -> None:
+        rec = self._provider_telemetry.setdefault(
+            provider,
+            {
+                "provider_status": "idle",
+                "last_message_at": None,
+                "reconnect_count": 0,
+                "latency_ms": None,
+            },
+        )
+        if status is not None:
+            rec["provider_status"] = status
+        if inc_reconnect:
+            rec["reconnect_count"] = int(rec.get("reconnect_count") or 0) + 1
+        if got_message:
+            rec["last_message_at"] = int(time.time() * 1000)
+            rec["provider_status"] = "connected"
+        if latency_ms is not None and latency_ms >= 0:
+            rec["latency_ms"] = int(latency_ms)
+
+    def get_provider_telemetry(self) -> dict[str, dict[str, Any]]:
+        return {k: dict(v) for k, v in self._provider_telemetry.items()}
 
     def _allow_emit(self, key: str, symbol: str, min_interval: float = 0.2) -> bool:
         if not ws_hub.has_market_subscriber(symbol):
@@ -158,7 +285,18 @@ class ServerMarketWsHub:
     @staticmethod
     def _source_priority(source: str) -> int:
         s = (source or "").lower()
-        if s in ("binance_vision", "binance", "tiingo_fx", "tiingo", "alpaca_iex", "yahoo_live", "kraken", "live"):
+        if s in (
+            "binance_vision",
+            "binance",
+            "okx_public",
+            "itick_free",
+            "tiingo_fx",
+            "tiingo",
+            "alpaca_iex",
+            "siftingio",
+            "kraken",
+            "live",
+        ):
             return 1
         return 2
 
@@ -229,8 +367,15 @@ class ServerMarketWsHub:
         prev_for_side = prev if prev is not None else mid
         side = "buy" if mid >= prev_for_side else "sell"
 
+        received_ms = int(time.time() * 1000)
+        source_ms = int(ts_ms) if ts_ms and ts_ms > 0 else received_ms
+        latency_est = max(0, received_ms - source_ms) if ts_ms and ts_ms > 0 else None
+        is_delayed = bool(source in ("stooq_live", "history_seed", "cache"))
+        if source != "mt5_live":
+            self._update_provider_telemetry(source, got_message=True, latency_ms=latency_est)
+
         entry = {
-            "ts_ms": int(ts_ms) if ts_ms and ts_ms > 0 else int(time.time() * 1000),
+            "ts_ms": source_ms,
             "symbol": canon,
             "bid": bid,
             "ask": eff_ask,
@@ -239,6 +384,11 @@ class ServerMarketWsHub:
             "ask_size": ask_size,
             "side": side,
             "source": source,
+            "provider": source,
+            "instrument_type": classify_instrument_type(canon),
+            "source_timestamp": source_ms,
+            "received_timestamp": received_ms,
+            "is_delayed": is_delayed,
         }
         if source != "mt5_live":
             buf = self._tick_ring.get(canon)
@@ -263,24 +413,49 @@ class ServerMarketWsHub:
         if self._tasks:
             return
         self._tiingo_key = (settings.tiingo_api_key if settings else "").strip()
+        self._tiingo_fx_ws_url = (
+            settings.tiingo_fx_ws_url if settings else TIINGO_FX_WS_URL
+        ).strip() or TIINGO_FX_WS_URL
         self._alpaca_key = (settings.alpaca_api_key if settings else "").strip()
         self._alpaca_secret = (settings.alpaca_api_secret if settings else "").strip()
+        self._alpaca_endpoint = (
+            settings.alpaca_endpoint if settings else "https://paper-api.alpaca.markets/v2"
+        ).strip() or "https://paper-api.alpaca.markets/v2"
+        self._alpaca_iex_ws_url = (
+            settings.alpaca_iex_ws_url if settings else ALPACA_IEX_WS_URL
+        ).strip() or ALPACA_IEX_WS_URL
+        self._itick_key = (settings.itick_api_key if settings else "").strip()
+        self._itick_rest_base = (settings.itick_rest_base if settings else ITICK_REST_BASE).strip() or ITICK_REST_BASE
+        self._itick_fx_ws_url = (settings.itick_fx_ws_url if settings else ITICK_FX_WS_URL).strip() or ITICK_FX_WS_URL
+        self._siftingio_key = (settings.siftingio_api_key if settings else "").strip()
+        self._siftingio_ws_url = (
+            settings.siftingio_ws_url if settings else SIFTINGIO_WS_URL
+        ).strip() or SIFTINGIO_WS_URL
+        # Strictly enforce port 443 for OKX public WSS (strip any deprecated :8443)
+        raw_okx = (settings.okx_public_ws_url if settings else OKX_PUBLIC_WS_URL).strip() or OKX_PUBLIC_WS_URL
+        self._okx_public_ws_url = raw_okx.replace(":8443", "")
         self._finnhub_key = (settings.finnhub_api_key if settings else "").strip()
         self._stop_event.clear()
         self._tasks = [
             asyncio.create_task(self._run_binance_vision_loop()),
+            asyncio.create_task(self._run_okx_public_loop()),
             asyncio.create_task(self._run_binance_liquidations_loop()),
             asyncio.create_task(self._run_on_demand_quote_loop()),
         ]
+        if self._itick_key:
+            self._tasks.append(asyncio.create_task(self._run_itick_fx_loop(self._itick_key)))
         if self._tiingo_key:
             self._tasks.append(asyncio.create_task(self._run_tiingo_fx_loop(self._tiingo_key)))
         if self._alpaca_key and self._alpaca_secret:
             self._tasks.append(asyncio.create_task(self._run_alpaca_iex_ws_loop(self._alpaca_key, self._alpaca_secret)))
+        if self._siftingio_key:
+            self._tasks.append(asyncio.create_task(self._run_siftingio_loop(self._siftingio_key)))
         logger.info(
-            "market_ws_hub: started collectors (binance=on, liq=on, on_demand=on, tiingo=%s, alpaca=%s, finnhub=%s)",
+            "market_ws_hub: started collectors (binance=on, okx=on, itick=%s, tiingo=%s, alpaca=%s, sifting=%s)",
+            bool(self._itick_key),
             bool(self._tiingo_key),
             bool(self._alpaca_key and self._alpaca_secret),
-            bool(self._finnhub_key),
+            bool(self._siftingio_key),
         )
 
     async def stop(self) -> None:
@@ -365,19 +540,200 @@ class ServerMarketWsHub:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                self._update_provider_telemetry("binance_vision", status="reconnecting", inc_reconnect=True)
                 logger.warning("market_ws_hub: Binance Vision WS error (%s); reconnecting in %.0fs", exc, backoff)
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
                 backoff = min(30.0, backoff * 2.0)
 
+    async def _run_okx_public_loop(self) -> None:
+        """OKX public crypto WebSocket strictly on standard port 443 (`wss://ws.okx.com/ws/v5/public`)."""
+        import websockets
+
+        backoff = 3.0
+        args = [{"channel": "tickers", "instId": inst} for inst in OKX_SPOT_INSTS]
+        while not self._stop_event.is_set():
+            try:
+                ws_url = self._okx_public_ws_url.replace(":8443", "")
+                async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as ws:
+                    await ws.send(json.dumps({"op": "subscribe", "args": args}))
+                    self._update_provider_telemetry("okx_public", status="connected")
+                    logger.info("market_ws_hub: connected to OKX Public WS (%s, %d symbols)", ws_url, len(args))
+                    backoff = 3.0
+                    async for raw in ws:
+                        if self._stop_event.is_set():
+                            break
+                        if not isinstance(raw, str):
+                            continue
+                        try:
+                            msg = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        rows = msg.get("data")
+                        if not isinstance(rows, list):
+                            continue
+                        for row in rows:
+                            if not isinstance(row, dict):
+                                continue
+                            inst_id = str(row.get("instId") or "")
+                            canon = OKX_SPOT_INSTS.get(inst_id)
+                            if not canon:
+                                continue
+                            bid = float(row.get("bidPx") or row.get("last") or 0.0)
+                            ask = float(row.get("askPx") or bid)
+                            bid_sz = float(row.get("bidSz") or 1.0)
+                            ask_sz = float(row.get("askSz") or 1.0)
+                            ts_ms = int(row.get("ts") or 0) or None
+                            if bid > 0:
+                                entry = self.record_tick(
+                                    canon,
+                                    bid,
+                                    ask if ask >= bid else bid,
+                                    bid_size=bid_sz,
+                                    ask_size=ask_sz,
+                                    source="okx_public",
+                                    min_interval=0.25,
+                                    ts_ms=ts_ms,
+                                )
+                                if entry and self._allow_emit(f"tk:{canon}", canon, 0.25):
+                                    await ws_hub.broadcast("tick", entry)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._update_provider_telemetry("okx_public", status="reconnecting", inc_reconnect=True)
+                logger.warning("market_ws_hub: OKX Public WS error (%s); reconnecting in %.0fs", exc, backoff)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
+                backoff = min(30.0, backoff * 2.0)
+
+    async def _run_itick_fx_loop(self, api_key: str) -> None:
+        """iTick Free WebSocket (`wss://api-free.itick.org/forex`) for live Gold, Silver, Forex & Commodities."""
+        import websockets
+
+        backoff = 3.0
+        params_str = ",".join(f"{code}$GB" for code in ITICK_FX_CODES)
+        while not self._stop_event.is_set():
+            try:
+                async with websockets.connect(
+                    self._itick_fx_ws_url,
+                    additional_headers={"token": api_key},
+                    ping_interval=25,
+                    ping_timeout=20,
+                ) as ws:
+                    await ws.send(json.dumps({"ac": "subscribe", "params": params_str, "types": "quote"}))
+                    self._update_provider_telemetry("itick_free", status="connected")
+                    logger.info("market_ws_hub: connected to iTick Free FX WS (%s)", self._itick_fx_ws_url)
+                    backoff = 3.0
+                    async for raw in ws:
+                        if self._stop_event.is_set():
+                            break
+                        if not isinstance(raw, str):
+                            continue
+                        try:
+                            msg = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(msg, dict):
+                            continue
+                        # Automatic graceful backoff if free quota is exhausted
+                        if msg.get("code") in (429, 403) or "limit" in str(msg.get("msg") or "").lower():
+                            self._update_provider_telemetry("itick_free", status="quota_limited")
+                            raise RuntimeError(f"iTick quota/auth response: {msg.get('msg') or msg.get('code')}")
+                        data = msg.get("data")
+                        if not isinstance(data, dict):
+                            continue
+                        raw_code = str(data.get("s") or data.get("code") or "").split("$", 1)[0].upper()
+                        canon = ITICK_FX_CODES.get(raw_code)
+                        if not canon:
+                            continue
+                        bid = float(data.get("bp") or data.get("ld") or data.get("p") or 0.0)
+                        ask = float(data.get("ap") or bid)
+                        ts_raw = int(data.get("t") or 0)
+                        ts_ms = ts_raw if ts_raw > 1_000_000_000_000 else (ts_raw * 1000 if ts_raw > 0 else None)
+                        if bid > 0:
+                            entry = self.record_tick(
+                                canon,
+                                bid,
+                                ask if ask >= bid else bid,
+                                bid_size=float(data.get("bv") or 1.0),
+                                ask_size=float(data.get("av") or 1.0),
+                                source="itick_free",
+                                min_interval=0.2,
+                                ts_ms=ts_ms,
+                            )
+                            if entry and self._allow_emit(f"tk:{canon}", canon, 0.2):
+                                await ws_hub.broadcast("tick", entry)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._update_provider_telemetry("itick_free", status="reconnecting", inc_reconnect=True)
+                logger.warning("market_ws_hub: iTick Free WS error (%s); reconnecting in %.0fs", exc, backoff)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
+                backoff = min(60.0, backoff * 2.0)
+
+    async def _run_siftingio_loop(self, api_key: str) -> None:
+        """Optional SiftingIO WS adapter with 5-symbol LRU pool (XAUUSD, XAGUSD, WTIUSD, UKOUSD, NATGAS)."""
+        import websockets
+
+        backoff = 4.0
+        lru_pool = list(SIFTINGIO_SYMBOL_MAP.keys())[:5]
+        while not self._stop_event.is_set():
+            try:
+                async with websockets.connect(
+                    self._siftingio_ws_url,
+                    additional_headers={"Authorization": f"Bearer {api_key}"},
+                    ping_interval=25,
+                    ping_timeout=20,
+                ) as ws:
+                    await ws.send(json.dumps({"action": "subscribe", "symbols": lru_pool}))
+                    self._update_provider_telemetry("siftingio", status="connected")
+                    backoff = 4.0
+                    async for raw in ws:
+                        if self._stop_event.is_set():
+                            break
+                        if not isinstance(raw, str):
+                            continue
+                        try:
+                            msg = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(msg, dict):
+                            continue
+                        sym_in = str(msg.get("symbol") or "").upper()
+                        canon = SIFTINGIO_SYMBOL_MAP.get(sym_in)
+                        if not canon:
+                            continue
+                        bid = float(msg.get("bid") or msg.get("price") or 0.0)
+                        ask = float(msg.get("ask") or bid)
+                        if bid > 0:
+                            entry = self.record_tick(
+                                canon,
+                                bid,
+                                ask if ask >= bid else bid,
+                                source="siftingio",
+                                min_interval=0.25,
+                            )
+                            if entry and self._allow_emit(f"tk:{canon}", canon, 0.25):
+                                await ws_hub.broadcast("tick", entry)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._update_provider_telemetry("siftingio", status="reconnecting", inc_reconnect=True)
+                logger.warning("market_ws_hub: SiftingIO WS error (%s); reconnecting in %.0fs", exc, backoff)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
+                backoff = min(60.0, backoff * 2.0)
+
     async def _run_tiingo_fx_loop(self, api_key: str) -> None:
+        """Tiingo FX Firehose WS (`wss://api.tiingo.com/fx`) strictly in-memory for live quotes only."""
         import websockets
 
         backoff = 2.0
         tickers = list(TIINGO_FX_TICKERS.keys())
         while not self._stop_event.is_set():
             try:
-                async with websockets.connect(TIINGO_FX_WS_URL, ping_interval=25, ping_timeout=20) as ws:
+                async with websockets.connect(self._tiingo_fx_ws_url, ping_interval=25, ping_timeout=20) as ws:
                     await ws.send(
                         json.dumps(
                             {
@@ -387,6 +743,7 @@ class ServerMarketWsHub:
                             }
                         )
                     )
+                    self._update_provider_telemetry("tiingo_fx", status="connected")
                     logger.info("market_ws_hub: connected to Tiingo FX Live WS (%d FX/Metals symbols)", len(tickers))
                     backoff = 2.0
                     async for raw in ws:
@@ -426,18 +783,19 @@ class ServerMarketWsHub:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                self._update_provider_telemetry("tiingo_fx", status="reconnecting", inc_reconnect=True)
                 logger.warning("market_ws_hub: Tiingo FX WS error (%s); reconnecting in %.0fs", exc, backoff)
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
                 backoff = min(30.0, backoff * 2.0)
 
     async def _run_alpaca_iex_ws_loop(self, api_key: str, api_secret: str) -> None:
-        """Dynamic on-demand Alpaca IEX WebSocket for currently opened US Equities / ETFs."""
+        """Dynamic on-demand Alpaca IEX WebSocket strictly for up to 30 genuine US Equities / ETFs."""
         import websockets
 
         backoff = 3.0
         while not self._stop_event.is_set():
-            # Only connect to Alpaca WS while at least one equity symbol is actively subscribed
+            # Only connect to Alpaca WS while at least one genuine US equity/ETF symbol is actively subscribed
             active_eq = {s for s in ws_hub.active_market_symbols() if _is_us_equity_symbol(s)}
             if not active_eq:
                 with contextlib.suppress(TimeoutError):
@@ -445,14 +803,17 @@ class ServerMarketWsHub:
                 continue
 
             try:
-                async with websockets.connect(ALPACA_IEX_WS_URL, ping_interval=20, ping_timeout=20) as ws:
+                async with websockets.connect(self._alpaca_iex_ws_url, ping_interval=20, ping_timeout=20) as ws:
                     await ws.send(json.dumps({"action": "auth", "key": api_key, "secret": api_secret}))
+                    self._update_provider_telemetry("alpaca_iex", status="connected")
                     subscribed: set[str] = set()
                     backoff = 3.0
 
                     async def _sync_subs(sock: Any, subs: set[str]) -> None:
                         while not self._stop_event.is_set():
-                            wanted = {s for s in ws_hub.active_market_symbols() if _is_us_equity_symbol(s)}
+                            # Enforce Alpaca Basic/IEX 30-symbol cap on genuine US stocks & ETFs only
+                            eq_syms = sorted(s for s in ws_hub.active_market_symbols() if _is_us_equity_symbol(s))
+                            wanted = set(eq_syms[:30])
                             to_add = sorted(wanted - subs)
                             to_rem = sorted(subs - wanted)
                             if to_add:
@@ -483,7 +844,7 @@ class ServerMarketWsHub:
                                     continue
                                 t_type = item.get("T")
                                 sym = str(item.get("S") or "").strip().upper()
-                                if not sym:
+                                if not sym or not _is_us_equity_symbol(sym):
                                     continue
                                 if t_type == "q":
                                     bid = float(item.get("bp") or 0.0)
@@ -525,6 +886,7 @@ class ServerMarketWsHub:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                self._update_provider_telemetry("alpaca_iex", status="reconnecting", inc_reconnect=True)
                 logger.warning("market_ws_hub: Alpaca IEX WS error (%s); reconnecting in %.0fs", exc, backoff)
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
@@ -535,12 +897,13 @@ class ServerMarketWsHub:
         http: httpx.AsyncClient,
         sym: str,
     ) -> tuple[float, float, float, float, str] | None:
-        """Fetch latest Bid/Ask for ANY subscribed symbol (Equities, Indices, Metals, Commodities, Crypto)."""
-        # 1. US Equities via Alpaca Latest Quote REST (works even during pre/after-hours)
+        """Fetch latest Bid/Ask for subscribed symbol (NO Alpaca ETF substitution for indices/commodities)."""
+        # 1. US Equities & ETFs via Alpaca Latest Quote REST (strictly genuine equities/ETFs only)
         if _is_us_equity_symbol(sym) and self._alpaca_key and self._alpaca_secret:
             try:
                 r = await http.get(
                     f"https://data.alpaca.markets/v2/stocks/{sym}/quotes/latest",
+                    params={"feed": "iex"},
                     headers={
                         "APCA-API-KEY-ID": self._alpaca_key,
                         "APCA-API-SECRET-KEY": self._alpaca_secret,
@@ -570,8 +933,28 @@ class ServerMarketWsHub:
             except Exception:
                 pass
 
-        # 3. Any non-top-10 Crypto pair via Binance Vision bookTicker REST
-        if sym.endswith("USD") and sym not in _FX_METAL_SET and sym not in _CRYPTO_CANON_SET:
+        # 3. Gold, Silver, Forex & Commodities via iTick Free REST (`https://api-free.itick.org`)
+        if self._itick_key and sym in ITICK_FX_CODES.values():
+            itick_code = next((k for k, v in ITICK_FX_CODES.items() if v == sym), sym)
+            try:
+                base = self._itick_rest_base.rstrip("/")
+                r = await http.get(
+                    f"{base}/forex/tick",
+                    params={"region": "gb", "code": itick_code},
+                    headers={"accept": "application/json", "token": self._itick_key},
+                )
+                if r.status_code == 200:
+                    d = (r.json() or {}).get("data") or {}
+                    px = float(d.get("ld") or d.get("p") or 0.0)
+                    bp = float(d.get("bp") or px)
+                    ap = float(d.get("ap") or bp)
+                    if bp > 0:
+                        return bp, max(bp, ap), float(d.get("bv") or 1.0), float(d.get("av") or 1.0), "itick_free"
+            except Exception:
+                pass
+
+        # 4. Any Crypto pair via Binance Vision bookTicker REST
+        if sym.endswith("USD") and sym not in _FX_METAL_SET and sym not in _COMMODITY_SET:
             pair = f"{sym[:-3]}USDT"
             try:
                 r = await http.get("https://data-api.binance.vision/api/v3/ticker/bookTicker", params={"symbol": pair})
@@ -590,28 +973,9 @@ class ServerMarketWsHub:
             except Exception:
                 pass
 
-        # 4. Universal fallback for Indices, Commodities (USOIL=CL=F), and Metals via Yahoo v8
+        # 5. Stooq real-time CSV fallback for WTI/Brent/NGAS/Metals/Indices
         y_sym = _YAHOO_QUOTE_MAP.get(sym, sym)
-        for y_host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
-            try:
-                r = await http.get(
-                    f"https://{y_host}/v8/finance/chart/{y_sym}",
-                    params={"interval": "1m", "range": "1d"},
-                    headers=_HTTP_HEADERS,
-                )
-                if r.status_code == 200:
-                    res = (r.json().get("chart") or {}).get("result") or []
-                    if res:
-                        meta = res[0].get("meta") or {}
-                        px = float(meta.get("regularMarketPrice") or 0.0)
-                        if px > 0:
-                            hs = _estimate_half_spread(sym, px)
-                            return round(px - hs, 5), round(px + hs, 5), 1.0, 1.0, "yahoo_live"
-            except Exception:
-                continue
-
-        # 4b. Stooq real-time CSV fallback for WTI/Brent/NGAS/Metals futures when Yahoo is rate-limited
-        if y_sym.upper().endswith("=F"):
+        if y_sym.upper().endswith("=F") or y_sym.startswith("^"):
             from app.core.market_data import to_stooq_symbol
 
             stq = to_stooq_symbol(y_sym)
@@ -633,59 +997,6 @@ class ServerMarketWsHub:
                                     return round(px - hs, 5), round(px + hs, 5), 1.0, 1.0, "stooq_live"
                 except Exception:
                     pass
-
-        # 5. Alpaca IEX live quote/trade fallback for Indices (scaled ETF proxy) & US Equities when Yahoo is 429
-        try:
-            from app.core.config import get_settings
-            from app.core.market_data import _INDEX_ETF_PROXY, _INDEX_ETF_SCALE
-
-            settings = get_settings()
-            if settings.alpaca_api_key and settings.alpaca_api_secret:
-                proxy_etf = _INDEX_ETF_PROXY.get(y_sym.upper())
-                target_tk = proxy_etf or (sym if sym.isalpha() and 1 <= len(sym) <= 5 else None)
-                scale = _INDEX_ETF_SCALE.get(y_sym.upper(), 1.0) if proxy_etf else 1.0
-                if target_tk:
-                    hdrs = {
-                        "APCA-API-KEY-ID": settings.alpaca_api_key,
-                        "APCA-API-SECRET-KEY": settings.alpaca_api_secret,
-                    }
-                    rq = await http.get(
-                        f"https://data.alpaca.markets/v2/stocks/{target_tk}/quotes/latest",
-                        params={"feed": "iex"},
-                        headers=hdrs,
-                    )
-                    if rq.status_code == 200:
-                        q = (rq.json() or {}).get("quote") or {}
-                        bp = float(q.get("bp") or 0.0) * scale
-                        ap = float(q.get("ap") or 0.0) * scale
-                        if bp > 0:
-                            ap_eff = max(bp, ap) if ap > 0 else bp + _estimate_half_spread(sym, bp) * 2
-                            return (
-                                round(bp, 4),
-                                round(ap_eff, 4),
-                                float(q.get("bs") or 1.0),
-                                float(q.get("as") or 1.0),
-                                f"alpaca_{target_tk.lower()}",
-                            )
-                    rt = await http.get(
-                        f"https://data.alpaca.markets/v2/stocks/{target_tk}/trades/latest",
-                        params={"feed": "iex"},
-                        headers=hdrs,
-                    )
-                    if rt.status_code == 200:
-                        tr = (rt.json() or {}).get("trade") or {}
-                        px = float(tr.get("p") or 0.0) * scale
-                        if px > 0:
-                            hs = _estimate_half_spread(sym, px)
-                            return (
-                                round(px - hs, 4),
-                                round(px + hs, 4),
-                                float(tr.get("s") or 1.0),
-                                float(tr.get("s") or 1.0),
-                                f"alpaca_{target_tk.lower()}",
-                            )
-        except Exception:
-            pass
         return None
 
     async def _run_on_demand_quote_loop(self) -> None:

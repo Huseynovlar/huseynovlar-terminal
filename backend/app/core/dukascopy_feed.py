@@ -1,7 +1,8 @@
-"""100% Free Dukascopy Bank SA Public Datafeed + Twelve Data + Cboe historical OHLCV client.
+"""100% Free Dukascopy Bank SA Public Datafeed + Twelve Data + FRED Volatility + iTick Free OHLCV client.
 
-Zero API key required for Dukascopy (`datafeed.dukascopy.com`) and Cboe (`cdn.cboe.com`).
-Twelve Data (`api.twelvedata.com/time_series`) is an optional backup when `TWELVEDATA_API_KEY` is configured.
+Zero API key required for Dukascopy (`datafeed.dukascopy.com`).
+Twelve Data (`api.twelvedata.com/time_series`), FRED (`api.stlouisfed.org/fred/series/observations`),
+and iTick Free (`api-free.itick.org`) are optional env-configured feeds.
 """
 
 from __future__ import annotations
@@ -19,7 +20,10 @@ logger = logging.getLogger(__name__)
 
 _DUKASCOPY_BASE = "https://datafeed.dukascopy.com/datafeed"
 _DUKASCOPY_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
     "Accept": "*/*",
 }
 
@@ -33,6 +37,7 @@ DUKASCOPY_INSTRUMENTS: dict[str, tuple[str, float]] = {
     "BRENT": ("BRENTCMDUSD", 1000.0),
     "BZ=F": ("BRENTCMDUSD", 1000.0),
     "NGAS": ("GASCMDUSD", 1000.0),
+    "NATGAS": ("GASCMDUSD", 1000.0),
     "NG=F": ("GASCMDUSD", 1000.0),
     "XAUUSD": ("XAUUSD", 1000.0),
     "GOLD": ("XAUUSD", 1000.0),
@@ -165,12 +170,92 @@ _TF_TO_TWELVEDATA: dict[str, str] = {
     "W1": "1week",
 }
 
-_CBOE_VOL_URLS: dict[str, str] = {
-    "VIX": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
-    "^VIX": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
-    "GVZ": "https://cdn.cboe.com/api/global/us_indices/daily_prices/GVZ_History.csv",
-    "OVX": "https://cdn.cboe.com/api/global/us_indices/daily_prices/OVX_History.csv",
+_FRED_VOL_SERIES: dict[str, str] = {
+    "VIX": "VIXCLS",
+    "^VIX": "VIXCLS",
+    "GVZ": "GVZCLS",
+    "OVX": "OVXCLS",
 }
+
+_ITICK_FX_SYMBOLS: dict[str, str] = {
+    "XAUUSD": "XAUUSD",
+    "GC=F": "XAUUSD",
+    "XAGUSD": "XAGUSD",
+    "SI=F": "XAGUSD",
+    "USOIL": "USOIL",
+    "WTI": "USOIL",
+    "CL=F": "USOIL",
+    "UKOIL": "UKOIL",
+    "BRENT": "UKOIL",
+    "BZ=F": "UKOIL",
+    "NGAS": "NATGAS",
+    "NATGAS": "NATGAS",
+    "NG=F": "NATGAS",
+    "EURUSD": "EURUSD",
+    "EURUSD=X": "EURUSD",
+    "GBPUSD": "GBPUSD",
+    "GBPUSD=X": "GBPUSD",
+    "USDJPY": "USDJPY",
+    "JPY=X": "USDJPY",
+    "USDCHF": "USDCHF",
+    "CHF=X": "USDCHF",
+    "AUDUSD": "AUDUSD",
+    "AUDUSD=X": "AUDUSD",
+    "USDCAD": "USDCAD",
+    "CAD=X": "USDCAD",
+    "NZDUSD": "NZDUSD",
+    "NZDUSD=X": "NZDUSD",
+}
+
+_TF_TO_ITICK_KTYPE: dict[str, int] = {
+    "M1": 1,
+    "M5": 2,
+    "M15": 3,
+    "M30": 4,
+    "H1": 5,
+    "H4": 7,
+    "D1": 8,
+    "W1": 9,
+}
+
+
+def last_valid_dukascopy_trading_day(now_utc: datetime | None = None) -> date:
+    """Return the most recent completed Mon-Fri trading date (never Saturday/Sunday or incomplete today)."""
+    ref = (now_utc or datetime.now(UTC)).astimezone(UTC)
+    candidate = ref.date() - timedelta(days=1)
+    while candidate.weekday() >= 5:  # 5=Saturday, 6=Sunday
+        candidate -= timedelta(days=1)
+    return candidate
+
+
+def build_dukascopy_healthcheck_urls(now_utc: datetime | None = None) -> list[str]:
+    """Build valid non-weekend Dukascopy .bi5 probe URLs (last completed trading day & month)."""
+    td = last_valid_dukascopy_trading_day(now_utc)
+    mm = f"{td.month - 1:02d}"
+    return [
+        f"{_DUKASCOPY_BASE}/EURUSD/{td.year}/{mm}/{td.day:02d}/BID_candles_min_1.bi5",
+        f"{_DUKASCOPY_BASE}/EURUSD/{td.year}/{mm}/BID_candles_hour_1.bi5",
+        f"{_DUKASCOPY_BASE}/XAUUSD/{td.year}/{mm}/{td.day:02d}/14h_ticks.bi5",
+    ]
+
+
+async def probe_dukascopy_health(http: httpx.AsyncClient, now_utc: datetime | None = None) -> tuple[bool, int | None]:
+    """Probe Dukascopy Public Datafeed using last valid market trading day/hour (weekend-safe)."""
+    import time as _time
+
+    t0 = _time.monotonic()
+    for url in build_dukascopy_healthcheck_urls(now_utc):
+        try:
+            resp = await http.get(
+                url,
+                headers={**_DUKASCOPY_HEADERS, "Range": "bytes=0-127"},
+                timeout=6.0,
+            )
+            if resp.status_code in (200, 206) and resp.content:
+                return True, max(1, int((_time.monotonic() - t0) * 1000))
+        except httpx.HTTPError:
+            continue
+    return False, None
 
 
 def resolve_dukascopy_instrument(symbol: str) -> tuple[str, float] | None:
@@ -478,54 +563,158 @@ async def fetch_twelvedata_bars(
         return None
 
 
-async def fetch_cboe_volatility_bars(
+async def fetch_fred_volatility_bars(
     http: httpx.AsyncClient,
     symbol: str,
+    api_key: str,
     *,
     before_ts: int | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Official Cboe daily OHLC history for VIX, GVZ, OVX (100% free, no API key)."""
-    url = _CBOE_VOL_URLS.get(symbol.strip().upper())
-    if not url:
+    """FRED API daily series for VIX (VIXCLS), GVZ (GVZCLS), and OVX (OVXCLS) — replaces Cboe CSV."""
+    series_id = _FRED_VOL_SERIES.get(symbol.strip().upper())
+    if not series_id:
         return None
+    if api_key:
+        params: dict[str, Any] = {
+            "series_id": series_id,
+            "api_key": api_key,
+            "file_type": "json",
+            "sort_order": "asc",
+        }
+        if before_ts is not None and before_ts > 0:
+            params["observation_end"] = datetime.fromtimestamp(int(before_ts) - 1, tz=UTC).strftime("%Y-%m-%d")
+        try:
+            resp = await http.get(
+                "https://api.stlouisfed.org/fred/series/observations",
+                params=params,
+                timeout=8.0,
+            )
+            if resp.status_code == 200:
+                obs = (resp.json() or {}).get("observations") or []
+                bars: list[dict[str, Any]] = []
+                for row in obs:
+                    raw_d = str(row.get("date") or "").strip()
+                    raw_v = str(row.get("value") or "").strip()
+                    if not raw_d or raw_v in ("", "."):
+                        continue
+                    try:
+                        dt = date.fromisoformat(raw_d)
+                        val = float(raw_v)
+                        if val <= 0:
+                            continue
+                        ts_sec = int(datetime(dt.year, dt.month, dt.day, tzinfo=UTC).timestamp())
+                        if before_ts is not None and ts_sec >= int(before_ts):
+                            continue
+                        bars.append(
+                            {"time": ts_sec, "open": val, "high": val, "low": val, "close": val, "volume": 0.0}
+                        )
+                    except ValueError:
+                        continue
+                if bars:
+                    return bars[-1000:]
+        except (httpx.HTTPError, ValueError):
+            pass
+
+    # Keyless FRED public CSV graph endpoint fallback (no Cboe dependency)
     try:
-        resp = await http.get(url, timeout=8.0)
+        resp = await http.get(
+            "https://fred.stlouisfed.org/graph/fredgraph.csv",
+            params={"id": series_id},
+            timeout=8.0,
+        )
         if resp.status_code != 200:
             return None
         lines = resp.text.strip().splitlines()
         if len(lines) < 2:
             return None
-        bars: list[dict[str, Any]] = []
+        bars = []
         for line in lines[1:]:
             parts = [p.strip() for p in line.split(",")]
-            if len(parts) < 5:
+            if len(parts) < 2 or parts[1] in ("", "."):
                 continue
             try:
-                # Cboe CSV dates are MM/DD/YYYY or YYYY-MM-DD
-                raw_d = parts[0]
-                if "/" in raw_d:
-                    m, d, y = raw_d.split("/")
-                    dt = date(int(y), int(m), int(d))
-                else:
-                    dt = date.fromisoformat(raw_d)
+                dt = date.fromisoformat(parts[0])
+                val = float(parts[1])
+                if val <= 0:
+                    continue
                 ts_sec = int(datetime(dt.year, dt.month, dt.day, tzinfo=UTC).timestamp())
                 if before_ts is not None and ts_sec >= int(before_ts):
                     continue
-                o, h, lo, c = float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4])
-                if c <= 0:
+                bars.append({"time": ts_sec, "open": val, "high": val, "low": val, "close": val, "volume": 0.0})
+            except ValueError:
+                continue
+        return bars[-1000:] if bars else None
+    except httpx.HTTPError:
+        return None
+
+
+async def fetch_itick_bars(
+    http: httpx.AsyncClient,
+    symbol: str,
+    timeframe: str,
+    api_key: str,
+    *,
+    rest_base: str = "https://api-free.itick.org",
+    limit: int = 500,
+    before_ts: int | None = None,
+) -> list[dict[str, Any]] | None:
+    """Fetch Gold/Silver/Forex/Commodity OHLCV bars from iTick Free REST API (`api-free.itick.org`)."""
+    if not api_key:
+        return None
+    code = _ITICK_FX_SYMBOLS.get(symbol.strip().upper())
+    if not code:
+        return None
+    ktype = _TF_TO_ITICK_KTYPE.get(timeframe, 5)
+    base = (rest_base or "https://api-free.itick.org").rstrip("/")
+    params: dict[str, Any] = {
+        "region": "gb",
+        "code": code,
+        "kType": ktype,
+        "limit": min(500, max(20, limit)),
+    }
+    if before_ts is not None and before_ts > 0:
+        params["et"] = (int(before_ts) - 1) * 1000
+    try:
+        resp = await http.get(
+            f"{base}/forex/kline",
+            params=params,
+            headers={"accept": "application/json", "token": api_key},
+            timeout=6.0,
+        )
+        if resp.status_code != 200:
+            return None
+        payload = resp.json()
+        rows = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(rows, list) or not rows:
+            return None
+        bars: list[dict[str, Any]] = []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            try:
+                raw_t = int(r.get("t") or 0)
+                ts_sec = raw_t // 1000 if raw_t > 1_000_000_000_000 else raw_t
+                if ts_sec <= 0 or (before_ts is not None and ts_sec >= int(before_ts)):
+                    continue
+                o = float(r.get("o") or 0.0)
+                h = float(r.get("h") or 0.0)
+                lo = float(r.get("l") or 0.0)
+                c = float(r.get("c") or 0.0)
+                if o <= 0 or h <= 0 or lo <= 0 or c <= 0:
                     continue
                 bars.append(
                     {
                         "time": ts_sec,
-                        "open": o if o > 0 else c,
-                        "high": max(o if o > 0 else c, h if h > 0 else c, lo if lo > 0 else c, c),
-                        "low": min(o if o > 0 else c, h if h > 0 else c, lo if lo > 0 else c, c),
+                        "open": o,
+                        "high": max(o, h, lo, c),
+                        "low": min(o, h, lo, c),
                         "close": c,
-                        "volume": 0.0,
+                        "volume": float(r.get("v") or 0.0),
                     }
                 )
-            except (ValueError, IndexError):
+            except (ValueError, TypeError):
                 continue
-        return bars[-1000:] if bars else None
-    except httpx.HTTPError:
+        bars.sort(key=lambda x: x["time"])
+        return bars[-limit:] if bars else None
+    except (httpx.HTTPError, ValueError):
         return None
