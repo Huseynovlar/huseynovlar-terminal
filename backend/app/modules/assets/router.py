@@ -738,13 +738,23 @@ _CORE_ETF_TICKERS: list[tuple[str, str, str, str]] = [
 async def _ensure_core_tickers(db: AsyncSession) -> None:
     existing_rows = (await db.execute(select(MarketTicker))).scalars().all()
     existing_map = {r.symbol: r for r in existing_rows}
+    merged: dict[str, tuple[str, str, str, str]] = {}
+    for item in _CORE_MARKET_TICKERS:
+        merged[item[0]] = item
+    for item in _CORE_ETF_TICKERS:
+        merged[item[0]] = item
+
     changed = False
-    for sym, name, cls, exch in [*_CORE_MARKET_TICKERS, *_CORE_ETF_TICKERS]:
+    for sym, name, cls, exch in merged.values():
+        src = "etf_core" if cls == "etf" else "core"
         if sym not in existing_map:
-            db.add(MarketTicker(symbol=sym, name=name, asset_class=cls, exchange=exch, source="core"))
+            row = MarketTicker(symbol=sym, name=name, asset_class=cls, exchange=exch, source=src)
+            db.add(row)
+            existing_map[sym] = row
             changed = True
         elif cls == "etf" and existing_map[sym].asset_class != "etf":
             existing_map[sym].asset_class = "etf"
+            existing_map[sym].source = src
             changed = True
     if changed:
         await db.commit()
