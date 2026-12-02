@@ -107,6 +107,7 @@ interface MarketKeyItem {
   status: string;
   source: string;
   masked: string;
+  latency_ms?: number | null;
 }
 
 interface TelegramSettingsDto {
@@ -173,7 +174,6 @@ function SettingsHubPage() {
     void navigate({
       to: "/settings" as never,
       search: (next ? { section: next } : {}) as never,
-      replace: true,
     });
   };
 
@@ -344,98 +344,97 @@ function SettingsHubPage() {
     <div className="space-y-3">
       <PageHeader
         showBack={section !== null}
-        backLabel="Все настройки"
-        onBack={() => selectSection(null)}
+        backLabel="Назад"
+        backTo="/settings"
         title={currentItem?.title ?? "Настройки"}
       />
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        {/* Left Navigation Menu of Settings */}
-        <aside className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 lg:col-span-3">
-          <div className="mb-1.5 px-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            Разделы настроек
-          </div>
-          <nav className="space-y-0.5">
-            {SETTINGS_MENU.map((item) => {
-              const Icon = item.icon;
-              const isActive = section === item.id;
-              if (item.routeTo) {
+      {section === null ? (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {SETTINGS_MENU.map((card) => {
+            const Icon = card.icon;
+            return (
+              <div
+                key={card.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  if (card.routeTo) void navigate({ to: card.routeTo as never });
+                  else selectSection(card.id as SettingsSection);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    if (card.routeTo) void navigate({ to: card.routeTo as never });
+                    else selectSection(card.id as SettingsSection);
+                  }
+                }}
+                className="ht-pressable group flex cursor-pointer items-start justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+              >
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]">
+                    <Icon className="size-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-[var(--text-primary)]">{card.title}</div>
+                    <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">{card.meta}</p>
+                  </div>
+                </div>
+                <ChevronRight className="mt-1 size-4 shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]" />
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+          {/* Left Navigation Menu inside active section */}
+          <aside className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 lg:col-span-3">
+            <div className="mb-1.5 px-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Разделы настроек
+            </div>
+            <nav className="space-y-0.5">
+              {SETTINGS_MENU.map((item) => {
+                const Icon = item.icon;
+                const isActive = section === item.id;
+                if (item.routeTo) {
+                  return (
+                    <Link
+                      key={item.id}
+                      to={item.routeTo as never}
+                      className="flex items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Icon className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
+                        <span className="truncate">{item.title}</span>
+                      </span>
+                      <ChevronRight className="size-3.5 shrink-0 text-[var(--text-muted)]" />
+                    </Link>
+                  );
+                }
                 return (
-                  <Link
+                  <button
                     key={item.id}
-                    to={item.routeTo as never}
-                    className="flex items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    type="button"
+                    onClick={() => selectSection(item.id as SettingsSection)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] font-medium transition-colors ${
+                      isActive
+                        ? "bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    }`}
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <Icon className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
+                      <Icon className={`size-3.5 shrink-0 ${isActive ? "text-[var(--accent-blue)]" : "text-[var(--text-muted)]"}`} />
                       <span className="truncate">{item.title}</span>
                     </span>
-                    <ChevronRight className="size-3.5 shrink-0 text-[var(--text-muted)]" />
-                  </Link>
-                );
-              }
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id as SettingsSection)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] font-medium transition-colors ${
-                    isActive
-                      ? "bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Icon className={`size-3.5 shrink-0 ${isActive ? "text-[var(--accent-blue)]" : "text-[var(--text-muted)]"}`} />
-                    <span className="truncate">{item.title}</span>
-                  </span>
-                  <ChevronRight className="size-3.5 shrink-0 opacity-60" />
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
-
-        {/* Right Content Area */}
-        <div className="min-w-0 lg:col-span-9">
-          {section === null ? (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {SETTINGS_MENU.map((card) => {
-                const Icon = card.icon;
-                return (
-                  <div
-                    key={card.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      if (card.routeTo) void navigate({ to: card.routeTo as never });
-                      else selectSection(card.id as SettingsSection);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        if (card.routeTo) void navigate({ to: card.routeTo as never });
-                        else selectSection(card.id as SettingsSection);
-                      }
-                    }}
-                    className="ht-pressable group flex cursor-pointer items-start justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
-                  >
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      <div className="flex size-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]">
-                        <Icon className="size-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-semibold text-[var(--text-primary)]">{card.title}</div>
-                        <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">{card.meta}</p>
-                      </div>
-                    </div>
-                    <ChevronRight className="mt-1 size-4 shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]" />
-                  </div>
+                    <ChevronRight className="size-3.5 shrink-0 opacity-60" />
+                  </button>
                 );
               })}
-            </div>
-          ) : null}
+            </nav>
+          </aside>
 
+          {/* Right Content Area */}
+          <div className="min-w-0 lg:col-span-9">
           {section === "profile" ? <SettingsSecurityPanels /> : null}
 
           {section === "hotkeys" ? (
@@ -724,10 +723,13 @@ function SettingsHubPage() {
                 </p>
                 <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px]">
                   {marketKeys.map((mk) => (
-                    <div key={mk.id} className="flex items-center justify-between px-3 py-2">
+                    <div key={mk.id} className="flex items-center justify-between gap-2 px-3 py-2">
                       <div>
                         <div className="font-medium text-[var(--text-primary)]">{mk.label}</div>
-                        <div className="font-mono text-[10px] text-[var(--text-muted)]">{mk.source}</div>
+                        <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                          {mk.source}
+                          {typeof mk.latency_ms === "number" ? ` · ${mk.latency_ms} ms` : ""}
+                        </div>
                       </div>
                       <span
                         className="rounded-[2px] px-2 py-0.5 font-mono text-[10px] font-semibold"
@@ -736,7 +738,7 @@ function SettingsHubPage() {
                           backgroundColor: mk.configured ? "var(--bull-bg)" : "var(--bg-elevated)",
                         }}
                       >
-                        {mk.configured ? "Подключён" : "Не настроен"}
+                        {mk.status || (mk.configured ? "Подключён" : "Не настроен")}
                       </span>
                     </div>
                   ))}
@@ -804,8 +806,9 @@ function SettingsHubPage() {
           ) : null}
 
           {section === "desktop" ? <DesktopDownloadPanel /> : null}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

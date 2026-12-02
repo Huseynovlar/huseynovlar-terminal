@@ -187,14 +187,20 @@ async def dividends_goal_planner_endpoint(
 async def dividends_calendar_endpoint(
     tax_rate_pct: float = Query(15.0, ge=0.0, le=50.0),
     symbols: str = Query(""),
+    source: str = Query("portfolio"),
     capital_usd: float = Query(60_000.0, ge=100.0),
     env: str = Query("all"),
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
     holdings: list[dict[str, Any]] = []
+    src = source.strip().lower()
     if symbols.strip():
-        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()][:20]
+        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()][:50]
+        per_val = capital_usd / max(len(sym_list), 1)
+        holdings = [{"symbol": s, "value_usd": round(per_val, 2)} for s in sym_list]
+    elif src == "screener":
+        sym_list = [r["symbol"].upper() for r in DIVIDEND_UNIVERSE]
         per_val = capital_usd / max(len(sym_list), 1)
         holdings = [{"symbol": s, "value_usd": round(per_val, 2)} for s in sym_list]
     else:

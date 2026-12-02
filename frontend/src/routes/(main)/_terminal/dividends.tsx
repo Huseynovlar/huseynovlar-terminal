@@ -183,8 +183,10 @@ function DividendsPage() {
   const [loadingGoal, setLoadingGoal] = useState(false);
 
   // 12-Month Calendar
+  const [calendarSource, setCalendarSource] = useState<"portfolio" | "screener" | "selected">("portfolio");
   const [calendarData, setCalendarData] = useState<CalendarResponse | null>(null);
   const [loadingCal, setLoadingCal] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(true);
   const [pdfBusy, setPdfBusy] = useState(false);
 
   const updateSearch = useCallback(
@@ -280,7 +282,11 @@ function DividendsPage() {
     const qs = new URLSearchParams({
       tax_rate_pct: String(calcTaxPct),
       env: search.env,
+      source: calendarSource,
     });
+    if (calendarSource === "selected" && search.symbol) {
+      qs.set("symbols", search.symbol);
+    }
     apiRequest<CalendarResponse>(`/pro-analytics/dividends/calendar?${qs.toString()}`)
       .then((res) => {
         if (active) setCalendarData(res);
@@ -294,7 +300,7 @@ function DividendsPage() {
     return () => {
       active = false;
     };
-  }, [activeTab, calcTaxPct, search.env]);
+  }, [activeTab, calcTaxPct, search.env, search.symbol, calendarSource]);
 
   // PDF Export (⌘P)
   const handleDownloadPdf = useCallback(async () => {
@@ -802,6 +808,7 @@ function DividendsPage() {
             onRowClick={(row) => {
               updateSearch({ symbol: row.symbol });
               setCalcSymbols([row.symbol]);
+              setDetailOpen(true);
             }}
             getRowContextMenu={(row) =>
               buildDividendsContextMenu({
@@ -812,8 +819,14 @@ function DividendsPage() {
             }
           />
 
-          {/* Selected Stock/ETF Dividend Card */}
-          <DividendDetailCard symbol={search.symbol} env={search.env} />
+          {/* Selected Stock/ETF Dividend Card (Screener tab ONLY) */}
+          {detailOpen && search.symbol ? (
+            <DividendDetailCard
+              symbol={search.symbol}
+              env={search.env}
+              onClose={() => setDetailOpen(false)}
+            />
+          ) : null}
         </div>
       ) : null}
 
@@ -1190,77 +1203,161 @@ function DividendsPage() {
       {/* TAB 4: 12-MONTH CALENDAR */}
       {activeTab === "calendar" ? (
         <div className="space-y-2">
+          {/* Calendar Source Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-[var(--text-muted)]">Источник календаря:</span>
+              <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+                {(
+                  [
+                    { id: "portfolio", label: "Мой портфель" },
+                    { id: "screener", label: "Все бумаги скринера" },
+                    { id: "selected", label: "Выбранный тикер" },
+                  ] as const
+                ).map((src) => (
+                  <button
+                    key={src.id}
+                    type="button"
+                    onClick={() => setCalendarSource(src.id)}
+                    className={`ht-pressable rounded-[3px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      calendarSource === src.id
+                        ? "bg-[var(--accent-blue)] text-white"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {src.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {calendarSource === "selected" ? (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-[var(--text-muted)]">Тикер:</span>
+                <div className="w-40">
+                  <DropSelect
+                    value={search.symbol || "SCHD"}
+                    onValueChange={(val) => updateSearch({ symbol: val })}
+                    options={(screener?.items ?? []).length > 0
+                      ? (screener?.items ?? []).map((item) => ({
+                          value: item.symbol,
+                          label: `${item.symbol} · ${item.yield_pct.toFixed(1)}%`,
+                        }))
+                      : [
+                          { value: "SCHD", label: "SCHD" },
+                          { value: "O", label: "O" },
+                          { value: "KO", label: "KO" },
+                          { value: "JNJ", label: "JNJ" },
+                          { value: "JEPI", label: "JEPI" },
+                        ]}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </div>
+
           {loadingCal || !calendarData ? (
             <TerminalSkeleton className="h-72 w-full" />
           ) : (
-            <>
-              <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
-                  <div className="mb-1 flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                      Помесячный календарь выплат (Янв–Дек, $)
-                    </span>
-                    <span className="font-mono text-[11px] text-[var(--bull)] tabular-nums">
-                      Чистыми/год: {formatUsd(calendarData.total_annual_net_usd)} (ср. {formatUsd(calendarData.avg_monthly_net_usd)}/мес)
-                    </span>
-                  </div>
-                  <EChartBox
-                    height={260}
-                    option={{
-                      tooltip: { trigger: "axis" as const },
-                      legend: { top: 0, right: 8, textStyle: { fontSize: 10 } },
-                      xAxis: { type: "category" as const, data: calendarData.months.map((m) => m.label) },
-                      yAxis: { type: "value" as const, axisLabel: { formatter: (v: number) => `$${v}` } },
-                      series: [
-                        {
-                          name: "До налога ($)",
-                          type: "bar" as const,
-                          data: calendarData.months.map((m) => m.gross_usd),
-                          itemStyle: { color: "#94A3B8", borderRadius: [2, 2, 0, 0] },
-                        },
-                        {
-                          name: "Чистыми ($)",
-                          type: "bar" as const,
-                          data: calendarData.months.map((m) => m.net_usd),
-                          itemStyle: { color: "#059669", borderRadius: [2, 2, 0, 0] },
-                        },
-                      ],
-                    }}
-                  />
+            <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-6">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    Помесячный календарь выплат (Янв–Дек, $)
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--bull)] tabular-nums">
+                    Чистыми/год: {formatUsd(calendarData.total_annual_net_usd)} (ср. {formatUsd(calendarData.avg_monthly_net_usd)}/мес)
+                  </span>
                 </div>
+                <EChartBox
+                  height={280}
+                  option={{
+                    tooltip: { trigger: "axis" as const },
+                    grid: { top: 44, left: 48, right: 16, bottom: 26 },
+                    legend: { top: 2, left: "center" as const, textStyle: { fontSize: 10 } },
+                    xAxis: { type: "category" as const, data: calendarData.months.map((m) => m.label) },
+                    yAxis: { type: "value" as const, axisLabel: { formatter: (v: number) => `$${v}` } },
+                    series: [
+                      {
+                        name: "До налога ($)",
+                        type: "bar" as const,
+                        data: calendarData.months.map((m) => m.gross_usd),
+                        itemStyle: { color: "#94A3B8", borderRadius: [2, 2, 0, 0] },
+                      },
+                      {
+                        name: "Чистыми ($)",
+                        type: "bar" as const,
+                        data: calendarData.months.map((m) => m.net_usd),
+                        itemStyle: { color: "#059669", borderRadius: [2, 2, 0, 0] },
+                      },
+                    ],
+                  }}
+                />
+              </div>
 
-                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-                  <div className="mb-2 text-[12px] font-semibold text-[var(--text-primary)]">
-                    Ближайшие Ex-Dividend и Pay Date
-                  </div>
+              <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-6">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    Ближайшие выплаты (Ex-Date / Pay-Date)
+                  </span>
+                  <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                    {calendarData.upcoming.length} бумаг
+                  </span>
+                </div>
+                <div className="max-h-[290px] overflow-y-auto">
                   <table className="w-full text-left text-[11.5px]">
-                    <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
+                    <thead className="sticky top-0 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[10.5px] text-[var(--text-muted)]">
                       <tr>
-                        <th className="py-1">Тикер</th>
-                        <th className="py-1">Ex-Date</th>
-                        <th className="py-1">Pay Date</th>
-                        <th className="py-1 text-right">Выплата ($)</th>
-                        <th className="py-1 text-right">Чистыми ($)</th>
+                        <th className="py-1.5 pr-2">Тикер / Бумага</th>
+                        <th className="py-1.5 px-1.5">Ex-Date</th>
+                        <th className="py-1.5 px-1.5">Pay-Date</th>
+                        <th className="py-1.5 px-1.5 text-right">Див./акц.</th>
+                        <th className="py-1.5 px-1.5 text-right">До налога</th>
+                        <th className="py-1.5 pl-1.5 text-right">Чистыми ($)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {calendarData.upcoming.map((u) => (
-                        <tr key={u.symbol} className="hover:bg-[var(--bg-elevated)]">
-                          <td className="py-1.5 font-mono font-bold text-[var(--text-primary)]">{u.symbol}</td>
-                          <td className="py-1.5 font-mono tabular-nums">{u.ex_date}</td>
-                          <td className="py-1.5 font-mono text-[var(--text-muted)] tabular-nums">{u.pay_date}</td>
-                          <td className="py-1.5 text-right font-mono tabular-nums">{formatUsd(u.period_div_usd)}</td>
-                          <td className="py-1.5 text-right font-mono font-semibold text-[var(--bull)] tabular-nums">
-                            {formatUsd(u.est_payout_net_usd)}
+                      {calendarData.upcoming.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-[11.5px] text-[var(--text-muted)]">
+                            Нет запланированных выплат для выбранного источника.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        calendarData.upcoming.map((u) => (
+                          <tr key={u.symbol} className="hover:bg-[var(--bg-elevated)]">
+                            <td className="py-1.5 pr-2">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-[var(--text-primary)]">{u.symbol}</span>
+                                <span className="max-w-[120px] truncate text-[10.5px] text-[var(--text-muted)]">
+                                  {u.name}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="py-1.5 px-1.5 font-mono tabular-nums">
+                              <span>{u.ex_date}</span>
+                              {u.days_to_ex >= 0 && u.days_to_ex <= 14 ? (
+                                <span className="ml-1 rounded-[2px] bg-[var(--accent-blue)]/15 px-1 text-[9.5px] text-[var(--accent-blue)]">
+                                  {u.days_to_ex}д
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className="py-1.5 px-1.5 font-mono text-[var(--text-muted)] tabular-nums">{u.pay_date}</td>
+                            <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">{formatUsd(u.period_div_usd)}</td>
+                            <td className="py-1.5 px-1.5 text-right font-mono text-[var(--text-secondary)] tabular-nums">
+                              {formatUsd(u.est_payout_gross_usd)}
+                            </td>
+                            <td className="py-1.5 pl-1.5 text-right font-mono font-semibold text-[var(--bull)] tabular-nums">
+                              {formatUsd(u.est_payout_net_usd)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
               </div>
-              <DividendDetailCard symbol={search.symbol} env={search.env} />
-            </>
+            </div>
           )}
         </div>
       ) : null}

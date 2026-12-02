@@ -250,6 +250,9 @@ const TIMEFRAMES: ChartTimeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"
 
 const MARKET_PROVIDERS = [
   { id: "auto", label: "Auto (Лучший)" },
+  { id: "dukascopy", label: "Dukascopy (Public Datafeed)" },
+  { id: "twelvedata", label: "Twelve Data" },
+  { id: "cboe", label: "Cboe" },
   { id: "binance", label: "Binance Vision" },
   { id: "tiingo", label: "Tiingo FX" },
   { id: "alpaca", label: "Alpaca IEX" },
@@ -1324,7 +1327,7 @@ export function KLineChartPro({
             open={providerMenuOpen}
             onOpenChange={setProviderMenuOpen}
             align="right"
-            widthClassName="w-44"
+            widthClassName="w-56"
             trigger={
               <button
                 type="button"

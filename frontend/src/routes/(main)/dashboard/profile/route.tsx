@@ -226,7 +226,7 @@ function PersonalProfilePage() {
       <PageHeader
         showBack
         backTo="/settings"
-        backLabel="Настройки"
+        backLabel="Назад"
         title="Мой профиль"
         badge={profile?.role || "OPERATOR"}
         actions={

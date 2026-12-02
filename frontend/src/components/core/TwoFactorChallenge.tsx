@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { Fingerprint, KeyRound, ShieldAlert } from "lucide-react";
 
+import { useTerminalStore } from "@/framework/terminal-store";
 import { isTauriDesktop } from "@/services/tauriBridge";
 
 import { TerminalModal } from "./TerminalModal";
@@ -21,6 +22,7 @@ export interface TwoFactorChallengeProps {
   description?: string;
   actionLabel?: string;
   challengeToken?: string;
+  username?: string;
   allowBiometric?: boolean;
   loading?: boolean;
   error?: string | null;
@@ -29,7 +31,9 @@ export interface TwoFactorChallengeProps {
 
 /**
  * Unified 2FA verification modal built on `<TerminalModal />`.
- * - 6-digit TOTP input with automatic submission on the 6th digit.
+ * - Single semantic `<input name="otp" autoComplete="one-time-code">` inside `<form>` with `sr-only` username
+ *   for Apple Passwords / Safari / Password Manager AutoFill.
+ * - Automatic submission on the 6th digit.
  * - In Tauri desktop (`isTauriDesktop()`), offers both Touch ID / Windows Hello and 6-digit TOTP.
  */
 export function TwoFactorChallenge({
@@ -39,26 +43,28 @@ export function TwoFactorChallenge({
   description = "Введите 6-значный код из приложения-аутентификатора для выполнения критического действия.",
   actionLabel = "Подтвердить",
   challengeToken,
+  username,
   allowBiometric = true,
   loading = false,
   error = null,
   onVerify,
 }: TwoFactorChallengeProps) {
-  const [digits, setDigits] = React.useState<string[]>(["", "", "", "", "", ""]);
+  const cachedUser = useTerminalStore((s) => s.cachedUser);
+  const resolvedUsername = username || cachedUser?.email || cachedUser?.username || "";
+  const [code, setCode] = React.useState("");
   const [localError, setLocalError] = React.useState<string | null>(null);
   const [biometricPending, setBiometricPending] = React.useState(false);
   const [biometricEnrolled, setBiometricEnrolled] = React.useState(false);
-  const inputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
   const submittedCodeRef = React.useRef<string | null>(null);
 
   const isDesktop = isTauriDesktop() && allowBiometric && biometricEnrolled;
-  const code = digits.join("");
   const displayError = error ?? localError;
   const busy = loading || biometricPending;
 
   React.useEffect(() => {
     if (open) {
-      setDigits(["", "", "", "", "", ""]);
+      setCode("");
       setLocalError(null);
       setBiometricPending(false);
       submittedCodeRef.current = null;
@@ -87,7 +93,7 @@ export function TwoFactorChallenge({
         setBiometricEnrolled(false);
       }
       requestAnimationFrame(() => {
-        inputRefs.current[0]?.focus();
+        inputRef.current?.focus();
       });
     }
   }, [open, allowBiometric]);
@@ -114,54 +120,17 @@ export function TwoFactorChallenge({
     }
   }, [open, code, submitTotp]);
 
-  const handleDigitChange = (index: number, raw: string) => {
-    const cleaned = raw.replace(/\D/g, "");
-    if (!cleaned) {
-      setDigits((prev) => {
-        const next = [...prev];
-        next[index] = "";
-        return next;
-      });
+  const handleCodeChange = (raw: string) => {
+    const cleaned = raw.replace(/\D/g, "").slice(0, 6);
+    setCode(cleaned);
+    if (cleaned.length < 6) {
       submittedCodeRef.current = null;
-      return;
-    }
-
-    if (cleaned.length > 1) {
-      const chars = cleaned.slice(0, 6).split("");
-      setDigits((prev) => {
-        const next = [...prev];
-        for (let i = 0; i < 6; i++) {
-          next[i] = chars[i] ?? "";
-        }
-        return next;
-      });
-      const focusIdx = Math.min(chars.length, 5);
-      inputRefs.current[focusIdx]?.focus();
-      return;
-    }
-
-    setDigits((prev) => {
-      const next = [...prev];
-      next[index] = cleaned;
-      return next;
-    });
-    submittedCodeRef.current = null;
-    if (index < 5) {
-      inputRefs.current[index + 1]?.focus();
     }
   };
 
-  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Backspace" && !digits[index] && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    } else if (e.key === "ArrowLeft" && index > 0) {
-      e.preventDefault();
-      inputRefs.current[index - 1]?.focus();
-    } else if (e.key === "ArrowRight" && index < 5) {
-      e.preventDefault();
-      inputRefs.current[index + 1]?.focus();
-    } else if (e.key === "Enter" && code.length === 6) {
-      e.preventDefault();
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (code.length === 6) {
       void submitTotp(code);
     }
   };
@@ -218,9 +187,9 @@ export function TwoFactorChallenge({
             Отмена
           </button>
           <button
-            type="button"
+            type="submit"
+            form="two-factor-challenge-form"
             disabled={busy || code.length !== 6}
-            onClick={() => void submitTotp(code)}
             className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {busy ? "Проверка…" : actionLabel}
@@ -228,7 +197,18 @@ export function TwoFactorChallenge({
         </>
       }
     >
-      <div className="space-y-4">
+      <form id="two-factor-challenge-form" onSubmit={handleFormSubmit} className="space-y-4">
+        {/* Visually hidden semantic username field for Apple Passwords / Safari 2FA AutoFill */}
+        <input
+          type="email"
+          name="username"
+          autoComplete="username"
+          value={resolvedUsername}
+          readOnly
+          tabIndex={-1}
+          className="sr-only"
+        />
+
         <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">{description}</p>
 
         {isDesktop ? (
@@ -250,26 +230,21 @@ export function TwoFactorChallenge({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between gap-2">
-          {digits.map((digit, idx) => (
-            <input
-              key={idx}
-              ref={(el) => {
-                inputRefs.current[idx] = el;
-              }}
-              type="text"
-              inputMode="numeric"
-              autoComplete={idx === 0 ? "one-time-code" : "off"}
-              maxLength={6}
-              disabled={busy}
-              value={digit}
-              onChange={(e) => handleDigitChange(idx, e.target.value)}
-              onKeyDown={(e) => handleKeyDown(idx, e)}
-              aria-label={`Цифра ${idx + 1} кода 2FA`}
-              className="h-11 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] text-center font-mono text-[18px] font-semibold text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--accent-blue)] disabled:opacity-50"
-            />
-          ))}
-        </div>
+        <input
+          ref={inputRef}
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          name="otp"
+          autoComplete="one-time-code"
+          maxLength={6}
+          disabled={busy}
+          value={code}
+          onChange={(e) => handleCodeChange(e.target.value)}
+          placeholder="000000"
+          aria-label="6-значный код 2FA"
+          className="h-11 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 text-center font-mono text-[20px] font-semibold tracking-[0.45em] text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--accent-blue)] disabled:opacity-50"
+        />
 
         {displayError ? (
           <div className="flex items-center gap-2 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-2.5 py-2 text-[11px] text-[var(--bear)]">
@@ -277,7 +252,7 @@ export function TwoFactorChallenge({
             <span>{displayError}</span>
           </div>
         ) : null}
-      </div>
+      </form>
     </TerminalModal>
   );
 }

@@ -54,6 +54,46 @@ export interface WidgetCatalogEntry {
 
 export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
+    type: "open_apis_strip",
+    title: "Макро-пульс (FedWatch / Cleveland / VIX / BMAP)",
+    description: "Живая полоса открытых институциональных API: FedWatch, Cleveland Fed, Cboe VIX и BMAP",
+    category: "news_macro",
+    defaultW: 12,
+    defaultH: 3,
+    minW: 6,
+    minH: 2,
+  },
+  {
+    type: "kpi_strip",
+    title: "KPI-полоса (Баланс / Эквити / PnL / Винрейт / Роботы)",
+    description: "Компактная 6-ячеечная сводка портфеля, плавающего/дневного PnL, Win Rate и статуса роботов",
+    category: "portfolio",
+    defaultW: 12,
+    defaultH: 2,
+    minW: 6,
+    minH: 2,
+  },
+  {
+    type: "sessions_timeline",
+    title: "Торговые сессии (24ч UTC)",
+    description: "Таймлайн мировых торговых сессий (Азия / Лондон / Нью-Йорк) с текущим временем UTC",
+    category: "market",
+    defaultW: 4,
+    defaultH: 3,
+    minW: 3,
+    minH: 3,
+  },
+  {
+    type: "macro_events",
+    title: "Макро-события (Топ-3)",
+    description: "Ближайшие 3 макро-события с прогнозом, прошлым значением и обратным отсчётом",
+    category: "news_macro",
+    defaultW: 4,
+    defaultH: 4,
+    minW: 3,
+    minH: 4,
+  },
+  {
     type: "net_worth_dd",
     title: "Совокупный капитал + Daily DD Guard",
     description: "MT5 + Ончейн-кошельки ($ USD) и шкала дневного лимита просадки",
@@ -86,8 +126,8 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   },
   {
     type: "accounts_pulse",
-    title: "Пульс счетов MT5",
-    description: "Живые балансы, эквити, плавающий PnL и статусы подключения счетов",
+    title: "Пульс счетов MT5 и Роботов",
+    description: "Живые балансы, эквити, плавающий PnL и статусы подключения счетов и роботов",
     category: "portfolio",
     defaultW: 4,
     defaultH: 7,
@@ -129,10 +169,10 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
     title: "Карта рынка (Treemap)",
     description: "Сектора США и Крипто Топ без белых вспышек на тёмной теме",
     category: "market",
-    defaultW: 8,
-    defaultH: 8,
-    minW: 6,
-    minH: 7,
+    defaultW: 4,
+    defaultH: 7,
+    minW: 4,
+    minH: 6,
   },
   {
     type: "ticker_kpi",
@@ -161,7 +201,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
     description: "Живой поток новостей по /ws/news с фильтром",
     category: "news_macro",
     defaultW: 4,
-    defaultH: 8,
+    defaultH: 7,
     minW: 4,
     minH: 6,
   },
@@ -219,17 +259,21 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   },
 ];
 
-const LOCAL_CACHE_KEY = "ht_dashboard_layout_cache_v1";
+const LOCAL_CACHE_KEY = "ht_dashboard_layout_cache_v2";
 
 export const FALLBACK_DEFAULT_WIDGETS: DashboardWidgetInstance[] = [
-  { instance_id: "w_net_worth", widget_type: "net_worth_dd", x: 0, y: 0, w: 3, h: 4, config: {} },
-  { instance_id: "w_open_risk", widget_type: "open_risk_guard", x: 3, y: 0, w: 3, h: 4, config: {} },
-  { instance_id: "w_high_impact", widget_type: "high_impact_timer", x: 6, y: 0, w: 3, h: 4, config: {} },
-  { instance_id: "w_hot_signals", widget_type: "hot_signals", x: 9, y: 0, w: 3, h: 4, config: {} },
-  { instance_id: "w_equity", widget_type: "equity_curve", x: 0, y: 4, w: 8, h: 7, config: { period: "30d" } },
-  { instance_id: "w_accounts", widget_type: "accounts_pulse", x: 8, y: 4, w: 4, h: 7, config: {} },
-  { instance_id: "w_treemap", widget_type: "market_treemap", x: 0, y: 11, w: 8, h: 8, config: { segment: "us" } },
-  { instance_id: "w_news", widget_type: "breaking_news", x: 8, y: 11, w: 4, h: 8, config: {} },
+  { instance_id: "w_open_apis", widget_type: "open_apis_strip", x: 0, y: 0, w: 12, h: 3, config: {} },
+  { instance_id: "w_kpi_strip", widget_type: "kpi_strip", x: 0, y: 3, w: 12, h: 2, config: {} },
+  { instance_id: "w_equity", widget_type: "equity_curve", x: 0, y: 5, w: 8, h: 7, config: { period: "30d" } },
+  { instance_id: "w_sessions", widget_type: "sessions_timeline", x: 8, y: 5, w: 4, h: 3, config: {} },
+  { instance_id: "w_macro_events", widget_type: "macro_events", x: 8, y: 8, w: 4, h: 4, config: {} },
+  { instance_id: "w_accounts", widget_type: "accounts_pulse", x: 0, y: 12, w: 4, h: 7, config: {} },
+  { instance_id: "w_treemap", widget_type: "market_treemap", x: 4, y: 12, w: 4, h: 7, config: { segment: "us" } },
+  { instance_id: "w_news", widget_type: "breaking_news", x: 8, y: 12, w: 4, h: 7, config: {} },
+  { instance_id: "w_net_worth", widget_type: "net_worth_dd", x: 0, y: 19, w: 3, h: 4, config: {} },
+  { instance_id: "w_open_risk", widget_type: "open_risk_guard", x: 3, y: 19, w: 3, h: 4, config: {} },
+  { instance_id: "w_high_impact", widget_type: "high_impact_timer", x: 6, y: 19, w: 3, h: 4, config: {} },
+  { instance_id: "w_hot_signals", widget_type: "hot_signals", x: 9, y: 19, w: 3, h: 4, config: {} },
 ];
 
 export function readCachedDashboardWidgets(): DashboardWidgetInstance[] {
@@ -289,7 +333,20 @@ export function useDashboardLayouts() {
       const active = items.find((p) => p.is_active) ?? items[0];
       if (active) {
         setActivePresetId(active.id);
-        const list = active.layout_json?.length ? active.layout_json : FALLBACK_DEFAULT_WIDGETS;
+        let list = active.layout_json?.length ? active.layout_json : FALLBACK_DEFAULT_WIDGETS;
+        // Seamless migration for legacy default layouts created before top/middle blocks joined the unified grid
+        if (
+          active.is_default &&
+          !list.some((w) => w.widget_type === "open_apis_strip" || w.widget_type === "kpi_strip")
+        ) {
+          const existingTypes = new Set(list.map((w) => w.widget_type));
+          const prefix = FALLBACK_DEFAULT_WIDGETS.filter(
+            (w) =>
+              ["open_apis_strip", "kpi_strip", "sessions_timeline", "macro_events"].includes(w.widget_type) &&
+              !existingTypes.has(w.widget_type),
+          );
+          list = [...prefix, ...list];
+        }
         setWidgets(list);
         cacheDashboardWidgets(list);
       }

@@ -2334,42 +2334,46 @@ async def generate_analytics_ai_review(
 # ---------------------------------------------------------------------------
 
 DEFAULT_DASHBOARD_WIDGETS: list[dict[str, Any]] = [
-    {"instance_id": "w_net_worth", "widget_type": "net_worth_dd", "x": 0, "y": 0, "w": 3, "h": 4, "config": {}},
-    {"instance_id": "w_open_risk", "widget_type": "open_risk_guard", "x": 3, "y": 0, "w": 3, "h": 4, "config": {}},
-    {"instance_id": "w_high_impact", "widget_type": "high_impact_timer", "x": 6, "y": 0, "w": 3, "h": 4, "config": {}},
-    {"instance_id": "w_hot_signals", "widget_type": "hot_signals", "x": 9, "y": 0, "w": 3, "h": 4, "config": {}},
+    {"instance_id": "w_open_apis", "widget_type": "open_apis_strip", "x": 0, "y": 0, "w": 12, "h": 3, "config": {}},
+    {"instance_id": "w_kpi_strip", "widget_type": "kpi_strip", "x": 0, "y": 3, "w": 12, "h": 2, "config": {}},
     {
         "instance_id": "w_equity",
         "widget_type": "equity_curve",
         "x": 0,
-        "y": 4,
+        "y": 5,
         "w": 8,
         "h": 7,
         "config": {"period": "30d"},
     },
-    {"instance_id": "w_accounts", "widget_type": "accounts_pulse", "x": 8, "y": 4, "w": 4, "h": 7, "config": {}},
+    {"instance_id": "w_sessions", "widget_type": "sessions_timeline", "x": 8, "y": 5, "w": 4, "h": 3, "config": {}},
+    {"instance_id": "w_macro_events", "widget_type": "macro_events", "x": 8, "y": 8, "w": 4, "h": 4, "config": {}},
+    {"instance_id": "w_accounts", "widget_type": "accounts_pulse", "x": 0, "y": 12, "w": 4, "h": 7, "config": {}},
     {
         "instance_id": "w_treemap",
         "widget_type": "market_treemap",
-        "x": 0,
-        "y": 11,
-        "w": 8,
-        "h": 8,
+        "x": 4,
+        "y": 12,
+        "w": 4,
+        "h": 7,
         "config": {"segment": "us"},
     },
-    {"instance_id": "w_news", "widget_type": "breaking_news", "x": 8, "y": 11, "w": 4, "h": 8, "config": {}},
+    {"instance_id": "w_news", "widget_type": "breaking_news", "x": 8, "y": 12, "w": 4, "h": 7, "config": {}},
+    {"instance_id": "w_net_worth", "widget_type": "net_worth_dd", "x": 0, "y": 19, "w": 3, "h": 4, "config": {}},
+    {"instance_id": "w_open_risk", "widget_type": "open_risk_guard", "x": 3, "y": 19, "w": 3, "h": 4, "config": {}},
+    {"instance_id": "w_high_impact", "widget_type": "high_impact_timer", "x": 6, "y": 19, "w": 3, "h": 4, "config": {}},
+    {"instance_id": "w_hot_signals", "widget_type": "hot_signals", "x": 9, "y": 19, "w": 3, "h": 4, "config": {}},
 ]
 
 
 class DashboardLayoutCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
-    layout_json: list[dict[str, Any]] = Field(default_factory=list, max_length=16)
+    layout_json: list[dict[str, Any]] = Field(default_factory=list, max_length=24)
     is_active: bool = True
 
 
 class DashboardLayoutPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
-    layout_json: list[dict[str, Any]] | None = Field(default=None, max_length=16)
+    layout_json: list[dict[str, Any]] | None = Field(default=None, max_length=24)
 
 
 def _serialize_layout(row: UserDashboardLayout) -> dict[str, Any]:

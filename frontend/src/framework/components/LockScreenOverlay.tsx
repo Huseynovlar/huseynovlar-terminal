@@ -278,12 +278,11 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
           <input
             type="email"
             name="username"
-            autoComplete="username webauthn"
-            value={loginIdentifier}
+            autoComplete="username"
+            value={user.email || loginIdentifier}
             readOnly
             tabIndex={-1}
             className="sr-only"
-            aria-hidden="true"
           />
 
           <div className="space-y-1.5">
@@ -307,11 +306,12 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
                 name="otp"
                 type="text"
                 inputMode="numeric"
+                pattern="[0-9]*"
                 autoComplete="one-time-code"
                 maxLength={6}
                 placeholder="000000"
                 value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value)}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 className="font-mono tracking-widest tabular-nums"
                 required
               />

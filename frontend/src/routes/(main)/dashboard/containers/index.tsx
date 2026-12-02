@@ -743,9 +743,11 @@ function ContainersListPage() {
                       </button>
                     </div>
                   </div>
-                  <pre className="h-[380px] overflow-auto bg-[var(--bg-canvas)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                    {filteredLogs || "(логи пусты)"}
-                  </pre>
+                  <div className="bg-[var(--bg-panel)] p-2.5">
+                    <pre className="pro-scroll h-[380px] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-primary)] select-text">
+                      {filteredLogs || "(логи пусты)"}
+                    </pre>
+                  </div>
                 </div>
               </div>
             </>

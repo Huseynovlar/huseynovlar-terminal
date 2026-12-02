@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -36,6 +37,11 @@ from app.db.models import (
 )
 
 _PROCESS_STARTED_AT = time.monotonic()
+_PREV_PROC_CPU: tuple[int, int] | None = None
+_CONTAINER_STATS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_CONTAINER_STATS_TTL_SEC = 8.0
+_PROVIDER_PROBE_CACHE: dict[str, tuple[float, bool, int | None]] = {}
+_PROVIDER_PROBE_TTL_SEC = 60.0
 
 router = APIRouter(prefix="/ops", tags=["ops"])
 
@@ -51,6 +57,93 @@ _LOG_REDACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"Bearer\s+\S+", re.IGNORECASE), "Bearer ***REDACTED***"),
     (re.compile(r"(AccountApiKey|password|secret|token)=\S+", re.IGNORECASE), r"\1=***REDACTED***"),
 ]
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _demux_docker_logs(raw: bytes) -> str:
+    """Strip 8-byte Docker multiplexed stream headers ([type,0,0,0,size_be32]) from raw container logs."""
+    if not raw:
+        return ""
+    pos = 0
+    n = len(raw)
+    chunks: list[bytes] = []
+    demuxed = False
+    while pos + 8 <= n:
+        stream_type = raw[pos]
+        if stream_type in (0, 1, 2) and raw[pos + 1 : pos + 4] == b"\x00\x00\x00":
+            size = int.from_bytes(raw[pos + 4 : pos + 8], "big")
+            if pos + 8 + size <= n:
+                chunks.append(raw[pos + 8 : pos + 8 + size])
+                pos += 8 + size
+                demuxed = True
+                continue
+        break
+    if demuxed and pos == n:
+        text_out = b"".join(chunks).decode("utf-8", errors="replace")
+    elif demuxed:
+        chunks.append(raw[pos:])
+        text_out = b"".join(chunks).decode("utf-8", errors="replace")
+    else:
+        text_out = raw.decode("utf-8", errors="replace")
+    return _CTRL_CHARS_RE.sub("", text_out)
+
+
+def _read_host_metrics() -> dict[str, Any]:
+    """Read real Docker host CPU % and RAM (MB / %) via psutil or Linux /proc/stat + /proc/meminfo."""
+    global _PREV_PROC_CPU
+    cpu_pct: float | None = None
+    ram_used_mb: float | None = None
+    ram_total_mb: float | None = None
+    ram_pct: float | None = None
+
+    try:
+        import psutil  # type: ignore[import-not-found]
+
+        cpu_pct = round(float(psutil.cpu_percent(interval=None)), 1)
+        vm = psutil.virtual_memory()
+        ram_total_mb = round(vm.total / (1024 * 1024), 1)
+        ram_used_mb = round((vm.total - vm.available) / (1024 * 1024), 1)
+        ram_pct = round(float(vm.percent), 1)
+    except Exception:
+        # Pure-Linux fallback via /proc/stat and /proc/meminfo
+        with contextlib.suppress(Exception):
+            stat_line = Path("/proc/stat").read_text(encoding="utf-8").splitlines()[0]
+            parts = [int(x) for x in stat_line.split()[1:9]]
+            idle = parts[3] + (parts[4] if len(parts) > 4 else 0)
+            total = sum(parts)
+            if _PREV_PROC_CPU is not None:
+                prev_total, prev_idle = _PREV_PROC_CPU
+                dt = total - prev_total
+                di = idle - prev_idle
+                if dt > 0:
+                    cpu_pct = round(max(0.0, min(100.0, (1.0 - di / dt) * 100.0)), 1)
+            else:
+                if total > 0:
+                    cpu_pct = round(max(0.0, min(100.0, (1.0 - idle / total) * 100.0)), 1)
+            _PREV_PROC_CPU = (total, idle)
+
+        with contextlib.suppress(Exception):
+            meminfo: dict[str, int] = {}
+            for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    num = v.strip().split()[0]
+                    if num.isdigit():
+                        meminfo[k.strip()] = int(num)
+            total_kb = meminfo.get("MemTotal", 0)
+            avail_kb = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
+            if total_kb > 0:
+                used_kb = max(0, total_kb - avail_kb)
+                ram_total_mb = round(total_kb / 1024.0, 1)
+                ram_used_mb = round(used_kb / 1024.0, 1)
+                ram_pct = round((used_kb / total_kb) * 100.0, 1)
+
+    return {
+        "cpu_pct": cpu_pct if cpu_pct is not None else 0.0,
+        "ram_used_mb": ram_used_mb if ram_used_mb is not None else 0.0,
+        "ram_total_mb": ram_total_mb if ram_total_mb is not None else 0.0,
+        "ram_pct": ram_pct if ram_pct is not None else 0.0,
+    }
 
 
 def _redact_logs(raw: str) -> str:
@@ -168,6 +261,43 @@ def _compute_docker_stats(stats_json: dict[str, Any]) -> dict[str, Any]:
         "net_tx_mb": tx_mb,
         "net_io_label": f"{rx_mb:.1f} MB / {tx_mb:.1f} MB",
     }
+
+
+async def _fetch_docker_stats_cached(running_names: list[str]) -> dict[str, dict[str, Any]]:
+    """Fetch real per-container CPU/RAM stats from Docker Engine API with an 8-second TTL cache."""
+    now_mono = time.monotonic()
+    result: dict[str, dict[str, Any]] = {}
+    missing: list[str] = []
+    for name in running_names[:24]:
+        cached = _CONTAINER_STATS_CACHE.get(name)
+        if cached and (now_mono - cached[0]) < _CONTAINER_STATS_TTL_SEC:
+            result[name] = cached[1]
+        else:
+            missing.append(name)
+
+    if not missing:
+        return result
+
+    async def _fetch_one(http: httpx.AsyncClient, name: str) -> tuple[str, dict[str, Any]]:
+        try:
+            st = await http.get(f"{_docker_base_url()}/containers/{name}/stats", params={"stream": "false"})
+            if st.status_code == 200:
+                return name, _compute_docker_stats(st.json())
+        except Exception:
+            pass
+        return name, {}
+
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as http:
+            pairs = await asyncio.gather(*(_fetch_one(http, n) for n in missing), return_exceptions=True)
+        ts = time.monotonic()
+        for item in pairs:
+            if isinstance(item, tuple) and item[1]:
+                _CONTAINER_STATS_CACHE[item[0]] = (ts, item[1])
+                result[item[0]] = item[1]
+    except Exception:
+        pass
+    return result
 
 
 async def _resolve_integration_secret(
@@ -650,7 +780,8 @@ async def get_container_logs(
                 params={"stdout": "1", "stderr": "1", "tail": str(tail)},
             )
             resp.raise_for_status()
-            return {"container": resolved_name, "logs": _redact_logs(resp.text)}
+            clean_logs = _demux_docker_logs(resp.content)
+            return {"container": resolved_name, "logs": _redact_logs(clean_logs)}
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Docker proxy error: {exc}"
@@ -1109,12 +1240,48 @@ async def test_ai_settings_connection(
 
 
 _MARKET_DATA_KEYS: list[tuple[str, str, tuple[str, ...]]] = [
+    ("twelvedata", "Twelve Data", ("TWELVEDATA_API_KEY",)),
     ("alpaca", "Alpaca Market Data", ("ALPACA_API_KEY", "ALPACA_KEY_ID")),
     ("finnhub", "Finnhub API", ("FINNHUB_API_KEY",)),
     ("fred", "FRED Macro API", ("FRED_API_KEY",)),
     ("openwaters", "Open Waters AIS (Maritime)", ("OPENWATERS_API_KEY",)),
     ("coinmarketcal", "CoinMarketCal", ("COINMARKETCAL_API_KEY",)),
 ]
+
+_PUBLIC_MARKET_PROVIDERS: list[tuple[str, str, str]] = [
+    (
+        "dukascopy",
+        "Dukascopy (Public Datafeed)",
+        "https://datafeed.dukascopy.com/datafeed/EURUSD/2025/00/02/BID_candles_hour_1.bi5",
+    ),
+    (
+        "cboe",
+        "Cboe (VIX / GVZ / OVX)",
+        "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
+    ),
+]
+
+
+async def _probe_public_provider(slug: str, url: str) -> tuple[bool, int | None]:
+    now_mono = time.monotonic()
+    cached = _PROVIDER_PROBE_CACHE.get(slug)
+    if cached and (now_mono - cached[0]) < _PROVIDER_PROBE_TTL_SEC:
+        return cached[1], cached[2]
+    t0 = time.monotonic()
+    ok = False
+    latency_ms: int | None = None
+    try:
+        async with httpx.AsyncClient(timeout=3.0, follow_redirects=True) as http:
+            resp = await http.head(url, headers={"User-Agent": "HuseynovlarTerminal/2.0"})
+            if resp.status_code == 405:
+                resp = await http.get(url, headers={"User-Agent": "HuseynovlarTerminal/2.0", "Range": "bytes=0-63"})
+            latency_ms = int((time.monotonic() - t0) * 1000)
+            ok = resp.status_code < 500
+    except Exception:
+        ok = False
+        latency_ms = None
+    _PROVIDER_PROBE_CACHE[slug] = (now_mono, ok, latency_ms)
+    return ok, latency_ms
 
 
 @router.get("/settings/market-keys")
@@ -1125,6 +1292,29 @@ async def get_market_data_keys(
 ) -> dict[str, Any]:
     env_file = load_integrations_env(settings.integrations_env_path)
     items: list[dict[str, Any]] = []
+
+    # Keyless public chart & volatility feeds with real availability probes
+    probe_results = await asyncio.gather(
+        *(_probe_public_provider(slug, url) for slug, _, url in _PUBLIC_MARKET_PROVIDERS),
+        return_exceptions=True,
+    )
+    for (slug, label, _url), probe in zip(_PUBLIC_MARKET_PROVIDERS, probe_results, strict=True):
+        if isinstance(probe, tuple):
+            ok, latency_ms = probe
+        else:
+            ok, latency_ms = False, None
+        items.append(
+            {
+                "id": slug,
+                "label": label,
+                "configured": ok,
+                "status": "Доступен (Public)" if ok else "Недоступен",
+                "source": "public_datafeed",
+                "masked": "",
+                "latency_ms": latency_ms,
+            }
+        )
+
     for slug, label, env_names in _MARKET_DATA_KEYS:
         val = await _vault_get(db, f"md_key_{slug}", settings)
         source = "vault" if val else "none"
@@ -1135,14 +1325,23 @@ async def get_market_data_keys(
                     val = cand
                     source = "env"
                     break
+        latency_ms = None
+        status_label = "Подключён" if val else "Не задан"
+        if slug == "twelvedata" and val:
+            ok, latency_ms = await _probe_public_provider(
+                "twelvedata_api",
+                f"https://api.twelvedata.com/api_usage?apikey={val}",
+            )
+            status_label = "Доступен" if ok else "Недоступен"
         items.append(
             {
                 "id": slug,
                 "label": label,
                 "configured": bool(val),
-                "status": "Подключён" if val else "Не задан",
+                "status": status_label,
                 "source": source,
                 "masked": _mask_secret(val),
+                "latency_ms": latency_ms,
             }
         )
     return {"items": items}
@@ -1331,7 +1530,8 @@ async def get_infrastructure_overview(
         for r in robots[:20]
     ]
 
-    # 2. Tile: Active Docker Containers & Core Workers (real Docker Proxy + live health probes)
+    # 2. Tile: Active Docker Containers & Core Workers (real Docker Proxy + cached container stats)
+    host_metrics = _read_host_metrics()
     containers: list[dict[str, Any]] = []
     docker_ok = False
     try:
@@ -1339,7 +1539,14 @@ async def get_infrastructure_overview(
             r = await http.get(f"{_docker_base_url()}/containers/json", params={"all": "1"})
             if r.status_code == 200 and isinstance(r.json(), list):
                 docker_ok = True
-                for c in r.json():
+                raw_list = r.json()
+                running_names = [
+                    ((c.get("Names") or [c.get("Id", "")[:12]])[0]).lstrip("/")
+                    for c in raw_list
+                    if str(c.get("State") or "").lower() == "running"
+                ]
+                stats_by_name = await _fetch_docker_stats_cached(running_names) if running_names else {}
+                for c in raw_list:
                     names = c.get("Names") or []
                     cname = (names[0] if names else c.get("Id", "")[:12]).lstrip("/")
                     st = str(c.get("State") or "unknown").upper()
@@ -1349,13 +1556,15 @@ async def get_infrastructure_overview(
                         else ("UP" if st == "RUNNING" else "DOWN")
                     )
                     nets = list(((c.get("NetworkSettings") or {}).get("Networks") or {}).keys())[:2]
+                    st_data = stats_by_name.get(cname) or {}
                     containers.append(
                         {
                             "service": cname,
                             "status": status_label,
                             "uptime": str(c.get("Status") or "—"),
-                            "cpu_pct": None,
-                            "ram_mb": None,
+                            "cpu_pct": st_data.get("cpu_percent"),
+                            "ram_mb": st_data.get("memory_mb"),
+                            "ram_pct": st_data.get("memory_pct"),
                             "network": ", ".join(nets),
                         }
                     )
@@ -1498,6 +1707,7 @@ async def get_infrastructure_overview(
     return {
         "updated_at_utc": now.isoformat(),
         "docker_proxy_connected": docker_ok,
+        "host": host_metrics,
         "bridge": {
             "version": "ExnessPanelBridge v2.33+",
             "status": bridge_status,

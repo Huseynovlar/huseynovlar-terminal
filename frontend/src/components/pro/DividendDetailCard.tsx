@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, ExternalLink, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ExternalLink, ShieldCheck, X } from "lucide-react";
 
 import { TerminalSkeleton } from "@/components/core";
 import { EChartBox } from "@/components/pro/EChartBox";
@@ -48,13 +48,14 @@ interface DividendDetailCardProps {
   symbol: string;
   compact?: boolean;
   env?: string;
+  onClose?: () => void;
 }
 
 /**
  * Reusable Institutional Dividend Detail Card (Chunk 9 §1.4).
  * Embedded on both `/dividends` and `AssetTerminalView`.
  */
-export function DividendDetailCard({ symbol, compact = false, env = "all" }: DividendDetailCardProps) {
+export function DividendDetailCard({ symbol, compact = false, env = "all", onClose }: DividendDetailCardProps) {
   const navigate = useNavigate();
   const [data, setData] = useState<DividendDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -102,11 +103,12 @@ export function DividendDetailCard({ symbol, compact = false, env = "all" }: Div
     if (!data) return {};
     return {
       tooltip: { trigger: "axis" as const },
-      legend: { top: 0, right: 8, textStyle: { fontSize: 10 } },
+      grid: { top: 52, left: 50, right: 50, bottom: 26 },
+      legend: { top: 2, left: "center" as const, textStyle: { fontSize: 10 } },
       xAxis: { type: "category" as const, data: data.yield_vs_price.map((p) => p.year) },
       yAxis: [
-        { type: "value" as const, name: "Цена ($)", axisLabel: { formatter: (v: number) => `$${v}` } },
-        { type: "value" as const, name: "Yield %", axisLabel: { formatter: (v: number) => `${v}%` } },
+        { type: "value" as const, name: "Цена ($)", nameGap: 12, axisLabel: { formatter: (v: number) => `$${v}` } },
+        { type: "value" as const, name: "Yield %", nameGap: 12, axisLabel: { formatter: (v: number) => `${v}%` } },
       ],
       series: [
         {
@@ -169,23 +171,35 @@ export function DividendDetailCard({ symbol, compact = false, env = "all" }: Div
             Safety {data.safety_score}/100 ({data.safety_label})
           </span>
         </div>
-        {compact ? (
-          <button
-            type="button"
-            onClick={() =>
-              void navigate({
-                to: "/dividends",
-                search: { symbol: data.symbol, tab: "calc", q: "", preset: "", sort: "yield_pct", dir: "desc", env: "all" },
-              })
-            }
-            className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
-          >
-            <span>Дивидендный терминал</span>
-            <ExternalLink className="size-3" />
-          </button>
-        ) : (
-          <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{data.yield_valuation_signal}</span>
-        )}
+        <div className="flex items-center gap-2">
+          {compact ? (
+            <button
+              type="button"
+              onClick={() =>
+                void navigate({
+                  to: "/dividends",
+                  search: { symbol: data.symbol, tab: "calc", q: "", preset: "", sort: "yield_pct", dir: "desc", env: "all" },
+                })
+              }
+              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+            >
+              <span>Дивидендный терминал</span>
+              <ExternalLink className="size-3" />
+            </button>
+          ) : (
+            <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{data.yield_valuation_signal}</span>
+          )}
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Закрыть карточку дивидендов"
+              className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <X className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {data.cut_risk ? (

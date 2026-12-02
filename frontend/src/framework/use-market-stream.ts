@@ -241,6 +241,9 @@ export function useMarketStream({ symbol, onTick, onOrderbook, onLiquidation }: 
 
 export function formatProviderLabel(src: string): string {
   const s = src.toLowerCase();
+  if (s.includes("dukascopy")) return "Dukascopy";
+  if (s.includes("twelve")) return "Twelve Data";
+  if (s.includes("cboe")) return "Cboe";
   if (s.includes("binance")) return "Binance WS";
   if (s.includes("bybit")) return "Bybit WS";
   if (s.includes("exness")) return "Exness API";
@@ -249,6 +252,8 @@ export function formatProviderLabel(src: string): string {
   if (s.includes("alpaca")) return "Alpaca IEX";
   if (s.includes("deriv")) return "Deriv WS";
   if (s.includes("yahoo")) return "Yahoo Direct";
+  if (s.includes("stooq")) return "Stooq";
+  if (s.includes("frankfurter")) return "Frankfurter";
   if (s.includes("market_history")) return "Market Feed";
   return src || "Market WS";
 }

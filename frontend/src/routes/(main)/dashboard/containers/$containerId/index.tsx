@@ -180,7 +180,7 @@ function ContainerDetailPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <pre className="max-h-96 overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed text-zinc-200">
+          <pre className="pro-scroll max-h-96 overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-primary)] select-text">
             {logs || t.common.noData}
           </pre>
         </CardContent>

@@ -31,6 +31,12 @@ interface BackupStatus {
 interface InfraOverviewResponse {
   updated_at_utc: string;
   docker_proxy_connected: boolean;
+  host?: {
+    cpu_pct: number;
+    ram_used_mb: number;
+    ram_total_mb: number;
+    ram_pct: number;
+  };
   watchdog_install_cmd?: string;
   docker_drop_install_cmd?: string;
   bridge: {
@@ -55,6 +61,7 @@ interface InfraOverviewResponse {
     uptime: string;
     cpu_pct: number | null;
     ram_mb: number | null;
+    ram_pct?: number | null;
     network: string;
   }>;
   gateways: Array<{
@@ -74,8 +81,18 @@ interface InfraOverviewResponse {
 
 function statusBadgeColor(status: string): string {
   const s = status.toUpperCase();
-  if (s === "CONNECTED" || s === "HEALTHY" || s === "UP" || s === "ONLINE") return "var(--bull)";
-  if (s === "STALE" || s === "DEGRADED" || s === "STANDBY") return "var(--accent-amber)";
+  if (
+    s === "CONNECTED" ||
+    s === "HEALTHY" ||
+    s === "UP" ||
+    s === "ONLINE" ||
+    s === "RUNNING" ||
+    s === "ACTIVE" ||
+    s === "OK"
+  ) {
+    return "var(--bull)";
+  }
+  if (s === "STALE" || s === "DEGRADED" || s === "STANDBY" || s === "PAUSED") return "var(--accent-amber)";
   return "var(--bear)";
 }
 
@@ -157,17 +174,36 @@ function InfrastructureHubPage() {
     return data.logs.filter((l) => l.level === logFilter);
   }, [data, logFilter]);
 
-  const { mt5Containers, systemContainers, avgCpu, ramPct } = useMemo(() => {
+  const { mt5Containers, systemContainers, avgCpu, ramPct, ramMeta } = useMemo(() => {
     const all = data?.containers ?? [];
     const mt5 = all.filter((c) => c.service.toLowerCase().includes("mt5"));
     const sys = all.filter((c) => !c.service.toLowerCase().includes("mt5"));
     const cpuSum = all.reduce((acc, c) => acc + (c.cpu_pct ?? 0), 0);
     const ramSum = all.reduce((acc, c) => acc + (c.ram_mb ?? 0), 0);
+    const hostCpu = data?.host?.cpu_pct;
+    const hostRamPct = data?.host?.ram_pct;
+    const resolvedCpu =
+      typeof hostCpu === "number" && hostCpu > 0
+        ? Math.min(100, Math.round(hostCpu * 10) / 10)
+        : Math.min(100, Math.round(cpuSum * 10) / 10);
+    const resolvedRamPct =
+      typeof hostRamPct === "number" && hostRamPct > 0
+        ? Math.min(100, Math.round(hostRamPct * 10) / 10)
+        : Math.min(100, Math.round((ramSum / 4096) * 1000) / 10);
+    const ramUsedMb = data?.host?.ram_used_mb;
+    const ramTotalMb = data?.host?.ram_total_mb;
+    const meta =
+      typeof ramUsedMb === "number" && typeof ramTotalMb === "number" && ramTotalMb > 0
+        ? `${(ramUsedMb / 1024).toFixed(1)} / ${(ramTotalMb / 1024).toFixed(1)} GB`
+        : ramSum > 0
+          ? `${ramSum.toFixed(0)} MB`
+          : "";
     return {
       mt5Containers: mt5,
       systemContainers: sys,
-      avgCpu: Math.min(100, Math.round(cpuSum * 10) / 10),
-      ramPct: Math.min(100, Math.round((ramSum / 4096) * 1000) / 10),
+      avgCpu: resolvedCpu,
+      ramPct: resolvedRamPct,
+      ramMeta: meta,
     };
   }, [data]);
 
@@ -237,24 +273,37 @@ function InfrastructureHubPage() {
           {/* CPU & RAM ECharts Gauges Strip */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-12">
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Нагрузка CPU (Docker Host)
+              <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <span>Нагрузка CPU (Docker Host)</span>
+                <span className="font-mono text-[11px] text-[var(--text-primary)] tabular-nums">{avgCpu.toFixed(1)}%</span>
               </div>
               <EChartBox
-                height={150}
+                height={175}
                 option={{
                   series: [
                     {
                       type: "gauge",
+                      center: ["50%", "56%"],
+                      radius: "88%",
+                      startAngle: 205,
+                      endAngle: -25,
                       min: 0,
                       max: 100,
+                      splitNumber: 5,
                       progress: { show: true, width: 10 },
                       axisLine: { lineStyle: { width: 10 } },
                       axisTick: { show: false },
-                      splitLine: { length: 6 },
-                      axisLabel: { distance: 12, fontSize: 9 },
-                      pointer: { length: "60%", width: 4 },
-                      detail: { valueAnimation: true, formatter: "{value}%", fontSize: 16, offsetCenter: [0, "65%"] },
+                      splitLine: { length: 5, distance: 2 },
+                      axisLabel: { distance: 15, fontSize: 10 },
+                      pointer: { length: "54%", width: 3.5 },
+                      title: { show: true, offsetCenter: [0, "84%"], fontSize: 11, fontWeight: 600 },
+                      detail: {
+                        valueAnimation: true,
+                        formatter: "{value}%",
+                        fontSize: 17,
+                        fontWeight: 700,
+                        offsetCenter: [0, "52%"],
+                      },
                       data: [{ value: avgCpu, name: "CPU" }],
                     },
                   ],
@@ -262,24 +311,39 @@ function InfrastructureHubPage() {
               />
             </div>
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Потребление RAM (Контейнеры)
+              <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <span>Потребление RAM (Docker Host)</span>
+                {ramMeta ? (
+                  <span className="font-mono text-[11px] text-[var(--text-primary)] tabular-nums">{ramMeta}</span>
+                ) : null}
               </div>
               <EChartBox
-                height={150}
+                height={175}
                 option={{
                   series: [
                     {
                       type: "gauge",
+                      center: ["50%", "56%"],
+                      radius: "88%",
+                      startAngle: 205,
+                      endAngle: -25,
                       min: 0,
                       max: 100,
+                      splitNumber: 5,
                       progress: { show: true, width: 10, itemStyle: { color: "#10B981" } },
                       axisLine: { lineStyle: { width: 10 } },
                       axisTick: { show: false },
-                      splitLine: { length: 6 },
-                      axisLabel: { distance: 12, fontSize: 9 },
-                      pointer: { length: "60%", width: 4 },
-                      detail: { valueAnimation: true, formatter: "{value}%", fontSize: 16, offsetCenter: [0, "65%"] },
+                      splitLine: { length: 5, distance: 2 },
+                      axisLabel: { distance: 15, fontSize: 10 },
+                      pointer: { length: "54%", width: 3.5 },
+                      title: { show: true, offsetCenter: [0, "84%"], fontSize: 11, fontWeight: 600 },
+                      detail: {
+                        valueAnimation: true,
+                        formatter: "{value}%",
+                        fontSize: 17,
+                        fontWeight: 700,
+                        offsetCenter: [0, "52%"],
+                      },
                       data: [{ value: ramPct, name: "RAM" }],
                     },
                   ],

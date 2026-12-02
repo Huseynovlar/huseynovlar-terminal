@@ -419,468 +419,451 @@ function HomeCommandCenterPage() {
       {initialLoading && !summary ? (
         <DynamicDashboardSkeleton />
       ) : (
-        <>
-          {/* 1.5. OPEN INSTITUTIONAL APIS PULSE (Chunk 8 Section 13) */}
-          <DashboardOpenApisStrip />
-
-          {/* 2. KPI STRIP (56px, 6 cells separated by 1px, strictly server-computed USD) */}
-          {kpis && (
-        <section className="grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
-          {/* 1. Баланс портфеля */}
-          <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Баланс портфеля
-            </span>
-            <div className="flex items-baseline justify-between gap-2 tabular-nums">
-              <span className="text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
-                {formatUsd(kpis.total_balance_usd)}
-              </span>
-              <span className="truncate text-[10px] text-[var(--text-muted)]">
-                {kpis.connected_accounts_count}/{kpis.accounts_count} счетов
-              </span>
-            </div>
-          </div>
-
-          {/* 2. Эквити (Live) */}
-          <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Эквити (Live)
-            </span>
-            <div className="flex items-baseline justify-between gap-2 tabular-nums">
-              <span className="text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
-                {formatUsd(kpis.total_equity_usd)}
-              </span>
-              <span className="truncate text-[10px] text-[var(--text-muted)]">
-                {kpis.open_positions_count} откр. поз.
-              </span>
-            </div>
-          </div>
-
-          {/* 3. Плавающий PnL */}
-          <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Плавающий PnL
-            </span>
-            <div className="flex items-baseline justify-between gap-2 tabular-nums">
-              <span
-                className="text-[16px] font-semibold leading-tight"
-                style={{
-                  color:
-                    kpis.total_floating_pnl_usd > 0
-                      ? "var(--bull)"
-                      : kpis.total_floating_pnl_usd < 0
-                        ? "var(--bear)"
-                        : "var(--text-primary)",
-                }}
-              >
-                {formatSignedUsd(kpis.total_floating_pnl_usd)}
-              </span>
-            </div>
-          </div>
-
-          {/* 4. PnL сегодня / 7 дней */}
-          <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              PnL сегодня / 7Д
-            </span>
-            <div className="flex items-baseline justify-between gap-2 tabular-nums">
-              <span
-                className="text-[16px] font-semibold leading-tight"
-                style={{
-                  color:
-                    kpis.today_pnl_usd > 0
-                      ? "var(--bull)"
-                      : kpis.today_pnl_usd < 0
-                        ? "var(--bear)"
-                        : "var(--text-primary)",
-                }}
-              >
-                {formatSignedUsd(kpis.today_pnl_usd)}
-              </span>
-              <span className="truncate text-[10px] text-[var(--text-muted)]">
-                7Д:{" "}
-                <span
-                  style={{
-                    color:
-                      kpis.week_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)",
-                  }}
-                >
-                  {formatSignedUsd(kpis.week_pnl_usd)}
-                </span>
-              </span>
-            </div>
-          </div>
-
-          {/* 5. Винрейт / PF (30д) */}
-          <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Винрейт / PF (30д)
-            </span>
-            <div className="flex items-baseline justify-between gap-2 tabular-nums">
-              <span className="text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
-                {kpis.win_rate_30d_pct.toFixed(1)}%
-              </span>
-              <span className="truncate text-[10px] text-[var(--text-muted)]">
-                PF {kpis.profit_factor_30d.toFixed(2)} · Exp{" "}
-                {formatSignedUsd(kpis.expectancy_30d_usd)}
-              </span>
-            </div>
-          </div>
-
-          {/* 6. Торговые роботы */}
-          <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Торговые роботы
-              </span>
-              <Link
-                to="/dashboard/robots"
-                className="text-[10px] font-medium text-[var(--accent-blue)] hover:underline"
-              >
-                Роботы →
-              </Link>
-            </div>
-            <div className="flex items-baseline justify-between gap-2 tabular-nums">
-              <span className="text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
-                {kpis.active_robots_count}{" "}
-                <span className="text-[11px] font-normal text-[var(--text-muted)]">
-                  акт.
-                </span>
-              </span>
-              {liveStaleRobotsCount > 0 ? (
-                <span className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[var(--bear)]">
-                  Задержка {liveStaleRobotsCount}
-                </span>
-              ) : (
-                <span className="text-[10px] font-medium text-[var(--bull)]">
-                  ● OK
-                </span>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* 4. MIDDLE ROW: Equity Curve (66% / 8 cols) + Sessions & Macro Events (34% / 4 cols) */}
-      <section className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-        <div className="lg:col-span-8">
-          <PortfolioEquityChart
-            points={equityCurve}
-            period={period}
-            onPeriodChange={setPeriod}
-            loading={curveLoading}
-          />
-        </div>
-
-        <div className="flex flex-col gap-2 lg:col-span-4">
-          {/* 24h UTC Sessions Timeline */}
-          <MarketSessionsTimeline now={now} />
-
-          {/* Top-3 Macro Events */}
-          <div className="flex flex-1 flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                Макро-события (Топ-3)
-              </span>
-              <Link
-                to="/dashboard/calendar"
-                className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
-              >
-                Календарь →
-              </Link>
-            </div>
-
-            <div className="flex flex-1 flex-col divide-y divide-[var(--border-subtle)]">
-              {(summary?.upcoming_events ?? []).length > 0 ? (
-                (summary?.upcoming_events ?? []).slice(0, 3).map((ev) => {
-                  const isHigh = ev.impact.toLowerCase().includes("high");
-                  const flag = CURRENCY_FLAGS[ev.currency.toUpperCase()] ?? "🌐";
-                  return (
-                    <div
-                      key={ev.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className="h-7 w-[3px] shrink-0 rounded-[1px]"
-                          style={{
-                            backgroundColor: isHigh
-                              ? "var(--bear)"
-                              : "var(--accent-amber)",
-                          }}
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[12px]">{flag}</span>
-                            <span className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
-                              {ev.currency}
-                            </span>
-                            <span className="truncate font-medium text-[var(--text-primary)]">
-                              {stripHtmlSafe(ev.title)}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 flex items-center gap-2 text-[10px] tabular-nums text-[var(--text-muted)]">
-                            <span>F: {ev.forecast || "—"}</span>
-                            <span>P: {ev.previous || "—"}</span>
-                            {ev.actual && (
-                              <span className="font-semibold text-[var(--text-primary)]">
-                                A: {ev.actual}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="shrink-0 text-right tabular-nums">
-                        <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)]">
-                          T-{formatCountdown(ev.event_time, now)}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="flex flex-1 items-center justify-center px-3 py-4 text-[11px] text-[var(--text-muted)]">
-                  Нет ближайших макро-событий
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 5. BOTTOM ROW: 3 Columns (33% Accounts+Robots | 33% Mini-Treemap | 34% Breaking News) */}
-      <section className="grid flex-1 grid-cols-1 gap-2 lg:grid-cols-12">
-        {/* Col 1 (33% / 4 cols): Пульс счетов MT5 и Роботов */}
-        <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-              Пульс счетов MT5 и Роботов
-            </span>
-            <Link
-              to="/dashboard/accounts"
-              className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
-            >
-              Счета →
-            </Link>
-          </div>
-
-          <div className="flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto max-h-[300px]">
-            {(summary?.accounts_pulse ?? []).length > 0 ? (
-              (summary?.accounts_pulse ?? []).map((acc) => {
-                const accRobots = robotsByAccount.get(acc.id) ?? [];
-                const isCent = acc.currency.toUpperCase() === "USC";
-                const accAge = formatAgeSec(acc.last_seen_at, nowMs);
-
-                return (
-                  <div key={acc.id} className="px-3 py-2">
-                    {/* Account header row */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{
-                            backgroundColor: acc.terminal_connected
-                              ? "var(--bull)"
-                              : "var(--text-muted)",
-                          }}
-                        />
-                        <span className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
-                          {acc.name}
-                        </span>
-                        {isCent && (
-                          <span className="shrink-0 rounded-[3px] border border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/10 px-1 py-0.2 text-[9px] font-semibold text-[var(--accent-blue)]">
-                            USC → USD
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums">
-                        <span className="font-semibold text-[var(--text-primary)]">
-                          {formatUsd(acc.balance_usd)}
-                        </span>
-                        <span
-                          className="font-medium"
-                          style={{
-                            color:
-                              acc.floating_pnl_usd > 0
-                                ? "var(--bull)"
-                                : acc.floating_pnl_usd < 0
-                                  ? "var(--bear)"
-                                  : "var(--text-muted)",
-                          }}
-                        >
-                          {formatSignedUsd(acc.floating_pnl_usd)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="mt-0.5 flex items-center justify-between text-[10px] tabular-nums text-[var(--text-muted)]">
-                      <span>MT5 #{acc.mt5_login}</span>
-                      <span>
-                        Eq {formatUsd(acc.equity_usd)} · {accAge.label}
-                      </span>
-                    </div>
-
-                    {/* Grouped Robots under this account */}
-                    {accRobots.length > 0 && (
-                      <div className="mt-1.5 space-y-1 border-l-2 border-[var(--border-subtle)] pl-2">
-                        {accRobots.map((r) => {
-                          const age = formatAgeSec(
-                            r.last_heartbeat_at ?? r.updated_at_utc,
-                            nowMs,
-                          );
-                          const isStale =
-                            age.sec > 15 ||
-                            r.live_status.toUpperCase().includes("ERR");
-
-                          return (
-                            <div
-                              key={r.id}
-                              className="flex items-center justify-between gap-2 text-[11px]"
-                            >
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                <span className="truncate font-medium text-[var(--text-secondary)]">
-                                  {r.name}
-                                </span>
-                                <span className="rounded-[2px] bg-[var(--bg-canvas)] px-1 text-[10px] text-[var(--text-muted)]">
-                                  {r.symbol}
-                                </span>
-                              </div>
-
-                              <div className="flex shrink-0 items-center gap-1.5 text-[10px] tabular-nums">
-                                {isStale ? (
-                                  <span className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1.5 py-0.5 font-semibold text-[var(--bear)]">
-                                    Задержка · {age.label}
-                                  </span>
-                                ) : (
-                                  <span className="rounded-[3px] border border-[var(--bull)]/30 bg-[var(--bull)]/10 px-1.5 py-0.5 font-medium text-[var(--bull)]">
-                                    ● {age.label}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            ) : (
-              <div className="flex h-full items-center justify-center px-3 py-8 text-[11px] text-[var(--text-muted)]">
-                Нет подключённых MT5 счетов
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Col 2 (33% / 4 cols): Пульс рынка и секторов (ECharts Mini-Treemap + F&G) */}
-        <div className="lg:col-span-4">
-          <MarketMiniTreemap
-            usItems={summary?.treemap_us ?? []}
-            cryptoItems={summary?.treemap_crypto ?? []}
-            fearGreed={summary?.fear_greed ?? null}
-          />
-        </div>
-
-        {/* Col 3 (34% / 4 cols): Срочные новости */}
-        <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                Срочные новости
-              </span>
-              <span
-                className="size-1.5 rounded-full"
-                title={newsWsConnected ? "Поток новостей активен" : "Подключение к потоку новостей"}
-                style={{
-                  backgroundColor: newsWsConnected ? "var(--bull)" : "var(--text-muted)",
-                }}
-              />
-            </div>
-            <Link
-              to="/dashboard/news"
-              className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
-            >
-              Лента новостей →
-            </Link>
-          </div>
-
-          <div className="flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto max-h-[300px]">
-            {(summary?.breaking_news ?? []).length > 0 ? (
-              (summary?.breaking_news ?? []).slice(0, 10).map((n) => {
-                const sent = (n.sentiment || "").toUpperCase();
-                const isBull = sent === "BULLISH" || sent === "BULL";
-                const isBear = sent === "BEARISH" || sent === "BEAR";
-                const isHigh = n.is_breaking || n.impact_score >= 7;
-                const age = formatAgeSec(n.published_at, nowMs);
-
-                return (
-                  <div
-                    key={n.id}
-                    className="px-3 py-2 transition-colors hover:bg-[var(--bg-elevated)]/40"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
-                      <div className="flex items-center gap-1.5">
-                        {isHigh && (
-                          <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bear)]">
-                            Важно
-                          </span>
-                        )}
-                        {isBull && (
-                          <span className="rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bull)]">
-                            Бычий
-                          </span>
-                        )}
-                        {isBear && (
-                          <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bear)]">
-                            Медвежий
-                          </span>
-                        )}
-                        <span className="truncate font-medium text-[var(--text-muted)]">
-                          {n.source}
-                        </span>
-                      </div>
-                      <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
-                        {age.label} назад
-                      </span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-primary)]">
-                      {stripHtmlSafe(n.title)}
-                    </p>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="flex h-full items-center justify-center px-3 py-8 text-[11px] text-[var(--text-muted)]">
-                Ожидание новостей...
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 5. ДОПОЛНИТЕЛЬНЫЕ И ПОЛЬЗОВАТЕЛЬСКИЕ ВИДЖЕТЫ (все 10 типов каталога, ниже основной раскладки) */}
-      <section className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-12">
-        {layoutCtrl.widgets
-          .filter(
-            (w) =>
-              !["w_equity", "w_accounts", "w_treemap", "w_news", "w_high_impact"].includes(w.instance_id),
-          )
-          .map((w, idx, arr) => {
+        <section className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-12">
+          {layoutCtrl.widgets.map((w, idx, arr) => {
             const spanClass =
               w.w >= 12
-                ? "xl:col-span-12"
+                ? "md:col-span-2 xl:col-span-12"
                 : w.w >= 8
-                  ? "xl:col-span-8"
+                  ? "md:col-span-2 xl:col-span-8"
                   : w.w >= 6
-                    ? "xl:col-span-6"
+                    ? "md:col-span-2 xl:col-span-6"
                     : w.w >= 4
                       ? "xl:col-span-4"
                       : "xl:col-span-3";
+
             const renderBody = () => {
               switch (w.widget_type) {
+                case "open_apis_strip":
+                  return <DashboardOpenApisStrip />;
+
+                case "kpi_strip":
+                  return kpis ? (
+                    <div className="grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
+                      {/* 1. Баланс портфеля */}
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                          Баланс портфеля
+                        </span>
+                        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                          <span className="font-mono text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
+                            {privacyMode ? "••••••" : formatUsd(kpis.total_balance_usd)}
+                          </span>
+                          <span className="truncate text-[10px] text-[var(--text-muted)]">
+                            {kpis.connected_accounts_count}/{kpis.accounts_count} счетов
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 2. Эквити (Live) */}
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                          Эквити (Live)
+                        </span>
+                        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                          <span className="font-mono text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
+                            {privacyMode ? "••••••" : formatUsd(kpis.total_equity_usd)}
+                          </span>
+                          <span className="truncate text-[10px] text-[var(--text-muted)]">
+                            {kpis.open_positions_count} откр. поз.
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 3. Плавающий PnL */}
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                          Плавающий PnL
+                        </span>
+                        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                          <span
+                            className="font-mono text-[16px] font-semibold leading-tight"
+                            style={{
+                              color:
+                                kpis.total_floating_pnl_usd > 0
+                                  ? "var(--bull)"
+                                  : kpis.total_floating_pnl_usd < 0
+                                    ? "var(--bear)"
+                                    : "var(--text-primary)",
+                            }}
+                          >
+                            {privacyMode ? "••••" : formatSignedUsd(kpis.total_floating_pnl_usd)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 4. PnL сегодня / 7 дней */}
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                          PnL сегодня / 7Д
+                        </span>
+                        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                          <span
+                            className="font-mono text-[16px] font-semibold leading-tight"
+                            style={{
+                              color:
+                                kpis.today_pnl_usd > 0
+                                  ? "var(--bull)"
+                                  : kpis.today_pnl_usd < 0
+                                    ? "var(--bear)"
+                                    : "var(--text-primary)",
+                            }}
+                          >
+                            {privacyMode ? "••••" : formatSignedUsd(kpis.today_pnl_usd)}
+                          </span>
+                          <span className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                            7Д:{" "}
+                            <span
+                              style={{
+                                color: kpis.week_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)",
+                              }}
+                            >
+                              {privacyMode ? "••" : formatSignedUsd(kpis.week_pnl_usd)}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 5. Винрейт / PF (30д) */}
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                          Винрейт / PF (30д)
+                        </span>
+                        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                          <span className="font-mono text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
+                            {kpis.win_rate_30d_pct.toFixed(1)}%
+                          </span>
+                          <span className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                            PF {kpis.profit_factor_30d.toFixed(2)} · Exp{" "}
+                            {privacyMode ? "••" : formatSignedUsd(kpis.expectancy_30d_usd)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 6. Торговые роботы */}
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                            Торговые роботы
+                          </span>
+                          <Link
+                            to="/dashboard/robots"
+                            className="text-[10px] font-medium text-[var(--accent-blue)] hover:underline"
+                          >
+                            Роботы →
+                          </Link>
+                        </div>
+                        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                          <span className="font-mono text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
+                            {kpis.active_robots_count}{" "}
+                            <span className="font-sans text-[11px] font-normal text-[var(--text-muted)]">акт.</span>
+                          </span>
+                          {liveStaleRobotsCount > 0 ? (
+                            <span className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[var(--bear)]">
+                              Задержка {liveStaleRobotsCount}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-medium text-[var(--bull)]">● OK</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null;
+
+                case "equity_curve":
+                  return (
+                    <PortfolioEquityChart
+                      points={equityCurve}
+                      period={period}
+                      onPeriodChange={setPeriod}
+                      loading={curveLoading}
+                    />
+                  );
+
+                case "sessions_timeline":
+                  return <MarketSessionsTimeline now={now} />;
+
+                case "macro_events":
+                  return (
+                    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                          {w.config.customTitle || "Макро-события (Топ-3)"}
+                        </span>
+                        <Link
+                          to="/dashboard/calendar"
+                          className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+                        >
+                          Календарь →
+                        </Link>
+                      </div>
+
+                      <div className="flex flex-1 flex-col divide-y divide-[var(--border-subtle)]">
+                        {(summary?.upcoming_events ?? []).length > 0 ? (
+                          (summary?.upcoming_events ?? []).slice(0, 3).map((ev) => {
+                            const isHigh = ev.impact.toLowerCase().includes("high");
+                            const flag = CURRENCY_FLAGS[ev.currency.toUpperCase()] ?? "GLB";
+                            return (
+                              <div
+                                key={ev.id}
+                                className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]"
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className="h-7 w-[3px] shrink-0 rounded-[1px]"
+                                    style={{
+                                      backgroundColor: isHigh ? "var(--bear)" : "var(--accent-amber)",
+                                    }}
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 font-mono text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">
+                                        {flag}
+                                      </span>
+                                      <span className="truncate font-medium text-[var(--text-primary)]">
+                                        {stripHtmlSafe(ev.title)}
+                                      </span>
+                                    </div>
+                                    <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                      <span>F: {ev.forecast || "—"}</span>
+                                      <span>P: {ev.previous || "—"}</span>
+                                      {ev.actual && (
+                                        <span className="font-semibold text-[var(--text-primary)]">
+                                          A: {ev.actual}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="shrink-0 text-right font-mono tabular-nums">
+                                  <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)]">
+                                    T-{formatCountdown(ev.event_time, now)}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="flex flex-1 items-center justify-center px-3 py-4 text-[11px] text-[var(--text-muted)]">
+                            Нет ближайших макро-событий
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+
+                case "accounts_pulse":
+                  return (
+                    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                          {w.config.customTitle || "Пульс счетов MT5 и Роботов"}
+                        </span>
+                        <Link
+                          to="/dashboard/accounts"
+                          className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+                        >
+                          Счета →
+                        </Link>
+                      </div>
+
+                      <div className="max-h-[300px] flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+                        {(summary?.accounts_pulse ?? []).length > 0 ? (
+                          (summary?.accounts_pulse ?? []).map((acc) => {
+                            const accRobots = robotsByAccount.get(acc.id) ?? [];
+                            const isCent = acc.currency.toUpperCase() === "USC";
+                            const accAge = formatAgeSec(acc.last_seen_at, nowMs);
+
+                            return (
+                              <div key={acc.id} className="px-3 py-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <span
+                                      className="h-2 w-2 shrink-0 rounded-full"
+                                      style={{
+                                        backgroundColor: acc.terminal_connected
+                                          ? "var(--bull)"
+                                          : "var(--text-muted)",
+                                      }}
+                                    />
+                                    <span className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
+                                      {acc.name}
+                                    </span>
+                                    {isCent && (
+                                      <span className="shrink-0 rounded-[3px] border border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/10 px-1 py-0.2 text-[9px] font-semibold text-[var(--accent-blue)]">
+                                        USC → USD
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums">
+                                    <span className="font-semibold text-[var(--text-primary)]">
+                                      {privacyMode ? "••••" : formatUsd(acc.balance_usd)}
+                                    </span>
+                                    <span
+                                      className="font-medium"
+                                      style={{
+                                        color:
+                                          acc.floating_pnl_usd > 0
+                                            ? "var(--bull)"
+                                            : acc.floating_pnl_usd < 0
+                                              ? "var(--bear)"
+                                              : "var(--text-muted)",
+                                      }}
+                                    >
+                                      {privacyMode ? "••" : formatSignedUsd(acc.floating_pnl_usd)}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="mt-0.5 flex items-center justify-between font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                  <span>MT5 #{acc.mt5_login}</span>
+                                  <span>
+                                    Eq {privacyMode ? "••••" : formatUsd(acc.equity_usd)} · {accAge.label}
+                                  </span>
+                                </div>
+
+                                {accRobots.length > 0 && (
+                                  <div className="mt-1.5 space-y-1 border-l-2 border-[var(--border-subtle)] pl-2">
+                                    {accRobots.map((r) => {
+                                      const age = formatAgeSec(
+                                        r.last_heartbeat_at ?? r.updated_at_utc,
+                                        nowMs,
+                                      );
+                                      const isStale =
+                                        age.sec > 15 ||
+                                        r.live_status.toUpperCase().includes("ERR");
+
+                                      return (
+                                        <div
+                                          key={r.id}
+                                          className="flex items-center justify-between gap-2 text-[11px]"
+                                        >
+                                          <div className="flex min-w-0 items-center gap-1.5">
+                                            <span className="truncate font-medium text-[var(--text-secondary)]">
+                                              {r.name}
+                                            </span>
+                                            <span className="rounded-[2px] bg-[var(--bg-canvas)] px-1 font-mono text-[10px] text-[var(--text-muted)]">
+                                              {r.symbol}
+                                            </span>
+                                          </div>
+
+                                          <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] tabular-nums">
+                                            {isStale ? (
+                                              <span className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1.5 py-0.5 font-semibold text-[var(--bear)]">
+                                                Задержка · {age.label}
+                                              </span>
+                                            ) : (
+                                              <span className="rounded-[3px] border border-[var(--bull)]/30 bg-[var(--bull)]/10 px-1.5 py-0.5 font-medium text-[var(--bull)]">
+                                                ● {age.label}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="flex h-full items-center justify-center px-3 py-8 text-[11px] text-[var(--text-muted)]">
+                            Нет подключённых MT5 счетов
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+
+                case "market_treemap":
+                  return (
+                    <MarketMiniTreemap
+                      usItems={summary?.treemap_us ?? []}
+                      cryptoItems={summary?.treemap_crypto ?? []}
+                      fearGreed={summary?.fear_greed ?? null}
+                    />
+                  );
+
+                case "breaking_news":
+                  return (
+                    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                            {w.config.customTitle || "Срочные новости"}
+                          </span>
+                          <span
+                            className="size-1.5 rounded-full"
+                            title={newsWsConnected ? "Поток новостей активен" : "Подключение к потоку новостей"}
+                            style={{
+                              backgroundColor: newsWsConnected ? "var(--bull)" : "var(--text-muted)",
+                            }}
+                          />
+                        </div>
+                        <Link
+                          to="/dashboard/news"
+                          className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+                        >
+                          Лента новостей →
+                        </Link>
+                      </div>
+
+                      <div className="max-h-[300px] flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+                        {(summary?.breaking_news ?? []).length > 0 ? (
+                          (summary?.breaking_news ?? []).slice(0, 10).map((n) => {
+                            const sent = (n.sentiment || "").toUpperCase();
+                            const isBull = sent === "BULLISH" || sent === "BULL";
+                            const isBear = sent === "BEARISH" || sent === "BEAR";
+                            const isHigh = n.is_breaking || n.impact_score >= 7;
+                            const age = formatAgeSec(n.published_at, nowMs);
+
+                            return (
+                              <div
+                                key={n.id}
+                                className="px-3 py-2 transition-colors hover:bg-[var(--bg-elevated)]/40"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-[10px]">
+                                  <div className="flex items-center gap-1.5">
+                                    {isHigh && (
+                                      <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bear)]">
+                                        Важно
+                                      </span>
+                                    )}
+                                    {isBull && (
+                                      <span className="rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bull)]">
+                                        Бычий
+                                      </span>
+                                    )}
+                                    {isBear && (
+                                      <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bear)]">
+                                        Медвежий
+                                      </span>
+                                    )}
+                                    <span className="truncate font-medium text-[var(--text-muted)]">
+                                      {n.source}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 font-mono tabular-nums text-[var(--text-muted)]">
+                                    {age.label} назад
+                                  </span>
+                                </div>
+                                <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-primary)]">
+                                  {stripHtmlSafe(n.title)}
+                                </p>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="flex h-full items-center justify-center px-3 py-8 text-[11px] text-[var(--text-muted)]">
+                            Ожидание новостей...
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+
                 case "net_worth_dd":
                   return (
                     <TotalNetWorthGuardWidget
@@ -889,6 +872,7 @@ function HomeCommandCenterPage() {
                       privacyMode={privacyMode}
                     />
                   );
+
                 case "open_risk_guard":
                   return (
                     <OpenRiskGuardWidget
@@ -898,10 +882,13 @@ function HomeCommandCenterPage() {
                       privacyMode={privacyMode}
                     />
                   );
+
                 case "high_impact_timer":
                   return <HighImpactTimerWidget events={summary?.upcoming_events ?? []} nowMs={nowMs} />;
+
                 case "hot_signals":
                   return <HotSignalsWidget quotes={liveQuotes} />;
+
                 case "ticker_kpi": {
                   const sym = canonicalMarketSymbol(w.config.symbol || "XAUUSD");
                   const q = liveQuotes[sym];
@@ -911,7 +898,7 @@ function HomeCommandCenterPage() {
                     <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-[12px] font-semibold">{w.config.customTitle || sym}</span>
-                        <span className="text-[10px] text-[var(--text-muted)]">{px > 0 ? "Открыта" : "Закрыта"}</span>
+                        <span className="text-[10px] text-[var(--text-muted)]">{px > 0 ? "Открыт" : "Закрыт"}</span>
                       </div>
                       <div className="font-mono text-[18px] font-bold tabular-nums">
                         {px > 0 ? formatUsd(px) : "—"}
@@ -926,42 +913,7 @@ function HomeCommandCenterPage() {
                     </div>
                   );
                 }
-                case "equity_curve":
-                  return (
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                      <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                        <span>{w.config.customTitle || "Кривая эквити"}</span>
-                        <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                          {formatUsd(kpis?.total_equity_usd ?? 0)}
-                        </span>
-                      </div>
-                      <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                        Точек за период: {(summary?.equity_curve ?? []).length} · PnL сегодня:{" "}
-                        <span className="font-semibold text-[var(--text-primary)]">
-                          {formatSignedUsd(kpis?.today_pnl_usd ?? 0)}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                case "accounts_pulse":
-                  return (
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                      <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                        <span>{w.config.customTitle || "Счета MT5"}</span>
-                        <Link to="/accounts" className="text-[10px] text-[var(--accent-blue)] hover:underline">
-                          Открыть →
-                        </Link>
-                      </div>
-                      <div className="space-y-1 font-mono text-[11px] tabular-nums">
-                        {(summary?.accounts_pulse ?? []).slice(0, 4).map((a) => (
-                          <div key={a.id} className="flex items-center justify-between">
-                            <span className="truncate text-[var(--text-secondary)]">{a.name}</span>
-                            <span className="font-semibold text-[var(--text-primary)]">{formatUsd(a.equity_usd)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
+
                 case "robots_pulse":
                   return (
                     <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
@@ -976,32 +928,7 @@ function HomeCommandCenterPage() {
                       </div>
                     </div>
                   );
-                case "market_treemap":
-                  return (
-                    <MarketMiniTreemap
-                      usItems={summary?.treemap_us ?? []}
-                      cryptoItems={summary?.treemap_crypto ?? []}
-                      fearGreed={summary?.fear_greed ?? null}
-                    />
-                  );
-                case "breaking_news":
-                  return (
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                      <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                        <span>{w.config.customTitle || "Лента новостей"}</span>
-                        <Link to="/news" className="text-[10px] text-[var(--accent-blue)] hover:underline">
-                          Все новости →
-                        </Link>
-                      </div>
-                      <div className="space-y-1.5">
-                        {(summary?.breaking_news ?? []).slice(0, 4).map((n) => (
-                          <div key={n.id} className="truncate text-[11px] text-[var(--text-primary)]">
-                            • {stripHtmlSafe(n.title)}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
+
                 default:
                   return (
                     <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-xs text-[var(--text-muted)]">
@@ -1010,6 +937,7 @@ function HomeCommandCenterPage() {
                   );
               }
             };
+
             return (
               <div key={w.instance_id} className={spanClass}>
                 <EditableWidgetFrame
@@ -1032,8 +960,7 @@ function HomeCommandCenterPage() {
               </div>
             );
           })}
-      </section>
-        </>
+        </section>
       )}
     </div>
   );

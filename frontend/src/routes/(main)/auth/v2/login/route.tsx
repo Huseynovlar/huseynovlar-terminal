@@ -341,6 +341,16 @@ function LoginV2() {
               </>
             ) : (
               <div className="space-y-2 rounded-[4px] border border-[var(--accent-blue)]/40 bg-[var(--bg-canvas)] p-3">
+                {/* Visually hidden semantic username field for Apple Passwords / Safari 2FA AutoFill */}
+                <input
+                  type="email"
+                  name="username"
+                  autoComplete="username"
+                  value={username}
+                  readOnly
+                  tabIndex={-1}
+                  className="sr-only"
+                />
                 <div className="text-xs font-semibold text-[var(--text-primary)]">Двухфакторная проверка (2FA TOTP)</div>
                 <div className="text-[11px] text-[var(--text-muted)]">
                   Введите 6-значный код из приложения-аутентификатора или Apple Passwords.
@@ -350,11 +360,12 @@ function LoginV2() {
                   name="otp"
                   type="text"
                   inputMode="numeric"
+                  pattern="[0-9]*"
                   autoComplete="one-time-code"
-                  maxLength={12}
+                  maxLength={6}
                   placeholder="000000"
                   value={totpCode}
-                  onChange={(e) => setTotpCode(e.target.value)}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   className="font-mono tracking-widest tabular-nums"
                   autoFocus
                   required
