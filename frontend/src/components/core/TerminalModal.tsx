@@ -63,6 +63,10 @@ export function TerminalModal({
 }: TerminalModalProps) {
   const panelRef = React.useRef<HTMLDivElement>(null);
   const titleId = React.useId();
+  const onCloseRef = React.useRef(onClose);
+  const closeOnEscapeRef = React.useRef(closeOnEscape);
+  onCloseRef.current = onClose;
+  closeOnEscapeRef.current = closeOnEscape;
 
   React.useEffect(() => {
     if (!open) return;
@@ -72,15 +76,18 @@ export function TerminalModal({
     document.body.style.overflow = "hidden";
 
     const panel = panelRef.current;
-    if (panel) {
-      const firstFocusable = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    if (panel && !panel.contains(document.activeElement)) {
+      const firstInput = panel.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
+      );
+      const firstFocusable = firstInput ?? panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
       (firstFocusable ?? panel).focus();
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && closeOnEscape) {
+      if (event.key === "Escape" && closeOnEscapeRef.current) {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -131,7 +138,7 @@ export function TerminalModal({
       document.body.style.overflow = prevOverflow;
       previouslyFocused?.focus?.();
     };
-  }, [open, closeOnEscape, onClose]);
+  }, [open]);
 
   if (!open || typeof document === "undefined") return null;
 

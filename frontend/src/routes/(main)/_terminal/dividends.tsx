@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import {
+  AssetIcon,
   type BulkAction,
   DataTable,
   type DataTableColumn,
@@ -184,7 +185,7 @@ function DividendsPage() {
   const [loadingGoal, setLoadingGoal] = useState(false);
 
   // 12-Month Calendar
-  const [calendarSource, setCalendarSource] = useState<"portfolio" | "screener" | "selected">("portfolio");
+  const [calendarSource, setCalendarSource] = useState<"portfolio" | "screener" | "goal_planner" | "selected">("portfolio");
   const [calendarData, setCalendarData] = useState<CalendarResponse | null>(null);
   const [loadingCal, setLoadingCal] = useState(false);
   const [detailOpen, setDetailOpen] = useState(true);
@@ -290,10 +291,15 @@ function DividendsPage() {
     const qs = new URLSearchParams({
       tax_rate_pct: String(calcTaxPct),
       env: search.env,
-      source: calendarSource,
+      source: calendarSource === "goal_planner" ? "selected" : calendarSource,
     });
     if (calendarSource === "selected" && search.symbol) {
       qs.set("symbols", search.symbol);
+    } else if (calendarSource === "goal_planner") {
+      const basketSyms = (goalData?.basket ?? []).map((b) => b.symbol).filter(Boolean);
+      if (basketSyms.length > 0) {
+        qs.set("symbols", basketSyms.join(","));
+      }
     }
     apiRequest<CalendarResponse>(`/pro-analytics/dividends/calendar?${qs.toString()}`)
       .then((res) => {
@@ -308,7 +314,7 @@ function DividendsPage() {
     return () => {
       active = false;
     };
-  }, [activeTab, calcTaxPct, search.env, search.symbol, calendarSource]);
+  }, [activeTab, calcTaxPct, search.env, search.symbol, calendarSource, goalData?.basket]);
 
   // PDF Export (⌘P)
   const handleDownloadPdf = useCallback(async () => {
@@ -430,6 +436,7 @@ function DividendsPage() {
         minWidth: 190,
         render: (r) => (
           <div className="flex items-center gap-2">
+            <AssetIcon symbol={r.symbol} size={16} />
             <span className="font-mono text-[12px] font-bold text-[var(--text-primary)]">{r.symbol}</span>
             <span className="truncate text-[11px] text-[var(--text-secondary)]">{r.name}</span>
             {r.in_portfolio ? (
@@ -1162,45 +1169,86 @@ function DividendsPage() {
                       Перенести в DRIP калькулятор
                     </button>
                   </div>
-                  <table className="w-full text-left text-[11.5px]">
-                    <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
-                      <tr>
-                        <th className="py-1.5">Тикер</th>
-                        <th className="py-1.5">Частота</th>
-                        <th className="py-1.5 text-right">Вес %</th>
-                        <th className="py-1.5 text-right">Аллокация ($)</th>
-                        <th className="py-1.5 text-right">Yield %</th>
-                        <th className="py-1.5 text-right">Чистыми/год</th>
-                        <th className="py-1.5 text-right">Safety</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {goalData.basket.map((b) => (
-                        <tr
-                          key={b.symbol}
-                          onContextMenu={(e) =>
-                            openMenu(
-                              e,
-                              buildDividendsContextMenu({
-                                symbol: b.symbol,
-                                navigate: (to, s) => void navigate({ to, search: s as never }),
-                                onDownloadPdf: () => void handleDownloadPdf(),
-                              }),
-                            )
-                          }
-                          className="hover:bg-[var(--bg-elevated)]"
-                        >
-                          <td className="py-1.5 font-mono font-semibold text-[var(--text-primary)]">{b.symbol}</td>
-                          <td className="py-1.5 text-[var(--text-secondary)]">{b.frequency_label}</td>
-                          <td className="py-1.5 text-right font-mono tabular-nums">{b.weight_pct.toFixed(1)}%</td>
-                          <td className="py-1.5 text-right font-mono tabular-nums">{formatUsd(b.allocation_usd)}</td>
-                          <td className="py-1.5 text-right font-mono text-[var(--bull)] tabular-nums">{b.yield_pct.toFixed(2)}%</td>
-                          <td className="py-1.5 text-right font-mono font-semibold tabular-nums">{formatUsd(b.annual_net_usd)}</td>
-                          <td className="py-1.5 text-right font-mono tabular-nums">{b.safety_score}/100</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <DataTable
+                    data={goalData.basket}
+                    getRowId={(b) => b.symbol}
+                    searchable={goalData.basket.length > 5}
+                    searchPlaceholder="Фильтр тикера…"
+                    onRowClick={(b) => void navigate({ to: "/portfolio/$symbol" as never, params: { symbol: b.symbol } as never })}
+                    getRowContextMenu={(b) =>
+                      buildDividendsContextMenu({
+                        symbol: b.symbol,
+                        navigate: (to, s) => void navigate({ to, search: s as never }),
+                        onDownloadPdf: () => void handleDownloadPdf(),
+                      })
+                    }
+                    columns={[
+                      {
+                        id: "symbol",
+                        header: "Тикер",
+                        sortable: true,
+                        sortValue: (b) => b.symbol,
+                        render: (b) => (
+                          <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--text-primary)]">
+                            <AssetIcon symbol={b.symbol} size={15} />
+                            <span>{b.symbol}</span>
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "frequency_label",
+                        header: "Частота",
+                        sortable: true,
+                        sortValue: (b) => b.frequency_label,
+                        render: (b) => <span className="text-[var(--text-secondary)]">{b.frequency_label}</span>,
+                      },
+                      {
+                        id: "weight_pct",
+                        header: "Вес %",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (b) => b.weight_pct,
+                        render: (b) => <span className="font-mono tabular-nums">{b.weight_pct.toFixed(1)}%</span>,
+                      },
+                      {
+                        id: "allocation_usd",
+                        header: "Аллокация ($)",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (b) => b.allocation_usd,
+                        render: (b) => <span className="font-mono tabular-nums">{formatUsd(b.allocation_usd)}</span>,
+                      },
+                      {
+                        id: "yield_pct",
+                        header: "Yield %",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (b) => b.yield_pct,
+                        render: (b) => <span className="font-mono text-[var(--bull)] tabular-nums">{b.yield_pct.toFixed(2)}%</span>,
+                      },
+                      {
+                        id: "annual_net_usd",
+                        header: "Чистыми/год",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (b) => b.annual_net_usd,
+                        render: (b) => <span className="font-mono font-semibold tabular-nums">{formatUsd(b.annual_net_usd)}</span>,
+                      },
+                      {
+                        id: "safety_score",
+                        header: "Safety",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (b) => b.safety_score,
+                        render: (b) => <span className="font-mono tabular-nums">{b.safety_score}/100</span>,
+                      },
+                    ]}
+                  />
                 </div>
               </div>
             </div>
@@ -1215,11 +1263,12 @@ function DividendsPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-medium text-[var(--text-muted)]">Источник календаря:</span>
-              <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+              <div className="inline-flex flex-wrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
                 {(
                   [
                     { id: "portfolio", label: "Мой портфель" },
-                    { id: "screener", label: "Все бумаги скринера" },
+                    { id: "screener", label: "Топ скринера" },
+                    { id: "goal_planner", label: "Корзина Goal Planner" },
                     { id: "selected", label: "Выбранный тикер" },
                   ] as const
                 ).map((src) => (
@@ -1303,7 +1352,7 @@ function DividendsPage() {
                 />
               </div>
 
-              <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-6">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-6">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                     Ближайшие выплаты (Ex-Date / Pay-Date)
@@ -1312,58 +1361,87 @@ function DividendsPage() {
                     {calendarData.upcoming.length} бумаг
                   </span>
                 </div>
-                <div className="max-h-[290px] overflow-y-auto">
-                  <table className="w-full text-left text-[11.5px]">
-                    <thead className="sticky top-0 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[10.5px] text-[var(--text-muted)]">
-                      <tr>
-                        <th className="py-1.5 pr-2">Тикер / Бумага</th>
-                        <th className="py-1.5 px-1.5">Ex-Date</th>
-                        <th className="py-1.5 px-1.5">Pay-Date</th>
-                        <th className="py-1.5 px-1.5 text-right">Див./акц.</th>
-                        <th className="py-1.5 px-1.5 text-right">До налога</th>
-                        <th className="py-1.5 pl-1.5 text-right">Чистыми ($)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {calendarData.upcoming.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="py-6 text-center text-[11.5px] text-[var(--text-muted)]">
-                            Нет запланированных выплат для выбранного источника.
-                          </td>
-                        </tr>
-                      ) : (
-                        calendarData.upcoming.map((u) => (
-                          <tr key={u.symbol} className="hover:bg-[var(--bg-elevated)]">
-                            <td className="py-1.5 pr-2">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-mono font-bold text-[var(--text-primary)]">{u.symbol}</span>
-                                <span className="max-w-[120px] truncate text-[10.5px] text-[var(--text-muted)]">
-                                  {u.name}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="py-1.5 px-1.5 font-mono tabular-nums">
-                              <span>{u.ex_date}</span>
-                              {u.days_to_ex >= 0 && u.days_to_ex <= 14 ? (
-                                <span className="ml-1 rounded-[2px] bg-[var(--accent-blue)]/15 px-1 text-[9.5px] text-[var(--accent-blue)]">
-                                  {u.days_to_ex}д
-                                </span>
-                              ) : null}
-                            </td>
-                            <td className="py-1.5 px-1.5 font-mono text-[var(--text-muted)] tabular-nums">{u.pay_date}</td>
-                            <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">{formatUsd(u.period_div_usd)}</td>
-                            <td className="py-1.5 px-1.5 text-right font-mono text-[var(--text-secondary)] tabular-nums">
-                              {formatUsd(u.est_payout_gross_usd)}
-                            </td>
-                            <td className="py-1.5 pl-1.5 text-right font-mono font-semibold text-[var(--bull)] tabular-nums">
-                              {formatUsd(u.est_payout_net_usd)}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable
+                  data={calendarData.upcoming}
+                  getRowId={(u) => u.symbol}
+                  searchable={calendarData.upcoming.length > 5}
+                  searchPlaceholder="Поиск по тикеру…"
+                  emptyText="Нет запланированных выплат для выбранного источника."
+                  onRowClick={(u) => void navigate({ to: "/portfolio/$symbol" as never, params: { symbol: u.symbol } as never })}
+                  columns={[
+                    {
+                      id: "symbol",
+                      header: "Тикер / Бумага",
+                      sortable: true,
+                      sortValue: (u) => u.symbol,
+                      render: (u) => (
+                        <div className="flex items-center gap-1.5">
+                          <AssetIcon symbol={u.symbol} size={15} />
+                          <span className="font-mono font-bold text-[var(--text-primary)]">{u.symbol}</span>
+                          <span className="max-w-[120px] truncate text-[10.5px] text-[var(--text-muted)]">{u.name}</span>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: "ex_date",
+                      header: "Ex-Date",
+                      sortable: true,
+                      sortValue: (u) => u.ex_date,
+                      render: (u) => (
+                        <span className="font-mono tabular-nums">
+                          <span>{u.ex_date}</span>
+                          {u.days_to_ex >= 0 && u.days_to_ex <= 14 ? (
+                            <span className="ml-1 rounded-[2px] bg-[var(--accent-blue)]/15 px-1 text-[9.5px] text-[var(--accent-blue)]">
+                              {u.days_to_ex}д
+                            </span>
+                          ) : null}
+                        </span>
+                      ),
+                    },
+                    {
+                      id: "pay_date",
+                      header: "Pay-Date",
+                      sortable: true,
+                      sortValue: (u) => u.pay_date,
+                      render: (u) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{u.pay_date}</span>,
+                    },
+                    {
+                      id: "period_div_usd",
+                      header: "Див./акц.",
+                      align: "right",
+                      numeric: true,
+                      sortable: true,
+                      sortValue: (u) => u.period_div_usd,
+                      render: (u) => <span className="font-mono tabular-nums">{formatUsd(u.period_div_usd)}</span>,
+                    },
+                    {
+                      id: "est_payout_gross_usd",
+                      header: "До налога",
+                      align: "right",
+                      numeric: true,
+                      sortable: true,
+                      sortValue: (u) => u.est_payout_gross_usd,
+                      render: (u) => (
+                        <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                          {formatUsd(u.est_payout_gross_usd)}
+                        </span>
+                      ),
+                    },
+                    {
+                      id: "est_payout_net_usd",
+                      header: "Чистыми ($)",
+                      align: "right",
+                      numeric: true,
+                      sortable: true,
+                      sortValue: (u) => u.est_payout_net_usd,
+                      render: (u) => (
+                        <span className="font-mono font-semibold text-[var(--bull)] tabular-nums">
+                          {formatUsd(u.est_payout_net_usd)}
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
               </div>
             </div>
           )}

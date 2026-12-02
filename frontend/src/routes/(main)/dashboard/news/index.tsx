@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, CheckCircle2, ExternalLink, Search, ShieldCheck, TrendingUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, ExternalLink, Search, ShieldCheck, TrendingUp, X } from "lucide-react";
 
-import { TableSkeleton } from "@/components/core";
+import { TableSkeleton, useContextMenu } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequestPaged } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
+import { useTerminalStore } from "@/framework/terminal-store";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
 import { type LiveNewsItem, stripHtmlSafe, useNewsStream } from "@/framework/use-news-stream";
 import { useUrlTableState } from "@/framework/use-url-table-state";
@@ -71,6 +72,7 @@ function formatLocalDateTime(iso: string): string {
 function NewsWirePage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { openMenu, contextMenuNode } = useContextMenu();
   const { params, setParams } = useUrlTableState({
     tab: "all",
     sort: "published_at",
@@ -403,6 +405,60 @@ function NewsWirePage() {
                     <div
                       key={item.id}
                       onClick={() => setSelectedId(item.id)}
+                      onContextMenu={(e) => {
+                        setSelectedId(item.id);
+                        const link = item.url || item.source_url || "";
+                        openMenu(e, [
+                          {
+                            id: "news-open",
+                            label: "Открыть оригинал",
+                            icon: <ExternalLink className="size-3.5" />,
+                            disabled: !link,
+                            onSelect: () => {
+                              if (link) window.open(link, "_blank", "noopener,noreferrer");
+                            },
+                          },
+                          {
+                            id: "news-ai",
+                            label: "AI Разбор новости",
+                            icon: <Bot className="size-3.5" />,
+                            shortcut: "⌥I",
+                            onSelect: () => {
+                              useTerminalStore.getState().openAiDrawer(
+                                {
+                                  pageRoute: "/news",
+                                  entityLabel: item.title,
+                                  symbol: item.affected_assets[0],
+                                  autoRun: true,
+                                },
+                                "chat",
+                              );
+                            },
+                          },
+                          { id: "news-sep", separator: true },
+                          {
+                            id: "news-copy-title",
+                            label: "Копировать заголовок",
+                            icon: <Copy className="size-3.5" />,
+                            onSelect: () => {
+                              void navigator.clipboard?.writeText(item.title);
+                              notify.success("Заголовок скопирован");
+                            },
+                          },
+                          {
+                            id: "news-copy-link",
+                            label: "Копировать ссылку",
+                            icon: <Copy className="size-3.5" />,
+                            disabled: !link,
+                            onSelect: () => {
+                              if (link) {
+                                void navigator.clipboard?.writeText(link);
+                                notify.success("Ссылка скопирована");
+                              }
+                            },
+                          },
+                        ]);
+                      }}
                       className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors ${
                         isSelected
                           ? "border-l-2 border-l-[var(--accent-blue)] bg-[var(--bg-elevated)]/80"
@@ -637,6 +693,7 @@ function NewsWirePage() {
           </div>
         </div>
       </div>
+      {contextMenuNode}
     </TerminalPageShell>
   );
 }

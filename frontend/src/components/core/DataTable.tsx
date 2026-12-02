@@ -5,17 +5,24 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Bell,
   Bookmark,
   Check,
   Columns3,
+  Copy,
   Download,
+  ExternalLink,
+  LineChart,
   Pin,
   PinOff,
   RotateCcw,
   Search,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
+
+import { useTerminalStore } from "@/framework/terminal-store";
 
 import { type ContextMenuItem, useContextMenu } from "./ContextMenu";
 import { TerminalModal } from "./TerminalModal";
@@ -40,6 +47,7 @@ export interface DataTableColumn<T> {
   numeric?: boolean;
   sortable?: boolean;
   sortField?: string;
+  sortValue?: (row: T) => unknown;
   defaultVisible?: boolean;
   defaultPinned?: boolean;
   defaultWidth?: number;
@@ -296,8 +304,8 @@ export function DataTable<T>({
     if (!col) return filteredData;
     const mult = activeSort.dir === "asc" ? 1 : -1;
     return [...filteredData].sort((a, b) => {
-      const av = col.accessor ? col.accessor(a) : (a as Record<string, unknown>)[col.id];
-      const bv = col.accessor ? col.accessor(b) : (b as Record<string, unknown>)[col.id];
+      const av = col.sortValue ? col.sortValue(a) : col.accessor ? col.accessor(a) : (a as Record<string, unknown>)[col.id];
+      const bv = col.sortValue ? col.sortValue(b) : col.accessor ? col.accessor(b) : (b as Record<string, unknown>)[col.id];
       if (av == null && bv == null) return 0;
       if (av == null) return 1;
       if (bv == null) return -1;
@@ -816,15 +824,107 @@ export function DataTable<T>({
                       }
                       onRowClick?.(row, rowIdx);
                     }}
-                    onContextMenu={
-                      getRowContextMenu
-                        ? (e) => {
-                            setFocusedRowIdx(rowIdx);
-                            const items = getRowContextMenu(row, rowIdx);
-                            if (items.length > 0) openMenu(e, items);
-                          }
-                        : undefined
-                    }
+                    onContextMenu={(e) => {
+                      setFocusedRowIdx(rowIdx);
+                      if (getRowContextMenu) {
+                        const items = getRowContextMenu(row, rowIdx);
+                        if (items.length > 0) {
+                          openMenu(e, items);
+                          return;
+                        }
+                      }
+                      const rec = row as unknown as Record<string, unknown>;
+                      const rawSym =
+                        rec?.symbol ??
+                        rec?.ticker ??
+                        rec?.code ??
+                        rec?.asset_code ??
+                        rec?.canonical_symbol ??
+                        rec?.asset;
+                      const sym =
+                        typeof rawSym === "string" && /^[A-Za-z0-9._/-]{2,16}$/.test(rawSym.trim())
+                          ? rawSym.trim().toUpperCase()
+                          : "";
+                      const tsvLine = visibleColumns
+                        .map((col) => {
+                          if (col.exportValue) return String(col.exportValue(row) ?? "");
+                          const v = rec?.[col.id];
+                          return v == null ? "" : String(v);
+                        })
+                        .join("\t");
+                      const items: ContextMenuItem[] = [];
+                      if (sym) {
+                        items.push(
+                          {
+                            id: "dt-open-chart",
+                            label: `Открыть график ${sym}`,
+                            icon: <LineChart className="size-3.5" />,
+                            onSelect: () => {
+                              window.location.assign(`/portfolio/${encodeURIComponent(sym)}`);
+                            },
+                          },
+                          {
+                            id: "dt-open-new-window",
+                            label: "Открыть в новом окне",
+                            icon: <ExternalLink className="size-3.5" />,
+                            onSelect: () => {
+                              const targetUrl = `/portfolio/${encodeURIComponent(sym)}`;
+                              const invoke = (
+                                window as unknown as {
+                                  __TAURI_INTERNALS__?: {
+                                    invoke?: <R>(c: string, a?: Record<string, unknown>) => Promise<R>;
+                                  };
+                                }
+                              ).__TAURI_INTERNALS__?.invoke;
+                              if (invoke) {
+                                void invoke("open_detached_window", {
+                                  route: targetUrl,
+                                  title: `${sym} — Huseynovlar Terminal`,
+                                }).catch(() => window.open(targetUrl, "_blank", "noopener"));
+                              } else {
+                                window.open(targetUrl, "_blank", "noopener");
+                              }
+                            },
+                          },
+                          {
+                            id: "dt-bookmark",
+                            label: "В избранное / закладки",
+                            icon: <Star className="size-3.5" />,
+                            shortcut: "⌥B",
+                            onSelect: () => {
+                              useTerminalStore.getState().togglePinnedAsset(sym);
+                            },
+                          },
+                          {
+                            id: "dt-alert",
+                            label: `Создать алерт по ${sym}`,
+                            icon: <Bell className="size-3.5" />,
+                            shortcut: "⌥A",
+                            onSelect: () => {
+                              window.dispatchEvent(new CustomEvent("ht:open-alert", { detail: { symbol: sym } }));
+                            },
+                          },
+                          { id: "dt-sep-1", separator: true },
+                          {
+                            id: "dt-copy-sym",
+                            label: `Копировать тикер ${sym}`,
+                            icon: <Copy className="size-3.5" />,
+                            onSelect: () => {
+                              void navigator.clipboard?.writeText(sym);
+                            },
+                          },
+                        );
+                      }
+                      items.push({
+                        id: "dt-copy-row",
+                        label: "Копировать строку",
+                        icon: <Copy className="size-3.5" />,
+                        onSelect: () => {
+                          void navigator.clipboard?.writeText(tsvLine);
+                        },
+                      });
+                      openMenu(e, items);
+                    }}
                     className={cn(
                       rowHeightClass,
                       "transition-colors hover:bg-[var(--bg-elevated)]",

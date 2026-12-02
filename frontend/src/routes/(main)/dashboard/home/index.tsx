@@ -9,6 +9,18 @@ import {
   TotalNetWorthGuardWidget,
 } from "@/components/dashboard/DashboardNewBlocks";
 import {
+  ActiveAlertsWidget,
+  BmapChokepointsWidget,
+  CommoditiesPulseWidget,
+  DividendIncomeWidget,
+  ExternalNetWorthWidget,
+  FearGreedGaugeWidget,
+  MiniConsoleWidget,
+  Mt5HealthWidget,
+  SecValuationRiskWidget,
+  TickerKpiWidget,
+} from "@/components/dashboard/DashboardRichWidgets";
+import {
   DashboardEditToolbar,
   DynamicDashboardSkeleton,
   EditableWidgetFrame,
@@ -197,14 +209,21 @@ function HomeCommandCenterPage() {
     };
   }, []);
 
-  // Dedicated /ws/market subscription for Live Ticker Strip (auto-unsubscribes on unmount)
-  const tickerSymbols = useMemo(
-    () =>
-      summary?.ticker_symbols?.length
-        ? summary.ticker_symbols
-        : ["BTCUSD", "XAUUSD", "USTEC", "EURUSD", "DXY", "US10Y"],
-    [summary?.ticker_symbols],
-  );
+  // Dedicated /ws/market subscription for Live Ticker Strip + custom ticker_kpi / commodities_pulse widgets
+  const tickerSymbols = useMemo(() => {
+    const base = summary?.ticker_symbols?.length
+      ? [...summary.ticker_symbols]
+      : ["BTCUSD", "XAUUSD", "USTEC", "EURUSD", "DXY", "US10Y"];
+    for (const w of layoutCtrl.widgets) {
+      if (w.config.symbol) {
+        base.push(canonicalMarketSymbol(w.config.symbol));
+      }
+      if (w.widget_type === "commodities_pulse") {
+        base.push("USOIL", "UKOIL", "NG", "XAUUSD", "XAGUSD");
+      }
+    }
+    return Array.from(new Set(base.filter(Boolean)));
+  }, [summary?.ticker_symbols, layoutCtrl.widgets]);
   const liveQuotes = useMarketListStream(tickerSymbols);
   const marketActiveCount = Object.keys(liveQuotes).length;
 
@@ -891,28 +910,43 @@ function HomeCommandCenterPage() {
 
                 case "ticker_kpi": {
                   const sym = canonicalMarketSymbol(w.config.symbol || "XAUUSD");
-                  const q = liveQuotes[sym];
-                  const px = q?.price ?? summary?.initial_ticker_quotes?.[sym]?.price ?? 0;
-                  const pct = q?.changePct ?? summary?.initial_ticker_quotes?.[sym]?.change_pct ?? 0;
                   return (
-                    <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-[12px] font-semibold">{w.config.customTitle || sym}</span>
-                        <span className="text-[10px] text-[var(--text-muted)]">{px > 0 ? "Открыт" : "Закрыт"}</span>
-                      </div>
-                      <div className="font-mono text-[18px] font-bold tabular-nums">
-                        {px > 0 ? formatUsd(px) : "—"}
-                      </div>
-                      <div
-                        className="font-mono text-[11px] font-semibold tabular-nums"
-                        style={{ color: pct >= 0 ? "var(--bull)" : "var(--bear)" }}
-                      >
-                        {pct >= 0 ? "+" : ""}
-                        {pct.toFixed(2)}% (24ч)
-                      </div>
-                    </div>
+                    <TickerKpiWidget
+                      symbol={sym}
+                      customTitle={w.config.customTitle}
+                      quote={liveQuotes[sym]}
+                      fallbackPrice={summary?.initial_ticker_quotes?.[sym]?.price}
+                      fallbackPct={summary?.initial_ticker_quotes?.[sym]?.change_pct}
+                    />
                   );
                 }
+
+                case "mini_console":
+                  return <MiniConsoleWidget customTitle={w.config.customTitle} />;
+
+                case "sec_valuation_risk":
+                  return <SecValuationRiskWidget customTitle={w.config.customTitle} symbol={w.config.symbol || "NVDA"} />;
+
+                case "commodities_pulse":
+                  return <CommoditiesPulseWidget customTitle={w.config.customTitle} quotes={liveQuotes} />;
+
+                case "dividend_income":
+                  return <DividendIncomeWidget customTitle={w.config.customTitle} />;
+
+                case "fear_greed_gauge":
+                  return <FearGreedGaugeWidget customTitle={w.config.customTitle} />;
+
+                case "bmap_chokepoints":
+                  return <BmapChokepointsWidget customTitle={w.config.customTitle} />;
+
+                case "external_net_worth":
+                  return <ExternalNetWorthWidget customTitle={w.config.customTitle} />;
+
+                case "active_alerts":
+                  return <ActiveAlertsWidget customTitle={w.config.customTitle} />;
+
+                case "mt5_health":
+                  return <Mt5HealthWidget customTitle={w.config.customTitle} />;
 
                 case "robots_pulse":
                   return (

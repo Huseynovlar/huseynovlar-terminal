@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 
-import { DropSelect, TerminalModal, TerminalSkeleton } from "@/components/core";
+import { AssetIcon, DropSelect, TerminalModal, TerminalSkeleton } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 
@@ -257,6 +257,56 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
     minW: 4,
     minH: 4,
   },
+  {
+    type: "fear_greed_gauge",
+    title: "Крипто-сентимент Fear & Greed (0–100)",
+    description: "Спидометр индекса страха и жадности и 7-дневный тренд (/onchain)",
+    category: "market",
+    defaultW: 3,
+    defaultH: 4,
+    minW: 3,
+    minH: 4,
+  },
+  {
+    type: "bmap_chokepoints",
+    title: "BMAP Морские проливы и штормы NOAA",
+    description: "Статус ключевых проливов (Ормуз, Суэц, Малакка, Панама) и предупреждения NOAA (/bmap)",
+    category: "news_macro",
+    defaultW: 4,
+    defaultH: 4,
+    minW: 3,
+    minH: 4,
+  },
+  {
+    type: "external_net_worth",
+    title: "Сводка всех счетов (MT5 + Внешние API)",
+    description: "Общий капитал и разбивка по счетам MT5, IBKR, Alpaca, Binance, Bybit, OKX (/accounts)",
+    category: "portfolio",
+    defaultW: 4,
+    defaultH: 4,
+    minW: 3,
+    minH: 4,
+  },
+  {
+    type: "active_alerts",
+    title: "Активные алерты и последние срабатывания",
+    description: "Ближайшие ценовые алерты и последние 3 срабатывания (/alerts)",
+    category: "portfolio",
+    defaultW: 4,
+    defaultH: 4,
+    minW: 3,
+    minH: 4,
+  },
+  {
+    type: "mt5_health",
+    title: "Здоровье MT5-мостов и Docker Host",
+    description: "Статус MT5-мостов, активные роботы EA и загрузка CPU/RAM Docker (/infrastructure)",
+    category: "portfolio",
+    defaultW: 4,
+    defaultH: 4,
+    minW: 3,
+    minH: 4,
+  },
 ];
 
 const LOCAL_CACHE_KEY = "ht_dashboard_layout_cache_v2";
@@ -474,8 +524,8 @@ export function useDashboardLayouts() {
   const currentList = editMode && draftWidgets ? draftWidgets : widgets;
 
   const addWidget = (entry: WidgetCatalogEntry) => {
-    if (currentList.length >= 16) {
-      notify.error("Лимит виджетов", "Максимум 16 виджетов на одной раскладке.");
+    if (currentList.length >= 20) {
+      notify.error("Лимит виджетов", "Максимум 20 виджетов на одной раскладке.");
       return;
     }
     const next: DashboardWidgetInstance = {
@@ -839,7 +889,54 @@ export function EditableWidgetFrame({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [symbolDraft, setSymbolDraft] = useState(widget.config.symbol ?? "XAUUSD");
   const [titleDraft, setTitleDraft] = useState(widget.config.customTitle ?? "");
+  const [catalogOptions, setCatalogOptions] = useState<Array<{ value: string; label: string; group?: string }>>([
+    { value: "XAUUSD", label: "XAUUSD · Золото", group: "Металлы" },
+    { value: "XAGUSD", label: "XAGUSD · Серебро", group: "Металлы" },
+    { value: "USTEC", label: "USTEC · Nasdaq 100", group: "Индексы" },
+    { value: "US500", label: "US500 · S&P 500", group: "Индексы" },
+    { value: "USOIL", label: "USOIL · WTI Crude", group: "Сырьё" },
+    { value: "UKOIL", label: "UKOIL · Brent Crude", group: "Сырьё" },
+    { value: "NG", label: "NG · Природный газ", group: "Сырьё" },
+    { value: "BTCUSD", label: "BTCUSD · Bitcoin", group: "Крипто" },
+    { value: "ETHUSD", label: "ETHUSD · Ethereum", group: "Крипто" },
+    { value: "SOLUSD", label: "SOLUSD · Solana", group: "Крипто" },
+    { value: "EURUSD", label: "EURUSD · Euro / USD", group: "Форекс" },
+    { value: "GBPUSD", label: "GBPUSD · Pound / USD", group: "Форекс" },
+    { value: "DXY", label: "DXY · Индекс доллара", group: "Индексы" },
+    { value: "NVDA", label: "NVDA · NVIDIA Corp", group: "Акции" },
+    { value: "AAPL", label: "AAPL · Apple Inc", group: "Акции" },
+    { value: "SPY", label: "SPY · SPDR S&P 500 ETF", group: "ETF" },
+    { value: "QQQ", label: "QQQ · Invesco QQQ", group: "ETF" },
+  ]);
   const meta = WIDGET_CATALOG.find((c) => c.type === widget.widget_type);
+
+  useEffect(() => {
+    if (!settingsOpen || !meta?.supportsSymbol) return;
+    let active = true;
+    void apiRequest<{ items?: Array<{ symbol?: string; code?: string; name?: string; asset_class?: string }> }>(
+      "/markets/catalog?limit=200",
+    )
+      .then((res) => {
+        if (!active || !Array.isArray(res.items) || res.items.length === 0) return;
+        setCatalogOptions((prev) => {
+          const map = new Map(prev.map((o) => [o.value, o]));
+          for (const it of res.items ?? []) {
+            const sym = String(it.symbol || it.code || "").toUpperCase();
+            if (!sym || map.has(sym)) continue;
+            map.set(sym, {
+              value: sym,
+              label: it.name ? `${sym} · ${it.name}` : sym,
+              group: it.asset_class || undefined,
+            });
+          }
+          return Array.from(map.values());
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [settingsOpen, meta?.supportsSymbol]);
 
   if (!editMode) {
     return <div className="h-full">{children}</div>;
@@ -949,14 +1046,17 @@ export function EditableWidgetFrame({
           </div>
           {meta?.supportsSymbol ? (
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-                Тикер
+              <label className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                <AssetIcon symbol={symbolDraft} size={14} />
+                <span>Актив / Тикер (поиск по каталогу)</span>
               </label>
-              <input
-                type="text"
+              <DropSelect
                 value={symbolDraft}
-                onChange={(e) => setSymbolDraft(e.target.value.toUpperCase())}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] uppercase"
+                onValueChange={(v) => setSymbolDraft(v.toUpperCase())}
+                options={catalogOptions}
+                searchable
+                searchPlaceholder="Поиск тикера (XAUUSD, BTC, NVDA...)"
+                placeholder="Выберите тикер"
               />
             </div>
           ) : null}

@@ -7,6 +7,8 @@ import {
   Copy,
   Download,
   ExternalLink,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Pin,
@@ -16,9 +18,13 @@ import {
   Send,
   Terminal as TerminalIcon,
   Trash2,
+  X,
 } from "lucide-react";
 
 import {
+  AssetIcon,
+  DataTable,
+  type DataTableColumn,
   EnvModeSwitcher,
   PageHeader,
   TerminalModal,
@@ -160,6 +166,7 @@ function ConsolePage() {
   const [macroCommandsText, setMacroCommandsText] = useState("STATUS\nROBOTS\nCOMEX");
 
   const [refOpen, setRefOpen] = useState(true);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [refQuery, setRefQuery] = useState("");
   const [clearBeforeRun, setClearBeforeRun] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -404,6 +411,19 @@ function ConsolePage() {
             </button>
             <button
               type="button"
+              onClick={() => {
+                const trigger = document.querySelector<HTMLButtonElement>('[data-sidebar="trigger"]');
+                trigger?.click();
+                setLeftCollapsed((v) => !v);
+              }}
+              title="Свернуть / развернуть левую панель"
+              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+            >
+              {leftCollapsed ? <PanelLeftOpen className="size-3.5" /> : <PanelLeftClose className="size-3.5" />}
+              <span>Левая панель</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setRefOpen((v) => !v)}
               className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
             >
@@ -602,26 +622,68 @@ function ConsolePage() {
                   ) : null}
 
                   {blk.columns && blk.rows ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left font-mono text-[11px] tabular-nums">
-                        <thead className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                          <tr>
-                            {blk.columns.map((col) => (
-                              <th key={col} className="py-1 pr-3 font-sans">{col}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border-subtle)]">
-                          {blk.rows.map((row, ri) => (
-                            <tr key={ri} className="hover:bg-[var(--bg-elevated)]">
-                              {row.map((cell, ci) => (
-                                <td key={ci} className="py-1 pr-3 text-[var(--text-primary)]">{cell}</td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    (() => {
+                      const cols = blk.columns;
+                      const looksLikeTickerCol = (name: string) =>
+                        /тикер|символ|актив|ticker|symbol|asset|pair|инструмент/i.test(name);
+                      const tickerColIdx = cols.findIndex(looksLikeTickerCol);
+                      const tableRows = blk.rows.map((r, ri) => {
+                        const obj: Record<string, string> = { _idx: String(ri) };
+                        cols.forEach((c, ci) => {
+                          obj[`c${ci}`] = String(r[ci] ?? "");
+                        });
+                        if (tickerColIdx >= 0) {
+                          const raw = String(r[tickerColIdx] ?? "").trim();
+                          const match = raw.match(/^[A-Za-z0-9._/-]{2,14}/);
+                          if (match) obj.symbol = match[0].toUpperCase();
+                        }
+                        return obj;
+                      });
+                      const dtCols: DataTableColumn<Record<string, string>>[] = cols.map((col, ci) => {
+                        const isSymCol = ci === tickerColIdx;
+                        const isNumeric = blk.rows?.some((r) => /^[-+$€£%]?\d[\d,.\s%$]*$/.test(String(r[ci] ?? "").trim()));
+                        return {
+                          id: `c${ci}`,
+                          header: col,
+                          label: col,
+                          sortable: true,
+                          sortValue: (row) => {
+                            const val = row[`c${ci}`] ?? "";
+                            const num = Number(val.replace(/[^0-9.-]/g, ""));
+                            return Number.isFinite(num) && /\d/.test(val) ? num : val;
+                          },
+                          align: isNumeric && !isSymCol ? "right" : "left",
+                          numeric: isNumeric && !isSymCol,
+                          render: (row) => {
+                            const val = row[`c${ci}`] ?? "";
+                            if (isSymCol && row.symbol) {
+                              return (
+                                <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--text-primary)]">
+                                  <AssetIcon symbol={row.symbol} size={15} />
+                                  <span>{val}</span>
+                                </span>
+                              );
+                            }
+                            return <span className="font-mono text-[11px] tabular-nums">{val}</span>;
+                          },
+                        };
+                      });
+                      return (
+                        <DataTable
+                          data={tableRows}
+                          columns={dtCols}
+                          getRowId={(r) => r._idx}
+                          searchable={tableRows.length > 5}
+                          searchPlaceholder="Фильтр строк…"
+                          onRowClick={(row) => {
+                            if (row.symbol) {
+                              void navigate({ to: "/portfolio/$symbol" as never, params: { symbol: row.symbol } as never });
+                            }
+                          }}
+                          className="w-full"
+                        />
+                      );
+                    })()
                   ) : null}
 
                   {blk.note ? <div className="text-[11px] text-[var(--text-secondary)]">{blk.note}</div> : null}
@@ -639,6 +701,14 @@ function ConsolePage() {
                 <BookOpen className="size-3.5 text-[var(--accent-blue)]" />
                 <span>Справочник команд (6 категорий)</span>
               </div>
+              <button
+                type="button"
+                onClick={() => setRefOpen(false)}
+                title="Скрыть справочник"
+                className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <X className="size-3.5" />
+              </button>
             </div>
 
             <div className="relative mb-2">

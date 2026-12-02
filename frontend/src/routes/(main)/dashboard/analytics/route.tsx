@@ -19,7 +19,9 @@ import {
 } from "@/components/analytics/AnalyticsCharts";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
 import {
+  AssetIcon,
   ChartSkeleton,
+  DataTable,
   DropSelect,
   EnvModeSwitcher,
   KpiGridSkeleton,
@@ -626,75 +628,153 @@ function AnalyticsLabPage() {
               {/* Attribution Tables: By Symbol & By Robot vs Manual */}
               <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
                 {/* By Ticker */}
-                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-                  <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     Атрибуция по тикерам ($)
                   </div>
-                  <table className="w-full border-collapse text-left font-mono text-[11px] tabular-nums">
-                    <thead>
-                      <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-sans text-[10px] uppercase text-[var(--text-muted)]">
-                        <th className="px-3">Тикер</th>
-                        <th className="px-2 text-right">Сделок</th>
-                        <th className="px-2 text-right">WR %</th>
-                        <th className="px-2 text-right">PF</th>
-                        <th className="px-2 text-right">Доля %</th>
-                        <th className="px-3 text-right">Net PnL ($)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {data.by_symbol.map((s) => (
-                        <tr key={s.symbol} className="h-9 hover:bg-[var(--bg-elevated)]/50">
-                          <td className="px-3 font-sans font-semibold text-[var(--text-primary)]">{s.symbol}</td>
-                          <td className="px-2 text-right text-[var(--text-secondary)]">{s.total_trades}</td>
-                          <td className="px-2 text-right text-[var(--text-secondary)]">{s.win_rate_pct.toFixed(1)}%</td>
-                          <td className="px-2 text-right text-[var(--text-secondary)]">{s.profit_factor.toFixed(2)}</td>
-                          <td className="px-2 text-right text-[var(--text-muted)]">{(s.profit_share_pct ?? 0).toFixed(1)}%</td>
-                          <td
-                            className="px-3 text-right font-semibold"
+                  <DataTable
+                    data={data.by_symbol}
+                    getRowId={(s) => s.symbol}
+                    searchable={data.by_symbol.length > 5}
+                    searchPlaceholder="Фильтр тикера…"
+                    onRowClick={(s) => void navigate({ to: "/portfolio/$symbol" as never, params: { symbol: s.symbol } as never })}
+                    columns={[
+                      {
+                        id: "symbol",
+                        header: "Тикер",
+                        sortable: true,
+                        sortValue: (s) => s.symbol,
+                        render: (s) => (
+                          <span className="inline-flex items-center gap-1.5 font-sans font-semibold text-[var(--text-primary)]">
+                            <AssetIcon symbol={s.symbol} size={15} />
+                            <span>{s.symbol}</span>
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "total_trades",
+                        header: "Сделок",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (s) => s.total_trades,
+                        render: (s) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{s.total_trades}</span>,
+                      },
+                      {
+                        id: "win_rate_pct",
+                        header: "WR %",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (s) => s.win_rate_pct,
+                        render: (s) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{s.win_rate_pct.toFixed(1)}%</span>,
+                      },
+                      {
+                        id: "profit_factor",
+                        header: "PF",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (s) => s.profit_factor,
+                        render: (s) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{s.profit_factor.toFixed(2)}</span>,
+                      },
+                      {
+                        id: "profit_share_pct",
+                        header: "Доля %",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (s) => s.profit_share_pct ?? 0,
+                        render: (s) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{(s.profit_share_pct ?? 0).toFixed(1)}%</span>,
+                      },
+                      {
+                        id: "net_pnl_usd",
+                        header: "Net PnL ($)",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (s) => s.net_pnl_usd,
+                        render: (s) => (
+                          <span
+                            className="font-mono font-semibold tabular-nums"
                             style={{ color: s.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
                           >
                             {mask(formatSignedUsd(s.net_pnl_usd))}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                          </span>
+                        ),
+                      },
+                    ]}
+                  />
                 </div>
 
                 {/* By Robot vs Manual */}
-                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-                  <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     Атрибуция по роботам и ручной торговле ($)
                   </div>
-                  <table className="w-full border-collapse text-left font-mono text-[11px] tabular-nums">
-                    <thead>
-                      <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-sans text-[10px] uppercase text-[var(--text-muted)]">
-                        <th className="px-3">Робот / Magic</th>
-                        <th className="px-2 text-right">Сделок</th>
-                        <th className="px-2 text-right">WR %</th>
-                        <th className="px-2 text-right">PF</th>
-                        <th className="px-3 text-right">Net PnL ($)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {data.by_robot.map((r, idx) => (
-                        <tr key={`${r.magic_number}-${idx}`} className="h-9 hover:bg-[var(--bg-elevated)]/50">
-                          <td className="px-3 font-sans font-semibold text-[var(--text-primary)]">
+                  <DataTable
+                    data={data.by_robot}
+                    getRowId={(r, idx) => `${r.magic_number}-${idx}`}
+                    searchable={data.by_robot.length > 5}
+                    searchPlaceholder="Фильтр робота…"
+                    onRowClick={() => void navigate({ to: "/robots" as never })}
+                    columns={[
+                      {
+                        id: "robot_name",
+                        header: "Робот / Magic",
+                        sortable: true,
+                        sortValue: (r) => r.robot_name || `EA #${r.magic_number}`,
+                        render: (r) => (
+                          <span className="font-sans font-semibold text-[var(--text-primary)]">
                             {r.robot_name || (r.magic_number === 0 ? "Ручная торговля" : `EA #${r.magic_number}`)}
-                          </td>
-                          <td className="px-2 text-right text-[var(--text-secondary)]">{r.total_trades}</td>
-                          <td className="px-2 text-right text-[var(--text-secondary)]">{r.win_rate_pct.toFixed(1)}%</td>
-                          <td className="px-2 text-right text-[var(--text-secondary)]">{r.profit_factor.toFixed(2)}</td>
-                          <td
-                            className="px-3 text-right font-semibold"
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "total_trades",
+                        header: "Сделок",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.total_trades,
+                        render: (r) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{r.total_trades}</span>,
+                      },
+                      {
+                        id: "win_rate_pct",
+                        header: "WR %",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.win_rate_pct,
+                        render: (r) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{r.win_rate_pct.toFixed(1)}%</span>,
+                      },
+                      {
+                        id: "profit_factor",
+                        header: "PF",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.profit_factor,
+                        render: (r) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{r.profit_factor.toFixed(2)}</span>,
+                      },
+                      {
+                        id: "net_pnl_usd",
+                        header: "Net PnL ($)",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.net_pnl_usd,
+                        render: (r) => (
+                          <span
+                            className="font-mono font-semibold tabular-nums"
                             style={{ color: r.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
                           >
                             {mask(formatSignedUsd(r.net_pnl_usd))}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                          </span>
+                        ),
+                      },
+                    ]}
+                  />
                 </div>
               </div>
             </div>

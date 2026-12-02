@@ -32,6 +32,7 @@ export interface TreasuryOp {
   id: string;
   account_id: string;
   account_name: string;
+  broker_name?: string;
   account_login: string;
   currency: string;
   op_kind: string;
@@ -107,7 +108,7 @@ function TreasuryListPage() {
   const [report, setReport] = useState<TreasuryReport | null>(null);
   const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
   const [brokerFilter, setBrokerFilter] = useState(() => readParam("broker"));
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; display_label?: string }>>([]);
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; broker_name?: string; display_label?: string }>>([]);
   const [accountFilter, setAccountFilter] = useState(() => readParam("account"));
   const [kindFilter, setKindFilter] = useState<
     "ALL" | "DEPOSIT" | "WITHDRAWAL" | "INTERNAL_TRANSFER" | "REBATE"
@@ -120,6 +121,7 @@ function TreasuryListPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TreasuryOp | null>(null);
+  const [selectedOp, setSelectedOp] = useState<TreasuryOp | null>(null);
 
   useEffect(() => {
     apiRequest<Array<{ id: string; name: string }>>("/brokers")
@@ -265,16 +267,22 @@ function TreasuryListPage() {
       },
       {
         id: "account_name",
-        header: "Счёт",
-        label: "Счёт",
+        header: "Счёт (Брокер)",
+        label: "Счёт (Брокер)",
         sortable: true,
         sortField: "account_name",
-        render: (op) => (
-          <div className="flex flex-col leading-tight">
-            <span className="font-sans font-medium text-[var(--text-primary)]">{op.account_name}</span>
-            <span className="font-mono text-[9.5px] text-[var(--text-muted)]">#{op.account_login}</span>
-          </div>
-        ),
+        render: (op) => {
+          const brokerLabel = op.broker_name || accounts.find((a) => a.id === op.account_id)?.broker_name || "";
+          const fullLabel = brokerLabel && !op.account_name.includes(`(${brokerLabel})`)
+            ? `${op.account_name} (${brokerLabel})`
+            : op.account_name;
+          return (
+            <div className="flex flex-col leading-tight">
+              <span className="font-sans font-medium text-[var(--text-primary)]">{fullLabel}</span>
+              <span className="font-mono text-[9.5px] text-[var(--text-muted)]">#{op.account_login}</span>
+            </div>
+          );
+        },
         exportValue: (op) => `${op.account_name} (#${op.account_login})`,
       },
       {
@@ -503,95 +511,170 @@ function TreasuryListPage() {
           {/* ECharts v6 Cashflow Chart */}
           <TreasuryCashflowChart series={report?.cashflow_series ?? []} />
 
-          {/* Unified <DataTable /> for Treasury Operations */}
-          <DataTable<TreasuryOp>
-            tableId="treasury-operations"
-            data={filteredOps}
-            columns={opColumns}
-            getRowId={(op) => op.id}
-            loading={loading}
-            skeletonRows={8}
-            emptyText="Нет операций по выбранному фильтру"
-            serverSort
-            sort={sortState}
-            onSortChange={(next) => {
-              setSortState(next);
-              setUrlParam("sort", next.field);
-              setUrlParam("dir", next.dir);
-            }}
-            enableExport
-            exportFilename="treasury_operations"
-            toolbarLeft={
-              <div className="flex flex-wrap items-center gap-1.5">
-                <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
-                  {(
-                    [
-                      { id: "ALL", label: "Все" },
-                      { id: "DEPOSIT", label: "Пополнение" },
-                      { id: "WITHDRAWAL", label: "Вывод" },
-                      { id: "INTERNAL_TRANSFER", label: "Внутренний перевод" },
-                      { id: "REBATE", label: "Рибейт" },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setKindFilter(tab.id)}
-                      className={`rounded-[2px] px-2 py-0.5 font-medium transition-colors ${
-                        kindFilter === tab.id
-                          ? "bg-[var(--bg-panel)] text-[var(--text-primary)]"
-                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      }`}
+          {/* Unified <DataTable /> + Right Split-View for Treasury Operations */}
+          <div className={`grid grid-cols-1 gap-2.5 ${selectedOp ? "lg:grid-cols-12" : ""}`}>
+            <div className={selectedOp ? "lg:col-span-8" : ""}>
+              <DataTable<TreasuryOp>
+                tableId="treasury-operations"
+                data={filteredOps}
+                columns={opColumns}
+                getRowId={(op) => op.id}
+                loading={loading}
+                skeletonRows={8}
+                emptyText="Нет операций по выбранному фильтру"
+                onRowClick={(op) => setSelectedOp((prev) => (prev?.id === op.id ? null : op))}
+                serverSort
+                sort={sortState}
+                onSortChange={(next) => {
+                  setSortState(next);
+                  setUrlParam("sort", next.field);
+                  setUrlParam("dir", next.dir);
+                }}
+                enableExport
+                exportFilename="treasury_operations"
+                toolbarLeft={
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+                      {(
+                        [
+                          { id: "ALL", label: "Все" },
+                          { id: "DEPOSIT", label: "Пополнение" },
+                          { id: "WITHDRAWAL", label: "Вывод" },
+                          { id: "INTERNAL_TRANSFER", label: "Внутренний перевод" },
+                          { id: "REBATE", label: "Рибейт" },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setKindFilter(tab.id)}
+                          className={`rounded-[2px] px-2 py-0.5 font-medium transition-colors ${
+                            kindFilter === tab.id
+                              ? "bg-[var(--bg-panel)] text-[var(--text-primary)]"
+                              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="w-36">
+                      <DropSelect
+                        className="h-7 text-xs"
+                        value={brokerFilter}
+                        onValueChange={(v) => {
+                          setBrokerFilter(v);
+                          setUrlParam("broker", v);
+                        }}
+                        placeholder="Все брокеры"
+                        options={[{ value: "", label: "Все брокеры" }, ...brokers.map((b) => ({ value: b.id, label: b.name }))]}
+                      />
+                    </div>
+
+                    <div className="w-44">
+                      <DropSelect
+                        className="h-7 text-xs"
+                        value={accountFilter}
+                        onValueChange={(v) => {
+                          setAccountFilter(v);
+                          setUrlParam("account", v);
+                        }}
+                        placeholder="Все счета"
+                        searchable
+                        options={[
+                          { value: "", label: "Все счета" },
+                          ...accounts.map((a) => ({
+                            value: a.id,
+                            label:
+                              a.display_label ||
+                              (a.broker_name && !a.name.includes(`(${a.broker_name})`)
+                                ? `${a.name} (${a.broker_name})`
+                                : a.name),
+                          })),
+                        ]}
+                      />
+                    </div>
+                  </div>
+                }
+                toolbarRight={
+                  <div className="relative w-48">
+                    <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Поиск по комментарию..."
+                      className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+                    />
+                  </div>
+                }
+              />
+            </div>
+
+            {selectedOp ? (
+              <div className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[12px] lg:col-span-4">
+                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+                  <span className="font-semibold text-[var(--text-primary)]">Детали казначейской операции</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOp(null)}
+                    className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    Закрыть
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 font-mono text-[11.5px] tabular-nums">
+                  <div className="flex justify-between gap-2">
+                    <span className="font-sans text-[var(--text-muted)]">Дата (UTC)</span>
+                    <span className="text-[var(--text-primary)]">
+                      {formatTerminalDateTime(selectedOp.timestamp, { timezone: "UTC" })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="font-sans text-[var(--text-muted)]">Тип</span>
+                    <span className="font-sans font-semibold text-[var(--text-primary)]">
+                      {KIND_BADGE[selectedOp.effective_kind || selectedOp.op_kind]?.label ?? selectedOp.op_kind}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="font-sans text-[var(--text-muted)]">Счёт (Брокер)</span>
+                    <span className="font-sans text-right text-[var(--text-primary)]">
+                      {(() => {
+                        const br =
+                          selectedOp.broker_name ||
+                          accounts.find((a) => a.id === selectedOp.account_id)?.broker_name ||
+                          "";
+                        return br && !selectedOp.account_name.includes(`(${br})`)
+                          ? `${selectedOp.account_name} (${br})`
+                          : selectedOp.account_name;
+                      })()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="font-sans text-[var(--text-muted)]">Логин MT5</span>
+                    <span className="text-[var(--text-secondary)]">#{selectedOp.account_login}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="font-sans text-[var(--text-muted)]">Сумма ($ USD)</span>
+                    <span
+                      className="font-semibold"
+                      style={{ color: selectedOp.amount_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
                     >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="w-36">
-                  <DropSelect
-                    className="h-7 text-xs"
-                    value={brokerFilter}
-                    onValueChange={(v) => {
-                      setBrokerFilter(v);
-                      setUrlParam("broker", v);
-                    }}
-                    placeholder="Все брокеры"
-                    options={[{ value: "", label: "Все брокеры" }, ...brokers.map((b) => ({ value: b.id, label: b.name }))]}
-                  />
-                </div>
-
-                <div className="w-44">
-                  <DropSelect
-                    className="h-7 text-xs"
-                    value={accountFilter}
-                    onValueChange={(v) => {
-                      setAccountFilter(v);
-                      setUrlParam("account", v);
-                    }}
-                    placeholder="Все счета"
-                    searchable
-                    options={[
-                      { value: "", label: "Все счета" },
-                      ...accounts.map((a) => ({ value: a.id, label: a.display_label || a.name })),
-                    ]}
-                  />
+                      {mask(formatSignedUsd(selectedOp.amount_usd))}
+                    </span>
+                  </div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                    <div className="mb-0.5 font-sans text-[10px] uppercase text-[var(--text-muted)]">Комментарий</div>
+                    <div className="break-words font-sans text-[11.5px] text-[var(--text-primary)]">
+                      {selectedOp.comment || "—"}
+                    </div>
+                  </div>
                 </div>
               </div>
-            }
-            toolbarRight={
-              <div className="relative w-48">
-                <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Поиск по комментарию..."
-                  className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
-                />
-              </div>
-            }
-          />
+            ) : null}
+          </div>
         </div>
       )}
 

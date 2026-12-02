@@ -2437,14 +2437,21 @@ async def get_bmap_layers_endpoint(
 
 @router.get("/bmap/satellites")
 async def get_bmap_satellites_endpoint(
-    group: str = Query(default="stations", pattern="^(stations|gnss|starlink|weather|military)$"),
+    group: str = Query(default="stations", max_length=120),
     limit: int = Query(default=40, ge=1, le=120),
     _: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """CelesTrak GP JSON (cached 12h) for client-side 60 FPS satellite.js propagation and ground tracks."""
     from app.modules.institutional.open_apis_service import get_celestrak_satellites
 
-    return await get_celestrak_satellites(group=group, limit=limit)
+    valid_groups = {"all", "stations", "gnss", "starlink", "weather", "military"}
+    tokens = [t.strip().lower() for t in group.split(",") if t.strip()]
+    if not tokens or any(t not in valid_groups for t in tokens):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Недопустимая группа спутников. Допустимы: all, stations, gnss, starlink, weather, military",
+        )
+    return await get_celestrak_satellites(group=",".join(tokens), limit=limit)
 
 
 @router.get("/bmap/weather")

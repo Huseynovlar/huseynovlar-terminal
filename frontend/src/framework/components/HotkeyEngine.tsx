@@ -228,7 +228,10 @@ export function HotkeyEngine() {
       }
 
       const modKey = isMacOS() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (modKey && !e.altKey && !e.shiftKey && (e.key === "\\" || e.key.toLowerCase() === "b")) {
+      if (
+        matchesHotkey(e, getEffectiveCombo("ui.toggle_sidebar", customHotkeys)) ||
+        (modKey && !e.altKey && !e.shiftKey && (e.key === "\\" || e.key.toLowerCase() === "b"))
+      ) {
         if (getEffectiveCombo("ui.toggle_sidebar", customHotkeys)) {
           e.preventDefault();
           const trigger = document.querySelector<HTMLButtonElement>('[data-sidebar="trigger"]');
@@ -243,13 +246,70 @@ export function HotkeyEngine() {
         return;
       }
 
-      if (matchesHotkey(e, getEffectiveCombo("screen.lock", customHotkeys))) {
+      if (
+        matchesHotkey(e, getEffectiveCombo("screen.lock", customHotkeys)) ||
+        (modKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "l")
+      ) {
         e.preventDefault();
         setScreenLocked(true);
         void apiRequest("/auth/lock-screen/event", {
           method: "POST",
           body: JSON.stringify({ event: "locked", method: "Hotkey" }),
         }).catch(() => undefined);
+        return;
+      }
+
+      if (matchesHotkey(e, getEffectiveCombo("bookmark.toggle", customHotkeys))) {
+        e.preventDefault();
+        const pathMatch = location.pathname.match(/\/(?:portfolio|markets)\/([A-Za-z0-9._-]+)$/);
+        const sym = pathMatch?.[1]?.toUpperCase();
+        if (sym) {
+          useTerminalStore.getState().togglePinnedAsset(sym);
+          window.dispatchEvent(new CustomEvent("ht:bookmark-toggled", { detail: { symbol: sym } }));
+        } else {
+          window.dispatchEvent(new CustomEvent("ht:toggle-bookmark"));
+        }
+        return;
+      }
+
+      if (matchesHotkey(e, getEffectiveCombo("ai.open", customHotkeys))) {
+        e.preventDefault();
+        const pathMatch = location.pathname.match(/\/(?:portfolio|markets)\/([A-Za-z0-9._-]+)$/);
+        useTerminalStore.getState().openAiDrawer(
+          {
+            pageRoute: location.pathname,
+            symbol: pathMatch?.[1]?.toUpperCase(),
+            autoRun: true,
+          },
+          "chat",
+        );
+        return;
+      }
+
+      if (matchesHotkey(e, getEffectiveCombo("env.toggle", customHotkeys))) {
+        e.preventDefault();
+        const curEnv = useTerminalStore.getState().envMode;
+        useTerminalStore.getState().setEnvMode(curEnv === "live" ? "demo" : "live");
+        return;
+      }
+
+      if (matchesHotkey(e, getEffectiveCombo("window.new", customHotkeys))) {
+        e.preventDefault();
+        const invoke = (
+          window as unknown as {
+            __TAURI_INTERNALS__?: { invoke?: <T>(c: string, a?: Record<string, unknown>) => Promise<T> };
+          }
+        ).__TAURI_INTERNALS__?.invoke;
+        if (invoke) {
+          void invoke("open_detached_window", {
+            route: location.pathname + window.location.search,
+            title: "Huseynovlar Terminal",
+          }).catch(() => {
+            window.open(window.location.href, "_blank", "noopener");
+          });
+        } else {
+          window.open(window.location.href, "_blank", "noopener");
+        }
         return;
       }
 

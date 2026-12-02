@@ -2,7 +2,7 @@ import { type CSSProperties, Suspense, useCallback, useEffect, useRef, useState 
 
 import { Outlet } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot, PanelRight, Sun } from "lucide-react";
+import { Bot, Link2, PanelRight, Sun } from "lucide-react";
 
 import { KpiGridSkeleton, TableSkeleton, TerminalSkeleton } from "@/components/core";
 import { DesktopRuntimeBridge } from "@/components/desktop/DesktopRuntimeBridge";
@@ -254,6 +254,49 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
 
   const [syncingColdBoot, setSyncingColdBoot] = useState<boolean>(() => Boolean(cachedUser));
   const [tickerGroup, setTickerGroup] = useState<"none" | "blue" | "green" | "amber" | "purple">("none");
+  const [openWindowsCount, setOpenWindowsCount] = useState<number>(1);
+
+  useEffect(() => {
+    const onGroupChange = (e: Event) => {
+      const grp = (e as CustomEvent<{ group?: "none" | "blue" | "green" | "amber" | "purple" }>).detail?.group;
+      if (grp) setTickerGroup(grp);
+    };
+    const onWinCount = (e: Event) => {
+      const cnt = (e as CustomEvent<{ count?: number }>).detail?.count;
+      if (typeof cnt === "number" && cnt >= 1) setOpenWindowsCount(cnt);
+    };
+    window.addEventListener("ht:ticker-group-changed", onGroupChange);
+    window.addEventListener("ht:window-count-changed", onWinCount);
+
+    let pollTimer: number | null = null;
+    if (isTauriDesktop()) {
+      const checkWindows = async () => {
+        try {
+          const invoke = (
+            window as unknown as {
+              __TAURI_INTERNALS__?: { invoke?: <T>(c: string, a?: Record<string, unknown>) => Promise<T> };
+            }
+          ).__TAURI_INTERNALS__?.invoke;
+          if (!invoke) return;
+          const wins = await invoke<Array<{ label?: string }>>("plugin:window|get_all_windows").catch(() => null);
+          if (Array.isArray(wins)) {
+            const mainWins = wins.filter((w) => w.label !== "popover" && w.label !== "pip");
+            setOpenWindowsCount(Math.max(1, mainWins.length));
+          }
+        } catch {
+          // ignore
+        }
+      };
+      void checkWindows();
+      pollTimer = window.setInterval(() => void checkWindows(), 5000);
+    }
+
+    return () => {
+      window.removeEventListener("ht:ticker-group-changed", onGroupChange);
+      window.removeEventListener("ht:window-count-changed", onWinCount);
+      if (pollTimer) window.clearInterval(pollTimer);
+    };
+  }, []);
 
   const CYCLE_GROUPS: Array<"none" | "blue" | "green" | "amber" | "purple"> = [
     "none",
@@ -445,7 +488,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   <span className="font-mono text-[10px] text-[var(--text-muted)]">Синхронизация…</span>
                 ) : null}
                 <DesktopUpdateBanner />
-                {isTauriDesktop() ? (
+                {isTauriDesktop() && openWindowsCount >= 2 ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -453,14 +496,14 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                       setTickerGroup(next);
                       window.dispatchEvent(new CustomEvent("ht:ticker-group-changed", { detail: { group: next } }));
                     }}
-                    title={`Цветовая группа линковки окон: ${GROUP_LABELS[tickerGroup]}`}
-                    className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[10px] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                    title={`Синхронизация тикера между окнами: группа ${GROUP_LABELS[tickerGroup]}`}
+                    className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                   >
+                    <Link2 className="size-3.5" />
                     <span
                       className="size-2 rounded-full"
                       style={{ backgroundColor: GROUP_COLORS[tickerGroup] }}
                     />
-                    <span className="hidden xl:inline">{GROUP_LABELS[tickerGroup]}</span>
                   </button>
                 ) : null}
                 {focusMode ? (

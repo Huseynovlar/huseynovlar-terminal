@@ -11,19 +11,19 @@ import {
   X,
 } from "lucide-react";
 
-import { DropSelect, TableSkeleton } from "@/components/core";
+import { AssetIcon, DataTable, DropSelect, TableSkeleton } from "@/components/core";
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import { AsyncButton } from "@/components/ui/async-button";
 import { Input } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
 import { notify } from "@/components/ui/toast";
 import { apiDownload, apiRequest } from "@/framework/api-client";
-import { AssetLogo } from "@/framework/components/AssetLogo";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
+import { formatAccountWithBroker } from "@/lib/account-label";
 
 export const Route = createFileRoute("/(main)/dashboard/journal/")({
   component: JournalPage,
@@ -474,133 +474,186 @@ function JournalPage() {
             selected ? "xl:col-span-8" : ""
           }`}
         >
-          {loading ? (
-            <div className="p-3">
-              <TableSkeleton rows={8} columns={8} />
-            </div>
-          ) : sortedTrades.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-              Нет закрытых сделок по выбранным фильтрам
-            </div>
-          ) : (
-            <table className="w-full border-collapse text-left font-mono text-[11px] tabular-nums">
-              <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-sans text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
-                <tr className="h-8">
-                  <th className="cursor-pointer px-2.5 hover:text-[var(--text-primary)]" onClick={() => toggleSort("close_time_msc")}>
-                    Время (UTC) <ArrowDownUp className="inline size-2.5" />
-                  </th>
-                  <th className="cursor-pointer px-2 hover:text-[var(--text-primary)]" onClick={() => toggleSort("account_display")}>
-                    Брокер и Счёт
-                  </th>
-                  <th className="cursor-pointer px-2 hover:text-[var(--text-primary)]" onClick={() => toggleSort("symbol")}>
-                    Символ
-                  </th>
-                  <th className="cursor-pointer px-2 hover:text-[var(--text-primary)]" onClick={() => toggleSort("side")}>
-                    Сторона
-                  </th>
-                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("volume_lots")}>
-                    Лот
-                  </th>
-                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("entry_price")}>
-                    Вход → Выход
-                  </th>
-                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("duration_sec")}>
-                    Длит.
-                  </th>
-                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("mae_usd")}>
-                    MAE / MFE ($)
-                  </th>
-                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("r_multiple")}>
-                    R-Mult
-                  </th>
-                  <th className="cursor-pointer px-2 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("commission_swap_usd")}>
-                    Ком./Своп ($)
-                  </th>
-                  <th className="cursor-pointer px-2.5 text-right hover:text-[var(--text-primary)]" onClick={() => toggleSort("net_pnl_usd")}>
-                    Net PnL ($) <ArrowDownUp className="inline size-2.5" />
-                  </th>
-                  <th className="cursor-pointer px-2 hover:text-[var(--text-primary)]" onClick={() => toggleSort("robot_name")}>
-                    Робот / Теги
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {sortedTrades.map((tr) => {
-                  const isSel = selected?.id === tr.id;
-                  const commSwap = tr.commission_swap_usd ?? (tr.commission_usd + tr.swap_usd);
+          <DataTable<JournalDeal>
+            tableId="journal-deals"
+            data={sortedTrades}
+            getRowId={(tr) => tr.id}
+            loading={loading}
+            skeletonRows={8}
+            emptyText="Нет закрытых сделок по выбранным фильтрам"
+            searchable
+            searchPlaceholder="Фильтр по тикеру, счёту, роботу…"
+            enableExport
+            exportFilename="journal_deals"
+            onRowClick={(tr) => openTradeDrawer(tr)}
+            rowClassName={(tr) => (selected?.id === tr.id ? "bg-[var(--bg-elevated)]" : "")}
+            columns={[
+              {
+                id: "close_time_msc",
+                header: "Время (UTC)",
+                sortable: true,
+                sortValue: (tr) => tr.close_time_msc,
+                render: (tr) => (
+                  <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                    {formatTerminalDateTime(tr.close_time_utc, { timezone: "UTC" })}
+                  </span>
+                ),
+              },
+              {
+                id: "account_display",
+                header: "Счёт (Брокер)",
+                sortable: true,
+                sortValue: (tr) => tr.account_display || tr.account_name,
+                render: (tr) => (
+                  <span className="font-sans text-[11px] text-[var(--text-primary)]">
+                    {tr.account_display ||
+                      formatAccountWithBroker({
+                        name: tr.account_name,
+                        broker_name: tr.broker_name,
+                        id: tr.account_id,
+                      })}
+                  </span>
+                ),
+              },
+              {
+                id: "symbol",
+                header: "Символ",
+                sortable: true,
+                sortValue: (tr) => tr.symbol,
+                render: (tr) => (
+                  <div className="flex items-center gap-1.5">
+                    <AssetIcon symbol={canonicalMarketSymbol(tr.symbol)} size={15} />
+                    <span className="font-mono text-[11px] font-semibold text-[var(--text-primary)]">{tr.symbol}</span>
+                  </div>
+                ),
+              },
+              {
+                id: "side",
+                header: "Сторона",
+                sortable: true,
+                sortValue: (tr) => tr.side,
+                render: (tr) => (
+                  <span
+                    className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                      tr.side === "LONG"
+                        ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                        : "bg-[var(--bear-bg)] text-[var(--bear)]"
+                    }`}
+                  >
+                    {tr.side}
+                  </span>
+                ),
+              },
+              {
+                id: "volume_lots",
+                header: "Лот",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (tr) => tr.volume_lots,
+                render: (tr) => <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">{tr.volume_lots.toFixed(2)}</span>,
+              },
+              {
+                id: "entry_price",
+                header: "Вход → Выход",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (tr) => tr.entry_price,
+                render: (tr) => (
+                  <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                    {tr.entry_price} → {tr.exit_price}
+                  </span>
+                ),
+              },
+              {
+                id: "duration_sec",
+                header: "Длит.",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (tr) => tr.duration_sec,
+                render: (tr) => <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">{formatDuration(tr.duration_sec)}</span>,
+              },
+              {
+                id: "mae_usd",
+                header: "MAE / MFE ($)",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (tr) => tr.mae_usd ?? 0,
+                render: (tr) => (
+                  <span className="font-mono text-[11px] tabular-nums">
+                    <span className="text-[var(--bear)]">{mask(formatSignedUsd(tr.mae_usd ?? 0))}</span>
+                    <span className="text-[var(--text-muted)]"> / </span>
+                    <span className="text-[var(--bull)]">{mask(formatSignedUsd(tr.mfe_usd ?? 0))}</span>
+                  </span>
+                ),
+              },
+              {
+                id: "r_multiple",
+                header: "R-Mult",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (tr) => tr.r_multiple ?? 0,
+                render: (tr) => {
                   const rMult = tr.r_multiple ?? 0;
                   return (
-                    <tr
-                      key={tr.id}
-                      onClick={() => openTradeDrawer(tr)}
-                      className={`h-[34px] cursor-pointer transition-colors ${
-                        isSel ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
-                      }`}
-                    >
-                      <td className="px-2.5 py-1 text-[var(--text-secondary)]">
-                        {formatTerminalDateTime(tr.close_time_utc, { timezone: "UTC" })}
-                      </td>
-                      <td className="px-2 py-1 text-[var(--text-primary)]">
-                        {tr.account_display || tr.account_name}
-                      </td>
-                      <td className="px-2 py-1">
-                        <div className="flex items-center gap-1.5">
-                          <AssetLogo symbol={canonicalMarketSymbol(tr.symbol)} size={14} />
-                          <span className="font-semibold text-[var(--text-primary)]">{tr.symbol}</span>
-                        </div>
-                      </td>
-                      <td className="px-2 py-1">
-                        <span
-                          className={`rounded-[2px] px-1.5 py-0.5 text-[9px] font-bold ${
-                            tr.side === "LONG"
-                              ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                              : "bg-[var(--bear-bg)] text-[var(--bear)]"
-                          }`}
-                        >
-                          {tr.side}
-                        </span>
-                      </td>
-                      <td className="px-2 py-1 text-right text-[var(--text-secondary)]">{tr.volume_lots.toFixed(2)}</td>
-                      <td className="px-2 py-1 text-right text-[var(--text-secondary)]">
-                        {tr.entry_price} → {tr.exit_price}
-                      </td>
-                      <td className="px-2 py-1 text-right text-[var(--text-muted)]">{formatDuration(tr.duration_sec)}</td>
-                      <td className="px-2 py-1 text-right">
-                        <span className="text-[var(--bear)]">{mask(formatSignedUsd(tr.mae_usd ?? 0))}</span>
-                        <span className="text-[var(--text-muted)]"> / </span>
-                        <span className="text-[var(--bull)]">{mask(formatSignedUsd(tr.mfe_usd ?? 0))}</span>
-                      </td>
-                      <td
-                        className={`px-2 py-1 text-right font-semibold ${
-                          rMult >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                        }`}
-                      >
-                        {rMult > 0 ? "+" : ""}
-                        {rMult.toFixed(2)}R
-                      </td>
-                      <td className="px-2 py-1 text-right text-[var(--text-muted)]">
-                        {mask(formatSignedUsd(commSwap))}
-                      </td>
-                      <td
-                        className="px-2.5 py-1 text-right font-semibold"
-                        style={{ color: tr.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
-                      >
-                        {mask(formatSignedUsd(tr.net_pnl_usd))}
-                      </td>
-                      <td className="px-2 py-1 font-sans">
-                        <div className="text-[var(--text-primary)]">
-                          {tr.magic_number > 0 ? `${tr.robot_name} (#${tr.magic_number})` : "Ручная"}
-                        </div>
-                        {tr.tags.length > 0 ? (
-                          <div className="text-[9px] text-[var(--accent-blue)]">{tr.tags.slice(0, 2).join(" ")}</div>
-                        ) : null}
-                      </td>
-                    </tr>
+                    <span className={`font-mono text-[11px] font-semibold tabular-nums ${rMult >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                      {rMult > 0 ? "+" : ""}
+                      {rMult.toFixed(2)}R
+                    </span>
                   );
-                })}
-              </tbody>
-            </table>
-          )}
+                },
+              },
+              {
+                id: "commission_swap_usd",
+                header: "Ком./Своп ($)",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (tr) => tr.commission_swap_usd ?? tr.commission_usd + tr.swap_usd,
+                render: (tr) => (
+                  <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                    {mask(formatSignedUsd(tr.commission_swap_usd ?? tr.commission_usd + tr.swap_usd))}
+                  </span>
+                ),
+              },
+              {
+                id: "net_pnl_usd",
+                header: "Net PnL ($)",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (tr) => tr.net_pnl_usd,
+                render: (tr) => (
+                  <span
+                    className="font-mono text-[11px] font-semibold tabular-nums"
+                    style={{ color: tr.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                  >
+                    {mask(formatSignedUsd(tr.net_pnl_usd))}
+                  </span>
+                ),
+              },
+              {
+                id: "robot_name",
+                header: "Робот / Теги",
+                sortable: true,
+                sortValue: (tr) => tr.robot_name || "Ручная",
+                render: (tr) => (
+                  <div className="font-sans text-[11px]">
+                    <div className="text-[var(--text-primary)]">
+                      {tr.magic_number > 0 ? `${tr.robot_name} (#${tr.magic_number})` : "Ручная"}
+                    </div>
+                    {tr.tags.length > 0 ? (
+                      <div className="text-[9px] text-[var(--accent-blue)]">{tr.tags.slice(0, 2).join(" ")}</div>
+                    ) : null}
+                  </div>
+                ),
+              },
+            ]}
+          />
         </div>
 
         {/* Right Trade Detail Drawer */}

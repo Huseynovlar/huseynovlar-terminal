@@ -14,7 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { TableSkeleton } from "@/components/core";
+import { AssetIcon, DataTable, TableSkeleton } from "@/components/core";
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
 import { ExternalPortfoliosPanel } from "@/components/portfolio/ExternalPortfoliosPanel";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -423,135 +423,97 @@ function MyAssetsListPage() {
             <TerminalDataPanel
               footer={<PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />}
             >
-              {loading ? (
-                <div className="p-3">
-                  <TableSkeleton rows={6} columns={8} borderless />
-                </div>
-              ) : sortedHubs.length === 0 ? (
-            <div className="flex h-32 items-center justify-center text-[12px] text-[var(--text-muted)]">
-              Портфель пуст — добавьте актив или откройте «Справочник рынков».
-            </div>
-          ) : (
-            <table className="w-full border-collapse text-[12px]">
-              <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
-                <tr className="h-8">
-                  <th className="px-3 text-left font-medium">
-                    <button type="button" onClick={() => toggleSort("code")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                      Актив <ArrowUpDown className="size-3" />
-                    </button>
-                  </th>
-                  <th className="px-3 text-right font-medium">
-                    <button type="button" onClick={() => toggleSort("price")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                      Цена (Live) <ArrowUpDown className="size-3" />
-                    </button>
-                  </th>
-                  <th className="px-3 text-right font-medium">
-                    <button type="button" onClick={() => toggleSort("change")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                      24ч % + Тренд <ArrowUpDown className="size-3" />
-                    </button>
-                  </th>
-                  <th className="px-3 text-center font-medium">
-                    <button type="button" onClick={() => toggleSort("zone")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                      Зона MT5 <ArrowUpDown className="size-3" />
-                    </button>
-                  </th>
-                  <th className="px-3 text-center font-medium">
-                    <button type="button" onClick={() => toggleSort("robots_count")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                      Роботы MT5 <ArrowUpDown className="size-3" />
-                    </button>
-                  </th>
-                  <th className="px-3 text-right font-medium">
-                    <button type="button" onClick={() => toggleSort("positions")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                      Позиции / Лот <ArrowUpDown className="size-3" />
-                    </button>
-                  </th>
-                  <th className="px-3 text-right font-medium">
-                    <button type="button" onClick={() => toggleSort("pnl_24h_usd")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                      PnL сегодня <ArrowUpDown className="size-3" />
-                    </button>
-                  </th>
-                  <th className="px-3 text-center font-medium">
-                    <button type="button" onClick={() => toggleSort("news_sentiment")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                      Фон <ArrowUpDown className="size-3" />
-                    </button>
-                  </th>
-                  <th className="px-3 text-right font-medium whitespace-nowrap">Действия</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {sortedHubs.map((hub) => {
-                  const q = liveQuotes[canonicalMarketSymbol(hub.code)];
-                  const pnl24 = hub.pnl_24h_usd ?? 0;
-                  const posCount = hub.open_positions_count ?? 0;
-                  const posLots = hub.open_positions_lots ?? 0;
-                  const rRun = hub.robots_running ?? 0;
-                  const rPause = hub.robots_paused ?? 0;
-                  const rErr = hub.robots_error ?? 0;
-
-                  return (
-                    <tr
-                      key={hub.id}
-                      onClick={() => void navigate({ to: "/dashboard/hubs/$code", params: { code: hub.code } })}
-                      className="h-11 cursor-pointer transition-colors duration-75 hover:bg-[var(--bg-elevated)]"
-                    >
-                      <td className="px-3 text-left">
-                        <div className="flex items-center gap-2">
-                          <AssetLogo symbol={hub.code} size={20} logoUrl={hub.logo_url} />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono font-semibold text-[var(--text-primary)]">{hub.code}</span>
-                              {hub.market_session ? (
-                                <span
-                                  className="rounded-[2px] px-1 py-0.5 font-mono text-[8.5px] font-bold uppercase"
-                                  style={{
-                                    backgroundColor:
-                                      hub.market_session === "ONLINE"
-                                        ? "color-mix(in srgb, var(--bull) 16%, transparent)"
-                                        : hub.market_session === "OFFLINE"
-                                          ? "var(--bg-elevated)"
-                                          : "color-mix(in srgb, var(--accent-amber) 16%, transparent)",
-                                    color:
-                                      hub.market_session === "ONLINE"
-                                        ? "var(--bull)"
-                                        : hub.market_session === "OFFLINE"
-                                          ? "var(--text-muted)"
-                                          : "var(--accent-amber)",
-                                  }}
-                                >
-                                  {localizeMarketStatus(hub.market_session)}
-                                </span>
-                              ) : null}
-                              <span className="rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1 py-0 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
-                                {hub.group || hub.category}
+              <DataTable
+                tableId="portfolio-hubs"
+                data={sortedHubs}
+                getRowId={(hub) => hub.id}
+                loading={loading}
+                skeletonRows={6}
+                emptyText="Портфель пуст — добавьте актив или откройте «Справочник рынков»."
+                searchable
+                searchPlaceholder="Фильтр по тикеру, названию…"
+                onRowClick={(hub) => void navigate({ to: "/dashboard/hubs/$code", params: { code: hub.code } })}
+                columns={[
+                  {
+                    id: "code",
+                    header: "Актив",
+                    sortable: true,
+                    sortValue: (hub) => hub.code,
+                    render: (hub) => (
+                      <div className="flex items-center gap-2">
+                        <AssetIcon symbol={hub.code} size={20} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-semibold text-[var(--text-primary)]">{hub.code}</span>
+                            {hub.market_session ? (
+                              <span
+                                className="rounded-[2px] px-1 py-0.5 font-mono text-[8.5px] font-bold uppercase"
+                                style={{
+                                  backgroundColor:
+                                    hub.market_session === "ONLINE"
+                                      ? "color-mix(in srgb, var(--bull) 16%, transparent)"
+                                      : hub.market_session === "OFFLINE"
+                                        ? "var(--bg-elevated)"
+                                        : "color-mix(in srgb, var(--accent-amber) 16%, transparent)",
+                                  color:
+                                    hub.market_session === "ONLINE"
+                                      ? "var(--bull)"
+                                      : hub.market_session === "OFFLINE"
+                                        ? "var(--text-muted)"
+                                        : "var(--accent-amber)",
+                                }}
+                              >
+                                {localizeMarketStatus(hub.market_session)}
                               </span>
-                            </div>
-                            <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                              {hub.name}
-                              {hub.broker_symbols?.length ? ` · ${hub.broker_symbols.slice(0, 2).join(", ")}` : ""}
-                            </div>
+                            ) : null}
+                            <span className="rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1 py-0 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
+                              {hub.group || hub.category}
+                            </span>
+                          </div>
+                          <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                            {hub.name}
+                            {hub.broker_symbols?.length ? ` · ${hub.broker_symbols.slice(0, 2).join(", ")}` : ""}
                           </div>
                         </div>
-                      </td>
-
-                      <td className="px-3 text-right font-mono tabular-nums">
-                        {q ? (
-                          <div className="flex flex-col items-end leading-tight">
-                            <span
-                              className={`rounded-[2px] px-1 font-semibold text-[var(--text-primary)] ${
-                                q.flash === "bull" ? "ht-flash-bull" : q.flash === "bear" ? "ht-flash-bear" : ""
-                              }`}
-                            >
-                              {formatPrice(q.price)}
-                            </span>
-                            <span className="text-[9px] text-[var(--text-muted)]">{q.source}</span>
-                          </div>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">—</span>
-                        )}
-                      </td>
-
-                      <td className="px-3 text-right font-mono tabular-nums">
-                        <div className="inline-flex items-center justify-end gap-2">
+                      </div>
+                    ),
+                  },
+                  {
+                    id: "price",
+                    header: "Цена (Live)",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    sortValue: (hub) => liveQuotes[canonicalMarketSymbol(hub.code)]?.price ?? 0,
+                    render: (hub) => {
+                      const q = liveQuotes[canonicalMarketSymbol(hub.code)];
+                      return q ? (
+                        <div className="flex flex-col items-end font-mono leading-tight tabular-nums">
+                          <span
+                            className={`rounded-[2px] px-1 font-semibold text-[var(--text-primary)] ${
+                              q.flash === "bull" ? "ht-flash-bull" : q.flash === "bear" ? "ht-flash-bear" : ""
+                            }`}
+                          >
+                            {formatPrice(q.price)}
+                          </span>
+                          <span className="text-[9px] text-[var(--text-muted)]">{q.source}</span>
+                        </div>
+                      ) : (
+                        <span className="font-mono text-[var(--text-muted)]">—</span>
+                      );
+                    },
+                  },
+                  {
+                    id: "change",
+                    header: "24ч % + Тренд",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    sortValue: (hub) => liveQuotes[canonicalMarketSymbol(hub.code)]?.changePct ?? 0,
+                    render: (hub) => {
+                      const q = liveQuotes[canonicalMarketSymbol(hub.code)];
+                      return (
+                        <div className="inline-flex items-center justify-end gap-2 font-mono tabular-nums">
                           {q ? (
                             <span className={q.changePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
                               {q.changePct >= 0 ? "+" : ""}
@@ -562,115 +524,160 @@ function MyAssetsListPage() {
                           )}
                           <MiniSparkline points={q?.spark ?? []} positive={(q?.changePct ?? 0) >= 0} />
                         </div>
-                      </td>
-
-                      <td className="px-3 text-center">
-                        <ZoneBadge zone={hub.mt5_zone} />
-                      </td>
-
-                      <td className="px-3 text-center font-mono text-[11px] tabular-nums">
-                        {rRun > 0 ? (
-                          <span className="whitespace-nowrap font-semibold text-[var(--bull)]">{rRun} RUNNING</span>
-                        ) : rErr > 0 ? (
-                          <span className="whitespace-nowrap font-semibold text-[var(--bear)]">{rErr} STALE</span>
-                        ) : rPause > 0 ? (
-                          <span className="whitespace-nowrap font-semibold text-[var(--accent-amber)]">{rPause} PAUSED</span>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">0</span>
-                        )}
-                      </td>
-
-                      <td className="px-3 text-right font-mono text-[11px] tabular-nums">
-                        {posCount > 0 ? (
-                          <span className="whitespace-nowrap text-[var(--text-primary)]">
-                            {posCount} pos · {posLots.toFixed(2)}L
-                          </span>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">0</span>
-                        )}
-                      </td>
-
-                      <td className="px-3 text-right font-mono font-semibold tabular-nums">
-                        <span className={pnl24 > 0 ? "text-[var(--bull)]" : pnl24 < 0 ? "text-[var(--bear)]" : "text-[var(--text-muted)]"}>
+                      );
+                    },
+                  },
+                  {
+                    id: "zone",
+                    header: "Зона MT5",
+                    sortable: true,
+                    sortValue: (hub) => hub.mt5_zone ?? "",
+                    render: (hub) => <ZoneBadge zone={hub.mt5_zone} />,
+                  },
+                  {
+                    id: "robots_count",
+                    header: "Роботы MT5",
+                    sortable: true,
+                    sortValue: (hub) => hub.robots_running ?? 0,
+                    render: (hub) => {
+                      const rRun = hub.robots_running ?? 0;
+                      const rPause = hub.robots_paused ?? 0;
+                      const rErr = hub.robots_error ?? 0;
+                      return (
+                        <span className="font-mono text-[11px] tabular-nums">
+                          {rRun > 0 ? (
+                            <span className="whitespace-nowrap font-semibold text-[var(--bull)]">{rRun} Работает</span>
+                          ) : rErr > 0 ? (
+                            <span className="whitespace-nowrap font-semibold text-[var(--bear)]">{rErr} Задержка</span>
+                          ) : rPause > 0 ? (
+                            <span className="whitespace-nowrap font-semibold text-[var(--accent-amber)]">{rPause} Пауза</span>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">0</span>
+                          )}
+                        </span>
+                      );
+                    },
+                  },
+                  {
+                    id: "positions",
+                    header: "Позиции / Лот",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    sortValue: (hub) => hub.open_positions_count ?? 0,
+                    render: (hub) => {
+                      const posCount = hub.open_positions_count ?? 0;
+                      const posLots = hub.open_positions_lots ?? 0;
+                      return (
+                        <span className="font-mono text-[11px] tabular-nums">
+                          {posCount > 0 ? (
+                            <span className="whitespace-nowrap text-[var(--text-primary)]">
+                              {posCount} поз. · {posLots.toFixed(2)}L
+                            </span>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">0</span>
+                          )}
+                        </span>
+                      );
+                    },
+                  },
+                  {
+                    id: "pnl_24h_usd",
+                    header: "PnL сегодня",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    sortValue: (hub) => hub.pnl_24h_usd ?? 0,
+                    render: (hub) => {
+                      const pnl24 = hub.pnl_24h_usd ?? 0;
+                      return (
+                        <span
+                          className={`font-mono font-semibold tabular-nums ${
+                            pnl24 > 0 ? "text-[var(--bull)]" : pnl24 < 0 ? "text-[var(--bear)]" : "text-[var(--text-muted)]"
+                          }`}
+                        >
                           {formatSignedUsd(pnl24, privacyMode)}
                         </span>
-                      </td>
-
-                      <td className="px-3 text-center">
-                        <SentimentBadge sentiment={hub.news_sentiment} />
-                      </td>
-
-                      <td className="px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                      );
+                    },
+                  },
+                  {
+                    id: "news_sentiment",
+                    header: "Фон",
+                    sortable: true,
+                    sortValue: (hub) => hub.news_sentiment ?? "",
+                    render: (hub) => <SentimentBadge sentiment={hub.news_sentiment} />,
+                  },
+                  {
+                    id: "actions",
+                    header: "Действия",
+                    align: "right",
+                    render: (hub) => (
+                      <div className="inline-flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => void navigate({ to: "/dashboard/hubs/$code", params: { code: hub.code } })}
+                          className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                        >
+                          График
+                          <ArrowRight className="size-3" />
+                        </button>
+                        <TerminalDropdown
+                          open={openMenuId === hub.id}
+                          onOpenChange={(v) => setOpenMenuId(v ? hub.id : null)}
+                          align="right"
+                          widthClassName="w-44"
+                          trigger={
+                            <button
+                              type="button"
+                              onClick={() => setOpenMenuId((cur) => (cur === hub.id ? null : hub.id))}
+                              className="inline-flex size-6 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                              title="Меню актива"
+                            >
+                              <MoreVertical className="size-3.5" />
+                            </button>
+                          }
+                        >
+                          <Link
+                            to="/dashboard/hubs/$code/edit"
+                            params={{ code: hub.code }}
+                            onClick={() => setOpenMenuId(null)}
+                            className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                          >
+                            <Pencil className="size-3 text-[var(--text-secondary)]" />
+                            Редактировать
+                          </Link>
                           <button
                             type="button"
-                            onClick={() => void navigate({ to: "/dashboard/hubs/$code", params: { code: hub.code } })}
-                            className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(hub.id);
+                              notify.success("UUID скопирован", hub.id);
+                              setOpenMenuId(null);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                           >
-                            График
-                            <ArrowRight className="size-3" />
+                            <Copy className="size-3" />
+                            UUID: {hub.id.slice(0, 8)}...
                           </button>
-
-                          {/* Portal-based menu: NEVER clipped by table overflow */}
-                          <TerminalDropdown
-                            open={openMenuId === hub.id}
-                            onOpenChange={(v) => setOpenMenuId(v ? hub.id : null)}
-                            align="right"
-                            widthClassName="w-44"
-                            trigger={
-                              <button
-                                type="button"
-                                onClick={() => setOpenMenuId((cur) => (cur === hub.id ? null : hub.id))}
-                                className="inline-flex size-6 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-                                title="Меню актива"
-                              >
-                                <MoreVertical className="size-3.5" />
-                              </button>
-                            }
+                          <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setDeleteTarget(hub);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
                           >
-                            <Link
-                              to="/dashboard/hubs/$code/edit"
-                              params={{ code: hub.code }}
-                              onClick={() => setOpenMenuId(null)}
-                              className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-                            >
-                              <Pencil className="size-3 text-[var(--text-secondary)]" />
-                              Редактировать
-                            </Link>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void navigator.clipboard?.writeText(hub.id);
-                                notify.success("UUID скопирован", hub.id);
-                                setOpenMenuId(null);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                            >
-                              <Copy className="size-3" />
-                              UUID: {hub.id.slice(0, 8)}...
-                            </button>
-                            <div className="my-1 h-px bg-[var(--border-subtle)]" />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setDeleteTarget(hub);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
-                            >
-                              <Trash2 className="size-3" />
-                              Удалить
-                            </button>
-                          </TerminalDropdown>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </TerminalDataPanel>
+                            <Trash2 className="size-3" />
+                            Удалить
+                          </button>
+                        </TerminalDropdown>
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </TerminalDataPanel>
       ) : (
         /* Cockpit Cards Grid (3-4 columns, strict 1px border, 4px radius, zero shadow) */
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

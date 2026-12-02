@@ -2198,18 +2198,14 @@ _FALLBACK_SATELLITES: dict[str, list[dict[str, Any]]] = {
 }
 
 
-async def get_celestrak_satellites(group: str = "stations", limit: int = 45) -> dict[str, Any]:
-    """CelesTrak GP JSON (keyless, cached 12h) for 60 FPS client-side satellite.js propagation."""
-    g = group.strip().lower()
-    if g not in _CELESTRAK_GROUPS:
-        g = "stations"
-    ck = f"c8:celestrak:{g}:{limit}"
+async def _fetch_single_celestrak_group(g: str, limit: int) -> tuple[list[dict[str, Any]], str, str]:
+    ck = f"c8:celestrak:single:{g}:{limit}"
     cached = _cache_get(ck)
     if cached is not None:
-        return cached
+        return cached["satellites"], cached["source"], cached["label"]
 
     celestrak_group, label = _CELESTRAK_GROUPS[g]
-    items = list(_FALLBACK_SATELLITES.get(g, _FALLBACK_SATELLITES["stations"]))
+    items = [dict(s, group=g) for s in _FALLBACK_SATELLITES.get(g, _FALLBACK_SATELLITES["stations"])]
     source = "celestrak_cached"
 
     if not _is_test_env():
@@ -2223,18 +2219,77 @@ async def get_celestrak_satellites(group: str = "stations", limit: int = 45) -> 
                 if r.status_code == 200:
                     raw = r.json()
                     if isinstance(raw, list) and raw:
-                        items = raw[:limit]
+                        items = [dict(s, group=g) for s in raw[:limit] if isinstance(s, dict)]
                         source = "celestrak_live"
         except Exception:  # noqa: BLE001
             pass
 
+    _cache_set(ck, {"satellites": items, "source": source, "label": label}, 43200.0)
+    return items, source, label
+
+
+async def get_celestrak_satellites(group: str = "stations", limit: int = 45) -> dict[str, Any]:
+    """CelesTrak GP JSON (keyless, cached 12h) for 60 FPS client-side satellite.js propagation.
+
+    Supports single group, comma-separated multi-select (e.g. 'stations,gnss'), or 'all'.
+    """
+    tokens = [t.strip().lower() for t in group.split(",") if t.strip()]
+    if not tokens or "all" in tokens:
+        selected_groups = list(_CELESTRAK_GROUPS.keys())
+        norm_group = "all"
+    else:
+        seen: set[str] = set()
+        selected_groups = []
+        for t in tokens:
+            if t in _CELESTRAK_GROUPS and t not in seen:
+                seen.add(t)
+                selected_groups.append(t)
+        if not selected_groups:
+            selected_groups = ["stations"]
+        norm_group = ",".join(selected_groups)
+
+    ck = f"c8:celestrak:{norm_group}:{limit}"
+    cached = _cache_get(ck)
+    if cached is not None:
+        return cached
+
+    per_group_limit = max(3, (limit + len(selected_groups) - 1) // len(selected_groups))
+    fetched = await asyncio.gather(
+        *(_fetch_single_celestrak_group(g, per_group_limit) for g in selected_groups),
+        return_exceptions=True,
+    )
+
+    merged: list[dict[str, Any]] = []
+    labels: list[str] = []
+    sources: set[str] = set()
+    seen_norad: set[str] = set()
+
+    for res in fetched:
+        if isinstance(res, Exception):
+            continue
+        grp_items, grp_source, grp_label = res
+        labels.append(grp_label)
+        sources.add(grp_source)
+        for sat in grp_items:
+            norad_key = str(sat.get("NORAD_CAT_ID") or sat.get("OBJECT_ID") or sat.get("OBJECT_NAME") or "")
+            if norad_key and norad_key in seen_norad:
+                continue
+            if norad_key:
+                seen_norad.add(norad_key)
+            merged.append(sat)
+
+    merged = merged[:limit]
+    final_source = "celestrak_live" if "celestrak_live" in sources else "celestrak_cached"
+    final_label = "Все спутники" if norm_group == "all" else " + ".join(labels)
+
     result = {
-        "group": g,
-        "label": label,
-        "source": source,
+        "group": norm_group,
+        "groups": selected_groups,
+        "label": final_label,
+        "source": final_source,
         "updated_at_utc": datetime.now(UTC).isoformat(),
-        "count": len(items),
-        "satellites": items,
+        "count": len(merged),
+        "satellites": merged,
     }
     return _cache_set(ck, result, 43200.0)
 
@@ -2245,72 +2300,117 @@ async def get_celestrak_satellites(group: str = "stations", limit: int = 45) -> 
 
 
 async def get_bmap_weather_and_storms() -> dict[str, Any]:
-    """Open-Meteo + NOAA NHC + NWS Alerts (keyless, cached 3h) for commodity hubs."""
-    ck = "c8:bmap_weather"
+    """Open-Meteo (Forecast + Marine) + NOAA NHC + NWS Alerts (keyless, cached 3h) for commodity hubs."""
+    ck = "c8:bmap_weather_v2"
     cached = _cache_get(ck)
     if cached is not None:
         return cached
 
-    hubs = [
+    hubs: list[dict[str, Any]] = [
         {
             "id": "gulf-mex",
-            "name": "Мексиканский залив (Платформы WTI)",
+            "name": "Мексиканский залив (Платформы WTI / LNG)",
+            "basin": "Мексиканский залив",
             "lat": 27.8,
             "lon": -90.5,
+            "maritime": True,
             "wind_kmh": 42.0,
+            "wave_m": 2.4,
             "pressure_hpa": 1008.2,
             "temp_c": 23.4,
-            "anomaly": "Усиление штормового ветра",
+            "anomaly": "Усиление штормового ветра и волнения у шельфовых платформ",
             "severity": "medium",
             "tickers": ["USOIL", "WTI", "NG"],
         },
         {
             "id": "north-sea",
             "name": "Северное море (Brent / Ekofisk)",
+            "basin": "Северное море",
             "lat": 56.5,
             "lon": 3.2,
+            "maritime": True,
             "wind_kmh": 58.4,
+            "wave_m": 4.1,
             "pressure_hpa": 994.5,
             "temp_c": 6.1,
-            "anomaly": "Шторм 8 баллов — риск задержки танкеров",
+            "anomaly": "Шторм 8 баллов — риск задержки отгрузки танкеров Brent",
             "severity": "high",
-            "tickers": ["BRENT", "USOIL", "NG"],
+            "tickers": ["UKOIL", "USOIL", "NG"],
         },
         {
-            "id": "persian-gulf",
-            "name": "Персидский залив (Рас-Танура)",
-            "lat": 26.4,
-            "lon": 52.0,
-            "wind_kmh": 24.0,
-            "pressure_hpa": 1014.8,
-            "temp_c": 28.9,
-            "anomaly": "Нормальная навигация",
+            "id": "strait-hormuz",
+            "name": "Ормузский пролив (Рас-Танура / Фуджейра)",
+            "basin": "Персидский залив / Ормуз",
+            "lat": 26.5,
+            "lon": 56.3,
+            "maritime": True,
+            "wind_kmh": 34.0,
+            "wave_m": 1.6,
+            "pressure_hpa": 1012.8,
+            "temp_c": 29.2,
+            "anomaly": "Порывистый ветер Шамаль — повышенная нагрузка на танкерный трафик",
+            "severity": "medium",
+            "tickers": ["UKOIL", "USOIL"],
+        },
+        {
+            "id": "malacca",
+            "name": "Малаккский пролив (Сингапур / СПГ)",
+            "basin": "Малаккский пролив",
+            "lat": 2.6,
+            "lon": 101.2,
+            "maritime": True,
+            "wind_kmh": 28.5,
+            "wave_m": 1.4,
+            "pressure_hpa": 1009.6,
+            "temp_c": 28.4,
+            "anomaly": "Тропические шквалы и грозовые фронты вдоль судоходного коридора",
             "severity": "low",
-            "tickers": ["BRENT", "USOIL"],
+            "tickers": ["UKOIL", "NG"],
+        },
+        {
+            "id": "south-china-sea",
+            "name": "Южно-Китайское море (Тайфунный коридор)",
+            "basin": "Южно-Китайское море",
+            "lat": 16.2,
+            "lon": 114.5,
+            "maritime": True,
+            "wind_kmh": 48.0,
+            "wave_m": 3.2,
+            "pressure_hpa": 1003.4,
+            "temp_c": 27.6,
+            "anomaly": "Муссонное волнение >3 м — замедление маршрутов СПГ в Азию",
+            "severity": "medium",
+            "tickers": ["UKOIL", "NG", "COPPER"],
         },
         {
             "id": "us-midwest",
             "name": "США Средний Запад (HDD / NG)",
+            "basin": "США Средний Запад",
             "lat": 41.8,
             "lon": -87.6,
+            "maritime": False,
             "wind_kmh": 31.2,
+            "wave_m": 0.0,
             "pressure_hpa": 1021.0,
             "temp_c": -9.4,
-            "anomaly": "Похолодание +28% HDD — рост спроса на газ",
+            "anomaly": "Похолодание +28% HDD — рост спроса на природный газ",
             "severity": "high",
             "tickers": ["NG", "ZW"],
         },
         {
             "id": "eu-central",
             "name": "Европа (TTF Gas / HDD)",
+            "basin": "Центральная Европа",
             "lat": 50.1,
             "lon": 8.6,
+            "maritime": False,
             "wind_kmh": 22.5,
+            "wave_m": 0.0,
             "pressure_hpa": 1018.4,
             "temp_c": -1.8,
-            "anomaly": "Холодный фронт — ускорение отбора из ПХГ",
+            "anomaly": "Холодный фронт — ускорение отбора из ПХГ ЕС",
             "severity": "medium",
-            "tickers": ["NG", "BRENT"],
+            "tickers": ["NG", "UKOIL"],
         },
     ]
     nhc_storms: list[dict[str, Any]] = []
@@ -2318,9 +2418,10 @@ async def get_bmap_weather_and_storms() -> dict[str, Any]:
     source = "open_meteo_noaa_cached"
 
     if not _is_test_env():
+        maritime_hubs = [h for h in hubs if h.get("maritime")]
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-                r_om, r_nhc = await asyncio.gather(
+            async with httpx.AsyncClient(timeout=httpx.Timeout(7.0, connect=3.5)) as http:
+                r_om, r_marine, r_nhc, r_nws = await asyncio.gather(
                     http.get(
                         "https://api.open-meteo.com/v1/forecast",
                         params={
@@ -2330,7 +2431,21 @@ async def get_bmap_weather_and_storms() -> dict[str, Any]:
                         },
                         headers=_http_headers(),
                     ),
+                    http.get(
+                        "https://marine-api.open-meteo.com/v1/marine",
+                        params={
+                            "latitude": ",".join(str(h["lat"]) for h in maritime_hubs),
+                            "longitude": ",".join(str(h["lon"]) for h in maritime_hubs),
+                            "current": "wave_height,wind_wave_height,swell_wave_height",
+                        },
+                        headers=_http_headers(),
+                    ),
                     http.get("https://www.nhc.noaa.gov/CurrentStorms.json", headers=_http_headers()),
+                    http.get(
+                        "https://api.weather.gov/alerts/active",
+                        params={"status": "actual", "severity": "Extreme,Severe", "limit": "8"},
+                        headers={**_http_headers(), "Accept": "application/geo+json"},
+                    ),
                     return_exceptions=True,
                 )
                 if isinstance(r_om, httpx.Response) and r_om.status_code == 200:
@@ -2341,26 +2456,142 @@ async def get_bmap_weather_and_storms() -> dict[str, Any]:
                             if cur.get("temperature_2m") is not None:
                                 h["temp_c"] = round(float(cur["temperature_2m"]), 1)
                             if cur.get("wind_speed_10m") is not None:
-                                h["wind_kmh"] = round(float(cur["wind_speed_10m"]), 1)
+                                w_kmh = round(float(cur["wind_speed_10m"]), 1)
+                                h["wind_kmh"] = w_kmh
+                                if w_kmh >= 55:
+                                    h["severity"] = "high"
+                                    h["anomaly"] = f"Штормовой ветер {w_kmh} км/ч — риск задержек логистики"
+                                elif w_kmh >= 35:
+                                    h["severity"] = "medium"
+                                    h["anomaly"] = f"Усиленный ветер {w_kmh} км/ч — повышенное волнение"
                             if cur.get("surface_pressure") is not None:
                                 h["pressure_hpa"] = round(float(cur["surface_pressure"]), 1)
                         source = "open_meteo_noaa_live"
+
+                if isinstance(r_marine, httpx.Response) and r_marine.status_code == 200:
+                    mpayload = r_marine.json()
+                    mlist = mpayload if isinstance(mpayload, list) else [mpayload]
+                    if len(mlist) == len(maritime_hubs):
+                        for h, mitem in zip(maritime_hubs, mlist, strict=True):
+                            mcur = mitem.get("current") or {}
+                            wh = mcur.get("wave_height")
+                            if wh is not None:
+                                wave_m = round(float(wh), 2)
+                                h["wave_m"] = wave_m
+                                if wave_m >= 3.5:
+                                    h["severity"] = "high"
+                                    h["anomaly"] = (
+                                        f"Волна {wave_m} м · ветер {h['wind_kmh']} км/ч — штормовое предупреждение"
+                                    )
+                                elif wave_m >= 2.2 and h["severity"] == "low":
+                                    h["severity"] = "medium"
+                                    h["anomaly"] = f"Умеренное волнение {wave_m} м · ветер {h['wind_kmh']} км/ч"
+                        source = "open_meteo_noaa_live"
+
                 if isinstance(r_nhc, httpx.Response) and r_nhc.status_code == 200:
                     for st in (r_nhc.json().get("activeStorms") or [])[:10]:
+                        cls = str(st.get("classification") or "TC")
+                        intensity = int(st.get("intensity", 0) or 0)
                         nhc_storms.append(
                             {
                                 "id": str(st.get("id", "")),
                                 "name": str(st.get("name", "Tropical System")),
-                                "classification": str(st.get("classification", "")),
-                                "lat": float(st.get("latitudeNumeric", 25.0)),
-                                "lon": float(st.get("longitudeNumeric", -85.0)),
-                                "intensity_kt": int(st.get("intensity", 0) or 0),
+                                "classification": cls,
+                                "category": cls,
+                                "basin": str(st.get("basin") or "Атлантика / Мекс. залив"),
+                                "lat": float(st.get("latitudeNumeric", 25.0) or 25.0),
+                                "lon": float(st.get("longitudeNumeric", -85.0) or -85.0),
+                                "intensity_kt": intensity,
+                                "wind_kt": intensity,
                                 "pressure_mb": int(st.get("pressure", 1005) or 1005),
+                                "energy_impact": "Мониторинг добычи WTI/LNG в зоне траектории циклона",
+                                "severity": "high" if intensity >= 64 else "medium",
+                                "source": "NOAA NHC",
                                 "tickers": ["USOIL", "WTI", "NG"],
                             }
                         )
+
+                if isinstance(r_nws, httpx.Response) and r_nws.status_code == 200:
+                    features = (r_nws.json().get("features") or [])[:8]
+                    for feat in features:
+                        props = feat.get("properties") or {}
+                        event_name = str(props.get("event") or "")
+                        if not event_name:
+                            continue
+                        low_ev = event_name.lower()
+                        if any(
+                            kw in low_ev
+                            for kw in (
+                                "marine",
+                                "gale",
+                                "storm",
+                                "hurricane",
+                                "tropical",
+                                "wind",
+                                "coastal",
+                                "flood",
+                                "freeze",
+                                "blizzard",
+                            )
+                        ):
+                            nws_alerts.append(
+                                {
+                                    "id": str(props.get("id") or feat.get("id") or event_name),
+                                    "event": event_name,
+                                    "headline": str(props.get("headline") or event_name)[:180],
+                                    "area": str(props.get("areaDesc") or "США / Побережье")[:120],
+                                    "severity": str(props.get("severity") or "Severe"),
+                                    "source": "NOAA NWS",
+                                }
+                            )
         except Exception:  # noqa: BLE001
             pass
+
+    # Build unified storms & marine warnings feed for /commodities & BMAP
+    storms: list[dict[str, Any]] = list(nhc_storms)
+    for al in nws_alerts[:4]:
+        storms.append(
+            {
+                "id": al["id"],
+                "name": al["event"],
+                "category": f"NWS {al['severity']}",
+                "wind_kt": 0,
+                "basin": al["area"],
+                "energy_impact": al["headline"],
+                "severity": "high" if al["severity"].lower() == "extreme" else "medium",
+                "source": "NOAA NWS",
+                "tickers": ["USOIL", "NG"],
+            }
+        )
+    for h in hubs:
+        if h.get("maritime") or h.get("severity") in ("high", "medium"):
+            wind_kt = round(float(h.get("wind_kmh", 0.0)) * 0.539957)
+            wave_m = float(h.get("wave_m", 0.0) or 0.0)
+            cat = (
+                "Штормовое предупреждение"
+                if h.get("severity") == "high"
+                else ("Морской мониторинг" if h.get("maritime") else "Погодная аномалия")
+            )
+            wave_note = f"Волна {wave_m:.1f} м · " if wave_m > 0 else ""
+            storms.append(
+                {
+                    "id": f"hub-{h['id']}",
+                    "name": h["name"],
+                    "category": cat,
+                    "wind_kt": wind_kt,
+                    "wind_kmh": h["wind_kmh"],
+                    "wave_m": wave_m,
+                    "pressure_hpa": h["pressure_hpa"],
+                    "temp_c": h["temp_c"],
+                    "basin": h.get("basin") or h["name"],
+                    "energy_impact": f"{wave_note}{h['anomaly']}",
+                    "severity": h.get("severity", "low"),
+                    "source": "Open-Meteo Marine" if h.get("maritime") else "Open-Meteo",
+                    "lat": h["lat"],
+                    "lon": h["lon"],
+                    "tickers": h.get("tickers") or [],
+                }
+            )
 
     result = {
         "source": source,
@@ -2368,6 +2599,7 @@ async def get_bmap_weather_and_storms() -> dict[str, Any]:
         "hubs": hubs,
         "noaa_nhc_storms": nhc_storms,
         "nws_alerts": nws_alerts,
+        "storms": storms,
     }
     return _cache_set(ck, result, 10800.0)
 

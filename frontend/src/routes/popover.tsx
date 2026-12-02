@@ -1,35 +1,115 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
-import { Lock, Power, RefreshCw, Sun, Volume2, VolumeX } from "lucide-react";
+import { Lock, Plus, Power, RefreshCw, Settings, Sun, Trash2, Volume2, VolumeX, X } from "lucide-react";
 
 import { AppLogo } from "@/components/app-logo";
-import { apiRequest } from "@/framework/api-client";
+import { AssetIcon, DropSelect } from "@/components/core";
+import { apiRequest, getAccessToken } from "@/framework/api-client";
+import { useMarketListStream } from "@/framework/use-market-list-stream";
+import { formatAccountWithBroker } from "@/lib/account-label";
+import { formatUsd } from "@/lib/format-currency";
 import { listenTauriEvent, syncTrayState, type TraySyncState } from "@/services/tauriBridge";
 
 export const Route = createFileRoute("/popover")({
   component: MenuBarPopoverPage,
 });
 
-interface PopoverSnapshot {
-  balance: number;
-  pnlToday: number;
-  dailyDdPct: number;
-  bridgeOnline: boolean;
-  watchlist: Array<{ symbol: string; price: string; changePct: number }>;
+export type PopoverMetricKey =
+  | "balance"
+  | "equity"
+  | "pnl_today"
+  | "daily_dd"
+  | "floating_pnl"
+  | "open_positions";
+
+export interface PopoverConfig {
+  mode: string; // "live" | "demo" | "all" | "account:<id>"
+  symbols: string[]; // up to 6
+  metrics: PopoverMetricKey[]; // up to 3
+}
+
+export const DEFAULT_POPOVER_CONFIG: PopoverConfig = {
+  mode: "live",
+  symbols: ["XAUUSD", "USTEC", "USOIL", "BTCUSD"],
+  metrics: ["balance", "pnl_today", "daily_dd"],
+};
+
+const POPOVER_METRIC_OPTIONS: Array<{ id: PopoverMetricKey; label: string }> = [
+  { id: "balance", label: "Баланс" },
+  { id: "equity", label: "Эквити" },
+  { id: "pnl_today", label: "PnL сегодня" },
+  { id: "daily_dd", label: "Daily DD" },
+  { id: "floating_pnl", label: "Плавающий PnL" },
+  { id: "open_positions", label: "Позиции" },
+];
+
+const POPULAR_POPOVER_TICKERS = [
+  { value: "XAUUSD", label: "XAUUSD · Золото", description: "Металлы" },
+  { value: "XAGUSD", label: "XAGUSD · Серебро", description: "Металлы" },
+  { value: "USTEC", label: "USTEC · Nasdaq 100", description: "Индексы" },
+  { value: "US500", label: "US500 · S&P 500", description: "Индексы" },
+  { value: "USOIL", label: "USOIL · WTI Crude", description: "Сырьё" },
+  { value: "UKOIL", label: "UKOIL · Brent Crude", description: "Сырьё" },
+  { value: "BTCUSD", label: "BTCUSD · Bitcoin", description: "Крипто" },
+  { value: "ETHUSD", label: "ETHUSD · Ethereum", description: "Крипто" },
+  { value: "SOLUSD", label: "SOLUSD · Solana", description: "Крипто" },
+  { value: "EURUSD", label: "EURUSD · Euro / USD", description: "Форекс" },
+  { value: "GBPUSD", label: "GBPUSD · Pound / USD", description: "Форекс" },
+  { value: "USDJPY", label: "USDJPY · USD / JPY", description: "Форекс" },
+  { value: "DXY", label: "DXY · Индекс доллара", description: "Индексы" },
+  { value: "SPY", label: "SPY · SPDR S&P 500 ETF", description: "ETF" },
+  { value: "QQQ", label: "QQQ · Invesco QQQ", description: "ETF" },
+  { value: "NVDA", label: "NVDA · NVIDIA Corp", description: "Акции" },
+  { value: "AAPL", label: "AAPL · Apple Inc", description: "Акции" },
+];
+
+interface AccountSummaryResponse {
+  total_balance_usd: number;
+  total_equity_usd: number;
+  floating_pnl_usd: number;
+  pnl_today_usd: number;
+  daily_dd_pct: number;
+  bridge_connected: boolean;
+  open_positions_count: number;
+  active_robots_count: number;
+  accounts?: Array<{
+    id: string;
+    name: string;
+    mt5_login?: string;
+    broker_name?: string;
+    display_label?: string;
+    is_demo?: boolean;
+  }>;
+}
+
+function formatQuotePrice(symbol: string, px: number | undefined): string {
+  if (!px || !Number.isFinite(px)) return "—";
+  if (px >= 1000) return px.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (px >= 10) return px.toFixed(2);
+  if (symbol.includes("JPY")) return px.toFixed(3);
+  return px.toFixed(4);
 }
 
 function MenuBarPopoverPage() {
-  const [snap, setSnap] = useState<PopoverSnapshot>({
-    balance: 0,
-    pnlToday: 0,
-    dailyDdPct: 0,
-    bridgeOnline: true,
-    watchlist: [
-      { symbol: "XAUUSD", price: "—", changePct: 0 },
-      { symbol: "BTCUSD", price: "—", changePct: 0 },
-      { symbol: "EURUSD", price: "—", changePct: 0 },
-    ],
+  const [config, setConfig] = useState<PopoverConfig>(DEFAULT_POPOVER_CONFIG);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tickerToAdd, setTickerToAdd] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [catalogOptions, setCatalogOptions] = useState<Array<{ value: string; label: string; description?: string }>>(
+    POPULAR_POPOVER_TICKERS,
+  );
+
+  const [summary, setSummary] = useState<AccountSummaryResponse>({
+    total_balance_usd: 0,
+    total_equity_usd: 0,
+    floating_pnl_usd: 0,
+    pnl_today_usd: 0,
+    daily_dd_pct: 0,
+    bridge_connected: false,
+    open_positions_count: 0,
+    active_robots_count: 0,
+    accounts: [],
   });
 
   const [trayState, setTrayState] = useState<TraySyncState>({
@@ -41,25 +121,117 @@ function MenuBarPopoverPage() {
     pip_open: false,
   });
 
+  // Live quotes via /ws/market + initial /markets/rolling-windows hydration
+  const liveQuotes = useMarketListStream(config.symbols);
+
+  // Load persisted popover_config from PostgreSQL (/profile/preferences)
   useEffect(() => {
     let active = true;
-    void apiRequest<{
-      total_balance_usd?: number;
-      pnl_today_usd?: number;
-      daily_dd_pct?: number;
-      bridge_connected?: boolean;
-    }>("/accounts/summary")
+    void apiRequest<{ preferences?: { popover_config?: Partial<PopoverConfig> } }>("/profile/preferences")
       .then((res) => {
         if (!active) return;
-        setSnap((prev) => ({
-          ...prev,
-          balance: Number(res.total_balance_usd ?? prev.balance),
-          pnlToday: Number(res.pnl_today_usd ?? prev.pnlToday),
-          dailyDdPct: Number(res.daily_dd_pct ?? prev.dailyDdPct),
-          bridgeOnline: res.bridge_connected ?? prev.bridgeOnline,
-        }));
+        const pc = res.preferences?.popover_config;
+        if (pc && typeof pc === "object") {
+          setConfig({
+            mode: typeof pc.mode === "string" && pc.mode ? pc.mode : DEFAULT_POPOVER_CONFIG.mode,
+            symbols:
+              Array.isArray(pc.symbols) && pc.symbols.length > 0
+                ? pc.symbols.slice(0, 6).map((s) => String(s).toUpperCase())
+                : DEFAULT_POPOVER_CONFIG.symbols,
+            metrics:
+              Array.isArray(pc.metrics) && pc.metrics.length > 0
+                ? (pc.metrics.slice(0, 3) as PopoverMetricKey[])
+                : DEFAULT_POPOVER_CONFIG.metrics,
+          });
+        }
       })
       .catch(() => {});
+
+    // Hydrate searchable asset catalog for adding tickers
+    void apiRequest<{ items?: Array<{ symbol?: string; code?: string; name?: string; asset_class?: string }> }>(
+      "/markets/catalog?limit=150",
+    )
+      .then((res) => {
+        if (!active || !Array.isArray(res.items) || res.items.length === 0) return;
+        const merged = new Map<string, { value: string; label: string; description?: string }>();
+        for (const p of POPULAR_POPOVER_TICKERS) merged.set(p.value, p);
+        for (const it of res.items) {
+          const sym = String(it.symbol || it.code || "").toUpperCase();
+          if (!sym || merged.has(sym)) continue;
+          merged.set(sym, {
+            value: sym,
+            label: it.name ? `${sym} · ${it.name}` : sym,
+            description: it.asset_class || undefined,
+          });
+        }
+        setCatalogOptions(Array.from(merged.values()));
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const fetchSummary = useCallback(async (mode: string) => {
+    const qs = mode.startsWith("account:")
+      ? `?account_id=${encodeURIComponent(mode.slice("account:".length))}`
+      : `?env=${encodeURIComponent(mode === "demo" || mode === "all" ? mode : "live")}`;
+    try {
+      const res = await apiRequest<AccountSummaryResponse>(`/accounts/summary${qs}`);
+      setSummary((prev) => ({
+        ...prev,
+        ...res,
+        accounts: res.accounts ?? prev.accounts ?? [],
+      }));
+    } catch {
+      // keep last known snapshot
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchSummary(config.mode);
+  }, [config.mode, fetchSummary]);
+
+  // Live /ws/account subscription so balance, PnL, DD, and config stay live without polling
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const token = getAccessToken();
+    const wsUrl = `${proto}//${window.location.host}/api/v1/ws/account${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+    let ws: WebSocket | null = null;
+    let closed = false;
+    let retryTimer: number | null = null;
+
+    const connect = () => {
+      if (closed) return;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data)) as { type?: string; domain?: string };
+            if (
+              msg.type === "account_update" ||
+              msg.type === "trade_event" ||
+              msg.type === "snapshot" ||
+              msg.type === "entity.changed"
+            ) {
+              void fetchSummary(config.mode);
+            }
+          } catch {
+            // ignore non-json
+          }
+        };
+        ws.onclose = () => {
+          if (!closed) {
+            retryTimer = window.setTimeout(connect, 4000);
+          }
+        };
+      } catch {
+        // ignore ws errors
+      }
+    };
+    connect();
 
     let unlistenTray: (() => void) | undefined;
     void listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
@@ -69,9 +241,30 @@ function MenuBarPopoverPage() {
     });
 
     return () => {
-      active = false;
+      closed = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
       unlistenTray?.();
     };
+  }, [config.mode, fetchSummary]);
+
+  const persistConfig = useCallback(async (next: PopoverConfig) => {
+    setConfig(next);
+    setSaving(true);
+    try {
+      await apiRequest("/profile/preferences", {
+        method: "PATCH",
+        body: JSON.stringify({ preferences: { popover_config: next } }),
+      });
+    } catch {
+      // ignore offline save error
+    } finally {
+      setSaving(false);
+    }
   }, []);
 
   const updateTray = (patch: Partial<TraySyncState>) => {
@@ -80,13 +273,46 @@ function MenuBarPopoverPage() {
     void syncTrayState(next);
   };
 
-  const invokeMenuAction = (cmd: string) => {
-    const invoke = (
+  const getTauriInvoke = () =>
+    (
       window as unknown as {
         __TAURI_INTERNALS__?: { invoke?: <T>(c: string, a?: Record<string, unknown>) => Promise<T> };
       }
     ).__TAURI_INTERNALS__?.invoke;
-    if (!invoke) return;
+
+  const closePopover = () => {
+    const invoke = getTauriInvoke();
+    if (invoke) {
+      void invoke("plugin:window|hide", { label: "popover" }).catch(() => {
+        void invoke("plugin:window|close", { label: "popover" }).catch(() => {});
+      });
+    } else if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.location.href = "/dashboard";
+    }
+  };
+
+  const openAssetInMain = (symbol: string) => {
+    const invoke = getTauriInvoke();
+    if (invoke) {
+      void invoke("plugin:window|show", { label: "main" }).catch(() => {});
+      void invoke("plugin:window|set_focus", { label: "main" }).catch(() => {});
+      void invoke("plugin:event|emit", {
+        event: "desktop:navigate",
+        payload: { to: `/portfolio/${encodeURIComponent(symbol)}` },
+      }).catch(() => {});
+    } else {
+      window.open(`/portfolio/${encodeURIComponent(symbol)}`, "_blank", "noopener");
+    }
+  };
+
+  const invokeMenuAction = (cmd: string) => {
+    const invoke = getTauriInvoke();
+    if (!invoke) {
+      if (cmd === "show") window.location.href = "/dashboard";
+      return;
+    }
     if (cmd === "show") {
       void invoke("plugin:window|show", { label: "main" }).catch(() => {});
       void invoke("plugin:window|set_focus", { label: "main" }).catch(() => {});
@@ -101,11 +327,97 @@ function MenuBarPopoverPage() {
     }
   };
 
-  const pnlPos = snap.pnlToday >= 0;
+  const modeOptions = useMemo(() => {
+    const opts = [
+      { value: "live", label: "Все LIVE счета" },
+      { value: "demo", label: "Все DEMO счета" },
+      { value: "all", label: "Все счета (LIVE + DEMO)" },
+    ];
+    for (const acc of summary.accounts ?? []) {
+      opts.push({
+        value: `account:${acc.id}`,
+        label: acc.display_label || formatAccountWithBroker(acc),
+      });
+    }
+    return opts;
+  }, [summary.accounts]);
+
+  const renderMetricCard = (key: PopoverMetricKey) => {
+    const hidden = trayState.privacy_mode;
+    switch (key) {
+      case "balance":
+        return (
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+            <div className="text-[9.5px] text-[var(--text-muted)]">Баланс</div>
+            <div className="font-mono text-[12px] font-semibold tabular-nums">
+              {hidden ? "••••" : formatUsd(summary.total_balance_usd)}
+            </div>
+          </div>
+        );
+      case "equity":
+        return (
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+            <div className="text-[9.5px] text-[var(--text-muted)]">Эквити</div>
+            <div className="font-mono text-[12px] font-semibold tabular-nums">
+              {hidden ? "••••" : formatUsd(summary.total_equity_usd)}
+            </div>
+          </div>
+        );
+      case "pnl_today": {
+        const pos = summary.pnl_today_usd >= 0;
+        return (
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+            <div className="text-[9.5px] text-[var(--text-muted)]">PnL сегодня</div>
+            <div
+              className={`font-mono text-[12px] font-semibold tabular-nums ${
+                pos ? "text-[var(--bull)]" : "text-[var(--bear)]"
+              }`}
+            >
+              {hidden ? "••••" : `${pos ? "+" : ""}${formatUsd(summary.pnl_today_usd)}`}
+            </div>
+          </div>
+        );
+      }
+      case "floating_pnl": {
+        const pos = summary.floating_pnl_usd >= 0;
+        return (
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+            <div className="text-[9.5px] text-[var(--text-muted)]">Плавающий PnL</div>
+            <div
+              className={`font-mono text-[12px] font-semibold tabular-nums ${
+                pos ? "text-[var(--bull)]" : "text-[var(--bear)]"
+              }`}
+            >
+              {hidden ? "••••" : `${pos ? "+" : ""}${formatUsd(summary.floating_pnl_usd)}`}
+            </div>
+          </div>
+        );
+      }
+      case "open_positions":
+        return (
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+            <div className="text-[9.5px] text-[var(--text-muted)]">Позиции</div>
+            <div className="font-mono text-[12px] font-semibold text-[var(--accent-blue)] tabular-nums">
+              {summary.open_positions_count}
+            </div>
+          </div>
+        );
+      case "daily_dd":
+      default:
+        return (
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+            <div className="text-[9.5px] text-[var(--text-muted)]">Daily DD</div>
+            <div className="font-mono text-[12px] font-semibold text-[var(--accent-amber)] tabular-nums">
+              {summary.daily_dd_pct.toFixed(2)}%
+            </div>
+          </div>
+        );
+    }
+  };
 
   return (
     <div className="flex h-dvh w-full flex-col justify-between bg-[var(--bg-panel)] p-3 text-[var(--text-primary)] select-none">
-      <div className="space-y-2.5">
+      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pro-scroll">
         <div
           data-tauri-drag-region
           className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2"
@@ -114,56 +426,180 @@ function MenuBarPopoverPage() {
             <AppLogo className="size-5" />
             <span className="text-[12px] font-semibold">Huseynovlar Terminal</span>
           </div>
-          <span
-            className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold ${
-              snap.bridgeOnline ? "text-[var(--bull)]" : "text-[var(--bear)]"
-            }`}
-          >
-            <span className={`size-1.5 rounded-full ${snap.bridgeOnline ? "bg-[var(--bull)]" : "bg-[var(--bear)]"}`} />
-            MT5 Bridge
-          </span>
-        </div>
-
-        <div className="grid grid-cols-3 gap-1.5">
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-            <div className="text-[9.5px] text-[var(--text-muted)]">Баланс</div>
-            <div className="font-mono text-[12px] font-semibold tabular-nums">
-              {trayState.privacy_mode ? "••••" : `$${snap.balance.toLocaleString("en-US", { maximumFractionDigits: 0 })}`}
-            </div>
-          </div>
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-            <div className="text-[9.5px] text-[var(--text-muted)]">PnL сегодня</div>
-            <div
-              className={`font-mono text-[12px] font-semibold tabular-nums ${
-                pnlPos ? "text-[var(--bull)]" : "text-[var(--bear)]"
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold ${
+                summary.bridge_connected ? "text-[var(--bull)]" : "text-[var(--bear)]"
               }`}
             >
-              {trayState.privacy_mode ? "••••" : `${pnlPos ? "+" : ""}$${snap.pnlToday.toFixed(2)}`}
-            </div>
-          </div>
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-            <div className="text-[9.5px] text-[var(--text-muted)]">Daily DD</div>
-            <div className="font-mono text-[12px] font-semibold text-[var(--accent-amber)] tabular-nums">
-              {snap.dailyDdPct.toFixed(2)}%
-            </div>
+              <span
+                className={`size-1.5 rounded-full ${summary.bridge_connected ? "bg-[var(--bull)]" : "bg-[var(--bear)]"}`}
+              />
+              MT5
+            </span>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen((v) => !v)}
+              title="Настроить поповер"
+              className={`ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border text-[var(--text-secondary)] ${
+                settingsOpen
+                  ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Settings className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={closePopover}
+              title="Закрыть поповер"
+              className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+            >
+              <X className="size-3.5" />
+            </button>
           </div>
         </div>
 
-        <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-          {snap.watchlist.map((w) => (
-            <div key={w.symbol} className="flex items-center justify-between px-2.5 py-1.5 font-mono text-[11px]">
-              <span className="font-semibold text-[var(--text-primary)]">{w.symbol}</span>
-              <span className="tabular-nums text-[var(--text-secondary)]">{w.price}</span>
-              <span className={`tabular-nums ${w.changePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                {w.changePct >= 0 ? "+" : ""}
-                {w.changePct.toFixed(2)}%
-              </span>
+        {settingsOpen ? (
+          <div className="space-y-2.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-[var(--text-primary)]">Настройка поповера</span>
+              {saving ? <span className="font-mono text-[10px] text-[var(--accent-blue)]">Сохранение...</span> : null}
             </div>
-          ))}
-        </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] text-[var(--text-muted)]">Счёт / Режим</div>
+              <DropSelect
+                value={config.mode}
+                onValueChange={(val) => void persistConfig({ ...config, mode: val })}
+                options={modeOptions}
+                className="h-7 text-[11px]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] text-[var(--text-muted)]">Верхние метрики (до 3)</div>
+              <div className="flex flex-wrap gap-1">
+                {POPOVER_METRIC_OPTIONS.map((m) => {
+                  const active = config.metrics.includes(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        const nextMetrics = active
+                          ? config.metrics.filter((x) => x !== m.id)
+                          : [...config.metrics, m.id].slice(-3);
+                        if (nextMetrics.length === 0) return;
+                        void persistConfig({ ...config, metrics: nextMetrics });
+                      }}
+                      className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${
+                        active
+                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] text-[var(--text-muted)]">Тикеры ({config.symbols.length}/6)</div>
+              <div className="flex items-center gap-1">
+                <div className="min-w-0 flex-1">
+                  <DropSelect
+                    value={tickerToAdd}
+                    onValueChange={(val) => setTickerToAdd(val)}
+                    options={catalogOptions.filter((o) => !config.symbols.includes(o.value))}
+                    placeholder="Добавить тикер..."
+                    searchable
+                    className="h-7 text-[11px]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={!tickerToAdd || config.symbols.length >= 6}
+                  onClick={() => {
+                    if (!tickerToAdd || config.symbols.length >= 6) return;
+                    const sym = tickerToAdd.toUpperCase();
+                    if (!config.symbols.includes(sym)) {
+                      void persistConfig({ ...config, symbols: [...config.symbols, sym].slice(0, 6) });
+                    }
+                    setTickerToAdd("");
+                  }}
+                  className="ht-pressable inline-flex h-7 items-center justify-center rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 text-[10.5px] font-medium text-white disabled:opacity-40"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1 pt-1">
+                {config.symbols.map((sym) => (
+                  <span
+                    key={sym}
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px]"
+                  >
+                    <AssetIcon symbol={sym} size={12} />
+                    <span>{sym}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (config.symbols.length <= 1) return;
+                        void persistConfig({ ...config, symbols: config.symbols.filter((s) => s !== sym) });
+                      }}
+                      className="text-[var(--text-muted)] hover:text-[var(--bear)]"
+                    >
+                      <Trash2 className="size-2.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-1.5">
+              {config.metrics.slice(0, 3).map((m) => renderMetricCard(m))}
+            </div>
+
+            <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+              {config.symbols.slice(0, 6).map((sym) => {
+                const q = liveQuotes[sym];
+                const chg = q?.changePct ?? 0;
+                const pos = chg >= 0;
+                return (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => openAssetInMain(sym)}
+                    className={`flex w-full items-center justify-between px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors hover:bg-[var(--bg-elevated)] ${
+                      q?.flash === "bull"
+                        ? "bg-[var(--bull-bg)]"
+                        : q?.flash === "bear"
+                          ? "bg-[var(--bear-bg)]"
+                          : ""
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                      <AssetIcon symbol={sym} size={15} />
+                      <span>{sym}</span>
+                    </span>
+                    <span className="tabular-nums text-[var(--text-secondary)]">{formatQuotePrice(sym, q?.price)}</span>
+                    <span className={`tabular-nums ${pos ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                      {pos ? "+" : ""}
+                      {chg.toFixed(2)}%
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
 
-      <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+      <div className="mt-2 space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
@@ -182,7 +618,11 @@ function MenuBarPopoverPage() {
             onClick={() => updateTray({ sound_enabled: !trayState.sound_enabled })}
             className="ht-pressable inline-flex h-7 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] font-medium text-[var(--text-secondary)]"
           >
-            {trayState.sound_enabled ? <Volume2 className="size-3.5 text-[var(--bull)]" /> : <VolumeX className="size-3.5 text-[var(--bear)]" />}
+            {trayState.sound_enabled ? (
+              <Volume2 className="size-3.5 text-[var(--bull)]" />
+            ) : (
+              <VolumeX className="size-3.5 text-[var(--bear)]" />
+            )}
             <span>{trayState.sound_enabled ? "Звук Вкл" : "Mute"}</span>
           </button>
         </div>

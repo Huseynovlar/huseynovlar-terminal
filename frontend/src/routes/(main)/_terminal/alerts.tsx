@@ -408,7 +408,6 @@ function AlertsCenterPage() {
   return (
     <div className="space-y-3">
       <PageHeader
-        showBack
         title="Центр алертов"
         badge={`${alerts.filter((a) => a.enabled).length} акт.`}
         actions={

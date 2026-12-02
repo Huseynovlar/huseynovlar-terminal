@@ -25,6 +25,7 @@ import {
 import { DropSelect, PageHeader } from "@/components/core";
 import { DesktopDownloadPanel } from "@/components/pro/DesktopDownloadPanel";
 import { HotkeysCustomizerPanel } from "@/components/pro/HotkeysCustomizerPanel";
+import { WindowSyncAndPopoverSettingsCard } from "@/components/settings/WindowSyncAndPopoverSettingsCard";
 import { SettingsSecurityPanels } from "@/components/pro/SettingsSecurityPanels";
 import { AsyncButton } from "@/components/ui/async-button";
 import { notify } from "@/components/ui/toast";
@@ -648,6 +649,8 @@ function SettingsHubPage() {
                   })}
                 </div>
               </div>
+
+              <WindowSyncAndPopoverSettingsCard />
             </div>
           ) : null}
 

@@ -794,6 +794,124 @@ async def list_accounts(
     )
 
 
+@router.get("/accounts/summary")
+async def get_accounts_summary(
+    env: str = Query(default="live", pattern="^(live|demo|all)$"),
+    account_id: str | None = Query(default=None),
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Live accounts summary for Menu Bar Popover & KPI headers (strictly above /accounts/{id_or_login})."""
+    stmt = select(TradingAccount).where(TradingAccount.is_active.is_(True)).order_by(TradingAccount.created_at.asc())
+    if account_id:
+        stmt = stmt.where(TradingAccount.id == account_id)
+    elif env == "live":
+        stmt = stmt.where(TradingAccount.is_demo.is_(False))
+    elif env == "demo":
+        stmt = stmt.where(TradingAccount.is_demo.is_(True))
+
+    accounts = (await db.execute(stmt)).scalars().all()
+    acc_ids = [a.id for a in accounts]
+    acc_map = {a.id: a for a in accounts}
+    profiles = {p.id: p for p in (await db.execute(select(ExnessProfile))).scalars().all()}
+
+    total_balance_usd = 0.0
+    total_equity_usd = 0.0
+    floating_pnl_usd = 0.0
+    bridge_connected = False
+
+    account_items: list[dict[str, Any]] = []
+    for a in accounts:
+        div = a.currency_divisor or (100.0 if (a.currency or "").upper() == "USC" else 1.0)
+        bal = round(float(a.last_balance or 0.0) / div, 2)
+        eq = round(float(a.last_equity or 0.0) / div, 2)
+        flt = round(float(a.last_floating_pnl or 0.0) / div, 2)
+        total_balance_usd += bal
+        total_equity_usd += eq
+        floating_pnl_usd += flt
+        if getattr(a, "terminal_connected", False):
+            bridge_connected = True
+        prof = profiles.get(a.profile_id)
+        broker_name = prof.name if prof else ""
+        label_name = (a.name or "").strip() or (f"Счёт #{a.mt5_login}" if a.mt5_login else a.id[:8])
+        display_label = f"{label_name} ({broker_name})" if broker_name else label_name
+        account_items.append(
+            {
+                "id": a.id,
+                "name": a.name,
+                "mt5_login": a.mt5_login,
+                "broker_name": broker_name,
+                "display_label": display_label,
+                "is_demo": a.is_demo,
+                "currency": a.currency,
+                "balance_usd": bal,
+                "equity_usd": eq,
+                "floating_pnl_usd": flt,
+                "terminal_connected": getattr(a, "terminal_connected", False),
+            }
+        )
+
+    # Realized PnL since 00:00 UTC (excluding ALLINT internal transfers)
+    now_utc = datetime.now(UTC)
+    start_today_msc = int(now_utc.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
+    today_realized_usd = 0.0
+    if acc_ids:
+        today_deals = (
+            (
+                await db.execute(
+                    select(Deal).where(
+                        Deal.account_id.in_(acc_ids),
+                        Deal.time_msc >= start_today_msc,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for d in today_deals:
+            comment_u = (d.comment or "").upper()
+            if "ALLINT" in comment_u or (d.entry or "").upper() == "INTERNAL_TRANSFER":
+                continue
+            acc = acc_map.get(d.account_id)
+            div = (acc.currency_divisor or (100.0 if (acc.currency or "").upper() == "USC" else 1.0)) if acc else 1.0
+            net_raw = float(d.profit or 0.0) + float(d.commission or 0.0) + float(d.swap or 0.0)
+            today_realized_usd += net_raw / div
+
+    pnl_today_usd = round(today_realized_usd + floating_pnl_usd, 2)
+    day_start_balance = max(0.01, total_balance_usd - today_realized_usd)
+    daily_dd_pct = round(max(0.0, (-pnl_today_usd / day_start_balance) * 100.0), 2) if pnl_today_usd < 0 else 0.0
+
+    open_positions_count = 0
+    if acc_ids:
+        open_positions = (
+            (await db.execute(select(OpenPositionLive).where(OpenPositionLive.account_id.in_(acc_ids))))
+            .scalars()
+            .all()
+        )
+        open_positions_count = len(open_positions)
+
+    active_robots_count = 0
+    if acc_ids:
+        all_robots = (await db.execute(select(Robot).where(Robot.account_id.in_(acc_ids)))).scalars().all()
+        active_robots_count = sum(1 for r in all_robots if not _is_bridge_robot(r) and r.is_active)
+
+    return {
+        "env": env,
+        "account_id": account_id,
+        "total_balance_usd": round(total_balance_usd, 2),
+        "total_equity_usd": round(total_equity_usd, 2),
+        "floating_pnl_usd": round(floating_pnl_usd, 2),
+        "pnl_today_usd": pnl_today_usd,
+        "daily_dd_pct": daily_dd_pct,
+        "bridge_connected": bridge_connected,
+        "open_positions_count": open_positions_count,
+        "active_robots_count": active_robots_count,
+        "accounts_count": len(accounts),
+        "accounts": account_items,
+        "updated_at_utc": now_utc.isoformat(),
+    }
+
+
 @router.post("/accounts", status_code=status.HTTP_201_CREATED)
 async def create_account(
     body: AccountCreate,

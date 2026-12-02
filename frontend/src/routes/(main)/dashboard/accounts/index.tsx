@@ -22,6 +22,7 @@ import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBro
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
 import {
   ConfirmDialog,
+  DataTable,
   DropSelect,
   EnvModeSwitcher,
   KpiGridSkeleton,
@@ -33,6 +34,7 @@ import {
 } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
+import { formatAccountWithBroker } from "@/lib/account-label";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { exportFile } from "@/lib/export-file";
@@ -692,148 +694,185 @@ function AccountsAndBrokersPage() {
           )}
 
           {/* Accounts Table */}
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-            {loading && accounts.length === 0 ? (
-              <div className="p-2">
-                <TableSkeleton rows={5} columns={9} />
-              </div>
-            ) : (
-              <table className="w-full border-collapse text-xs">
-                <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                  <tr className="border-b border-[var(--border-subtle)]">
-                    <th className="w-6 px-2 py-2" />
-                    <th className="px-2.5 py-2 text-left font-semibold">Счёт (Брокер)</th>
-                    <th className="px-2.5 py-2 text-left font-semibold">Сервер / Тип</th>
-                    <th className="px-2.5 py-2 text-left font-semibold">Статус</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">Баланс ($)</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">Эквити ($)</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">Плав. PnL ($)</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">Позиции / Лот</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">Роботы</th>
-                    <th className="px-2.5 py-2 text-right font-semibold">Действия</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {accounts.length === 0 ? (
-                    <tr>
-                      <td colSpan={10} className="px-3 py-8 text-center text-xs text-[var(--text-muted)]">
-                        Нет счетов по выбранному фильтру
-                      </td>
-                    </tr>
-                  ) : (
-                    accounts.map((acc) => {
-                      const isSel = selectedId === acc.id;
-                      return (
-                        <tr
-                          key={acc.id}
-                          onClick={() => setSelectedId(isSel ? null : acc.id)}
-                          className={`cursor-pointer transition-colors duration-100 ${
-                            isSel ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
-                          }`}
-                        >
-                          <td className="px-2 py-2 text-[var(--text-muted)]">
-                            {isSel ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                          </td>
-                          <td className="px-2.5 py-2">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className="inline-block size-2 shrink-0 rounded-[2px]"
-                                style={{ backgroundColor: acc.broker_color || "#3B82F6" }}
-                              />
-                              <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
-                                {acc.display_label || `#${acc.mt5_login} (${acc.broker_name || "MT5"})`}
-                              </span>
-                              {acc.is_demo ? (
-                                <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5 text-[9px] font-semibold text-[var(--accent-amber)]">
-                                  DEMO
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="text-[11px] text-[var(--text-muted)]">{acc.name}</div>
-                          </td>
-                          <td className="px-2.5 py-2 text-[var(--text-secondary)]">
-                            <div className="font-mono text-[11px]">{acc.mt5_server}</div>
-                            <div className="text-[10px] text-[var(--text-muted)]">
-                              {acc.account_type} · {acc.currency} · 1:{acc.leverage}
-                            </div>
-                          </td>
-                          <td className="px-2.5 py-2">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${
-                                acc.terminal_connected
-                                  ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-                              }`}
-                            >
-                              <span
-                                className={`size-1.5 rounded-full ${acc.terminal_connected ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`}
-                              />
-                              {acc.terminal_connected ? `Подключён · ${acc.last_ping_ms}ms` : "Офлайн"}
+          <DataTable<TradingAccountDto>
+            tableId="accounts-main"
+            data={accounts}
+            getRowId={(acc) => acc.id}
+            loading={loading && accounts.length === 0}
+            skeletonRows={5}
+            emptyText="Нет счетов по выбранному фильтру"
+            searchable
+            searchPlaceholder="Поиск по счёту, брокеру, серверу…"
+            onRowClick={(acc) => setSelectedId(selectedId === acc.id ? null : acc.id)}
+            rowClassName={(acc) => (selectedId === acc.id ? "bg-[var(--bg-elevated)]" : "")}
+            columns={[
+              {
+                id: "display_label",
+                header: "Счёт (Брокер)",
+                sortable: true,
+                sortValue: (acc) => acc.display_label || formatAccountWithBroker(acc),
+                render: (acc) => {
+                  const isSel = selectedId === acc.id;
+                  return (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[var(--text-muted)]">
+                        {isSel ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="inline-block size-2 shrink-0 rounded-[2px]"
+                            style={{ backgroundColor: acc.broker_color || "#3B82F6" }}
+                          />
+                          <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                            {acc.display_label || formatAccountWithBroker(acc)}
+                          </span>
+                          {acc.is_demo ? (
+                            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5 text-[9px] font-semibold text-[var(--accent-amber)]">
+                              DEMO
                             </span>
-                          </td>
-                          <td className="px-2.5 py-2 text-right font-mono text-[var(--text-primary)] tabular-nums">
-                            {fmtUsd(acc.last_balance_usd)}
-                          </td>
-                          <td className="px-2.5 py-2 text-right font-mono font-medium text-[var(--text-primary)] tabular-nums">
-                            {fmtUsd(acc.last_equity_usd)}
-                          </td>
-                          <td
-                            className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
-                              acc.last_floating_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                            }`}
-                          >
-                            {fmtSignedUsd(acc.last_floating_pnl_usd)}
-                          </td>
-                          <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
-                            {acc.open_positions_count} / {acc.open_volume_lots.toFixed(2)}
-                          </td>
-                          <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
-                            {acc.robots_count ?? 0}
-                          </td>
-                          <td className="px-2.5 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                title="Показать ключ моста (2FA)"
-                                onClick={() => setTwoFaAction({ kind: "reveal", account: acc })}
-                                className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                              >
-                                <KeyRound className="size-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Скачать .set для MT5 (UTF-16LE)"
-                                onClick={() => setTwoFaAction({ kind: "download_set", account: acc })}
-                                className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                              >
-                                <Download className="size-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Редактировать счёт"
-                                onClick={() => openEditAccount(acc)}
-                                className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                              >
-                                <Pencil className="size-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Удалить счёт"
-                                onClick={() => setDeleteAccTarget(acc)}
-                                className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            )}
-          </div>
+                          ) : null}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)]">{acc.name}</div>
+                      </div>
+                    </div>
+                  );
+                },
+              },
+              {
+                id: "mt5_server",
+                header: "Сервер / Тип",
+                sortable: true,
+                sortValue: (acc) => acc.mt5_server,
+                render: (acc) => (
+                  <div className="text-[var(--text-secondary)]">
+                    <div className="font-mono text-[11px]">{acc.mt5_server}</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">
+                      {acc.account_type} · {acc.currency} · 1:{acc.leverage}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: "terminal_connected",
+                header: "Статус",
+                sortable: true,
+                sortValue: (acc) => (acc.terminal_connected ? 1 : 0),
+                render: (acc) => (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${
+                      acc.terminal_connected
+                        ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                    }`}
+                  >
+                    <span
+                      className={`size-1.5 rounded-full ${acc.terminal_connected ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`}
+                    />
+                    {acc.terminal_connected ? `Подключён · ${acc.last_ping_ms}ms` : "Офлайн"}
+                  </span>
+                ),
+              },
+              {
+                id: "last_balance_usd",
+                header: "Баланс ($)",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (acc) => acc.last_balance_usd,
+                render: (acc) => <span className="font-mono text-[var(--text-primary)] tabular-nums">{fmtUsd(acc.last_balance_usd)}</span>,
+              },
+              {
+                id: "last_equity_usd",
+                header: "Эквити ($)",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (acc) => acc.last_equity_usd,
+                render: (acc) => <span className="font-mono font-medium text-[var(--text-primary)] tabular-nums">{fmtUsd(acc.last_equity_usd)}</span>,
+              },
+              {
+                id: "last_floating_pnl_usd",
+                header: "Плав. PnL ($)",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (acc) => acc.last_floating_pnl_usd,
+                render: (acc) => (
+                  <span
+                    className={`font-mono font-semibold tabular-nums ${
+                      acc.last_floating_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                    }`}
+                  >
+                    {fmtSignedUsd(acc.last_floating_pnl_usd)}
+                  </span>
+                ),
+              },
+              {
+                id: "open_positions_count",
+                header: "Позиции / Лот",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (acc) => acc.open_positions_count,
+                render: (acc) => (
+                  <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                    {acc.open_positions_count} / {acc.open_volume_lots.toFixed(2)}
+                  </span>
+                ),
+              },
+              {
+                id: "robots_count",
+                header: "Роботы",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                sortValue: (acc) => acc.robots_count ?? 0,
+                render: (acc) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{acc.robots_count ?? 0}</span>,
+              },
+              {
+                id: "actions",
+                header: "Действия",
+                align: "right",
+                render: (acc) => (
+                  <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      title="Показать ключ моста (2FA)"
+                      onClick={() => setTwoFaAction({ kind: "reveal", account: acc })}
+                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    >
+                      <KeyRound className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Скачать .set для MT5 (UTF-16LE)"
+                      onClick={() => setTwoFaAction({ kind: "download_set", account: acc })}
+                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    >
+                      <Download className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Редактировать счёт"
+                      onClick={() => openEditAccount(acc)}
+                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Удалить счёт"
+                      onClick={() => setDeleteAccTarget(acc)}
+                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                ),
+              },
+            ]}
+          />
 
           {/* External Broker & Crypto Read-Only Auto-Sync Accounts (IBKR Flex, Alpaca, Binance, Bybit, OKX) */}
           <ExternalBrokerAccountsSection />

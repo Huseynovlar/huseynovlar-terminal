@@ -1362,36 +1362,42 @@ async def get_market_rolling_windows(
     missing_syms: list[str] = []
 
     for sym in raw_list:
-        bars = (
-            (
-                await db.execute(
-                    select(MarketBar)
-                    .where(MarketBar.symbol == sym, MarketBar.timeframe == "H1")
-                    .order_by(MarketBar.bar_time.desc())
-                    .limit(24)
+        try:
+            bars = (
+                (
+                    await db.execute(
+                        select(MarketBar)
+                        .where(MarketBar.symbol == sym, MarketBar.timeframe == "H1")
+                        .order_by(MarketBar.bar_time.desc())
+                        .limit(24)
+                    )
                 )
+                .scalars()
+                .all()
             )
-            .scalars()
-            .all()
-        )
 
-        if len(bars) >= 2:
-            ordered = list(reversed(bars))
-            closes = [float(b.close) for b in ordered if b.close and b.close > 0]
-            if len(closes) >= 2:
-                first_px = closes[0]
-                last_px = closes[-1]
-                change_pct = ((last_px - first_px) / first_px * 100.0) if first_px > 0 else 0.0
-                items[sym] = {
-                    "symbol": sym,
-                    "price": round(last_px, 6),
-                    "change_24h_pct": round(change_pct, 4),
-                    "high_24h": round(max(float(b.high) for b in ordered), 6),
-                    "low_24h": round(min(float(b.low) for b in ordered), 6),
-                    "sparkline_24h": closes,
-                    "source": "market_bars",
-                }
-                continue
+            if len(bars) >= 2:
+                ordered = list(reversed(bars))
+                closes = [float(b.close) for b in ordered if b.close and float(b.close) > 0]
+                if len(closes) >= 2:
+                    first_px = closes[0]
+                    last_px = closes[-1]
+                    change_pct = ((last_px - first_px) / first_px * 100.0) if first_px > 0 else 0.0
+                    highs = [float(b.high) for b in ordered if b.high is not None] or closes
+                    lows = [float(b.low) for b in ordered if b.low is not None] or closes
+                    items[sym] = {
+                        "symbol": sym,
+                        "price": round(last_px, 6),
+                        "change_24h_pct": round(change_pct, 4),
+                        "high_24h": round(max(highs), 6),
+                        "low_24h": round(min(lows), 6),
+                        "sparkline_24h": closes,
+                        "source": "market_bars",
+                    }
+                    continue
+        except Exception:
+            with contextlib.suppress(Exception):
+                await db.rollback()
         missing_syms.append(sym)
 
     # Fetch missing symbols from MarketCache or live providers in parallel (cached 120s)
@@ -1399,61 +1405,91 @@ async def get_market_rolling_windows(
         sem = asyncio.Semaphore(6)
 
         async def _load_provider_window(sym: str) -> tuple[str, dict[str, Any] | None]:
-            async with sem:
+            try:
+                async with sem:
 
-                async def _fetch() -> dict[str, Any] | None:
-                    try:
-                        ydata = await fetch_yahoo_chart(sym, "H1")
-                    except Exception:
-                        ydata = None
-                    raw_bars = (ydata or {}).get("bars") or []
-                    if len(raw_bars) < 2:
+                    async def _fetch() -> dict[str, Any] | None:
                         try:
-                            ydata = await fetch_yahoo_chart(sym, "D1")
-                            raw_bars = (ydata or {}).get("bars") or []
+                            ydata = await fetch_yahoo_chart(sym, "H1")
                         except Exception:
-                            raw_bars = []
-                    tail = raw_bars[-24:]
-                    closes = [float(b["close"]) for b in tail if b.get("close") and float(b["close"]) > 0]
-                    if len(closes) < 2:
-                        return None
-                    highs = [float(b.get("high") or b["close"]) for b in tail]
-                    lows = [float(b.get("low") or b["close"]) for b in tail]
-                    first_px = closes[0]
-                    last_px = closes[-1]
-                    change_pct = ((last_px - first_px) / first_px * 100.0) if first_px > 0 else 0.0
-                    return {
-                        "symbol": sym,
-                        "price": round(last_px, 6),
-                        "change_24h_pct": round(change_pct, 4),
-                        "high_24h": round(max(highs), 6),
-                        "low_24h": round(min(lows), 6),
-                        "sparkline_24h": closes,
-                        "source": str((ydata or {}).get("source") or "provider_h1"),
-                    }
+                            ydata = None
+                        raw_bars = (ydata or {}).get("bars") or []
+                        if len(raw_bars) < 2:
+                            try:
+                                ydata = await fetch_yahoo_chart(sym, "D1")
+                                raw_bars = (ydata or {}).get("bars") or []
+                            except Exception:
+                                raw_bars = []
+                        tail = raw_bars[-24:]
+                        closes: list[float] = []
+                        highs: list[float] = []
+                        lows: list[float] = []
+                        for b in tail:
+                            try:
+                                c_val = float(b.get("close") or 0)
+                                if c_val <= 0:
+                                    continue
+                                closes.append(c_val)
+                                highs.append(float(b.get("high") or c_val))
+                                lows.append(float(b.get("low") or c_val))
+                            except Exception:
+                                continue
+                        if len(closes) < 2:
+                            return None
+                        first_px = closes[0]
+                        last_px = closes[-1]
+                        change_pct = ((last_px - first_px) / first_px * 100.0) if first_px > 0 else 0.0
+                        return {
+                            "symbol": sym,
+                            "price": round(last_px, 6),
+                            "change_24h_pct": round(change_pct, 4),
+                            "high_24h": round(max(highs), 6),
+                            "low_24h": round(min(lows), 6),
+                            "sparkline_24h": closes,
+                            "source": str((ydata or {}).get("source") or "provider_h1"),
+                        }
 
-                res = await market_data.cached_call(f"rolling24h:{sym}", 120.0, _fetch)
-                return sym, res
+                    res = await market_data.cached_call(f"rolling24h:{sym}", 120.0, _fetch)
+                    return sym, res
+            except Exception:
+                return sym, None
 
         fetched = await asyncio.gather(*(_load_provider_window(s) for s in missing_syms), return_exceptions=True)
         for entry in fetched:
             if isinstance(entry, Exception):
                 continue
             sym, payload = entry
-            if payload:
-                items[sym] = payload
-                # Persist in MarketCache for resilient weekend/offline reads
-                cache_key = f"rolling_24h:{sym}"
-                existing_cache = await db.get(MarketCache, cache_key)
-                if existing_cache:
-                    existing_cache.payload_json = payload
+            try:
+                if payload:
+                    items[sym] = payload
+                    # Persist in MarketCache for resilient weekend/offline reads
+                    cache_key = f"rolling_24h:{sym}"
+                    existing_cache = await db.get(MarketCache, cache_key)
+                    if existing_cache:
+                        existing_cache.payload_json = payload
+                    else:
+                        db.add(MarketCache(cache_key=cache_key, payload_json=payload))
                 else:
-                    db.add(MarketCache(cache_key=cache_key, payload_json=payload))
-            else:
-                # Fallback to last persisted MarketCache snapshot
-                cached_row = await db.get(MarketCache, f"rolling_24h:{sym}")
-                if cached_row and isinstance(cached_row.payload_json, dict) and cached_row.payload_json.get("price"):
-                    items[sym] = cached_row.payload_json
+                    # Fallback to last persisted MarketCache snapshot
+                    cached_row = await db.get(MarketCache, f"rolling_24h:{sym}")
+                    if (
+                        cached_row
+                        and isinstance(cached_row.payload_json, dict)
+                        and cached_row.payload_json.get("price")
+                    ):
+                        items[sym] = cached_row.payload_json
+            except Exception:
+                with contextlib.suppress(Exception):
+                    await db.rollback()
+                # Final safe fallback attempt from MarketCache without crashing the batch
+                with contextlib.suppress(Exception):
+                    cached_row = await db.get(MarketCache, f"rolling_24h:{sym}")
+                    if (
+                        cached_row
+                        and isinstance(cached_row.payload_json, dict)
+                        and cached_row.payload_json.get("price")
+                    ):
+                        items[sym] = cached_row.payload_json
         with contextlib.suppress(Exception):
             await db.commit()
 

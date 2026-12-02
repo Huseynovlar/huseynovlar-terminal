@@ -21,9 +21,11 @@ import {
 } from "lucide-react";
 
 import {
+  AssetIcon,
   ChartSkeleton,
   ConfirmDialog,
   type ContextMenuItem,
+  DataTable,
   DropSelect,
   EnvModeSwitcher,
   KpiGridSkeleton,
@@ -34,7 +36,7 @@ import {
   type TwoFactorResult,
   useContextMenu,
 } from "@/components/core";
-import { KillSwitchModal, RiskAlertsOnlyBanner } from "@/components/robots/KillSwitchModal";
+import { KillSwitchModal } from "@/components/robots/KillSwitchModal";
 import { MultiBacktestCombinerModal, RobotDriftTab } from "@/components/robots/RobotBacktestAndCombiner";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
@@ -789,9 +791,6 @@ function RobotsAndBridgesPage() {
         }
       />
 
-      {/* Risk Alerts Only Notice (strictly NO auto-stop) */}
-      <RiskAlertsOnlyBanner />
-
       {/* Discovered EAs Staging Banner (No phantom auto-insert) */}
       {discovered.length > 0 ? (
         <div className="flex flex-col gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] p-2.5">
@@ -1077,155 +1076,208 @@ function RobotsAndBridgesPage() {
 
                 {/* Trading Robots (EA) Table under this Bridge (hidden when typeFilter === 'bridge') */}
                 {typeFilter !== "bridge" ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-xs">
-                      <thead className="bg-[var(--bg-panel)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                        <tr className="border-b border-[var(--border-subtle)]">
-                          <th className="px-3 py-1.5 text-left">Торговый робот (EA)</th>
-                          <th className="px-2.5 py-1.5 text-right">Magic</th>
-                          <th className="px-2.5 py-1.5 text-left">Символ / ТФ</th>
-                          <th className="px-2.5 py-1.5 text-left">Статус</th>
-                          <th className="px-2.5 py-1.5 text-right">Пинг / Сигнал</th>
-                          <th className="px-2.5 py-1.5 text-right">Позиции / Лот</th>
-                          <th className="px-2.5 py-1.5 text-right">Сегодня ($)</th>
-                          <th className="px-2.5 py-1.5 text-right">Всего ($)</th>
-                          <th className="px-2.5 py-1.5 text-right">WR% / PF</th>
-                          <th className="px-2.5 py-1.5 text-right">Действия</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-subtle)]">
-                        {g.eas.length === 0 ? (
-                          <tr>
-                            <td colSpan={10} className="px-3 py-3 text-center text-[11px] text-[var(--text-muted)]">
-                              Под этим мостом пока нет зарегистрированных торговых роботов (EA)
-                            </td>
-                          </tr>
-                        ) : (
-                          g.eas.map((r) => {
-                            const isSel = selectedId === r.id;
-                            const ageSec = computeAgeSec(r.last_heartbeat_at, r.heartbeat_age_sec);
-                            const isOffline = ageSec === null ? !r.is_online : ageSec > 90;
-                            const isStale = !isOffline && ageSec !== null && ageSec > 30;
-                            const rawLocalized = localizeRobotStatus(r.live_status);
-                            const isPaused =
-                              !isOffline &&
-                              !isStale &&
-                              (["Вне сессии", "Фильтр новостей", "Фильтр спреда", "Пауза"].includes(rawLocalized) ||
-                                r.health_state === "paused");
-
-                            const statusLabel = isOffline
-                              ? "Офлайн / Упал"
-                              : isStale
-                                ? "Задержка"
-                                : isPaused
-                                  ? rawLocalized
-                                  : rawLocalized === "Офлайн"
-                                    ? "Офлайн / Упал"
-                                    : rawLocalized || "Работает";
-
-                            const statusBadgeClass = isOffline
-                              ? "border border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
-                              : isStale
-                                ? "border border-orange-500/40 bg-orange-500/15 text-orange-500"
-                                : isPaused
-                                  ? "border border-[var(--accent-amber)]/40 bg-amber-500/15 text-[var(--accent-amber)]"
-                                  : "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]";
-
-                            const pingVal = r.last_execution_ms || r.account_ping_ms || 0;
-                            const ageText =
-                              ageSec === null
-                                ? "—"
-                                : ageSec < 60
-                                  ? `${ageSec}с назад`
-                                  : ageSec < 3600
-                                    ? `${Math.floor(ageSec / 60)}м назад`
-                                    : `${Math.floor(ageSec / 3600)}ч назад`;
-
-                            return (
-                              <tr
-                                key={r.id}
-                                onClick={() => setSelectedId(isSel ? null : r.id)}
-                                onContextMenu={(e) => ctxMenu.openMenu(e, buildContextMenuItems("ea", r), r.name)}
-                                className={`cursor-pointer transition-colors ${
-                                  isSel ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
-                                }`}
-                              >
-                                <td className="px-3 py-2">
-                                  <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-                                    <Bot className="size-3.5 text-[var(--accent-blue)]" />
-                                    <span>{r.name}</span>
-                                    <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 font-mono text-[9px] text-[var(--text-muted)]">
-                                      v{r.version}
-                                    </span>
-                                  </div>
-                                </td>
-                                <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
-                                  #{r.magic_number}
-                                </td>
-                                <td className="px-2.5 py-2 font-mono text-[var(--text-primary)]">
-                                  {r.symbol || "—"} {r.timeframe ? `· ${r.timeframe}` : ""}
-                                </td>
-                                <td className="px-2.5 py-2">
-                                  <span
-                                    className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${statusBadgeClass}`}
-                                  >
-                                    {statusLabel}
-                                  </span>
-                                </td>
-                                <td className="px-2.5 py-2 text-right font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                                  <span>{pingVal > 0 ? `${pingVal}ms` : "—"}</span>
-                                  <span className="mx-1 text-[var(--text-muted)]">·</span>
-                                  <span className={isOffline ? "text-[var(--bear)]" : isStale ? "text-orange-500" : "text-[var(--text-muted)]"}>
-                                    {ageText}
-                                  </span>
-                                </td>
-                                <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
-                                  {r.stats.open_positions_count} / {r.stats.open_volume_lots.toFixed(2)}
-                                </td>
-                                <td
-                                  className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
-                                    r.stats.today_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                                  }`}
-                                >
-                                  {fmtSignedUsd(r.stats.today_pnl_usd)}
-                                </td>
-                                <td
-                                  className={`px-2.5 py-2 text-right font-mono font-semibold tabular-nums ${
-                                    r.stats.total_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                                  }`}
-                                >
-                                  {fmtSignedUsd(r.stats.total_pnl_usd)}
-                                </td>
-                                <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
-                                  {r.stats.win_rate_pct.toFixed(0)}% / {r.stats.profit_factor.toFixed(2)}
-                                </td>
-                                <td className="px-2.5 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      title="Редактировать"
-                                      onClick={() => openEditModal(r)}
-                                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                                    >
-                                      <Pencil className="size-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      title="Удалить"
-                                      onClick={() => setDeleteTarget(r)}
-                                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
-                                    >
-                                      <Trash2 className="size-3.5" />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
+                  <DataTable
+                    data={g.eas}
+                    getRowId={(r) => r.id}
+                    emptyText="Под этим мостом пока нет зарегистрированных торговых роботов (EA)"
+                    onRowClick={(r) => setSelectedId(selectedId === r.id ? null : r.id)}
+                    getRowContextMenu={(r) => buildContextMenuItems("ea", r)}
+                    rowClassName={(r) => (selectedId === r.id ? "bg-[var(--bg-elevated)]" : "")}
+                    columns={[
+                      {
+                        id: "name",
+                        header: "Торговый робот (EA)",
+                        sortable: true,
+                        sortValue: (r) => r.name,
+                        render: (r) => (
+                          <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                            <Bot className="size-3.5 text-[var(--accent-blue)]" />
+                            <span>{r.name}</span>
+                            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 font-mono text-[9px] text-[var(--text-muted)]">
+                              v{r.version}
+                            </span>
+                          </div>
+                        ),
+                      },
+                      {
+                        id: "magic_number",
+                        header: "Magic",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.magic_number,
+                        render: (r) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">#{r.magic_number}</span>,
+                      },
+                      {
+                        id: "symbol",
+                        header: "Символ / ТФ",
+                        sortable: true,
+                        sortValue: (r) => r.symbol || "",
+                        render: (r) => (
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[var(--text-primary)]">
+                            {r.symbol ? <AssetIcon symbol={r.symbol} size={15} /> : null}
+                            <span>
+                              {r.symbol || "—"} {r.timeframe ? `· ${r.timeframe}` : ""}
+                            </span>
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "status",
+                        header: "Статус",
+                        sortable: true,
+                        sortValue: (r) => r.live_status || "",
+                        render: (r) => {
+                          const ageSec = computeAgeSec(r.last_heartbeat_at, r.heartbeat_age_sec);
+                          const isOffline = ageSec === null ? !r.is_online : ageSec > 90;
+                          const isStale = !isOffline && ageSec !== null && ageSec > 30;
+                          const rawLocalized = localizeRobotStatus(r.live_status);
+                          const isPaused =
+                            !isOffline &&
+                            !isStale &&
+                            (["Вне сессии", "Фильтр новостей", "Фильтр спреда", "Пауза"].includes(rawLocalized) ||
+                              r.health_state === "paused");
+                          const statusLabel = isOffline
+                            ? "Офлайн / Упал"
+                            : isStale
+                              ? "Задержка"
+                              : isPaused
+                                ? rawLocalized
+                                : rawLocalized === "Офлайн"
+                                  ? "Офлайн / Упал"
+                                  : rawLocalized || "Работает";
+                          const statusBadgeClass = isOffline
+                            ? "border border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                            : isStale
+                              ? "border border-orange-500/40 bg-orange-500/15 text-orange-500"
+                              : isPaused
+                                ? "border border-[var(--accent-amber)]/40 bg-amber-500/15 text-[var(--accent-amber)]"
+                                : "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]";
+                          return (
+                            <span className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${statusBadgeClass}`}>
+                              {statusLabel}
+                            </span>
+                          );
+                        },
+                      },
+                      {
+                        id: "ping",
+                        header: "Пинг / Сигнал",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.last_execution_ms || r.account_ping_ms || 0,
+                        render: (r) => {
+                          const ageSec = computeAgeSec(r.last_heartbeat_at, r.heartbeat_age_sec);
+                          const isOffline = ageSec === null ? !r.is_online : ageSec > 90;
+                          const isStale = !isOffline && ageSec !== null && ageSec > 30;
+                          const pingVal = r.last_execution_ms || r.account_ping_ms || 0;
+                          const ageText =
+                            ageSec === null
+                              ? "—"
+                              : ageSec < 60
+                                ? `${ageSec}с назад`
+                                : ageSec < 3600
+                                  ? `${Math.floor(ageSec / 60)}м назад`
+                                  : `${Math.floor(ageSec / 3600)}ч назад`;
+                          return (
+                            <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                              <span>{pingVal > 0 ? `${pingVal}ms` : "—"}</span>
+                              <span className="mx-1 text-[var(--text-muted)]">·</span>
+                              <span className={isOffline ? "text-[var(--bear)]" : isStale ? "text-orange-500" : "text-[var(--text-muted)]"}>
+                                {ageText}
+                              </span>
+                            </span>
+                          );
+                        },
+                      },
+                      {
+                        id: "positions",
+                        header: "Позиции / Лот",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.stats.open_positions_count,
+                        render: (r) => (
+                          <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                            {r.stats.open_positions_count} / {r.stats.open_volume_lots.toFixed(2)}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "today_pnl_usd",
+                        header: "Сегодня ($)",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.stats.today_pnl_usd,
+                        render: (r) => (
+                          <span
+                            className={`font-mono font-semibold tabular-nums ${
+                              r.stats.today_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                            }`}
+                          >
+                            {fmtSignedUsd(r.stats.today_pnl_usd)}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "total_pnl_usd",
+                        header: "Всего ($)",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.stats.total_pnl_usd,
+                        render: (r) => (
+                          <span
+                            className={`font-mono font-semibold tabular-nums ${
+                              r.stats.total_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                            }`}
+                          >
+                            {fmtSignedUsd(r.stats.total_pnl_usd)}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "wr_pf",
+                        header: "WR% / PF",
+                        align: "right",
+                        numeric: true,
+                        sortable: true,
+                        sortValue: (r) => r.stats.win_rate_pct,
+                        render: (r) => (
+                          <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                            {r.stats.win_rate_pct.toFixed(0)}% / {r.stats.profit_factor.toFixed(2)}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "actions",
+                        header: "Действия",
+                        align: "right",
+                        render: (r) => (
+                          <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              title="Редактировать"
+                              onClick={() => openEditModal(r)}
+                              className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                            >
+                              <Pencil className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Удалить"
+                              onClick={() => setDeleteTarget(r)}
+                              className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </div>
+                        ),
+                      },
+                    ]}
+                  />
                 ) : null}
               </div>
             );

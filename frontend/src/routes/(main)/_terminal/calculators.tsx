@@ -363,9 +363,9 @@ function CalculatorsPage() {
       case "neutral":
         return { dnCapital, dnPriceA, dnPriceB, dnBeta, dnVolA, dnVolB };
       case "kelly":
-        return { kWinRate, kAvgWin, kAvgLoss, kRiskPerTrade };
+        return { kellyWinRate, kellyPayoff, kellyDdLimit };
       case "crypto":
-        return { crSide, crEntry, crExit, crQty, crLev, crMaintPct };
+        return { crSide, crMode, crEntry, crExit, crMargin, crLev, crFeePct };
       case "fx":
         return { fxAmount, fxFrom };
       case "bonds":
@@ -376,8 +376,8 @@ function CalculatorsPage() {
     divCap, divYield, divTax, divYears, divGrowth,
     compStart, compMonthly, compRate, compYears,
     dnCapital, dnPriceA, dnPriceB, dnBeta, dnVolA, dnVolB,
-    kWinRate, kAvgWin, kAvgLoss, kRiskPerTrade,
-    crSide, crEntry, crExit, crQty, crLev, crMaintPct,
+    kellyWinRate, kellyPayoff, kellyDdLimit,
+    crSide, crMode, crEntry, crExit, crMargin, crLev, crFeePct,
     fxAmount, fxFrom,
     bondFace, bondPrice, bondCouponPct, bondYears, ladderCap,
   ]);
@@ -421,18 +421,18 @@ function CalculatorsPage() {
           setDnVolB(num("dnVolB", dnVolB));
           break;
         case "kelly":
-          setKWinRate(num("kWinRate", kWinRate));
-          setKAvgWin(num("kAvgWin", kAvgWin));
-          setKAvgLoss(num("kAvgLoss", kAvgLoss));
-          setKRiskPerTrade(num("kRiskPerTrade", kRiskPerTrade));
+          setKellyWinRate(num("kellyWinRate", num("kWinRate", kellyWinRate)));
+          setKellyPayoff(num("kellyPayoff", kellyPayoff));
+          setKellyDdLimit(num("kellyDdLimit", kellyDdLimit));
           break;
         case "crypto":
           setCrSide(p.crSide === "SHORT" ? "SHORT" : "LONG");
+          setCrMode(p.crMode === "CROSS" ? "CROSS" : "ISOLATED");
           setCrEntry(num("crEntry", crEntry));
           setCrExit(num("crExit", crExit));
-          setCrQty(num("crQty", crQty));
+          setCrMargin(num("crMargin", crMargin));
           setCrLev(num("crLev", crLev));
-          setCrMaintPct(num("crMaintPct", crMaintPct));
+          setCrFeePct(num("crFeePct", crFeePct));
           break;
         case "fx":
           setFxAmount(num("fxAmount", fxAmount));
@@ -454,8 +454,8 @@ function CalculatorsPage() {
       divCap, divYield, divTax, divYears, divGrowth,
       compStart, compMonthly, compRate, compYears,
       dnCapital, dnPriceA, dnPriceB, dnBeta, dnVolA, dnVolB,
-      kWinRate, kAvgWin, kAvgLoss, kRiskPerTrade,
-      crEntry, crExit, crQty, crLev, crMaintPct,
+      kellyWinRate, kellyPayoff, kellyDdLimit,
+      crEntry, crExit, crMargin, crLev, crFeePct,
       fxAmount, fxFrom,
       bondFace, bondPrice, bondCouponPct, bondYears, ladderCap,
     ],

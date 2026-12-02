@@ -83,7 +83,38 @@ interface CommoditiesDeskDto {
     chokepoints?: Array<{ id?: string; name: string; daily_transits: number; change_pct: number; status: string }>;
   };
   weather_nhc: {
-    storms?: Array<{ id?: string; name: string; category: string; wind_kt: number; basin: string; energy_impact?: string }>;
+    source?: string;
+    storms?: Array<{
+      id?: string;
+      name: string;
+      category?: string;
+      classification?: string;
+      wind_kt?: number;
+      wind_kmh?: number;
+      wave_m?: number;
+      basin?: string;
+      energy_impact?: string;
+      severity?: string;
+      source?: string;
+      tickers?: string[];
+    }>;
+    noaa_nhc_storms?: Array<{
+      id?: string;
+      name: string;
+      classification?: string;
+      intensity_kt?: number;
+      basin?: string;
+    }>;
+    hubs?: Array<{
+      id: string;
+      name: string;
+      basin?: string;
+      wind_kmh: number;
+      wave_m?: number;
+      anomaly: string;
+      severity: string;
+      tickers?: string[];
+    }>;
   };
 }
 
@@ -644,30 +675,94 @@ function CommoditiesPage() {
                 Слой погоды BMAP →
               </button>
             </div>
-            {(data.weather_nhc?.storms ?? []).length === 0 ? (
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11.5px] text-[var(--text-secondary)]">
-                Активных тропических циклонов над Мексиканским заливом и нефтяными платформами не зафиксировано.
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {(data.weather_nhc?.storms ?? []).map((st, idx) => (
-                  <div
-                    key={st?.id ?? idx}
-                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[12px] text-[var(--text-primary)]">{st?.name ?? "—"}</span>
-                      <span className="rounded-[2px] border border-[var(--accent-amber)]/40 bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
-                        {st?.category ?? "—"} · {st?.wind_kt ?? 0} kt
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                      Бассейн: {st?.basin ?? "—"} {st?.energy_impact ? `· ${st.energy_impact}` : ""}
-                    </div>
+            {(() => {
+              const rawStorms = data.weather_nhc?.storms ?? [];
+              const fallbackNhc = (data.weather_nhc?.noaa_nhc_storms ?? []).map((s, i) => ({
+                id: s.id ?? `nhc-${i}`,
+                name: s.name,
+                category: s.classification ?? "NOAA NHC",
+                wind_kt: s.intensity_kt ?? 0,
+                basin: s.basin ?? "Атлантика / Мекс. залив",
+                energy_impact: "Активная тропическая система NOAA NHC",
+                severity: "high",
+                source: "NOAA NHC",
+              }));
+              const fallbackHubs = (data.weather_nhc?.hubs ?? []).map((h) => ({
+                id: `hub-${h.id}`,
+                name: h.name,
+                category: h.severity === "high" ? "Шторм" : "Морской мониторинг",
+                wind_kt: Math.round((h.wind_kmh ?? 0) * 0.54),
+                wave_m: h.wave_m,
+                basin: h.basin ?? h.name,
+                energy_impact: h.anomaly,
+                severity: h.severity,
+                source: "Open-Meteo Marine",
+              }));
+              const items = rawStorms.length > 0 ? rawStorms : [...fallbackNhc, ...fallbackHubs];
+              if (items.length === 0) {
+                return (
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11.5px] text-[var(--text-secondary)]">
+                    Активных тропических циклонов и штормовых предупреждений не зафиксировано.
                   </div>
-                ))}
-              </div>
-            )}
+                );
+              }
+              return (
+                <div className="space-y-1.5">
+                  {items.map((st, idx) => {
+                    const isHigh = st?.severity === "high";
+                    return (
+                      <div
+                        key={st?.id ?? idx}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => void navigate({ to: "/bmap", search: { layer: "weather" } as never })}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            void navigate({ to: "/bmap", search: { layer: "weather" } as never });
+                          }
+                        }}
+                        className="cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 transition-colors hover:border-[var(--accent-blue)] hover:bg-[var(--bg-elevated)]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`size-2 shrink-0 rounded-full ${
+                                isHigh
+                                  ? "bg-[var(--bear)]"
+                                  : st?.severity === "medium"
+                                    ? "bg-[var(--accent-amber)]"
+                                    : "bg-[var(--bull)]"
+                              }`}
+                            />
+                            <span className="font-semibold text-[12px] text-[var(--text-primary)]">{st?.name ?? "—"}</span>
+                            {st?.source ? (
+                              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.25 font-mono text-[9.5px] text-[var(--text-muted)]">
+                                {st.source}
+                              </span>
+                            ) : null}
+                          </div>
+                          <span
+                            className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                              isHigh
+                                ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                                : "border-[var(--accent-amber)]/40 bg-[var(--bg-panel)] text-[var(--accent-amber)]"
+                            }`}
+                          >
+                            {st?.category ?? st?.classification ?? "—"}
+                            {(st?.wind_kt ?? 0) > 0 ? ` · ${st.wind_kt} kt` : ""}
+                            {(st?.wave_m ?? 0) > 0 ? ` · ${Number(st.wave_m).toFixed(1)} м` : ""}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                          Бассейн: {st?.basin ?? "—"} {st?.energy_impact ? `· ${st.energy_impact}` : ""}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         </div>
       ) : null}

@@ -72,13 +72,15 @@ export const DEFAULT_HOTKEY_ACTIONS: HotkeyActionDef[] = [
   { id: "nav.back", group: "Навигация", label: "Назад по истории открытых страниц", defaultCombo: "Mod+[", winCombo: "Alt+ArrowLeft", customizable: true },
   { id: "nav.forward", group: "Навигация", label: "Вперёд по истории открытых страниц", defaultCombo: "Mod+]", winCombo: "Alt+ArrowRight", customizable: true },
   { id: "nav.recent_switcher", group: "Навигация", label: "Переключатель последних экранов (Recent Switcher)", defaultCombo: "Ctrl+Tab", customizable: true },
-  { id: "ui.toggle_sidebar", group: "Навигация", label: "Свернуть / развернуть левое меню (Sidebar)", defaultCombo: "Mod+B", customizable: true },
+  { id: "ui.toggle_sidebar", group: "Навигация", label: "Свернуть / развернуть левое меню (Sidebar)", defaultCombo: "Alt+S", customizable: true },
+  { id: "window.new", group: "Навигация", label: "Открыть текущую страницу в новом окне (Desktop)", defaultCombo: "Alt+Shift+N", customizable: true },
   { id: "nav.bookmarks", group: "Навигация", label: "Переключение между закладками (1..9)", defaultCombo: "Mod+1..9", customizable: false },
 
   // Интерфейс и Приватность
   { id: "privacy.toggle", group: "Интерфейс и Приватность", label: "Режим приватности (скрыть балансы и суммы)", defaultCombo: "Alt+Shift+P", customizable: true },
   { id: "sound.toggle", group: "Интерфейс и Приватность", label: "Выключить / включить звук (Mute)", defaultCombo: "Alt+M", customizable: true },
-  { id: "theme.toggle", group: "Интерфейс и Приватность", label: "Переключить тему Dark ↔ Light", defaultCombo: "Alt+T", customizable: true },
+  { id: "theme.toggle", group: "Интерфейс и Приватность", label: "Переключить тему Dark ↔ Light", defaultCombo: "Alt+Shift+T", customizable: true },
+  { id: "env.toggle", group: "Интерфейс и Приватность", label: "Переключить режим LIVE ↔ DEMO", defaultCombo: "Alt+Shift+E", customizable: true },
   { id: "dock.toggle", group: "Интерфейс и Приватность", label: "Открыть / скрыть Правый док (Watchlist и Алерты)", defaultCombo: "Alt+W", customizable: true },
   { id: "ui.focus_mode", group: "Интерфейс и Приватность", label: "Режим фокуса (Focus Mode)", defaultCombo: "Alt+Z", customizable: true },
 
@@ -86,19 +88,21 @@ export const DEFAULT_HOTKEY_ACTIONS: HotkeyActionDef[] = [
   { id: "chart.reset", group: "Графики", label: "Сброс масштаба графика", defaultCombo: "Alt+R", customizable: true },
   { id: "chart.zones", group: "Графики", label: "Вкл/Выкл Зоны MT5 на графике", defaultCombo: "Alt+Shift+Z", customizable: true },
   { id: "chart.vwap", group: "Графики", label: "Вкл/Выкл VWAP и VPVR на графике", defaultCombo: "Alt+V", customizable: true },
-  { id: "action.snapshot", group: "Графики", label: "Снимок графика Snapshot (PNG)", defaultCombo: "Alt+S", customizable: true },
+  { id: "action.snapshot", group: "Графики", label: "Снимок графика Snapshot (PNG)", defaultCombo: "Alt+Shift+S", customizable: true },
 
   // Действия
   { id: "form.save", group: "Действия", label: "Сохранить текущие настройки или форму", defaultCombo: "Mod+S", customizable: true },
   { id: "modal.submit", group: "Действия", label: "Отправить / подтвердить форму в модалке", defaultCombo: "Mod+Enter", customizable: true },
+  { id: "bookmark.toggle", group: "Действия", label: "Добавить / убрать текущий актив в избранное (закладки)", defaultCombo: "Alt+B", customizable: true },
+  { id: "action.new_alert", group: "Действия", label: "Создать алерт по текущему активу", defaultCombo: "Alt+A", customizable: true },
+  { id: "ai.open", group: "Действия", label: "Открыть AI Сводку / AI Прогноз", defaultCombo: "Alt+I", customizable: true },
   { id: "page.new", group: "Действия", label: "Создать новый элемент в контексте страницы", defaultCombo: "Alt+N", customizable: true },
   { id: "page.edit", group: "Действия", label: "Редактировать выделенный элемент", defaultCombo: "Alt+E", customizable: true },
-  { id: "page.export_pdf", group: "Действия", label: "Экспорт PDF-отчёта текущей страницы", defaultCombo: "Alt+Shift+E", customizable: true },
-  { id: "action.new_alert", group: "Действия", label: "Новый ценовой алерт", defaultCombo: "Alt+A", customizable: true },
+  { id: "page.export_pdf", group: "Действия", label: "Экспорт PDF-отчёта текущей страницы", defaultCombo: "Alt+Shift+D", customizable: true },
   { id: "action.calc", group: "Действия", label: "Калькулятор риска и лота", defaultCombo: "Alt+C", customizable: true },
 
   // Безопасность
-  { id: "screen.lock", group: "Безопасность", label: "Мгновенная блокировка экрана (Lock Screen)", defaultCombo: "Mod+Shift+L", customizable: true },
+  { id: "screen.lock", group: "Безопасность", label: "Заблокировать экран (Lock Screen)", defaultCombo: "Alt+Shift+L", customizable: true },
   { id: "tauri.keep_awake", group: "Безопасность", label: "Вкл/Выкл «Не гасить экран» (Keep Awake)", defaultCombo: "Alt+L", customizable: true },
 ];
 
