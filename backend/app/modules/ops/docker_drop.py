@@ -67,6 +67,8 @@ def _validate_drop_filename(filename: str) -> str:
 
 def _verify_deploy_2fa(user: User, settings: Settings, totp_code: str | None) -> str:
     """Enforce 2FA with 5-minute Deploy Session window for Admin Docker Drop operations."""
+    from app.modules.auth.router import has_valid_biometric_2fa
+
     now_mono = time.monotonic()
     if not user.totp_enabled:
         return "Password"
@@ -74,6 +76,9 @@ def _verify_deploy_2fa(user: User, settings: Settings, totp_code: str | None) ->
     if exp > now_mono:
         return "2FA TOTP"
     if not totp_code:
+        if has_valid_biometric_2fa(user.id):
+            _deploy_sessions[user.id] = now_mono + DEPLOY_SESSION_TTL_SEC
+            return "Touch ID"
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Требуется подтверждение 2FA (Deploy Session)"
         )

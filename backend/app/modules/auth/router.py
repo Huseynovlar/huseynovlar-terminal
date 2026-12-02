@@ -5,6 +5,7 @@ import contextlib
 import ipaddress
 import json
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -1488,12 +1489,15 @@ async def create_personal_api_token(
 
     verification = "Password"
     if user.totp_enabled:
-        if not body.totp_code:
+        if body.totp_code:
+            secret = decrypt_secret(user.totp_secret_enc or "", settings.vault_master_key)
+            if not verify_totp_code(secret, body.totp_code):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid 2FA TOTP code")
+            verification = "2FA TOTP"
+        elif has_valid_biometric_2fa(user.id):
+            verification = "Touch ID"
+        else:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="2FA TOTP verification required")
-        secret = decrypt_secret(user.totp_secret_enc or "", settings.vault_master_key)
-        if not verify_totp_code(secret, body.totp_code):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid 2FA TOTP code")
-        verification = "2FA TOTP"
 
     raw_token = f"htro_{_secrets.token_urlsafe(32)}"
     prefix = raw_token[:12]
@@ -1779,6 +1783,19 @@ async def verify_biometric_login(
     return tokens
 
 
+_BIOMETRIC_2FA_GRANTS: dict[str, float] = {}
+_BIOMETRIC_2FA_TTL_SEC = 300.0
+
+
+def grant_biometric_2fa(user_id: str) -> None:
+    _BIOMETRIC_2FA_GRANTS[user_id] = time.monotonic() + _BIOMETRIC_2FA_TTL_SEC
+
+
+def has_valid_biometric_2fa(user_id: str) -> bool:
+    exp = _BIOMETRIC_2FA_GRANTS.get(user_id, 0.0)
+    return exp > time.monotonic()
+
+
 @router.post("/biometric/2fa-verify")
 async def verify_biometric_2fa(
     body: Biometric2FAVerifyRequest,
@@ -1806,6 +1823,7 @@ async def verify_biometric_2fa(
         )
 
     dev.last_used_at = datetime.now(UTC)
+    grant_biometric_2fa(user.id)
     await record_audit(
         db,
         action=body.action,
@@ -1818,5 +1836,10 @@ async def verify_biometric_2fa(
         request=request,
     )
     await db.commit()
-    return {"ok": True, "verification_method": "Touch ID", "device_id": dev.device_id}
+    return {
+        "ok": True,
+        "verification_method": "Touch ID",
+        "device_id": dev.device_id,
+        "expires_in_sec": int(_BIOMETRIC_2FA_TTL_SEC),
+    }
 
