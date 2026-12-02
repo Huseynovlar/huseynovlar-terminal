@@ -651,6 +651,24 @@ def _advance_cached_positions() -> tuple[list[dict[str, Any]], list[dict[str, An
     return moved_vessels, moved_aircraft
 
 
+_AIS_REFRESH_LOCK: asyncio.Lock | None = None
+_ADSB_REFRESH_LOCK: asyncio.Lock | None = None
+
+
+def _get_ais_lock() -> asyncio.Lock:
+    global _AIS_REFRESH_LOCK
+    if _AIS_REFRESH_LOCK is None:
+        _AIS_REFRESH_LOCK = asyncio.Lock()
+    return _AIS_REFRESH_LOCK
+
+
+def _get_adsb_lock() -> asyncio.Lock:
+    global _ADSB_REFRESH_LOCK
+    if _ADSB_REFRESH_LOCK is None:
+        _ADSB_REFRESH_LOCK = asyncio.Lock()
+    return _ADSB_REFRESH_LOCK
+
+
 async def refresh_ais_sources(force: bool = False) -> int:
     """Aggregate live vessels from Digitraffic Marine + Open Waters AIS + AISStream cache."""
     global _LAST_AIS_FETCH
@@ -660,8 +678,19 @@ async def refresh_ais_sources(force: bool = False) -> int:
 
     if not force and (now_mono - _LAST_AIS_FETCH) < 90.0 and len(_VESSEL_CACHE) >= 50:
         return len(_VESSEL_CACHE)
-    _LAST_AIS_FETCH = now_mono
 
+    lock = _get_ais_lock()
+    if lock.locked() and not force:
+        return len(_VESSEL_CACHE)
+    async with lock:
+        now_mono = time.monotonic()
+        if not force and (now_mono - _LAST_AIS_FETCH) < 90.0 and len(_VESSEL_CACHE) >= 50:
+            return len(_VESSEL_CACHE)
+        _LAST_AIS_FETCH = now_mono
+        return await _refresh_ais_sources_unlocked(now_mono, now_iso)
+
+
+async def _refresh_ais_sources_unlocked(now_mono: float, now_iso: str) -> int:
     added = 0
     # 1. Digitraffic Marine (Fintraffic, CC BY 4.0, no API key)
     try:
@@ -906,8 +935,19 @@ async def refresh_adsb_sources(force: bool = False) -> int:
 
     if not force and (now_mono - _LAST_ADSB_FETCH) < 45.0 and len(_AIRCRAFT_CACHE) >= 20:
         return len(_AIRCRAFT_CACHE)
-    _LAST_ADSB_FETCH = now_mono
 
+    lock = _get_adsb_lock()
+    if lock.locked() and not force:
+        return len(_AIRCRAFT_CACHE)
+    async with lock:
+        now_mono = time.monotonic()
+        if not force and (now_mono - _LAST_ADSB_FETCH) < 45.0 and len(_AIRCRAFT_CACHE) >= 20:
+            return len(_AIRCRAFT_CACHE)
+        _LAST_ADSB_FETCH = now_mono
+        return await _refresh_adsb_sources_unlocked(now_mono, now_iso)
+
+
+async def _refresh_adsb_sources_unlocked(now_mono: float, now_iso: str) -> int:
     # 1. adsb.lol military & LADD unfiltered feed (free, no key)
     try:
         async with httpx.AsyncClient(timeout=6.0, headers=_HTTP_HEADERS) as client:

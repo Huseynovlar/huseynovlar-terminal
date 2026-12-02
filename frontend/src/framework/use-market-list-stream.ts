@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getAccessToken } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { formatProviderLabel } from "@/framework/use-market-stream";
+import { enqueueMarketQuoteUpdate } from "@/stores/market-quotes-store";
 
 export interface LiveRowQuote {
   price: number;
@@ -117,6 +118,91 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
         }
       };
 
+      const pendingTicks = new Map<string, Record<string, unknown>>();
+      const pendingBooks = new Map<string, { mid: number; spreadBps: number; src: string }>();
+      let flushTimer: number | null = null;
+
+      const flushPending = () => {
+        flushTimer = null;
+        if (!alive) return;
+        if (pendingTicks.size === 0 && pendingBooks.size === 0) return;
+
+        const ticksBatch = Array.from(pendingTicks.entries());
+        const booksBatch = Array.from(pendingBooks.entries());
+        pendingTicks.clear();
+        pendingBooks.clear();
+
+        setQuotes((prev) => {
+          const next = { ...prev };
+          for (const [sym, d] of ticksBatch) {
+            const bid = Number(d.bid ?? 0);
+            const ask = Number(d.ask ?? bid);
+            const price = Number(d.price ?? (bid && ask ? (bid + ask) / 2 : bid || ask));
+            if (!(price > 0)) continue;
+            const spreadBps =
+              bid > 0 && ask >= bid ? ((ask - bid) / ((ask + bid) / 2)) * 10_000 : null;
+            const src = formatProviderLabel(String(d.source ?? "") || "Market WS");
+            const cur = next[sym];
+            const prevPx = cur?.price ?? price;
+            const serverPct = d.change_24h_pct ?? d.change_pct;
+            const changePct =
+              serverPct != null
+                ? Number(serverPct)
+                : (cur?.changePct ?? 0);
+            const flash: "bull" | "bear" | null =
+              price > prevPx ? "bull" : price < prevPx ? "bear" : null;
+            const serverSpark = Array.isArray(d.sparkline_24h) ? (d.sparkline_24h as number[]) : null;
+            const nextSpark = serverSpark
+              ? serverSpark
+              : cur && cur.spark.length > 1
+                ? [...cur.spark.slice(0, -1), price]
+                : [price];
+            next[sym] = {
+              price,
+              changePct,
+              high24h:
+                d.high_24h != null
+                  ? Number(d.high_24h)
+                  : Math.max(cur?.high24h ?? price, price),
+              low24h:
+                d.low_24h != null
+                  ? Number(d.low_24h)
+                  : Math.min(cur?.low24h ?? price, price),
+              volume24h: d.volume_24h != null ? Number(d.volume_24h) : (cur?.volume24h ?? null),
+              spreadBps,
+              source: src,
+              flash,
+              spark: nextSpark,
+            };
+          }
+          for (const [sym, ob] of booksBatch) {
+            const cur = next[sym];
+            if (!cur) {
+              next[sym] = {
+                price: ob.mid,
+                changePct: 0,
+                high24h: ob.mid,
+                low24h: ob.mid,
+                volume24h: null,
+                spreadBps: ob.spreadBps,
+                source: ob.src,
+                flash: null,
+                spark: [ob.mid],
+              };
+            } else {
+              next[sym] = { ...cur, spreadBps: ob.spreadBps };
+            }
+          }
+          return next;
+        });
+      };
+
+      const scheduleFlush = () => {
+        if (flushTimer === null) {
+          flushTimer = window.setTimeout(flushPending, 160);
+        }
+      };
+
       ws.onmessage = (evt) => {
         if (!alive) return;
         try {
@@ -130,48 +216,20 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
             const ask = Number(d.ask ?? bid);
             const price = Number(d.price ?? (bid && ask ? (bid + ask) / 2 : bid || ask));
             if (!sym || !(price > 0)) return;
-            const spreadBps =
-              bid > 0 && ask >= bid ? ((ask - bid) / ((ask + bid) / 2)) * 10_000 : null;
-            const src = formatProviderLabel(rawSource || "Market WS");
-
-            setQuotes((prev) => {
-              const cur = prev[sym];
-              const prevPx = cur?.price ?? price;
-              const serverPct = d.change_24h_pct ?? d.change_pct;
-              const changePct =
-                serverPct != null
-                  ? Number(serverPct)
-                  : (cur?.changePct ?? 0);
-              const flash: "bull" | "bear" | null =
-                price > prevPx ? "bull" : price < prevPx ? "bear" : null;
-              // Never accumulate history from scratch in useState: only update the latest point on the server-owned sparkline
-              const serverSpark = Array.isArray(d.sparkline_24h) ? (d.sparkline_24h as number[]) : null;
-              const nextSpark = serverSpark
-                ? serverSpark
-                : cur && cur.spark.length > 1
-                  ? [...cur.spark.slice(0, -1), price]
-                  : [price];
-              return {
-                ...prev,
-                [sym]: {
-                  price,
-                  changePct,
-                  high24h:
-                    d.high_24h != null
-                      ? Number(d.high_24h)
-                      : Math.max(cur?.high24h ?? price, price),
-                  low24h:
-                    d.low_24h != null
-                      ? Number(d.low_24h)
-                      : Math.min(cur?.low24h ?? price, price),
-                  volume24h: d.volume_24h != null ? Number(d.volume_24h) : (cur?.volume24h ?? null),
-                  spreadBps,
-                  source: src,
-                  flash,
-                  spark: nextSpark,
-                },
-              };
+            pendingTicks.set(sym, d);
+            enqueueMarketQuoteUpdate(sym, {
+              price,
+              bid: bid > 0 ? bid : undefined,
+              ask: ask > 0 ? ask : undefined,
+              changePct:
+                d.change_24h_pct != null
+                  ? Number(d.change_24h_pct)
+                  : d.change_pct != null
+                    ? Number(d.change_pct)
+                    : undefined,
+              source: formatProviderLabel(rawSource || "Market WS"),
             });
+            scheduleFlush();
           } else if (msg.type === "orderbook" && msg.data && typeof msg.data === "object") {
             const d = msg.data as Record<string, unknown>;
             const sym = canonicalMarketSymbol(String(d.symbol ?? ""));
@@ -184,26 +242,8 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
             const mid = (bestBid + bestAsk) / 2;
             const spreadBps = ((bestAsk - bestBid) / mid) * 10_000;
             const src = formatProviderLabel(String(d.source ?? "Market WS"));
-            setQuotes((prev) => {
-              const cur = prev[sym];
-              if (!cur) {
-                return {
-                  ...prev,
-                  [sym]: {
-                    price: mid,
-                    changePct: 0,
-                    high24h: mid,
-                    low24h: mid,
-                    volume24h: null,
-                    spreadBps,
-                    source: src,
-                    flash: null,
-                    spark: [mid],
-                  },
-                };
-              }
-              return { ...prev, [sym]: { ...cur, spreadBps } };
-            });
+            pendingBooks.set(sym, { mid, spreadBps, src });
+            scheduleFlush();
           }
         } catch {
           // ignore malformed frames
@@ -212,6 +252,10 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
 
       ws.onclose = () => {
         wsRef.current = null;
+        if (flushTimer !== null) {
+          window.clearTimeout(flushTimer);
+          flushTimer = null;
+        }
         if (!alive) return;
         retryTimer = window.setTimeout(connect, 2500);
       };

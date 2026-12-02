@@ -11,27 +11,34 @@ import asyncio
 import csv
 import io
 import math
-import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 
 from app.core.config import get_settings
+from app.core.http_pool import get_shared_http_client
+from app.core.ttl_cache import SingleFlightTTLCache
 
-_CACHE: dict[str, tuple[float, Any]] = {}
+_API_TTL_CACHE = SingleFlightTTLCache(max_size=1024, stale_ratio=0.25, stale_grace_s=120.0)
 
 
 def _cache_get(key: str) -> Any | None:
-    hit = _CACHE.get(key)
-    if hit and hit[0] > time.monotonic():
-        return hit[1]
-    return None
+    return _API_TTL_CACHE.get(key)
 
 
 def _cache_set(key: str, val: Any, ttl_sec: float) -> Any:
-    _CACHE[key] = (time.monotonic() + ttl_sec, val)
+    _API_TTL_CACHE.set(key, val, ttl_sec)
     return val
+
+
+async def _cache_fetch(key: str, ttl_sec: float, factory: Any) -> Any:
+    """Single-flight + stale-while-revalidate wrapper for slow upstream institutional APIs."""
+    return await _API_TTL_CACHE.get_or_fetch(key, ttl_sec, factory)
+
+
+def _http_client() -> httpx.AsyncClient:
+    return get_shared_http_client()
 
 
 def _is_test_env() -> bool:

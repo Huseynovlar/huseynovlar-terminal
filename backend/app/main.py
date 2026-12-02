@@ -4,10 +4,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.core.config import get_settings
 from app.core.database import build_engine
 from app.core.equity_ws_bridge import equity_ws_bridge
+from app.core.http_pool import close_shared_http_client
 from app.core.market_ws_hub import market_ws_hub
 from app.core.module_registry import ModuleSpec, register_modules
 from app.core.watchdog import mt5_watchdog
@@ -78,6 +80,7 @@ async def _lifespan(_app: FastAPI):
             await equity_ws_bridge.stop()
             await market_ws_hub.stop()
             await ws_hub.stop_redis_bridge()
+        await close_shared_http_client()
 
 
 def create_app() -> FastAPI:
@@ -90,6 +93,7 @@ def create_app() -> FastAPI:
         lifespan=_lifespan,
     )
 
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.terminal_origin, "http://localhost:3000", "http://127.0.0.1:3000"],

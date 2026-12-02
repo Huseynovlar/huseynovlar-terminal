@@ -1017,91 +1017,98 @@ async def run_news_refresh(db: AsyncSession, settings: Settings) -> dict[str, An
     failed_sources: list[str] = []
     now = datetime.now(UTC)
 
-    async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as http:
-        for src in enabled_sources:
-            try:
-                validate_safe_external_url(src.url)
-                resp = await http.get(src.url, headers={"User-Agent": "HuseynovlarTerminal/1.0"})
-                resp.raise_for_status()
-                parsed = parse_rss_xml(resp.text, src.name, src.category)
-                src_added = 0
-                for item in parsed:
-                    dedup = _hash_text(item["url"] or item["title"])
-                    exists = (
-                        await db.execute(select(NewsItem.id).where(NewsItem.dedup_hash == dedup))
-                    ).scalar_one_or_none()
-                    if exists:
-                        continue
+    from app.core.http_pool import get_shared_http_client
 
-                    tokens = _headline_tokens(item["title"])
-                    matched_row: NewsItem | None = None
-                    if len(tokens) >= 3:
-                        for existing_row, existing_toks in recent_tokens:
-                            if existing_row.source == src.name:
-                                continue
-                            overlap = tokens & existing_toks
-                            union = tokens | existing_toks
-                            if len(overlap) >= 3 or (union and len(overlap) / len(union) >= 0.45):
-                                matched_row = existing_row
-                                break
+    http = get_shared_http_client()
+    for src in enabled_sources:
+        try:
+            validate_safe_external_url(src.url)
+            resp = await http.get(src.url, headers={"User-Agent": "HuseynovlarTerminal/1.0"}, timeout=8.0)
+            resp.raise_for_status()
+            parsed = parse_rss_xml(resp.text, src.name, src.category)
+            if not parsed:
+                continue
+            item_dedups = [_hash_text(item["url"] or item["title"]) for item in parsed]
+            existing_dedups = set(
+                (await db.execute(select(NewsItem.dedup_hash).where(NewsItem.dedup_hash.in_(item_dedups))))
+                .scalars()
+                .all()
+            )
+            src_added = 0
+            for item, dedup in zip(parsed, item_dedups, strict=False):
+                if dedup in existing_dedups:
+                    continue
+                existing_dedups.add(dedup)
 
-                    if matched_row is not None:
-                        corr = list(matched_row.corroborating_sources or [])
-                        if src.name not in corr:
-                            corr.append(src.name)
-                            matched_row.corroborating_sources = corr
-                            matched_row.verification_count = 1 + len(corr)
-                            matched_row.impact_score = min(10, max(matched_row.impact_score, 7 + len(corr)))
-                            corroborated += 1
-                        continue
+                tokens = _headline_tokens(item["title"])
+                matched_row: NewsItem | None = None
+                if len(tokens) >= 3:
+                    for existing_row, existing_toks in recent_tokens:
+                        if existing_row.source == src.name:
+                            continue
+                        overlap = tokens & existing_toks
+                        union = tokens | existing_toks
+                        if len(overlap) >= 3 or (union and len(overlap) / len(union) >= 0.45):
+                            matched_row = existing_row
+                            break
 
-                    full_text = f"{item['title']} {item['summary']}"
-                    tags = _tag_assets_from_text(full_text, list(assets), list(src.asset_tags or []))
-                    is_breaking = src.trust_tier == "tier_1" and src.category == "central_banks"
-                    row = NewsItem(
-                        dedup_hash=dedup,
-                        source=src.name,
-                        category=src.category,
-                        title=item["title"],
-                        url=item["url"],
-                        summary=item["summary"],
-                        affected_assets=tags,
-                        sentiment=_infer_sentiment(full_text),
-                        is_breaking=is_breaking,
-                        impact_score=9 if is_breaking else (7 if src.is_verified else 5),
-                        corroborating_sources=[],
-                        verification_count=1,
+                if matched_row is not None:
+                    corr = list(matched_row.corroborating_sources or [])
+                    if src.name not in corr:
+                        corr.append(src.name)
+                        matched_row.corroborating_sources = corr
+                        matched_row.verification_count = 1 + len(corr)
+                        matched_row.impact_score = min(10, max(matched_row.impact_score, 7 + len(corr)))
+                        corroborated += 1
+                    continue
+
+                full_text = f"{item['title']} {item['summary']}"
+                tags = _tag_assets_from_text(full_text, list(assets), list(src.asset_tags or []))
+                is_breaking = src.trust_tier == "tier_1" and src.category == "central_banks"
+                row = NewsItem(
+                    dedup_hash=dedup,
+                    source=src.name,
+                    category=src.category,
+                    title=item["title"],
+                    url=item["url"],
+                    summary=item["summary"],
+                    affected_assets=tags,
+                    sentiment=_infer_sentiment(full_text),
+                    is_breaking=is_breaking,
+                    impact_score=9 if is_breaking else (7 if src.is_verified else 5),
+                    corroborating_sources=[],
+                    verification_count=1,
+                )
+                db.add(row)
+                recent_tokens.append((row, tokens))
+                inserted += 1
+                src_added += 1
+                if is_breaking or src_added <= 3:
+                    await ws_hub.broadcast(
+                        "breaking_news",
+                        {
+                            "id": row.id,
+                            "title": row.title,
+                            "summary": row.summary,
+                            "source": row.source,
+                            "category": row.category,
+                            "url": row.url,
+                            "source_url": row.url,
+                            "sentiment": row.sentiment,
+                            "impact_score": row.impact_score,
+                            "is_breaking": row.is_breaking,
+                            "affected_assets": row.affected_assets or [],
+                            "published_at": now.isoformat(),
+                        },
                     )
-                    db.add(row)
-                    recent_tokens.append((row, tokens))
-                    inserted += 1
-                    src_added += 1
-                    if is_breaking or src_added <= 3:
-                        await ws_hub.broadcast(
-                            "breaking_news",
-                            {
-                                "id": row.id,
-                                "title": row.title,
-                                "summary": row.summary,
-                                "source": row.source,
-                                "category": row.category,
-                                "url": row.url,
-                                "source_url": row.url,
-                                "sentiment": row.sentiment,
-                                "impact_score": row.impact_score,
-                                "is_breaking": row.is_breaking,
-                                "affected_assets": row.affected_assets or [],
-                                "published_at": now.isoformat(),
-                            },
-                        )
 
-                src.last_polled_at = now
-                src.last_error = ""
-                src.article_count = int(src.article_count or 0) + src_added
-            except Exception as exc:
-                src.last_polled_at = now
-                src.last_error = str(exc)[:300]
-                failed_sources.append(src.id)
+            src.last_polled_at = now
+            src.last_error = ""
+            src.article_count = int(src.article_count or 0) + src_added
+        except Exception as exc:
+            src.last_polled_at = now
+            src.last_error = str(exc)[:300]
+            failed_sources.append(src.id)
 
     await db.commit()
     return {

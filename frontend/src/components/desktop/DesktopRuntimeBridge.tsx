@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Upload } from "lucide-react";
 
 import { notify } from "@/components/ui/toast";
-import { soundEngine } from "@/framework/sound-engine";
+import { apiRequest } from "@/framework/api-client";
+import { type SoundConfig, soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { installGlobalErrorHandlers, recordSystemBreadcrumb } from "@/lib/error-logger";
@@ -33,10 +34,20 @@ function isEditableElement(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable;
 }
 
+function extractAssetSymbolFromPath(pathname: string): string | null {
+  const m = pathname.match(/^\/(?:asset|markets|portfolio|tickers)\/([^/?#]+)/i);
+  if (!m?.[1]) return null;
+  const sym = decodeURIComponent(m[1]).trim().toUpperCase();
+  if (!sym || sym === "INDEX" || sym === "OVERVIEW" || sym === "CATALOG") return null;
+  return sym;
+}
+
 /**
  * Unified Tauri v2 Desktop Runtime Bridge (fix-chunk-6 Sections 1, 4, 5, 6, 7, 8):
  * - Zero-Reload guard (disables Cmd/Ctrl+R, F5, and default WebView context menu outside inputs)
  * - Bidirectional System Tray & Native macOS Menu synchronization (`tray:state-sync`)
+ * - Dynamic 3-mode macOS Touch Bar (Locked / General / Asset View)
+ * - Sound preference synchronization with PostgreSQL (`/profile/preferences`)
  * - Wake-from-Sleep 6-WSS reconnect trigger (`open_003.ogg`)
  * - UI Zoom (`⌘+` / `⌘-` / `⌘0`, 85%–125%)
  * - Drag-and-Drop `.csv` / `.set` import overlay
@@ -58,6 +69,7 @@ export function DesktopRuntimeBridge({
   onTickerGroupChange?: (group: TickerSyncGroup) => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const soundEnabled = useTerminalStore((s) => s.soundEnabled);
   const toggleSound = useTerminalStore((s) => s.toggleSound);
   const privacyMode = useTerminalStore((s) => s.privacyMode);
@@ -81,7 +93,62 @@ export function DesktopRuntimeBridge({
 
   const [dragOverlay, setDragOverlay] = useState(false);
   const [pipOpen, setPipOpen] = useState(false);
+  const [assetCtx, setAssetCtx] = useState<{
+    symbol: string;
+    price: string;
+    changePct: number;
+    timeframe: string;
+    inWatchlist: boolean;
+  } | null>(null);
   const zoomRef = useRef<number>(100);
+  const syncingFromTrayRef = useRef(false);
+
+  // Sync sound settings from/to PostgreSQL user preferences
+  useEffect(() => {
+    let active = true;
+    soundEngine.setPreferenceSyncHandler((cfg: SoundConfig) => {
+      void apiRequest("/profile/preferences", {
+        method: "PATCH",
+        body: JSON.stringify({ preferences: { sound_config: cfg } }),
+      }).catch(() => {});
+    });
+    void apiRequest<{ preferences?: { sound_config?: Partial<SoundConfig> } }>("/profile/preferences")
+      .then((res) => {
+        if (active && res?.preferences?.sound_config) {
+          soundEngine.hydrateFromPreferences(res.preferences.sound_config);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      soundEngine.setPreferenceSyncHandler(null);
+    };
+  }, []);
+
+  // Listen for AssetTerminalView context updates for dynamic Touch Bar
+  useEffect(() => {
+    const onAssetCtx = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          symbol?: string;
+          price?: string;
+          changePct?: number;
+          timeframe?: string;
+          inWatchlist?: boolean;
+        }>
+      ).detail;
+      if (!detail?.symbol) return;
+      setAssetCtx({
+        symbol: detail.symbol.toUpperCase(),
+        price: detail.price ?? "—",
+        changePct: typeof detail.changePct === "number" && Number.isFinite(detail.changePct) ? detail.changePct : 0,
+        timeframe: detail.timeframe ?? "H1",
+        inWatchlist: Boolean(detail.inWatchlist),
+      });
+    };
+    window.addEventListener("ht:asset-context", onAssetCtx);
+    return () => window.removeEventListener("ht:asset-context", onAssetCtx);
+  }, []);
 
   // 1. Install global JS error handlers + record route breadcrumb + sync close-to-tray (default false)
   useEffect(() => {
@@ -256,9 +323,13 @@ export function DesktopRuntimeBridge({
     };
   }, [navigate]);
 
-  // 7. Push UI state -> System Tray & macOS Menu Bar (`tray:state-sync`) + Touch Bar Lock state
+  // 7. Push UI state -> System Tray & macOS Menu Bar (`tray:state-sync`)
   useEffect(() => {
     if (!isTauriDesktop()) return;
+    if (syncingFromTrayRef.current) {
+      syncingFromTrayRef.current = false;
+      return;
+    }
     void syncTrayState({
       is_authenticated: !screenLocked,
       keep_awake: keepAwake,
@@ -275,24 +346,68 @@ export function DesktopRuntimeBridge({
     void syncNativeWindowTheme(themeMode === "light" || themeMode === "dark" ? themeMode : "system");
   }, [themeMode]);
 
+  // Dynamic 3-mode macOS Touch Bar (Locked / Asset View / General Pages)
+  const routeAssetSymbol = extractAssetSymbolFromPath(location.pathname);
+
   useEffect(() => {
     if (!isTauriDesktop()) return;
     const eqText =
       typeof totalEquityUsd === "number" && Number.isFinite(totalEquityUsd)
         ? `Eq $${Math.round(totalEquityUsd).toLocaleString("en-US")}`
         : "Huseynovlar Terminal";
+
+    if (screenLocked) {
+      void updateTouchBar({
+        mode: "locked",
+        symbol: "",
+        price: "",
+        change_pct: 0,
+        timeframe: "H1",
+        in_watchlist: false,
+        privacy_mode: privacyMode,
+        muted: !soundEnabled,
+        locked: true,
+        is_authenticated: false,
+        equity_text: "",
+        wss_connected: wsConnected,
+      });
+      return;
+    }
+
+    if (routeAssetSymbol) {
+      const ctxMatches = assetCtx && assetCtx.symbol === routeAssetSymbol;
+      void updateTouchBar({
+        mode: "asset",
+        symbol: routeAssetSymbol,
+        price: ctxMatches ? assetCtx.price : "—",
+        change_pct: ctxMatches ? assetCtx.changePct : 0,
+        timeframe: ctxMatches ? assetCtx.timeframe : "H1",
+        in_watchlist: ctxMatches ? assetCtx.inWatchlist : false,
+        privacy_mode: privacyMode,
+        muted: !soundEnabled,
+        locked: false,
+        is_authenticated: true,
+        equity_text: eqText,
+        wss_connected: wsConnected,
+      });
+      return;
+    }
+
     void updateTouchBar({
-      symbol: "XAUUSD",
+      mode: "general",
+      symbol: "",
       price: "—",
       change_pct: 0,
       timeframe: "H1",
+      in_watchlist: false,
+      privacy_mode: privacyMode,
       muted: !soundEnabled,
-      locked: screenLocked,
-      is_authenticated: !screenLocked,
+      locked: false,
+      is_authenticated: true,
       equity_text: eqText,
       wss_connected: wsConnected,
     });
-  }, [screenLocked, soundEnabled, totalEquityUsd, wsConnected]);
+  }, [screenLocked, soundEnabled, privacyMode, totalEquityUsd, wsConnected, routeAssetSymbol, assetCtx]);
 
   // 8. Subscribe to Tauri Backend Events (Tray sync, Native macOS Menu, Wake-from-Sleep, Deep Links, Touch Bar)
   useEffect(() => {
@@ -303,6 +418,7 @@ export function DesktopRuntimeBridge({
       unlisteners.push(
         await listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
           if (!st) return;
+          syncingFromTrayRef.current = true;
           if (st.keep_awake !== keepAwake) onToggleKeepAwake(st.keep_awake);
           if (st.sound_enabled !== soundEnabled) toggleSound();
           if (st.privacy_mode !== privacyMode) togglePrivacyMode();
@@ -322,6 +438,16 @@ export function DesktopRuntimeBridge({
           if (evt?.route) {
             recordSystemBreadcrumb(`Menu nav -> ${evt.route}`);
             void navigate({ to: evt.route as never });
+          }
+        }),
+      );
+
+      unlisteners.push(
+        await listenTauriEvent<{ to?: string; route?: string }>("desktop:navigate", (evt) => {
+          const target = evt?.to || evt?.route;
+          if (target) {
+            recordSystemBreadcrumb(`Popover nav -> ${target}`);
+            void navigate({ to: target as never });
           }
         }),
       );
@@ -421,9 +547,13 @@ export function DesktopRuntimeBridge({
         await listenTauriEvent<{ action: string; value?: string }>("desktop:touchbar-action", (evt) => {
           if (!evt?.action) return;
           void triggerHaptic("alignment");
-          if (evt.action === "lock") setScreenLocked(true);
+          if (evt.action === "lock" || evt.action === "lock_screen") setScreenLocked(true);
           else if (evt.action === "mute") toggleSound();
-          else if (evt.action === "calc") onOpenCalc();
+          else if (evt.action === "privacy_toggle") togglePrivacyMode();
+          else if (evt.action === "asset_back") {
+            if (window.history.length > 1) window.history.back();
+            else void navigate({ to: "/markets" });
+          } else if (evt.action === "calc") onOpenCalc();
           else if (evt.action === "pip") {
             const next = !pipOpen;
             setPipOpen(next);

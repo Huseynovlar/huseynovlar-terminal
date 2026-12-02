@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { Fingerprint, KeyRound, Lock, LogOut, ShieldAlert } from "lucide-react";
 
@@ -37,6 +37,7 @@ export interface LockScreenUser {
  * - max-width: 400px, flat var(--bg-panel), 1px solid var(--border-subtle), radius 4px, 0 shadows/blur/gradients
  * - Native macOS Touch ID ONLY via LAContext (never navigator.credentials in desktop WebView)
  * - Touch ID button completely hidden unless biometricStatus().enrolled === true
+ * - Auto-triggers Touch ID once on mount (single-shot ref guard) when enrolled
  */
 export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const { t } = useI18n();
@@ -54,33 +55,43 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const [loading, setLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [hasDesktopBio, setHasDesktopBio] = useState(false);
+  const autoPromptedRef = useRef(false);
+  const bioTriggerRef = useRef<(() => Promise<void>) | null>(null);
 
   const inDesktop = isTauriDesktop();
 
   useEffect(() => {
-    if (!screenLocked || !inDesktop) return;
+    if (!screenLocked) {
+      autoPromptedRef.current = false;
+      return;
+    }
+    if (!inDesktop) return;
+    let cancelled = false;
     void (async () => {
       const bridge = await import("@/services/tauriBridge");
-      if (bridge.getCachedBiometricEnrolled()) {
+      if (bridge.getCachedBiometricEnrolled() && !cancelled) {
         setHasDesktopBio(true);
       }
       const st = await biometricStatus().catch(() => ({ enrolled: false }));
+      if (cancelled) return;
       if (st.enrolled) {
         setHasDesktopBio(true);
         return;
       }
       try {
         const res = await apiRequest<{ devices?: unknown[] }>("/auth/biometric/devices");
+        if (cancelled) return;
         const hasServerDev = Array.isArray(res?.devices) && res.devices.length > 0;
         if (hasServerDev) bridge.setCachedBiometricEnrolled(true);
         setHasDesktopBio(hasServerDev);
       } catch {
-        setHasDesktopBio(bridge.getCachedBiometricEnrolled());
+        if (!cancelled) setHasDesktopBio(bridge.getCachedBiometricEnrolled());
       }
     })();
 
-    // Auth-gate Tray, Top Menu, and Touch Bar while locked
+    // Auth-gate Tray, Top Menu, and Touch Bar while locked (strictly Touch ID Unlock only)
     void updateTouchBar({
+      mode: "locked",
       symbol: "",
       price: "",
       change_pct: 0,
@@ -98,7 +109,40 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       env_mode: "real",
       pip_open: false,
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, [screenLocked, inDesktop]);
+
+  // Single-shot auto-trigger of macOS Touch ID when Lock Screen mounts
+  useEffect(() => {
+    if (!screenLocked || !inDesktop || !hasDesktopBio) return;
+    if (autoPromptedRef.current) return;
+    autoPromptedRef.current = true;
+    const timer = window.setTimeout(() => {
+      void bioTriggerRef.current?.();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [screenLocked, inDesktop, hasDesktopBio]);
+
+  // Allow MacBook Touch Bar "Touch ID Unlock" button to trigger biometric unlock while locked
+  useEffect(() => {
+    if (!screenLocked || !inDesktop) return;
+    const onTouchBar = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ action?: string }>).detail;
+      if (detail?.action === "unlock_touch_id") {
+        void bioTriggerRef.current?.();
+      }
+    };
+    window.addEventListener("ht:touchbar-action", onTouchBar);
+    return () => window.removeEventListener("ht:touchbar-action", onTouchBar);
+  }, [screenLocked, inDesktop]);
+
+  const triggerBioUnlock = useCallback(async () => {
+    await bioTriggerRef.current?.();
+  }, []);
+  void triggerBioUnlock;
 
   if (!screenLocked) return null;
 
@@ -208,6 +252,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       setPasskeyLoading(false);
     }
   }
+
+  bioTriggerRef.current = handleBiometricUnlock;
 
   async function handleSignOut() {
     try {

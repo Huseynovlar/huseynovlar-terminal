@@ -296,7 +296,58 @@ function extractRpcError(status: number, data: unknown): string {
   return `HTTP ${status}`;
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+const GET_CACHE_STALE_MS = 45_000;
+const GET_CACHE_GC_MS = 5 * 60_000;
+const GET_CACHE_MAX_ENTRIES = 300;
+const CACHEABLE_GET_PREFIXES = [
+  "/markets",
+  "/portfolio",
+  "/dashboard",
+  "/commodities",
+  "/calendars",
+  "/calendar",
+  "/news",
+  "/assets",
+  "/accounts",
+  "/analytics",
+  "/institutional",
+  "/pro-analytics",
+  "/intelligence",
+];
+
+interface ClientCacheEntry {
+  data: unknown;
+  ts: number;
+}
+
+const clientGetCache = new Map<string, ClientCacheEntry>();
+const clientInFlightGet = new Map<string, Promise<unknown>>();
+
+function isCacheableGetPath(path: string): boolean {
+  return CACHEABLE_GET_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}?`));
+}
+
+function setClientCache(key: string, data: unknown): void {
+  if (clientGetCache.size >= GET_CACHE_MAX_ENTRIES && !clientGetCache.has(key)) {
+    const oldest = clientGetCache.keys().next().value;
+    if (oldest !== undefined) clientGetCache.delete(oldest);
+  }
+  clientGetCache.set(key, { data, ts: Date.now() });
+}
+
+export function invalidateApiCache(prefix?: string): void {
+  if (!prefix) {
+    clientGetCache.clear();
+    return;
+  }
+  for (const key of clientGetCache.keys()) {
+    if (key.startsWith(prefix)) {
+      clientGetCache.delete(key);
+    }
+  }
+}
+
+async function fetchApiRequestUncached<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method || "GET").toUpperCase();
   if (await ensureWsRpcReady(path, init)) {
     try {
@@ -358,6 +409,65 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || "GET").toUpperCase();
+
+  if (method !== "GET") {
+    const result = await fetchApiRequestUncached<T>(path, init);
+    // Invalidate matching domain prefix so mutations never leave stale tab data
+    const rootSegment = `/${path.split("/").filter(Boolean)[0] ?? ""}`;
+    if (rootSegment.length > 1) invalidateApiCache(rootSegment);
+    return result;
+  }
+
+  const bypassCache = init.cache === "no-store" || Boolean(init.signal);
+  if (bypassCache || !isCacheableGetPath(path)) {
+    return fetchApiRequestUncached<T>(path, init);
+  }
+
+  const now = Date.now();
+  const cached = clientGetCache.get(path);
+  if (cached) {
+    const age = now - cached.ts;
+    if (age < GET_CACHE_STALE_MS) {
+      return cached.data as T;
+    }
+    if (age < GET_CACHE_GC_MS) {
+      // Stale-while-revalidate: return cached snapshot immediately and refresh in background
+      if (!clientInFlightGet.has(path)) {
+        const bg = fetchApiRequestUncached<T>(path, init)
+          .then((fresh) => {
+            setClientCache(path, fresh);
+            return fresh;
+          })
+          .catch(() => cached.data)
+          .finally(() => {
+            clientInFlightGet.delete(path);
+          });
+        clientInFlightGet.set(path, bg);
+      }
+      return cached.data as T;
+    }
+    clientGetCache.delete(path);
+  }
+
+  const inflight = clientInFlightGet.get(path);
+  if (inflight) {
+    return (await inflight) as T;
+  }
+
+  const req = fetchApiRequestUncached<T>(path, init)
+    .then((fresh) => {
+      setClientCache(path, fresh);
+      return fresh;
+    })
+    .finally(() => {
+      clientInFlightGet.delete(path);
+    });
+  clientInFlightGet.set(path, req);
+  return await req;
 }
 
 function extractFilename(contentDisposition: string | null, fallback: string): string {

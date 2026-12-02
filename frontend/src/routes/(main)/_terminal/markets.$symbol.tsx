@@ -1,10 +1,21 @@
+import { lazy, Suspense } from "react";
+
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AssetTerminalView } from "@/components/terminal/AssetTerminalView";
+import { RouteSkeleton } from "@/components/core/RouteSkeleton";
+
+const LazyAssetTerminalView = lazy(async () => {
+  const mod = await import("@/components/terminal/AssetTerminalView");
+  return { default: mod.AssetTerminalView };
+});
 
 export const Route = createFileRoute("/(main)/_terminal/markets/$symbol")({
   component: function MarketAssetRoute() {
     const { symbol } = Route.useParams();
-    return <AssetTerminalView key={symbol} symbol={symbol} mode="market" />;
+    return (
+      <Suspense fallback={<RouteSkeleton />}>
+        <LazyAssetTerminalView key={symbol} symbol={symbol} mode="market" />
+      </Suspense>
+    );
   },
 });

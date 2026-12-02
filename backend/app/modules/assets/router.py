@@ -966,6 +966,10 @@ async def list_market_tickers(
                 "market_session": _compute_market_session(r.symbol, r.asset_class, now_utc),
             }
         )
+    first_sym = out_tickers[0]["symbol"] if out_tickers else ""
+    etag_seed = f"{total}:{page.offset}:{page.limit}:{len(out_tickers)}:{first_sym}"
+    response.headers["ETag"] = f'W/"tickers-{hashlib.sha1(etag_seed.encode("utf-8")).hexdigest()[:16]}"'
+    response.headers["Cache-Control"] = "private, max-age=30, stale-while-revalidate=60"
     return out_tickers
 
 

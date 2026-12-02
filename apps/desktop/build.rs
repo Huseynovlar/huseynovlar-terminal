@@ -7,6 +7,7 @@ fn main() {
             .compile("ht_macos_native_bridge");
         println!("cargo:rustc-link-lib=framework=Cocoa");
         println!("cargo:rustc-link-lib=framework=LocalAuthentication");
+        println!("cargo:rustc-link-lib=framework=IOKit");
         println!("cargo:rerun-if-changed=src/macos/native_bridge.m");
     }
 
@@ -48,6 +49,7 @@ fn main() {
                 "gather_windows_to_primary",
                 "set_pip_window_visible",
                 "toggle_menubar_popover",
+                "close_menubar_popover",
                 "broadcast_ticker_group",
                 "relay_ws_event",
                 "set_dock_badge",

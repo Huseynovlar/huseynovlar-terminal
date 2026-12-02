@@ -14,9 +14,11 @@ static GLOBAL_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 extern "C" {
     fn ht_touchbar_update(
         ns_window_ptr: *mut std::ffi::c_void,
-        is_authenticated: i32,
-        equity_utf8: *const std::os::raw::c_char,
-        wss_utf8: *const std::os::raw::c_char,
+        mode: i32,
+        readout_utf8: *const std::os::raw::c_char,
+        timeframe_utf8: *const std::os::raw::c_char,
+        in_watchlist: i32,
+        privacy_mode: i32,
         action_cb: extern "C" fn(*const std::os::raw::c_char),
     );
 }
@@ -38,32 +40,43 @@ extern "C" fn touchbar_action_trampoline(action_ptr: *const std::os::raw::c_char
                 let _ = win.set_focus();
             }
             let _ = app.emit("desktop:menu-nav", serde_json::json!({ "route": route }));
+        } else if let Some(tf) = action_str.strip_prefix("tf:") {
+            let _ = app.emit(
+                "desktop:touchbar-action",
+                serde_json::json!({ "action": "timeframe", "value": tf }),
+            );
         } else {
             let _ = app.emit(
                 "desktop:touchbar-action",
                 serde_json::json!({ "action": action_str, "value": serde_json::Value::Null }),
             );
-            if action_str == "command_bar" {
+            if matches!(
+                action_str.as_str(),
+                "command_bar" | "ai_summary" | "lock_screen"
+            ) {
                 let _ = app.emit(
                     "desktop:menu-action",
-                    serde_json::json!({ "action": "command_bar" }),
+                    serde_json::json!({ "action": action_str }),
                 );
             }
         }
     }
 }
 
-/// Live state rendered on the MacBook Pro Apple Touch Bar:
-/// - Unauthenticated / Locked: shows only `Huseynovlar Terminal — Требуется вход`
-/// - Authenticated: live Equity/Day P&L, WSS status, and quick buttons:
-///   `Дашборд`, `Рынок`, `BMAP`, `Консоль`, `Поиск (⌘K)`
+/// Dynamic MacBook Pro Apple Touch Bar state:
+/// - `locked` / unauthenticated: strictly auth-gated — shows ONLY `Touch ID Unlock`
+/// - `general`: Quick Nav (`Dashboard`, `Markets`, `Portfolio`, `BMAP`), `⌘K`, Privacy, AI Summary, Lock
+/// - `asset` (`/asset/:symbol`): Active symbol + live price, Timeframes (`M1`..`D1`), Alert, AI Forecast, Watchlist ★, Back
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TouchBarPayload {
+    pub mode: String,
     pub symbol: String,
     pub price: String,
     pub change_pct: f64,
     pub timeframe: String,
+    pub in_watchlist: bool,
+    pub privacy_mode: bool,
     pub muted: bool,
     pub locked: bool,
     pub is_authenticated: bool,
@@ -74,10 +87,13 @@ pub struct TouchBarPayload {
 impl Default for TouchBarPayload {
     fn default() -> Self {
         Self {
-            symbol: "XAUUSD".to_string(),
+            mode: "locked".to_string(),
+            symbol: String::new(),
             price: "—".to_string(),
             change_pct: 0.0,
             timeframe: "H1".to_string(),
+            in_watchlist: false,
+            privacy_mode: false,
             muted: false,
             locked: true,
             is_authenticated: false,
@@ -108,27 +124,45 @@ pub fn apply_touchbar_to_windows(app: &AppHandle, payload: &TouchBarPayload) {
         use std::ffi::CString;
         let _ = GLOBAL_APP_HANDLE.set(app.clone());
         let authed = payload.is_authenticated && !payload.locked;
-        let equity_display = payload
-            .equity_text
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| {
-                if payload.price != "—" && !payload.price.is_empty() {
-                    let sign = if payload.change_pct >= 0.0 { "+" } else { "" };
-                    format!("{} {} {}{:.2}%", payload.symbol, payload.price, sign, payload.change_pct)
-                } else {
-                    "Huseynovlar Terminal".to_string()
-                }
-            });
-        let wss_display = if payload.wss_connected.unwrap_or(true) {
-            "WSS ON"
+        let mode_code: i32 = if !authed || payload.mode == "locked" {
+            0
+        } else if payload.mode == "asset" && !payload.symbol.trim().is_empty() {
+            2
         } else {
-            "WSS OFF"
+            1
         };
 
-        let c_equity = CString::new(equity_display).unwrap_or_else(|_| CString::new("").unwrap());
-        let c_wss = CString::new(wss_display).unwrap_or_else(|_| CString::new("WSS").unwrap());
+        let readout_display = if mode_code == 2 {
+            if payload.price != "—" && !payload.price.trim().is_empty() {
+                let sign = if payload.change_pct >= 0.0 { "+" } else { "" };
+                format!(
+                    "{} {} {}{:.2}%",
+                    payload.symbol.trim(),
+                    payload.price.trim(),
+                    sign,
+                    payload.change_pct
+                )
+            } else {
+                payload.symbol.trim().to_string()
+            }
+        } else {
+            payload
+                .equity_text
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("Huseynovlar Terminal")
+                .to_string()
+        };
+
+        let tf_display = if payload.timeframe.trim().is_empty() {
+            "H1"
+        } else {
+            payload.timeframe.trim()
+        };
+
+        let c_readout =
+            CString::new(readout_display).unwrap_or_else(|_| CString::new("").unwrap());
+        let c_tf = CString::new(tf_display).unwrap_or_else(|_| CString::new("H1").unwrap());
 
         for (label, win) in app.webview_windows() {
             if label == "main" || label.starts_with("monitor-") || label.starts_with("window-") {
@@ -137,9 +171,11 @@ pub fn apply_touchbar_to_windows(app: &AppHandle, payload: &TouchBarPayload) {
                         unsafe {
                             ht_touchbar_update(
                                 ptr,
-                                if authed { 1 } else { 0 },
-                                c_equity.as_ptr(),
-                                c_wss.as_ptr(),
+                                mode_code,
+                                c_readout.as_ptr(),
+                                c_tf.as_ptr(),
+                                if payload.in_watchlist { 1 } else { 0 },
+                                if payload.privacy_mode { 1 } else { 0 },
                                 touchbar_action_trampoline,
                             );
                         }
@@ -166,12 +202,17 @@ pub fn update_touchbar(
         .lock()
         .map_err(|_| "TouchBar state lock poisoned".to_string())?;
 
-    // Throttle equity/price updates to at most once per second unless auth/lock/WSS changed.
-    let state_changed = guard.0.locked != payload.locked
+    // Immediately apply structural/route/control changes; throttle high-frequency price-only ticks to 400ms.
+    let state_changed = guard.0.mode != payload.mode
+        || guard.0.locked != payload.locked
         || guard.0.is_authenticated != payload.is_authenticated
+        || guard.0.symbol != payload.symbol
+        || guard.0.timeframe != payload.timeframe
+        || guard.0.in_watchlist != payload.in_watchlist
+        || guard.0.privacy_mode != payload.privacy_mode
         || guard.0.wss_connected != payload.wss_connected;
 
-    if !state_changed && guard.1.elapsed() < Duration::from_secs(1) {
+    if !state_changed && guard.1.elapsed() < Duration::from_millis(400) {
         return Ok(());
     }
 

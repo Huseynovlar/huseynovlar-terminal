@@ -17,7 +17,7 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -885,7 +885,7 @@ async def get_analytics_overview(
             }
         )
 
-    snap_count = len((await db.execute(select(EquitySnapshot.id).limit(500))).scalars().all())
+    snap_count = min(500, int((await db.execute(select(func.count(EquitySnapshot.id)))).scalar_one() or 0))
     daily_list = [{"date": k, **v} for k, v in sorted(daily_map.items())]
     hourly_list = [hourly_map[h] for h in range(24)]
     weekday_list = [weekday_map[w] for w in range(7)]

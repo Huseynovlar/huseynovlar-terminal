@@ -1,10 +1,21 @@
+import { lazy, Suspense } from "react";
+
 import { createFileRoute } from "@tanstack/react-router";
 
-import { Route as LegacyRoute } from "../dashboard/stat-arb/index";
+import { RouteSkeleton } from "@/components/core/RouteSkeleton";
+
+const LazyStatArbPage = lazy(async () => {
+  const mod = await import("../dashboard/stat-arb/index");
+  const Comp = mod.Route.options.component ?? (() => null);
+  return { default: Comp };
+});
 
 export const Route = createFileRoute("/(main)/_terminal/stat-arb")({
-  component: function CleanRootRoute() {
-    const Comp = LegacyRoute.options.component;
-    return Comp ? <Comp /> : null;
+  component: function StatArbLazyRoute() {
+    return (
+      <Suspense fallback={<RouteSkeleton />}>
+        <LazyStatArbPage />
+      </Suspense>
+    );
   },
 });

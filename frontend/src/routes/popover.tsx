@@ -273,6 +273,16 @@ function MenuBarPopoverPage() {
     void syncTrayState(next);
   };
 
+  useEffect(() => {
+    const invoke = getTauriInvoke();
+    if (!invoke) return;
+    void invoke<TraySyncState>("get_tray_state")
+      .then((st) => {
+        if (st) setTrayState(st);
+      })
+      .catch(() => {});
+  }, []);
+
   const getTauriInvoke = () =>
     (
       window as unknown as {
@@ -283,8 +293,10 @@ function MenuBarPopoverPage() {
   const closePopover = () => {
     const invoke = getTauriInvoke();
     if (invoke) {
-      void invoke("plugin:window|hide", { label: "popover" }).catch(() => {
-        void invoke("plugin:window|close", { label: "popover" }).catch(() => {});
+      void invoke("close_menubar_popover").catch(() => {
+        void invoke("plugin:window|hide", { label: "menubar-popover" }).catch(() => {
+          void invoke("plugin:window|close", { label: "menubar-popover" }).catch(() => {});
+        });
       });
     } else if (window.history.length > 1) {
       window.history.back();
@@ -295,15 +307,17 @@ function MenuBarPopoverPage() {
 
   const openAssetInMain = (symbol: string) => {
     const invoke = getTauriInvoke();
+    const targetRoute = `/asset/${encodeURIComponent(symbol)}`;
     if (invoke) {
       void invoke("plugin:window|show", { label: "main" }).catch(() => {});
       void invoke("plugin:window|set_focus", { label: "main" }).catch(() => {});
       void invoke("plugin:event|emit", {
-        event: "desktop:navigate",
-        payload: { to: `/portfolio/${encodeURIComponent(symbol)}` },
+        event: "desktop:menu-nav",
+        payload: { route: targetRoute },
       }).catch(() => {});
+      void invoke("close_menubar_popover").catch(() => {});
     } else {
-      window.open(`/portfolio/${encodeURIComponent(symbol)}`, "_blank", "noopener");
+      window.open(targetRoute, "_blank", "noopener");
     }
   };
 
@@ -316,10 +330,12 @@ function MenuBarPopoverPage() {
     if (cmd === "show") {
       void invoke("plugin:window|show", { label: "main" }).catch(() => {});
       void invoke("plugin:window|set_focus", { label: "main" }).catch(() => {});
+      void invoke("close_menubar_popover").catch(() => {});
     } else if (cmd === "lock") {
       void invoke("plugin:event|emit", { event: "desktop:menu-action", payload: { action: "lock_screen" } }).catch(
         () => {},
       );
+      void invoke("close_menubar_popover").catch(() => {});
     } else if (cmd === "updates") {
       void invoke("plugin:event|emit", { event: "desktop:menu-action", payload: { action: "check_updates" } }).catch(
         () => {},
@@ -418,15 +434,12 @@ function MenuBarPopoverPage() {
   return (
     <div className="flex h-dvh w-full flex-col justify-between bg-[var(--bg-panel)] p-3 text-[var(--text-primary)] select-none">
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pro-scroll">
-        <div
-          data-tauri-drag-region
-          className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2"
-        >
-          <div className="flex items-center gap-2">
-            <AppLogo className="size-5" />
-            <span className="text-[12px] font-semibold">Huseynovlar Terminal</span>
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+          <div data-tauri-drag-region className="flex min-w-0 flex-1 cursor-grab items-center gap-2 pr-2">
+            <AppLogo className="size-5 shrink-0 pointer-events-none" />
+            <span className="truncate text-[12px] font-semibold pointer-events-none">Huseynovlar Terminal</span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <span
               className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold ${
                 summary.bridge_connected ? "text-[var(--bull)]" : "text-[var(--bear)]"
@@ -437,6 +450,14 @@ function MenuBarPopoverPage() {
               />
               MT5
             </span>
+            <button
+              type="button"
+              onClick={() => void fetchSummary(config.mode)}
+              title="Обновить данные"
+              className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <RefreshCw className="size-3" />
+            </button>
             <button
               type="button"
               onClick={() => setSettingsOpen((v) => !v)}

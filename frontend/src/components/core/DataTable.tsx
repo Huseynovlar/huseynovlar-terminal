@@ -204,7 +204,7 @@ function escapeCsvCell(value: unknown): string {
  * Pin Left, mouse column resize, Density (`28px` / `36px`), Saved Table Views, CSV/JSON export,
  * server/client sorting, `<TableSkeleton />`, and right-click `<ContextMenu />`.
  */
-export function DataTable<T>({
+function DataTableInner<T>({
   tableId,
   data,
   columns,
@@ -238,6 +238,10 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const safeData = React.useMemo(() => (Array.isArray(data) ? data : []), [data]);
   const safeColumns = React.useMemo(() => (Array.isArray(columns) ? columns : []), [columns]);
+
+  const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const [virtualScrollTop, setVirtualScrollTop] = React.useState(0);
+  const [virtualViewportH, setVirtualViewportH] = React.useState(640);
 
   const [internalSort, setInternalSort] = React.useState<DataTableSortState | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -725,8 +729,20 @@ export function DataTable<T>({
         </div>
       ) : null}
 
-      {/* Scrollable Table Body */}
-      <div className="pro-scroll relative w-full overflow-auto" style={maxHeight ? { maxHeight } : undefined}>
+      {/* Scrollable Table Body (auto-virtualized when > 100 rows) */}
+      <div
+        ref={scrollContainerRef}
+        onScroll={(e) => {
+          if (sortedRows.length <= 100) return;
+          const el = e.currentTarget;
+          setVirtualScrollTop(el.scrollTop);
+          if (el.clientHeight > 0 && el.clientHeight !== virtualViewportH) {
+            setVirtualViewportH(el.clientHeight);
+          }
+        }}
+        className="pro-scroll relative w-full overflow-auto"
+        style={maxHeight ? { maxHeight } : sortedRows.length > 100 ? { maxHeight: "72vh" } : undefined}
+      >
         <table className="w-full border-collapse text-[12px]">
           <thead className="sticky top-0 z-20 bg-[var(--bg-elevated)]">
             <tr className="border-b border-[var(--border-subtle)]">
@@ -822,10 +838,28 @@ export function DataTable<T>({
                   {emptyText}
                 </td>
               </tr>
-            ) : (
-              sortedRows.map((row, rowIdx) => {
-                const id = rowIds[rowIdx];
-                const isSelected = selectedSet.has(id);
+            ) : (() => {
+              const virtualize = sortedRows.length > 100;
+              const estRowH = density === "compact" ? 28 : 36;
+              const overscan = 12;
+              const startIdx = virtualize ? Math.max(0, Math.floor(virtualScrollTop / estRowH) - overscan) : 0;
+              const visibleCount = virtualize ? Math.ceil(virtualViewportH / estRowH) + overscan * 2 : sortedRows.length;
+              const endIdx = virtualize ? Math.min(sortedRows.length, startIdx + visibleCount) : sortedRows.length;
+              const topPad = virtualize ? startIdx * estRowH : 0;
+              const bottomPad = virtualize ? Math.max(0, (sortedRows.length - endIdx) * estRowH) : 0;
+              const visibleSlice = virtualize ? sortedRows.slice(startIdx, endIdx) : sortedRows;
+
+              return (
+                <>
+                  {topPad > 0 ? (
+                    <tr aria-hidden="true" style={{ height: topPad }}>
+                      <td colSpan={orderedVisibleColumns.length + (selectable ? 1 : 0)} className="p-0" />
+                    </tr>
+                  ) : null}
+                  {visibleSlice.map((row, sliceIdx) => {
+                    const rowIdx = startIdx + sliceIdx;
+                    const id = rowIds[rowIdx];
+                    const isSelected = selectedSet.has(id);
                 return (
                   <tr
                     key={id}
@@ -991,8 +1025,15 @@ export function DataTable<T>({
                     })}
                   </tr>
                 );
-              })
-            )}
+              })}
+                  {bottomPad > 0 ? (
+                    <tr aria-hidden="true" style={{ height: bottomPad }}>
+                      <td colSpan={orderedVisibleColumns.length + (selectable ? 1 : 0)} className="p-0" />
+                    </tr>
+                  ) : null}
+                </>
+              );
+            })()}
           </tbody>
         </table>
       </div>
@@ -1241,3 +1282,5 @@ export function DataTable<T>({
     </div>
   );
 }
+
+export const DataTable = React.memo(DataTableInner) as typeof DataTableInner;

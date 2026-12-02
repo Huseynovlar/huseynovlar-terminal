@@ -397,12 +397,16 @@ async def fetch_dukascopy_bars(
     async def _bounded_fetch(url: str, base_ts: int) -> list[dict[str, Any]]:
         async with sem:
             raw = await _fetch_bi5(http, url)
-            return _decode_bi5_candles(raw, base_ts, point_val)
+            if not raw:
+                return []
+            return await asyncio.to_thread(_decode_bi5_candles, raw, base_ts, point_val)
 
     async def _bounded_fetch_ticks(url: str, hour_base_ts: int, bucket_sec: int) -> list[dict[str, Any]]:
         async with sem:
             raw = await _fetch_bi5(http, url)
-            return _decode_bi5_ticks(raw, hour_base_ts, point_val, bucket_sec)
+            if not raw:
+                return []
+            return await asyncio.to_thread(_decode_bi5_ticks, raw, hour_base_ts, point_val, bucket_sec)
 
     async def _fetch_current_day_hours(bucket_sec: int) -> list[dict[str, Any]]:
         """Always fetch hourly tick .bi5 files for the current UTC day up to now_utc so bars never stop at 00:00."""

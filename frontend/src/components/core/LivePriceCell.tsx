@@ -68,7 +68,7 @@ function defaultFormatPrice(val: number): string {
  * - Price ticks DOWN -> brief red text + subtle red background flash (`220ms`).
  * - Strictly `font-mono tabular-nums`.
  */
-export function LivePriceCell({
+export const LivePriceCell = React.memo(function LivePriceCell({
   symbol,
   price,
   formatted,
@@ -77,7 +77,7 @@ export function LivePriceCell({
   fallback = "—",
   className,
 }: LivePriceCellProps) {
-  const { direction, flashKey } = usePriceTickFlash(symbol, price);
+  const { direction } = usePriceTickFlash(symbol, price);
 
   const display =
     formatted !== undefined
@@ -88,7 +88,6 @@ export function LivePriceCell({
 
   return (
     <span
-      key={direction ? `${symbol}-${flashKey}` : symbol}
       className={cn(
         "inline-block rounded-[2px] px-1 py-px font-mono tabular-nums transition-colors duration-150",
         direction === "up" && "ht-tick-up",
@@ -99,4 +98,4 @@ export function LivePriceCell({
       {display}
     </span>
   );
-}
+});

@@ -292,11 +292,12 @@ pub(crate) fn toggle_menubar_popover_impl(app: AppHandle) -> Result<bool, String
     let url = resolve_terminal_url(&app, "/popover");
     let win = WebviewWindowBuilder::new(&app, "menubar-popover", url)
         .title("Huseynovlar Quick Bar")
-        .inner_size(320.0, 380.0)
+        .inner_size(320.0, 420.0)
         .resizable(false)
         .always_on_top(true)
         .decorations(false)
         .skip_taskbar(true)
+        .focused(true)
         .build()
         .map_err(|e| format!("Failed to open Menu Bar Popover: {e}"))?;
 
@@ -308,6 +309,14 @@ pub(crate) fn toggle_menubar_popover_impl(app: AppHandle) -> Result<bool, String
 #[tauri::command]
 fn toggle_menubar_popover(app: AppHandle) -> Result<bool, String> {
     toggle_menubar_popover_impl(app)
+}
+
+#[tauri::command]
+fn close_menubar_popover(app: AppHandle) -> Result<bool, String> {
+    if let Some(win) = app.get_webview_window("menubar-popover") {
+        let _ = win.hide();
+    }
+    Ok(false)
 }
 
 /// Broadcasts a ticker selection across all windows participating in the same color sync group.
@@ -531,6 +540,7 @@ pub fn run() {
             gather_windows_to_primary,
             set_pip_window_visible,
             toggle_menubar_popover,
+            close_menubar_popover,
             broadcast_ticker_group,
             relay_ws_event,
             set_dock_badge,

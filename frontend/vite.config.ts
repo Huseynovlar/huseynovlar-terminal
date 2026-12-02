@@ -66,6 +66,38 @@ const config = defineConfig({
   worker: { format: "es" },
   // MapLibre v6 must be bundled by Vite for TanStack Start SSR.
   ssr: { noExternal: ["maplibre-gl"] },
+  build: {
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("/echarts/") || id.includes("/zrender/")) return "vendor-echarts";
+          if (id.includes("/klinecharts/") || id.includes("/lightweight-charts/")) return "vendor-klinecharts";
+          if (id.includes("/recharts/") || id.includes("/victory-vendor/")) return "vendor-recharts";
+          if (
+            id.includes("/maplibre-gl/") ||
+            id.includes("/d3-geo/") ||
+            id.includes("/topojson-client/") ||
+            id.includes("/satellite.js/")
+          ) {
+            return "vendor-maps";
+          }
+          if (id.includes("/@fullcalendar/")) return "vendor-calendar";
+          if (id.includes("/lucide-react/")) return "vendor-icons";
+          if (
+            id.includes("/react/") ||
+            id.includes("/react-dom/") ||
+            id.includes("/scheduler/") ||
+            id.includes("/zustand/")
+          ) {
+            return "vendor-react";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   plugins: [
     emitVersionManifestPlugin(),
     devtools({

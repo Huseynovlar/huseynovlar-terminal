@@ -67,8 +67,10 @@ _STOOQ_SPECIAL: dict[str, str] = {
     "DX-Y.NYB": "dx.f",
 }
 
-_cache: dict[str, tuple[float, Any]] = {}
+_cache: dict[str, tuple[float, float, Any]] = {}
 _inflight: dict[str, asyncio.Future[Any]] = {}
+_bg_refresh_tasks: set[asyncio.Task[Any]] = set()
+_CACHE_MAX_SIZE = 2048
 _state: dict[str, Any] = {"cooldown_until": 0.0, "strikes": 0, "crumb": None, "cookies": None}
 
 
@@ -94,12 +96,57 @@ def _register_ok() -> None:
     _state["strikes"] = 0
 
 
+def _cache_store(key: str, ttl: float, value: Any) -> None:
+    if len(_cache) >= _CACHE_MAX_SIZE and key not in _cache:
+        # Evict oldest inserted key
+        oldest = next(iter(_cache), None)
+        if oldest is not None:
+            _cache.pop(oldest, None)
+    _cache[key] = (time.monotonic(), max(1.0, float(ttl)), value)
+
+
+def _schedule_swr(key: str, ttl: float, factory: Callable[[], Awaitable[Any]]) -> None:
+    if key in _inflight:
+        return
+
+    async def _bg() -> None:
+        fut: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        _inflight[key] = fut
+        try:
+            val = await factory()
+            if val is not None:
+                _cache_store(key, ttl, val)
+            if not fut.done():
+                fut.set_result(val)
+        except Exception as exc:  # noqa: BLE001
+            if not fut.done():
+                fut.set_exception(exc)
+                fut.exception()
+        finally:
+            _inflight.pop(key, None)
+
+    task = asyncio.create_task(_bg())
+    _bg_refresh_tasks.add(task)
+    task.add_done_callback(_bg_refresh_tasks.discard)
+
+
 async def cached_call(key: str, ttl: float, factory: Callable[[], Awaitable[Any]]) -> Any:
-    """TTL cache + single-flight: identical concurrent requests share one upstream call."""
+    """Bounded TTL cache + single-flight + stale-while-revalidate."""
     now = time.monotonic()
     hit = _cache.get(key)
-    if hit and now - hit[0] < ttl:
-        return hit[1]
+    if hit is not None:
+        stored_at, stored_ttl, value = hit
+        age = now - stored_at
+        if age < ttl:
+            # Near expiry (last 20% of TTL) -> refresh asynchronously in background
+            if ttl >= 15.0 and age >= ttl * 0.8:
+                _schedule_swr(key, ttl, factory)
+            return value
+        # Within 45s stale grace -> serve immediately and refresh in background
+        if ttl >= 15.0 and age < ttl + 45.0:
+            _schedule_swr(key, ttl, factory)
+            return value
+
     pending = _inflight.get(key)
     if pending is not None:
         return await pending
@@ -110,10 +157,12 @@ async def cached_call(key: str, ttl: float, factory: Callable[[], Awaitable[Any]
     except BaseException as exc:
         fut.set_exception(exc)
         fut.exception()  # mark retrieved
+        if hit is not None:
+            return hit[2]
         raise
     else:
         if value is not None:
-            _cache[key] = (time.monotonic(), value)
+            _cache_store(key, ttl, value)
         fut.set_result(value)
         return value
     finally:
@@ -121,7 +170,12 @@ async def cached_call(key: str, ttl: float, factory: Callable[[], Awaitable[Any]
 
 
 def new_client(timeout: float = 8.0) -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers=YAHOO_HEADERS)
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=5.0, read=timeout, write=timeout, pool=5.0),
+        limits=httpx.Limits(max_connections=80, max_keepalive_connections=25, keepalive_expiry=30.0),
+        follow_redirects=True,
+        headers=YAHOO_HEADERS,
+    )
 
 
 # ---------------------------------------------------------------------------

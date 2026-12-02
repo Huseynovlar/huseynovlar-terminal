@@ -262,11 +262,22 @@ class Settings(BaseSettings):
 
     def load_yaml_config(self, filename: str) -> dict[str, Any]:
         path = self.config_dir / filename
-        if not path.exists():
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
             return {}
+        cache_key = str(path)
+        cached = _YAML_CONFIG_CACHE.get(cache_key)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
         with path.open("r", encoding="utf-8") as fh:
             data = yaml.safe_load(fh)
-        return data if isinstance(data, dict) else {}
+        parsed = data if isinstance(data, dict) else {}
+        _YAML_CONFIG_CACHE[cache_key] = (mtime, parsed)
+        return parsed
+
+
+_YAML_CONFIG_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 @lru_cache

@@ -679,6 +679,10 @@ export function KLineChartPro({
     };
   }, [captureSnapshot]);
 
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("ht:chart-tf-sync", { detail: { symbol, tf: timeframe } }));
+  }, [symbol, timeframe]);
+
   const { openMenu: openChartMenu, contextMenuNode: chartContextMenu } = useContextMenu();
 
   // Initialize KLineChart v10 instance once (clean candles only, restoring user-saved indicators if any)

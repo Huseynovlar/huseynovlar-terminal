@@ -187,6 +187,12 @@ function persistConfig() {
 
 function getContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
+  if (audioCtx && audioCtx.state === "closed") {
+    // Recreate cleanly after macOS sleep/wake or audio device reset
+    audioCtx = null;
+    decodedBuffers.clear();
+    decodingInFlight.clear();
+  }
   if (!audioCtx) {
     const Ctor =
       window.AudioContext ||
@@ -194,26 +200,61 @@ function getContext(): AudioContext | null {
     if (!Ctor) return null;
     audioCtx = new Ctor();
   }
-  if (audioCtx.state === "suspended") {
-    void audioCtx.resume().catch(() => undefined);
-  }
   return audioCtx;
+}
+
+async function ensureRunningContext(): Promise<AudioContext | null> {
+  const ctx = getContext();
+  if (!ctx) return null;
+  if (ctx.state === "suspended") {
+    try {
+      await ctx.resume();
+    } catch {
+      return null;
+    }
+  }
+  if (ctx.state === "closed") {
+    audioCtx = null;
+    decodedBuffers.clear();
+    const fresh = getContext();
+    if (!fresh) return null;
+    if (fresh.state === "suspended") {
+      try {
+        await fresh.resume();
+      } catch {
+        return null;
+      }
+    }
+    return fresh.state === "running" ? fresh : null;
+  }
+  return ctx.state === "running" ? ctx : null;
 }
 
 if (typeof window !== "undefined") {
   const unlock = () => {
-    if (unlocked) return;
-    unlocked = true;
-    getContext();
+    const ctx = getContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") {
+      void ctx.resume().then(() => {
+        unlocked = ctx.state === "running";
+      }).catch(() => undefined);
+    } else if (ctx.state === "running") {
+      unlocked = true;
+    }
   };
-  window.addEventListener("pointerdown", unlock, { once: true, passive: true });
-  window.addEventListener("keydown", unlock, { once: true, passive: true });
+  window.addEventListener("pointerdown", unlock, { passive: true, capture: true });
+  window.addEventListener("keydown", unlock, { passive: true, capture: true });
 }
 
 /** Soft lowpass-filtered (2600 Hz) Web Audio ADSR fallback tone */
-function playTone(freq: number, startOffset: number, duration: number, peakGain: number, type: OscillatorType = "sine") {
-  const ctx = getContext();
-  if (!ctx) return;
+function playToneOnContext(
+  ctx: AudioContext,
+  freq: number,
+  startOffset: number,
+  duration: number,
+  peakGain: number,
+  type: OscillatorType = "sine",
+) {
   const masterScale = Math.max(0.02, currentConfig.volume / 100);
   const now = ctx.currentTime + startOffset;
 
@@ -252,51 +293,51 @@ function canPlay(key: SoundEventKey, bypassMute = false): boolean {
   return true;
 }
 
-function synthesizeFallback(key: SoundEventKey) {
+function synthesizeFallback(ctx: AudioContext, key: SoundEventKey) {
   switch (key) {
     case "priceAlert":
-      playTone(880, 0, 0.11, 0.09, "sine");
-      playTone(1174.66, 0.1, 0.16, 0.09, "sine");
+      playToneOnContext(ctx, 880, 0, 0.11, 0.09, "sine");
+      playToneOnContext(ctx, 1174.66, 0.1, 0.16, 0.09, "sine");
       break;
     case "mt5ZoneEnter":
-      playTone(330, 0, 0.12, 0.08, "sine");
+      playToneOnContext(ctx, 330, 0, 0.12, 0.08, "sine");
       break;
     case "levelClick":
     case "snapshotCopy":
-      playTone(1100, 0, 0.025, 0.04, "triangle");
+      playToneOnContext(ctx, 1100, 0, 0.025, 0.04, "triangle");
       break;
     case "orderOpened":
     case "entityCreated":
     case "vpnReconnect":
     case "bridgeReconnect":
-      playTone(523.25, 0, 0.1, 0.08, "sine");
-      playTone(659.25, 0.08, 0.14, 0.08, "sine");
+      playToneOnContext(ctx, 523.25, 0, 0.1, 0.08, "sine");
+      playToneOnContext(ctx, 659.25, 0.08, 0.14, 0.08, "sine");
       break;
     case "tradeProfit":
     case "authSuccess":
-      playTone(587.33, 0, 0.09, 0.08, "sine");
-      playTone(880, 0.08, 0.16, 0.09, "sine");
+      playToneOnContext(ctx, 587.33, 0, 0.09, 0.08, "sine");
+      playToneOnContext(ctx, 880, 0.08, 0.16, 0.09, "sine");
       break;
     case "tradeLoss":
     case "wsDisconnect":
     case "entityDeleted":
-      playTone(349.23, 0, 0.12, 0.08, "triangle");
-      playTone(261.63, 0.1, 0.18, 0.08, "triangle");
+      playToneOnContext(ctx, 349.23, 0, 0.12, 0.08, "triangle");
+      playToneOnContext(ctx, 261.63, 0.1, 0.18, 0.08, "triangle");
       break;
     case "marginWarning":
     case "bridgeDisconnect":
     case "vpnDisconnect":
     case "authError":
-      playTone(440, 0, 0.12, 0.1, "triangle");
-      playTone(311.13, 0.13, 0.18, 0.1, "triangle");
+      playToneOnContext(ctx, 440, 0, 0.12, 0.1, "triangle");
+      playToneOnContext(ctx, 311.13, 0.13, 0.18, 0.1, "triangle");
       break;
     case "highImpactNews":
-      playTone(784, 0, 0.07, 0.07, "sine");
-      playTone(987.77, 0.08, 0.09, 0.08, "sine");
+      playToneOnContext(ctx, 784, 0, 0.07, 0.07, "sine");
+      playToneOnContext(ctx, 987.77, 0.08, 0.09, 0.08, "sine");
       break;
     case "liquidationSpike":
     case "settingsSaved":
-      playTone(622.25, 0, 0.09, 0.07, "sine");
+      playToneOnContext(ctx, 622.25, 0, 0.09, 0.07, "sine");
       break;
     case "wsReconnect":
     case "commandBarOpen":
@@ -304,7 +345,7 @@ function synthesizeFallback(key: SoundEventKey) {
     case "robotStatusChange":
     case "authLogout":
     default:
-      playTone(523.25, 0, 0.08, 0.06, "sine");
+      playToneOnContext(ctx, 523.25, 0, 0.08, 0.06, "sine");
       break;
   }
 }
@@ -338,16 +379,17 @@ async function loadAudioBuffer(ctx: AudioContext, url: string): Promise<AudioBuf
   const task = (async () => {
     try {
       const resp = await fetch(url, { cache: "force-cache" });
-      if (!resp.ok) {
+      if (resp.status === 404 || resp.status === 410) {
         oggUnavailable.add(url);
         return null;
       }
+      if (!resp.ok) return null;
       const arr = await resp.arrayBuffer();
-      const buf = await ctx.decodeAudioData(arr);
+      const buf = await ctx.decodeAudioData(arr.slice(0));
       decodedBuffers.set(url, buf);
       return buf;
     } catch {
-      oggUnavailable.add(url);
+      // Do not permanently blacklist on transient WKWebView decode errors
       return null;
     } finally {
       decodingInFlight.delete(url);
@@ -358,14 +400,11 @@ async function loadAudioBuffer(ctx: AudioContext, url: string): Promise<AudioBuf
   return task;
 }
 
-function playCue(key: SoundEventKey) {
+async function playCue(key: SoundEventKey): Promise<void> {
   if (typeof window === "undefined") return;
   clearDesktopMediaSession();
-  const ctx = getContext();
-  if (!ctx) {
-    synthesizeFallback(key);
-    return;
-  }
+  const ctx = await ensureRunningContext();
+  if (!ctx) return;
 
   const oggUrl = KENNEY_FILE_MAP[key];
   if (oggUrl && !oggUnavailable.has(oggUrl)) {
@@ -379,7 +418,7 @@ function playCue(key: SoundEventKey) {
         gain.connect(ctx.destination);
         src.start(0);
       } catch {
-        synthesizeFallback(key);
+        synthesizeFallback(ctx, key);
       }
     };
 
@@ -389,17 +428,28 @@ function playCue(key: SoundEventKey) {
       return;
     }
 
-    void loadAudioBuffer(ctx, oggUrl).then((buf) => {
-      if (buf) {
-        playBuf(buf);
-      } else {
-        synthesizeFallback(key);
-      }
-    });
+    const buf = await loadAudioBuffer(ctx, oggUrl);
+    if (buf && ctx.state === "running") {
+      playBuf(buf);
+    } else if (ctx.state === "running") {
+      synthesizeFallback(ctx, key);
+    }
     return;
   }
 
-  synthesizeFallback(key);
+  synthesizeFallback(ctx, key);
+}
+
+let prefSyncTimer: number | null = null;
+let prefSyncHandler: ((cfg: SoundConfig) => void) | null = null;
+
+function schedulePreferenceSync() {
+  if (typeof window === "undefined" || !prefSyncHandler) return;
+  if (prefSyncTimer !== null) window.clearTimeout(prefSyncTimer);
+  prefSyncTimer = window.setTimeout(() => {
+    prefSyncTimer = null;
+    prefSyncHandler?.({ ...currentConfig, categories: { ...currentConfig.categories } });
+  }, 450);
 }
 
 export const soundEngine = {
@@ -408,6 +458,27 @@ export const soundEngine = {
       ...currentConfig,
       categories: { ...currentConfig.categories },
     };
+  },
+  isUnlocked(): boolean {
+    return unlocked && audioCtx?.state === "running";
+  },
+  setPreferenceSyncHandler(handler: ((cfg: SoundConfig) => void) | null) {
+    prefSyncHandler = handler;
+  },
+  hydrateFromPreferences(remote: Partial<SoundConfig> | undefined | null) {
+    if (!remote || typeof remote !== "object") return;
+    currentConfig = {
+      muted: typeof remote.muted === "boolean" ? remote.muted : currentConfig.muted,
+      volume:
+        typeof remote.volume === "number" && Number.isFinite(remote.volume)
+          ? Math.max(0, Math.min(100, Math.round(remote.volume)))
+          : currentConfig.volume,
+      categories: {
+        ...currentConfig.categories,
+        ...(remote.categories && typeof remote.categories === "object" ? remote.categories : {}),
+      },
+    };
+    persistConfig();
   },
   subscribe(fn: () => void): () => void {
     listeners.add(fn);
@@ -418,15 +489,18 @@ export const soundEngine = {
   setMuted(muted: boolean) {
     currentConfig = { ...currentConfig, muted };
     persistConfig();
+    schedulePreferenceSync();
   },
   toggleMute(): boolean {
     currentConfig = { ...currentConfig, muted: !currentConfig.muted };
     persistConfig();
+    schedulePreferenceSync();
     return currentConfig.muted;
   },
   setVolume(volume: number) {
     currentConfig = { ...currentConfig, volume: Math.max(0, Math.min(100, Math.round(volume))) };
     persistConfig();
+    schedulePreferenceSync();
   },
   setCategoryEnabled(category: SoundCategory, enabled: boolean) {
     currentConfig = {
@@ -434,10 +508,11 @@ export const soundEngine = {
       categories: { ...currentConfig.categories, [category]: enabled },
     };
     persistConfig();
+    schedulePreferenceSync();
   },
   play(key: SoundEventKey, force = false) {
     if (!canPlay(key, force)) return;
-    playCue(key);
+    void playCue(key);
   },
   testCategory(category: SoundCategory) {
     const sample: Record<SoundCategory, SoundEventKey> = {
@@ -446,7 +521,7 @@ export const soundEngine = {
       news: "highImpactNews",
       infrastructure: "bridgeReconnect",
     };
-    playCue(sample[category]);
+    void playCue(sample[category]);
   },
 
   // Backwards-compatible legacy API

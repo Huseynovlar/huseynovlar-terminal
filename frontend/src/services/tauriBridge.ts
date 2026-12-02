@@ -50,10 +50,13 @@ export interface TraySyncState {
 }
 
 export interface TouchBarPayload {
+  mode?: "locked" | "general" | "asset";
   symbol: string;
   price: string;
   change_pct: number;
   timeframe: string;
+  in_watchlist?: boolean;
+  privacy_mode?: boolean;
   muted: boolean;
   locked: boolean;
   is_authenticated?: boolean;

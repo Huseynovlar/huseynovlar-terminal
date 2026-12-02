@@ -370,12 +370,27 @@ class LiveWebSocketHub:
             targets = [ws for ws in self._connections if self._should_deliver(ws, event_type, data)]
         if not targets:
             return
+        # Serialize payload ONCE for all recipients instead of N times
+        raw = json.dumps(payload, default=str, separators=(",", ":"), ensure_ascii=False)
         dead: list[WebSocket] = []
-        for ws in targets:
+
+        async def _send_one(ws: WebSocket) -> None:
             try:
-                await ws.send_json(payload)
+                send_text = getattr(ws, "send_text", None)
+                if callable(send_text):
+                    await asyncio.wait_for(send_text(raw), timeout=2.0)
+                else:
+                    await asyncio.wait_for(ws.send_json(payload), timeout=2.0)
             except Exception:
                 dead.append(ws)
+                with contextlib.suppress(Exception):
+                    await ws.close(code=1001)
+
+        if len(targets) == 1:
+            await _send_one(targets[0])
+        else:
+            await asyncio.gather(*(_send_one(ws) for ws in targets), return_exceptions=True)
+
         if dead:
             async with self._lock:
                 for ws in dead:

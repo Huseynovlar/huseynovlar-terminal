@@ -815,6 +815,71 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const displayPrice = livePrice ?? marketStats?.price ?? null;
   const changePct = marketStats?.change_pct ?? 0;
 
+  const [activeTimeframe, setActiveTimeframe] = useState<string>("M5");
+
+  useEffect(() => {
+    const onTfSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tf?: string }>).detail;
+      if (detail?.tf) setActiveTimeframe(detail.tf);
+    };
+    window.addEventListener("ht:chart-tf-sync", onTfSync);
+    return () => window.removeEventListener("ht:chart-tf-sync", onTfSync);
+  }, []);
+
+  useEffect(() => {
+    const formattedPrice =
+      displayPrice !== null && Number.isFinite(displayPrice)
+        ? displayPrice >= 1000
+          ? displayPrice.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          : displayPrice >= 10
+            ? displayPrice.toFixed(2)
+            : displayPrice.toFixed(4)
+        : "—";
+    window.dispatchEvent(
+      new CustomEvent("ht:asset-context", {
+        detail: {
+          symbol: displayCode,
+          price: formattedPrice,
+          changePct,
+          timeframe: activeTimeframe,
+          inWatchlist: inPortfolio,
+        },
+      }),
+    );
+  }, [displayCode, displayPrice, changePct, activeTimeframe, inPortfolio]);
+
+  useEffect(() => {
+    const onTouchBarAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ action?: string; value?: string }>).detail;
+      if (!detail?.action) return;
+      if (detail.action === "timeframe" && detail.value) {
+        setActiveTimeframe(detail.value);
+        window.dispatchEvent(new CustomEvent("ht:chart-tf", { detail: { tf: detail.value } }));
+      } else if (detail.action === "asset_ai") {
+        useTerminalStore.getState().openAiDrawer(
+          {
+            pageRoute: `/asset/${displayCode}`,
+            symbol: displayCode,
+            price: displayPrice ?? 0,
+            changePct,
+            autoRun: true,
+          },
+          "chat",
+        );
+      } else if (detail.action === "asset_watchlist") {
+        if (!inPortfolio) {
+          void handleAddToPortfolio();
+        } else {
+          notify.info("В избранном", `${displayCode} уже в вашем портфеле/списке`);
+        }
+      } else if (detail.action === "asset_alert") {
+        void navigate({ to: "/alerts", search: { symbol: displayCode } as never });
+      }
+    };
+    window.addEventListener("ht:touchbar-action", onTouchBarAction);
+    return () => window.removeEventListener("ht:touchbar-action", onTouchBarAction);
+  }, [displayCode, displayPrice, changePct, inPortfolio, navigate]);
+
   const KNOWN_ETFS = new Set([
     "SPY", "QQQ", "VOO", "VTI", "IWM", "DIA", "SCHD", "VYM", "JEPI", "JEPQ",
     "TLT", "IEF", "HYG", "GLD", "SLV", "USO", "XLF", "XLK", "XLE", "XLV", "SMH", "VNQ", "EEM",

@@ -76,6 +76,7 @@
     "allow-gather-windows-to-primary",
     "allow-set-pip-window-visible",
     "allow-toggle-menubar-popover",
+    "allow-close-menubar-popover",
     "allow-broadcast-ticker-group",
     "allow-relay-ws-event",
     "allow-set-dock-badge",

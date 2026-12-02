@@ -10,17 +10,19 @@ Syncs:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import random
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.database import build_engine, get_session_factory
+from app.core.http_pool import close_shared_http_client, get_shared_http_client
 from app.core.ws_hub import ws_hub
 from app.db.models import BalanceOperation, Deal, EconomicEvent, Robot, TradingAccount
 from app.db.schema_sync import reconcile_schema
@@ -67,10 +69,10 @@ async def send_telegram_webhook(
         payload["account_login"] = account_login
 
     try:
-        async with httpx.AsyncClient(timeout=8.0) as http:
-            resp = await http.post(url, json=payload, headers=headers)
-            resp.raise_for_status()
-            return True
+        http = get_shared_http_client()
+        resp = await http.post(url, json=payload, headers=headers, timeout=8.0)
+        resp.raise_for_status()
+        return True
     except Exception as exc:  # noqa: BLE001 - worker loop must survive any failure
         logger.warning("Webhook delivery failed (%s): %s", url, exc)
         return False
@@ -300,14 +302,43 @@ async def evaluate_alert_rules(
                 event_type="calendar_alert",
             )
 
-    # 7. Vault profit target reached
+    # 7. Vault profit target reached (SQL aggregation instead of full-table Python scan)
     if "vault_profit_target" in rules:
         target_usd = float(rules["vault_profit_target"].get("threshold_usd", 500.0))
-        deals = (await db.execute(select(Deal).where(Deal.entry_type.in_([1, 2])))).scalars().all()
-        ops = (await db.execute(select(BalanceOperation))).scalars().all()
-        realized = sum(d.net_profit_usd for d in deals)
-        vaulted = abs(sum(o.amount_usd for o in ops if o.op_kind == "EXNESS_VAULT" and o.amount_usd < 0))
-        withdrawn = abs(sum(o.amount_usd for o in ops if o.op_kind == "WITHDRAWAL" and o.amount_usd < 0))
+        realized = float(
+            (
+                await db.execute(
+                    select(func.coalesce(func.sum(Deal.net_profit_usd), 0.0)).where(Deal.entry_type.in_([1, 2]))
+                )
+            ).scalar_one()
+            or 0.0
+        )
+        vaulted = abs(
+            float(
+                (
+                    await db.execute(
+                        select(func.coalesce(func.sum(BalanceOperation.amount_usd), 0.0)).where(
+                            BalanceOperation.op_kind == "EXNESS_VAULT",
+                            BalanceOperation.amount_usd < 0,
+                        )
+                    )
+                ).scalar_one()
+                or 0.0
+            )
+        )
+        withdrawn = abs(
+            float(
+                (
+                    await db.execute(
+                        select(func.coalesce(func.sum(BalanceOperation.amount_usd), 0.0)).where(
+                            BalanceOperation.op_kind == "WITHDRAWAL",
+                            BalanceOperation.amount_usd < 0,
+                        )
+                    )
+                ).scalar_one()
+                or 0.0
+            )
+        )
         ready = realized - vaulted - withdrawn
         if ready >= target_usd:
             await _emit(
@@ -335,43 +366,65 @@ async def run_worker_loop() -> None:
     session_factory = get_session_factory()
     cooldown_state: dict[str, float] = {}
 
-    last_news = 0.0
-    last_cal = 0.0
-    last_mkt = 0.0
-    last_tickers = 0.0
-    last_bmap_sync = 0.0
-    last_bmap_tick = 0.0
+    # Bound concurrent upstream network cycles to prevent thundering-herd spikes
+    upstream_sem = asyncio.Semaphore(4)
+    in_flight: dict[str, asyncio.Task[None]] = {}
+
+    def _jitter(base_sec: float, ratio: float = 0.1) -> float:
+        return base_sec + random.uniform(-base_sec * ratio, base_sec * ratio)
+
+    def _dispatch_job(name: str, coro_factory) -> bool:
+        existing = in_flight.get(name)
+        if existing is not None and not existing.done():
+            return False
+
+        async def _runner() -> None:
+            async with upstream_sem:
+                try:
+                    await coro_factory()
+                except Exception as exc:  # noqa: BLE001 - worker loop must survive any failure
+                    logger.warning("%s cycle error: %s", name, exc)
+
+        in_flight[name] = asyncio.create_task(_runner())
+        return True
+
+    next_news = 0.0
+    next_cal = 0.0
+    next_mkt = 0.0
+    next_tickers = 0.0
+    next_bmap_sync = 0.0
+    next_bmap_tick = 0.0
 
     try:
         while True:
             now_mono = time.monotonic()
 
-            if now_mono - last_news >= 180:
-                try:
+            if now_mono >= next_news:
+                async def _job_news() -> None:
                     async with session_factory() as db:
                         await sync_news_cycle(db, settings)
-                except Exception as exc:  # noqa: BLE001 - worker loop must survive any failure
-                    logger.warning("News cycle error: %s", exc)
-                last_news = now_mono
 
-            if now_mono - last_cal >= 900:
-                try:
+                if _dispatch_job("news", _job_news):
+                    next_news = now_mono + _jitter(180.0)
+
+            if now_mono >= next_cal:
+                async def _job_cal() -> None:
                     async with session_factory() as db:
                         await sync_calendar_cycle(db, settings)
-                except Exception as exc:  # noqa: BLE001 - worker loop must survive any failure
-                    logger.warning("Calendar cycle error: %s", exc)
-                last_cal = now_mono
 
-            if now_mono - last_mkt >= 120:
-                try:
+                if _dispatch_job("calendar", _job_cal):
+                    next_cal = now_mono + _jitter(900.0)
+
+            if now_mono >= next_mkt:
+                async def _job_mkt() -> None:
                     async with session_factory() as db:
                         await sync_market_cycle(db, settings)
-                except Exception as exc:  # noqa: BLE001 - worker loop must survive any failure
-                    logger.warning("Market cycle error: %s", exc)
-                last_mkt = now_mono
 
-            if now_mono - last_bmap_sync >= 120:
-                try:
+                if _dispatch_job("market", _job_mkt):
+                    next_mkt = now_mono + _jitter(120.0)
+
+            if now_mono >= next_bmap_sync:
+                async def _job_bmap_sync() -> None:
                     from app.modules.institutional.bmap_service import (
                         ensure_aisstream_ingestor,
                         refresh_adsb_sources,
@@ -379,31 +432,34 @@ async def run_worker_loop() -> None:
                     )
 
                     ensure_aisstream_ingestor()
-                    await refresh_ais_sources()
-                    await refresh_adsb_sources()
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("BMAP upstream sync error: %s", exc)
-                last_bmap_sync = now_mono
+                    await asyncio.gather(
+                        refresh_ais_sources(),
+                        refresh_adsb_sources(),
+                        return_exceptions=True,
+                    )
 
-            if now_mono - last_bmap_tick >= 15:
+                if _dispatch_job("bmap_sync", _job_bmap_sync):
+                    next_bmap_sync = now_mono + _jitter(120.0)
+
+            if now_mono >= next_bmap_tick:
                 try:
                     from app.modules.institutional.bmap_service import broadcast_bmap_tick
 
                     await broadcast_bmap_tick()
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("BMAP tick broadcast error: %s", exc)
-                last_bmap_tick = now_mono
+                next_bmap_tick = now_mono + 15.0
 
-            if now_mono - last_tickers >= 3600:
-                try:
+            if now_mono >= next_tickers:
+                async def _job_tickers() -> None:
                     from app.modules.assets.router import sync_market_tickers
 
                     async with session_factory() as db:
                         res = await sync_market_tickers(None, db=db, settings=settings)  # type: ignore[arg-type]
                         logger.info("Hourly MarketTicker sync completed: %s", res)
-                except Exception as exc:  # noqa: BLE001 - worker loop must survive any failure
-                    logger.warning("Hourly MarketTicker sync error: %s", exc)
-                last_tickers = now_mono
+
+                if _dispatch_job("tickers", _job_tickers):
+                    next_tickers = now_mono + _jitter(3600.0)
 
             try:
                 async with session_factory() as db:
@@ -411,9 +467,15 @@ async def run_worker_loop() -> None:
             except Exception as exc:  # noqa: BLE001 - worker loop must survive any failure
                 logger.warning("Alert evaluation error: %s", exc)
 
-            await asyncio.sleep(15)
+            await asyncio.sleep(15.0 + random.uniform(-1.0, 1.0))
     finally:
+        for task in in_flight.values():
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         await ws_hub.stop_redis_bridge()
+        await close_shared_http_client()
 
 
 if __name__ == "__main__":
