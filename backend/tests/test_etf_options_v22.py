@@ -317,3 +317,31 @@ async def test_etf_options_and_portfolio_greeks_endpoints(client) -> None:
     assert risk["options_count"] >= 1
     assert len(risk["expiring_soon"]) >= 1
     assert risk["net_delta"] != 0.0
+
+    # 4. Dynamic class-filtered /charts/providers & zero-500 ?provider=... handling
+    for sym, expected_ac, must_have, must_exclude in (
+        ("BTCUSD", "crypto", {"auto", "binance", "okx", "bybit", "kraken"}, {"dukascopy", "cboe", "alpaca", "tiingo"}),
+        (
+            "XAUUSD",
+            "forex_metals",
+            {"auto", "tiingo", "itick", "siftingio", "finnhub"},
+            {"dukascopy", "cboe", "alpaca"},
+        ),
+        (
+            "SPY",
+            "us_equity_etf",
+            {"auto", "alpaca", "finnhub", "twelvedata"},
+            {"dukascopy", "cboe", "binance", "tiingo"},
+        ),
+    ):
+        r_prov = await client.get(f"/api/v1/charts/providers?symbol={sym}", headers=admin_headers)
+        assert r_prov.status_code == 200
+        pdata = r_prov.json()
+        assert pdata["asset_class"] == expected_ac
+        ids = {p["id"] for p in pdata["providers"]}
+        assert must_have.issubset(ids)
+        assert ids.isdisjoint(must_exclude)
+
+    for sym, prov in (("XAUUSD", "tiingo"), ("SPY", "alpaca"), ("BTCUSD", "okx"), ("XAUUSD", "unknown_xyz")):
+        r_ch = await client.get(f"/api/v1/charts/{sym}?timeframe=H1&provider={prov}", headers=admin_headers)
+        assert r_ch.status_code == 200

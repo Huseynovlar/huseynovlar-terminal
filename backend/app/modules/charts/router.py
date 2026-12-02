@@ -829,6 +829,16 @@ async def get_chart_markers(
     }
 
 
+@router.get("/charts/providers")
+async def get_chart_providers(
+    symbol: str = Query(default="BTCUSD", min_length=1, max_length=24),
+    _: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Return active chart providers filtered by symbol asset class (1-to-1 with live backend cascade)."""
+    return market_data.list_chart_providers_for_symbol(symbol, settings=settings)
+
+
 @router.get("/charts/{asset_code}")
 async def get_asset_chart_bundle(
     asset_code: str,

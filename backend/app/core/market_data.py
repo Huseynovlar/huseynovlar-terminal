@@ -845,6 +845,191 @@ async def binance_bars(
     return await cached_call(f"b:bars:{pair}:{interval}:{limit}{cursor_tag}", CHART_TTL_SEC, _go)
 
 
+_TF_TO_OKX: dict[str, str] = {
+    "M1": "1m",
+    "M5": "5m",
+    "M15": "15m",
+    "M30": "30m",
+    "H1": "1H",
+    "H4": "4H",
+    "D1": "1D",
+    "W1": "1W",
+}
+
+_TF_TO_BYBIT: dict[str, str] = {
+    "M1": "1",
+    "M5": "5",
+    "M15": "15",
+    "M30": "30",
+    "H1": "60",
+    "H4": "240",
+    "D1": "D",
+    "W1": "W",
+}
+
+_TF_TO_KRAKEN: dict[str, int] = {
+    "M1": 1,
+    "M5": 5,
+    "M15": 15,
+    "M30": 30,
+    "H1": 60,
+    "H4": 240,
+    "D1": 1440,
+    "W1": 10080,
+}
+
+
+async def okx_bars(
+    http: httpx.AsyncClient,
+    sym: str,
+    timeframe: str,
+    limit: int = 300,
+    *,
+    before_ts: int | None = None,
+) -> list[dict[str, Any]] | None:
+    """Fetch public crypto OHLCV candles from OKX v5 REST (:443, zero credentials)."""
+    pair = to_binance_symbol(sym)
+    bar = _TF_TO_OKX.get(timeframe)
+    if not pair or not bar:
+        return None
+    inst_id = f"{pair[:-4]}-USDT" if pair.endswith("USDT") else pair
+
+    async def _go() -> list[dict[str, Any]] | None:
+        params: dict[str, Any] = {"instId": inst_id, "bar": bar, "limit": str(min(300, max(50, limit)))}
+        if before_ts is not None and before_ts > 0:
+            params["after"] = str(int(before_ts) * 1000)
+        try:
+            resp = await http.get("https://www.okx.com/api/v5/market/candles", params=params, timeout=6.0)
+            if resp.status_code != 200:
+                return None
+            rows_raw = (resp.json() or {}).get("data") or []
+            out: list[dict[str, Any]] = []
+            for r in reversed(rows_raw):
+                ts = int(r[0]) // 1000
+                if before_ts is not None and ts >= int(before_ts):
+                    continue
+                out.append(
+                    {
+                        "time": ts,
+                        "open": float(r[1]),
+                        "high": float(r[2]),
+                        "low": float(r[3]),
+                        "close": float(r[4]),
+                        "volume": float(r[5]),
+                    }
+                )
+            return out or None
+        except (httpx.HTTPError, ValueError, IndexError, TypeError):
+            return None
+
+    cursor_tag = f":b{int(before_ts)}" if before_ts else ""
+    return await cached_call(f"okx:bars:{inst_id}:{bar}:{limit}{cursor_tag}", CHART_TTL_SEC, _go)
+
+
+async def bybit_bars(
+    http: httpx.AsyncClient,
+    sym: str,
+    timeframe: str,
+    limit: int = 500,
+    *,
+    before_ts: int | None = None,
+) -> list[dict[str, Any]] | None:
+    """Fetch public crypto OHLCV candles from Bybit v5 REST (zero credentials)."""
+    pair = to_binance_symbol(sym)
+    interval = _TF_TO_BYBIT.get(timeframe)
+    if not pair or not interval:
+        return None
+
+    async def _go() -> list[dict[str, Any]] | None:
+        params: dict[str, Any] = {
+            "category": "spot",
+            "symbol": pair,
+            "interval": interval,
+            "limit": min(1000, max(50, limit)),
+        }
+        if before_ts is not None and before_ts > 0:
+            params["end"] = (int(before_ts) - 1) * 1000
+        try:
+            resp = await http.get("https://api.bybit.com/v5/market/kline", params=params, timeout=6.0)
+            if resp.status_code != 200:
+                return None
+            rows_raw = ((resp.json() or {}).get("result") or {}).get("list") or []
+            out: list[dict[str, Any]] = []
+            for r in reversed(rows_raw):
+                ts = int(r[0]) // 1000
+                if before_ts is not None and ts >= int(before_ts):
+                    continue
+                out.append(
+                    {
+                        "time": ts,
+                        "open": float(r[1]),
+                        "high": float(r[2]),
+                        "low": float(r[3]),
+                        "close": float(r[4]),
+                        "volume": float(r[5]),
+                    }
+                )
+            return out or None
+        except (httpx.HTTPError, ValueError, IndexError, TypeError):
+            return None
+
+    cursor_tag = f":b{int(before_ts)}" if before_ts else ""
+    return await cached_call(f"bybit:bars:{pair}:{interval}:{limit}{cursor_tag}", CHART_TTL_SEC, _go)
+
+
+async def kraken_bars(
+    http: httpx.AsyncClient,
+    sym: str,
+    timeframe: str,
+    limit: int = 500,
+    *,
+    before_ts: int | None = None,
+) -> list[dict[str, Any]] | None:
+    """Fetch public crypto OHLCV candles from Kraken REST (zero credentials)."""
+    pair = to_binance_symbol(sym)
+    interval = _TF_TO_KRAKEN.get(timeframe)
+    if not pair or not interval:
+        return None
+    base = pair[:-4] if pair.endswith("USDT") else pair
+    kr_base = "XBT" if base == "BTC" else base
+    kr_pair = f"{kr_base}USD"
+
+    async def _go() -> list[dict[str, Any]] | None:
+        try:
+            resp = await http.get(
+                "https://api.kraken.com/0/public/OHLC",
+                params={"pair": kr_pair, "interval": interval},
+                timeout=6.0,
+            )
+            if resp.status_code != 200:
+                return None
+            result = (resp.json() or {}).get("result") or {}
+            rows_raw = next((v for k, v in result.items() if k != "last" and isinstance(v, list)), None)
+            if not rows_raw:
+                return None
+            out: list[dict[str, Any]] = []
+            for r in rows_raw:
+                ts = int(r[0])
+                if before_ts is not None and ts >= int(before_ts):
+                    continue
+                out.append(
+                    {
+                        "time": ts,
+                        "open": float(r[1]),
+                        "high": float(r[2]),
+                        "low": float(r[3]),
+                        "close": float(r[4]),
+                        "volume": float(r[6]),
+                    }
+                )
+            return out[-limit:] or None
+        except (httpx.HTTPError, ValueError, IndexError, TypeError):
+            return None
+
+    cursor_tag = f":b{int(before_ts)}" if before_ts else ""
+    return await cached_call(f"kraken:bars:{kr_pair}:{interval}:{limit}{cursor_tag}", CHART_TTL_SEC, _go)
+
+
 async def alpaca_stock_bars(
     http: httpx.AsyncClient,
     sym: str,
@@ -1245,6 +1430,97 @@ async def fetch_chart_with_fallback(
             "timeframe": "D1",
         }
 
+    async def _try_okx() -> dict[str, Any] | None:
+        if not to_binance_symbol(yahoo_sym):
+            return None
+        o_bars = await okx_bars(client, yahoo_sym, timeframe, limit=300, before_ts=before_ts)
+        if not o_bars:
+            return None
+        prev = o_bars[-2]["close"] if len(o_bars) >= 2 else None
+        return {
+            "bars": o_bars[-1000:],
+            "price": o_bars[-1]["close"],
+            "prev_close": prev,
+            "name": None,
+            "currency": "USD",
+            "source": "okx_public",
+            "timeframe": timeframe,
+        }
+
+    async def _try_bybit() -> dict[str, Any] | None:
+        if not to_binance_symbol(yahoo_sym):
+            return None
+        by_bars = await bybit_bars(client, yahoo_sym, timeframe, limit=500, before_ts=before_ts)
+        if not by_bars:
+            return None
+        prev = by_bars[-2]["close"] if len(by_bars) >= 2 else None
+        return {
+            "bars": by_bars[-1000:],
+            "price": by_bars[-1]["close"],
+            "prev_close": prev,
+            "name": None,
+            "currency": "USD",
+            "source": "bybit",
+            "timeframe": timeframe,
+        }
+
+    async def _try_kraken() -> dict[str, Any] | None:
+        if not to_binance_symbol(yahoo_sym):
+            return None
+        kr_bars = await kraken_bars(client, yahoo_sym, timeframe, limit=500, before_ts=before_ts)
+        if not kr_bars:
+            return None
+        prev = kr_bars[-2]["close"] if len(kr_bars) >= 2 else None
+        return {
+            "bars": kr_bars[-1000:],
+            "price": kr_bars[-1]["close"],
+            "prev_close": prev,
+            "name": None,
+            "currency": "USD",
+            "source": "kraken",
+            "timeframe": timeframe,
+        }
+
+    async def _try_siftingio() -> dict[str, Any] | None:
+        # SiftingIO is a live WSS tick stream (5-symbol LRU pool); synthesize recent bars if live ticks exist
+        from app.core.market_ws_hub import market_ws_hub
+
+        ticks = market_ws_hub.get_recent_ticks(yahoo_sym, limit=250)
+        s_ticks = [t for t in ticks if str(t.get("source") or "") == "siftingio"]
+        if len(s_ticks) < 2:
+            return None
+        bucket_sec = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "D1": 86400}.get(
+            timeframe, 300
+        )
+        buckets: dict[int, dict[str, Any]] = {}
+        for t in s_ticks:
+            ts = int(t.get("ts_ms") or 0) // 1000
+            px = float(t.get("price") or t.get("bid") or 0.0)
+            if ts <= 0 or px <= 0:
+                continue
+            bt = (ts // bucket_sec) * bucket_sec
+            if bt not in buckets:
+                buckets[bt] = {"time": bt, "open": px, "high": px, "low": px, "close": px, "volume": 1.0}
+            else:
+                cur = buckets[bt]
+                cur["high"] = max(cur["high"], px)
+                cur["low"] = min(cur["low"], px)
+                cur["close"] = px
+                cur["volume"] += 1.0
+        bars_s = [buckets[k] for k in sorted(buckets.keys())]
+        if not bars_s:
+            return None
+        prev = bars_s[-2]["close"] if len(bars_s) >= 2 else None
+        return {
+            "bars": bars_s,
+            "price": bars_s[-1]["close"],
+            "prev_close": prev,
+            "name": None,
+            "currency": "USD",
+            "source": "siftingio",
+            "timeframe": timeframe,
+        }
+
     try:
         settings = get_settings()
         sym_up = yahoo_sym.upper()
@@ -1256,7 +1532,7 @@ async def fetch_chart_with_fallback(
         )
 
         if is_crypto:
-            default_chain = [_try_binance, _try_twelvedata]
+            default_chain = [_try_binance, _try_okx, _try_bybit, _try_kraken, _try_twelvedata]
         elif is_vol:
             default_chain = [_try_fred_vol, _try_stooq]
         elif is_fx_or_metal:
@@ -1265,6 +1541,7 @@ async def fetch_chart_with_fallback(
                 _try_tiingo,
                 _try_finnhub,
                 _try_itick,
+                _try_siftingio,
                 _try_twelvedata,
                 _try_frankfurter,
                 _try_stooq,
@@ -1279,9 +1556,10 @@ async def fetch_chart_with_fallback(
                 _try_stooq,
             ]
         else:
-            # Commodities & Real Indices: iTick -> Finnhub -> TwelveData -> Stooq (NO Alpaca ETF substitution)
+            # Commodities & Real Indices: iTick -> SiftingIO -> Finnhub -> TwelveData -> Stooq (NO Alpaca ETF proxy)
             default_chain = [
                 _try_itick,
+                _try_siftingio,
                 _try_finnhub,
                 _try_twelvedata,
                 _try_stooq,
@@ -1299,11 +1577,16 @@ async def fetch_chart_with_fallback(
             "finnhub": _try_finnhub,
             "itick": _try_itick,
             "itick_free": _try_itick,
+            "siftingio": _try_siftingio,
             "twelvedata": _try_twelvedata,
             "dukascopy": _try_dukascopy,
             "binance": _try_binance,
             "binance_ws": _try_binance,
             "binance_vision": _try_binance,
+            "okx": _try_okx,
+            "okx_public": _try_okx,
+            "bybit": _try_bybit,
+            "kraken": _try_kraken,
             "fred": _try_fred_vol,
             "stooq": _try_stooq,
             "frankfurter": _try_frankfurter,
@@ -1328,3 +1611,138 @@ async def fetch_chart_with_fallback(
     finally:
         if owns:
             await client.aclose()
+
+
+_SIFTINGIO_CANON_SET = {"XAUUSD", "XAGUSD", "USOIL", "UKOIL", "NGAS", "NATGAS", "GC=F", "SI=F", "CL=F", "BZ=F", "NG=F"}
+_COMMODITY_INDEX_SET = {
+    "USOIL",
+    "WTI",
+    "CL=F",
+    "UKOIL",
+    "BRENT",
+    "BZ=F",
+    "NGAS",
+    "NATGAS",
+    "NG=F",
+    "COPPER",
+    "HG=F",
+    "DXY",
+    "DX-Y.NYB",
+    "US500",
+    "SPX",
+    "^GSPC",
+    "USTEC",
+    "NAS100",
+    "NASDAQ",
+    "NDX",
+    "^NDX",
+    "US30",
+    "^DJI",
+    "DE40",
+    "GER40",
+    "DAX",
+    "^GDAXI",
+    "UK100",
+    "^FTSE",
+    "JP225",
+    "^N225",
+    "FR40",
+    "^FCHI",
+    "EU50",
+    "^STOXX50E",
+    "HK50",
+    "^HSI",
+    "US10Y",
+    "^TNX",
+}
+
+
+def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) -> dict[str, Any]:
+    """Return compatible active chart providers for a symbol synced 1-to-1 with the live backend cascade.
+
+    Excludes removed Cboe and VPS-blocked Dukascopy (unless ENABLE_DUKASCOPY_DEFAULT=true).
+    """
+    from app.core import dukascopy_feed
+    from app.core.config import get_settings
+    from app.core.symbols import canonical_asset_code
+
+    cfg = settings or get_settings()
+    raw = (symbol or "").strip().upper()
+    canon = canonical_asset_code(raw) or raw
+    rt = dukascopy_feed.get_provider_runtime_status()
+
+    is_crypto = to_binance_symbol(canon) is not None or to_binance_symbol(raw) is not None
+    is_vol = canon in ("VIX", "^VIX", "VIX3M", "VXV", "GVZ", "OVX", "VXN", "RVX")
+    is_fx_metal = canon in _YAHOO_TO_TIINGO_FX or raw in _YAHOO_TO_TIINGO_FX or to_fx_pair(raw) is not None
+    is_comm_idx = canon in _COMMODITY_INDEX_SET or raw in _COMMODITY_INDEX_SET
+    is_us_eq = (
+        not is_crypto and not is_vol and not is_fx_metal and not is_comm_idx and canon.isalpha() and len(canon) <= 5
+    )
+
+    def _entry(pid: str, label: str, configured: bool = True, rt_key: str | None = None) -> dict[str, Any]:
+        st = rt.get(rt_key or pid) or {}
+        return {
+            "id": pid,
+            "label": label,
+            "configured": configured,
+            "status": str(st.get("status") or ("ready" if configured else "unconfigured")),
+            "reason": str(st.get("reason") or ""),
+        }
+
+    providers: list[dict[str, Any]] = [_entry("auto", "Auto (Лучший)", True)]
+
+    if is_crypto:
+        asset_class = "crypto"
+        providers.extend(
+            [
+                _entry("binance", "Binance (:443)", True, "binance_vision"),
+                _entry("okx", "OKX (:443)", True, "okx_public"),
+                _entry("bybit", "Bybit", True),
+                _entry("kraken", "Kraken", True),
+            ]
+        )
+        if getattr(cfg, "twelvedata_api_key", ""):
+            providers.append(_entry("twelvedata", "Twelve Data", True))
+    elif is_vol:
+        asset_class = "volatility"
+        providers.extend(
+            [
+                _entry("fred", "FRED Volatility", True),
+                _entry("stooq", "Stooq Daily", True),
+            ]
+        )
+    elif is_fx_metal:
+        asset_class = "forex_metals"
+        providers.append(_entry("tiingo", "Tiingo FX", bool(getattr(cfg, "tiingo_api_key", "")), "tiingo_fx"))
+        providers.append(_entry("itick", "iTick Free", bool(getattr(cfg, "itick_api_key", "")), "itick_free"))
+        if canon in _SIFTINGIO_CANON_SET or raw in _SIFTINGIO_CANON_SET:
+            providers.append(_entry("siftingio", "SiftingIO", bool(getattr(cfg, "siftingio_api_key", ""))))
+        providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
+        providers.append(_entry("twelvedata", "Twelve Data", bool(getattr(cfg, "twelvedata_api_key", ""))))
+    elif is_us_eq:
+        asset_class = "us_equity_etf"
+        providers.append(
+            _entry(
+                "alpaca",
+                "Alpaca IEX",
+                bool(getattr(cfg, "alpaca_api_key", "") and getattr(cfg, "alpaca_api_secret", "")),
+                "alpaca_iex",
+            )
+        )
+        providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
+        providers.append(_entry("twelvedata", "Twelve Data", bool(getattr(cfg, "twelvedata_api_key", ""))))
+        providers.append(_entry("stooq", "Stooq Daily", True))
+    else:
+        asset_class = "commodities_indices"
+        providers.append(_entry("itick", "iTick Free", bool(getattr(cfg, "itick_api_key", "")), "itick_free"))
+        if canon in _SIFTINGIO_CANON_SET or raw in _SIFTINGIO_CANON_SET:
+            providers.append(_entry("siftingio", "SiftingIO", bool(getattr(cfg, "siftingio_api_key", ""))))
+        providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
+        providers.append(_entry("twelvedata", "Twelve Data", bool(getattr(cfg, "twelvedata_api_key", ""))))
+        providers.append(_entry("stooq", "Stooq Daily", True))
+
+    return {
+        "symbol": canon,
+        "asset_class": asset_class,
+        "providers": providers,
+    }

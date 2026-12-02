@@ -249,16 +249,77 @@ export interface ChartBundleResponse {
 
 const TIMEFRAMES: ChartTimeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
 
-const MARKET_PROVIDERS = [
-  { id: "auto", label: "Auto (Лучший)" },
-  { id: "dukascopy", label: "Dukascopy (Public Datafeed)" },
-  { id: "twelvedata", label: "Twelve Data" },
-  { id: "itick", label: "iTick Free" },
-  { id: "binance", label: "Binance Vision" },
-  { id: "alpaca", label: "Alpaca IEX" },
-  { id: "fred", label: "FRED Volatility" },
-  { id: "stooq", label: "Stooq Daily" },
-] as const;
+interface ChartProviderOption {
+  id: string;
+  label: string;
+  configured?: boolean;
+  status?: string;
+  reason?: string;
+}
+
+const FX_METALS_SET = new Set([
+  "XAUUSD", "XAGUSD", "GOLD", "SILVER", "GC=F", "SI=F",
+  "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "USDCAD", "NZDUSD",
+  "EURGBP", "EURJPY", "GBPJPY", "AUDJPY", "EURAUD", "EURCHF",
+]);
+const SIFTING_SET = new Set(["XAUUSD", "XAGUSD", "USOIL", "UKOIL", "NGAS", "NATGAS"]);
+const COMM_INDEX_SET = new Set([
+  "USOIL", "WTI", "UKOIL", "BRENT", "NGAS", "NATGAS", "COPPER",
+  "DXY", "US500", "SPX", "USTEC", "NAS100", "NASDAQ", "NDX", "US30",
+  "DE40", "GER40", "DAX", "UK100", "JP225", "FR40", "EU50", "HK50", "US10Y",
+]);
+const VOL_SET = new Set(["VIX", "^VIX", "VIX3M", "VXV", "GVZ", "OVX", "VXN", "RVX"]);
+
+function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[] {
+  const sym = (rawSymbol || "").trim().toUpperCase();
+  const isCrypto =
+    sym.endsWith("USDT") ||
+    sym.endsWith("-USD") ||
+    (sym.endsWith("USD") && sym.length > 4 && !FX_METALS_SET.has(sym) && !COMM_INDEX_SET.has(sym));
+  if (isCrypto) {
+    return [
+      { id: "auto", label: "Auto (Лучший)" },
+      { id: "binance", label: "Binance (:443)" },
+      { id: "okx", label: "OKX (:443)" },
+      { id: "bybit", label: "Bybit" },
+      { id: "kraken", label: "Kraken" },
+    ];
+  }
+  if (VOL_SET.has(sym)) {
+    return [
+      { id: "auto", label: "Auto (Лучший)" },
+      { id: "fred", label: "FRED Volatility" },
+      { id: "stooq", label: "Stooq Daily" },
+    ];
+  }
+  if (FX_METALS_SET.has(sym) || sym.endsWith("=X")) {
+    return [
+      { id: "auto", label: "Auto (Лучший)" },
+      { id: "tiingo", label: "Tiingo FX" },
+      { id: "itick", label: "iTick Free" },
+      ...(SIFTING_SET.has(sym) ? [{ id: "siftingio", label: "SiftingIO" }] : []),
+      { id: "finnhub", label: "Finnhub" },
+      { id: "twelvedata", label: "Twelve Data" },
+    ];
+  }
+  if (COMM_INDEX_SET.has(sym)) {
+    return [
+      { id: "auto", label: "Auto (Лучший)" },
+      { id: "itick", label: "iTick Free" },
+      ...(SIFTING_SET.has(sym) ? [{ id: "siftingio", label: "SiftingIO" }] : []),
+      { id: "finnhub", label: "Finnhub" },
+      { id: "twelvedata", label: "Twelve Data" },
+      { id: "stooq", label: "Stooq Daily" },
+    ];
+  }
+  return [
+    { id: "auto", label: "Auto (Лучший)" },
+    { id: "alpaca", label: "Alpaca IEX" },
+    { id: "finnhub", label: "Finnhub" },
+    { id: "twelvedata", label: "Twelve Data" },
+    { id: "stooq", label: "Stooq Daily" },
+  ];
+}
 
 const TF_TO_PERIOD: Record<ChartTimeframe, { span: number; type: "minute" | "hour" | "day" | "week" }> = {
   M1: { span: 1, type: "minute" },
@@ -493,7 +554,33 @@ export function KLineChartPro({
 
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
   const [provider, setProvider] = useState<string>("auto");
+  const [availableProviders, setAvailableProviders] = useState<ChartProviderOption[]>(() =>
+    getFallbackProvidersForSymbol(symbol),
+  );
   const [providerMenuOpen, setProviderMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const fallback = getFallbackProvidersForSymbol(symbol);
+    setAvailableProviders(fallback);
+    setProvider((prev) => (prev === "auto" || fallback.some((p) => p.id === prev) ? prev : "auto"));
+
+    let active = true;
+    const cleanSym = canonicalMarketSymbol(symbol) || symbol.trim().toUpperCase();
+    void apiRequest<{ providers?: ChartProviderOption[] }>(
+      `/charts/providers?symbol=${encodeURIComponent(cleanSym)}`,
+    )
+      .then((res) => {
+        if (!active || !Array.isArray(res?.providers) || res.providers.length === 0) return;
+        setAvailableProviders(res.providers);
+        setProvider((prev) => (prev === "auto" || res.providers!.some((p) => p.id === prev) ? prev : "auto"));
+      })
+      .catch(() => {
+        // fallback already set
+      });
+    return () => {
+      active = false;
+    };
+  }, [symbol]);
   const [activeTool, setActiveTool] = useState<DrawingToolId>("cursor");
   const [magnetMode, setMagnetMode] = useState<OverlayMode>("normal");
   const [drawingsLocked, setDrawingsLocked] = useState(false);
@@ -1271,7 +1358,7 @@ export function KLineChartPro({
     resolvedSource
       ? formatProviderLabel(resolvedSource)
       : provider !== "auto"
-        ? MARKET_PROVIDERS.find((p) => p.id === provider)?.label || provider
+        ? availableProviders.find((p) => p.id === provider)?.label || provider
         : feedProvider !== "Market WS"
           ? feedProvider
           : "Market WS";
@@ -1439,7 +1526,7 @@ export function KLineChartPro({
             }
           >
             <div className="px-2 py-1 text-[10px] text-[var(--text-muted)]">Провайдер графика</div>
-            {MARKET_PROVIDERS.map((p) => (
+            {availableProviders.map((p) => (
               <button
                 key={p.id}
                 type="button"
@@ -1447,12 +1534,20 @@ export function KLineChartPro({
                   setProvider(p.id);
                   setProviderMenuOpen(false);
                 }}
-                className={`flex w-full items-center justify-between rounded-[2px] px-2 py-1 font-mono text-[11px] hover:bg-[var(--bg-elevated)] ${
+                className={`flex w-full items-center justify-between gap-2 rounded-[2px] px-2 py-1 font-mono text-[11px] hover:bg-[var(--bg-elevated)] ${
                   provider === p.id ? "text-[var(--accent-blue)]" : "text-[var(--text-primary)]"
                 }`}
+                title={p.reason || undefined}
               >
-                <span>{p.label}</span>
-                {provider === p.id ? <span className="text-[10px]">●</span> : null}
+                <span className="truncate">{p.label}</span>
+                <span className="flex shrink-0 items-center gap-1">
+                  {p.status === "rate_limited" ? (
+                    <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] text-[var(--accent-amber)]">
+                      429
+                    </span>
+                  ) : null}
+                  {provider === p.id ? <span className="text-[10px]">●</span> : null}
+                </span>
               </button>
             ))}
           </TerminalDropdown>
