@@ -92,9 +92,14 @@ function LoginV2() {
   // Check native Touch ID enrollment & auth-gate Tray/Menu/Touch Bar on /login
   useEffect(() => {
     if (!inDesktop) return;
-    void biometricStatus()
-      .then((st) => setDesktopBioEnrolled(Boolean(st.enrolled)))
-      .catch(() => setDesktopBioEnrolled(false));
+    void (async () => {
+      const bridge = await import("@/services/tauriBridge");
+      if (bridge.getCachedBiometricEnrolled()) {
+        setDesktopBioEnrolled(true);
+      }
+      const st = await biometricStatus().catch(() => ({ enrolled: false }));
+      setDesktopBioEnrolled(Boolean(st.enrolled || bridge.getCachedBiometricEnrolled()));
+    })();
 
     void updateTouchBar({
       symbol: "",

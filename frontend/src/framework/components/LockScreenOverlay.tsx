@@ -59,9 +59,25 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
 
   useEffect(() => {
     if (!screenLocked || !inDesktop) return;
-    void biometricStatus()
-      .then((st) => setHasDesktopBio(Boolean(st.enrolled)))
-      .catch(() => setHasDesktopBio(false));
+    void (async () => {
+      const bridge = await import("@/services/tauriBridge");
+      if (bridge.getCachedBiometricEnrolled()) {
+        setHasDesktopBio(true);
+      }
+      const st = await biometricStatus().catch(() => ({ enrolled: false }));
+      if (st.enrolled) {
+        setHasDesktopBio(true);
+        return;
+      }
+      try {
+        const res = await apiRequest<{ devices?: unknown[] }>("/auth/biometric/devices");
+        const hasServerDev = Array.isArray(res?.devices) && res.devices.length > 0;
+        if (hasServerDev) bridge.setCachedBiometricEnrolled(true);
+        setHasDesktopBio(hasServerDev);
+      } catch {
+        setHasDesktopBio(bridge.getCachedBiometricEnrolled());
+      }
+    })();
 
     // Auth-gate Tray, Top Menu, and Touch Bar while locked
     void updateTouchBar({

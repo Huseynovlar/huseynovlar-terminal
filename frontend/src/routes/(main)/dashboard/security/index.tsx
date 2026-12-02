@@ -96,9 +96,18 @@ function SecurityPage() {
       setPasskeys(Array.isArray(creds) ? creds : []);
 
       if (inDesktop) {
-        const [hasKey, devId] = await Promise.all([biometricHasKey(), biometricGetDeviceId()]);
-        setBioConnected(hasKey);
-        setBioDeviceId(devId);
+        const [{ biometricStatus, setCachedBiometricEnrolled }, srvRes] = await Promise.all([
+          import("@/services/tauriBridge"),
+          apiRequest<{ devices?: Array<{ device_id?: string }> }>("/auth/biometric/devices").catch(() => ({
+            devices: [],
+          })),
+        ]);
+        const st = await biometricStatus();
+        const serverDevices = Array.isArray(srvRes?.devices) ? srvRes.devices : [];
+        const enrolled = Boolean(st.enrolled || serverDevices.length > 0);
+        setCachedBiometricEnrolled(enrolled);
+        setBioConnected(enrolled);
+        setBioDeviceId(st.device_id || serverDevices[0]?.device_id || (await biometricGetDeviceId()));
       }
     } catch (err) {
       notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));

@@ -63,10 +63,26 @@ export function TwoFactorChallenge({
       setBiometricPending(false);
       submittedCodeRef.current = null;
       if (isTauriDesktop() && allowBiometric) {
-        void import("@/services/tauriBridge")
-          .then((m) => m.biometricStatus())
-          .then((st) => setBiometricEnrolled(Boolean(st.enrolled)))
-          .catch(() => setBiometricEnrolled(false));
+        void (async () => {
+          const bridge = await import("@/services/tauriBridge");
+          if (bridge.getCachedBiometricEnrolled()) {
+            setBiometricEnrolled(true);
+          }
+          const st = await bridge.biometricStatus().catch(() => ({ enrolled: false }));
+          if (st.enrolled) {
+            setBiometricEnrolled(true);
+            return;
+          }
+          try {
+            const { apiRequest } = await import("@/framework/api-client");
+            const res = await apiRequest<{ devices?: unknown[] }>("/auth/biometric/devices");
+            const hasServerDev = Array.isArray(res?.devices) && res.devices.length > 0;
+            if (hasServerDev) bridge.setCachedBiometricEnrolled(true);
+            setBiometricEnrolled(hasServerDev);
+          } catch {
+            setBiometricEnrolled(bridge.getCachedBiometricEnrolled());
+          }
+        })();
       } else {
         setBiometricEnrolled(false);
       }

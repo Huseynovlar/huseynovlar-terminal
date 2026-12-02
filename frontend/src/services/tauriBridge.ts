@@ -282,16 +282,53 @@ export async function secureStoreDelete(key: string): Promise<void> {
   await invokeLogged("secure_store_delete", { key });
 }
 
+const BIO_ENROLLED_CACHE_KEY = "ht_desktop_bio_enrolled_v1";
+
+export function getCachedBiometricEnrolled(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(BIO_ENROLLED_CACHE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setCachedBiometricEnrolled(enrolled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (enrolled) {
+      window.localStorage.setItem(BIO_ENROLLED_CACHE_KEY, "1");
+    } else {
+      window.localStorage.removeItem(BIO_ENROLLED_CACHE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export async function biometricStatus(): Promise<BiometricStatus> {
   const invoke = getTauriInvoke();
   if (!invoke) {
     return { available: false, enrolled: false, device_id: null, platform: "web" };
   }
   try {
-    return await invoke<BiometricStatus>("biometric_status");
+    const st = await invoke<BiometricStatus>("biometric_status");
+    if (st.enrolled) {
+      setCachedBiometricEnrolled(true);
+      return st;
+    }
+    const hasKey = await biometricHasKey();
+    if (hasKey) {
+      setCachedBiometricEnrolled(true);
+      return { ...st, available: true, enrolled: true };
+    }
+    return st;
   } catch {
     const hasKey = await biometricHasKey();
-    return { available: hasKey, enrolled: hasKey, device_id: null, platform: "desktop" };
+    const cached = getCachedBiometricEnrolled();
+    const enrolled = hasKey || cached;
+    if (hasKey) setCachedBiometricEnrolled(true);
+    return { available: enrolled, enrolled, device_id: null, platform: "desktop" };
   }
 }
 
@@ -306,9 +343,11 @@ export async function biometricHasKey(): Promise<boolean> {
 }
 
 export async function biometricRegisterDevice(deviceName?: string): Promise<BiometricDeviceRegistration> {
-  return await invokeLogged<BiometricDeviceRegistration>("biometric_register_device", {
+  const reg = await invokeLogged<BiometricDeviceRegistration>("biometric_register_device", {
     deviceName: deviceName ?? null,
   });
+  setCachedBiometricEnrolled(true);
+  return reg;
 }
 
 export async function biometricSignChallenge(challenge: string, reason?: string): Promise<string> {
@@ -338,11 +377,13 @@ export async function biometricGetDeviceId(): Promise<string | null> {
 export async function biometricDeleteKey(): Promise<void> {
   if (!isTauriDesktop()) return;
   await invokeLogged("biometric_delete_key");
+  setCachedBiometricEnrolled(false);
 }
 
 export async function biometricReset(): Promise<void> {
   if (!isTauriDesktop()) return;
   await invokeLogged("biometric_reset");
+  setCachedBiometricEnrolled(false);
 }
 
 // --- Desktop Signature Headers (Section 2) ---
