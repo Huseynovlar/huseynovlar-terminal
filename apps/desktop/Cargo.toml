@@ -1,6 +1,6 @@
 [package]
 name = "huseynovlar-terminal-desktop"
-version = "2.1.1"
+version = "2.1.2"
 description = "Huseynovlar Terminal — Institutional Tauri v2 Desktop Client"
 authors = ["Huseynovlar"]
 edition = "2021"
@@ -30,7 +30,7 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-prevent-default = "2"
 keepawake = "0.6"
-keyring = "3"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 rand = "0.8"
 base64 = "0.22"

@@ -1,6 +1,52 @@
 {
-  "current_version": "2.1.1",
+  "current_version": "2.1.2",
   "releases": [
+    {
+      "version": "2.1.2",
+      "build": 212,
+      "date": "2026-12-02",
+      "locales": {
+        "ru": {
+          "features": [],
+          "improvements": [
+            "Включены нативные бэкенды системного хранилища ключей (apple-native, windows-native, sync-secret-service) в keyring v3."
+          ],
+          "fixes": [
+            "Исправлена ошибка «Touch ID не подключён на этом устройстве» при вызове biometric_sign_challenge после перезапуска приложения: Ed25519-ключ и device_id теперь сохраняются в macOS Keychain, а не в оперативной памяти.",
+            "Исправлено сохранение секретов в secure_store между перезапусками десктоп-клиента."
+          ],
+          "security": [
+            "Постоянное аппаратно-защищённое хранение ключей устройства (Ed25519) в macOS Keychain."
+          ]
+        },
+        "en": {
+          "features": [],
+          "improvements": [
+            "Enabled native OS credential store backends (apple-native, windows-native, sync-secret-service) for keyring v3."
+          ],
+          "fixes": [
+            "Fixed biometric_sign_challenge failing after app restart: Ed25519 device keys and device_id are now persisted in macOS Keychain instead of the in-memory mock store.",
+            "Fixed secure_store persistence across desktop client restarts."
+          ],
+          "security": [
+            "Persistent Ed25519 device key storage in macOS Keychain."
+          ]
+        },
+        "az": {
+          "features": [],
+          "improvements": [
+            "keyring v3 üçün nativ OS açar anbarı bəkendləri (apple-native, windows-native, sync-secret-service) aktiv edildi."
+          ],
+          "fixes": [
+            "Tətbiq yenidən başladıldıqdan sonra biometric_sign_challenge xətası düzəldildi: Ed25519 açarı və device_id artıq RAM-da deyil, macOS Keychain-də saxlanılır.",
+            "Masaüstü tətbiqin yenidən başladılması zamanı secure_store məlumatlarının qorunması düzəldildi."
+          ],
+          "security": [
+            "Ed25519 cihaz açarlarının macOS Keychain-də daimi saxlanması."
+          ]
+        }
+      }
+    },
     {
       "version": "2.1.1",
       "build": 211,
