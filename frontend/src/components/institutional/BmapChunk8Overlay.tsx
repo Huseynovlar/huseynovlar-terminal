@@ -5,6 +5,7 @@ import { CloudLightning, Flame, Globe, Orbit, Radio, ShieldAlert, Ship, Waves } 
 import * as maplibregl from "maplibre-gl";
 import type { OMMJsonObject } from "satellite.js";
 
+import { SplitViewInspector } from "@/components/core";
 import { BmapCountryDrawer, type CountryDossierData } from "@/components/institutional/BmapCountryDrawer";
 import { apiRequest } from "@/framework/api-client";
 import {
@@ -34,8 +35,25 @@ interface BmapWeatherPayload {
   noaa_nhc_storms: Array<{ id: string; name: string; classification: string; lat: number; lon: number; intensity_kt: number; pressure_mb: number; tickers: string[] }>;
 }
 
+interface PortWatchChokepoint {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  daily_vessels: number;
+  tankers_daily?: number;
+  containers_daily?: number;
+  transit_index_pct: number;
+  yoy_pct: number;
+  oil_mbd: number;
+  status: string;
+  tickers: string[];
+}
+
 interface PortWatchPayload {
-  chokepoints: Array<{ id: string; name: string; lat: number; lon: number; daily_vessels: number; transit_index_pct: number; yoy_pct: number; oil_mbd: number; status: string; tickers: string[] }>;
+  total_ports_tracked?: number;
+  updated_at_utc?: string;
+  chokepoints: PortWatchChokepoint[];
   recent_disruptions: Array<{ id: string; chokepoint: string; severity: string; impact: string; tickers: string[] }>;
 }
 
@@ -76,12 +94,14 @@ export function BmapChunk8Overlay({
   const [portwatch, setPortwatch] = useState<PortWatchPayload | null>(null);
   const [countriesData, setCountriesData] = useState<CountriesPayload | null>(null);
   const [selectedCountry, setSelectedCountry] = useState<CountryDossierData | null>(null);
+  const [selectedPortWatch, setSelectedPortWatch] = useState<PortWatchChokepoint | null>(null);
   const [selectedSat, setSelectedSat] = useState<PropagatedSatellite | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
 
   const extraMarkersRef = useRef<maplibregl.Marker[]>([]);
   const satMarkersRef = useRef<maplibregl.Marker[]>([]);
   const satRecordsRef = useRef<ReturnType<typeof compileSatelliteRecords>>([]);
+  const markerClickGuardRef = useRef<number>(0);
 
   // Lazy-fetch layer datasets only when toggled ON
   useEffect(() => {
@@ -226,18 +246,26 @@ export function BmapChunk8Overlay({
       const el = document.createElement("button");
       el.type = "button";
       el.title = title;
+      el.setAttribute("aria-label", title);
       el.style.width = `${size}px`;
       el.style.height = `${size}px`;
       el.style.borderRadius = "9999px";
       el.style.backgroundColor = color;
       el.style.border = "1.5px solid #0F172A";
       el.style.cursor = "pointer";
-      if (onClick) {
-        el.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          onClick();
-        });
-      }
+      el.style.zIndex = "15";
+      const stopBubble = (ev: Event) => {
+        ev.stopPropagation();
+        markerClickGuardRef.current = Date.now();
+      };
+      el.addEventListener("pointerdown", stopBubble);
+      el.addEventListener("mousedown", stopBubble);
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        markerClickGuardRef.current = Date.now();
+        onClick?.();
+      });
       const mk = new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
       extraMarkersRef.current.push(mk);
     };
@@ -281,8 +309,12 @@ export function BmapChunk8Overlay({
           cp.lon,
           cp.lat,
           col,
-          14,
+          16,
           `IMF PortWatch ${cp.name}: Индекс транзита ${cp.transit_index_pct}% (YoY ${cp.yoy_pct}%), ${cp.daily_vessels} судов/д, нефть ${cp.oil_mbd}M б/д`,
+          () => {
+            setSelectedCountry(null);
+            setSelectedPortWatch(cp);
+          },
         );
       }
     }
@@ -402,9 +434,13 @@ export function BmapChunk8Overlay({
     };
 
     const onFillClick = (e: maplibregl.MapLayerMouseEvent) => {
+      if (Date.now() - markerClickGuardRef.current < 300) return;
       const iso = String(e.features?.[0]?.properties?.iso3 ?? "").toUpperCase();
       const found = countryByIso3.get(iso);
-      if (found) setSelectedCountry(found);
+      if (found) {
+        setSelectedPortWatch(null);
+        setSelectedCountry(found);
+      }
     };
     const onEnter = () => {
       map.getCanvas().style.cursor = "pointer";
@@ -604,11 +640,33 @@ export function BmapChunk8Overlay({
             )}
 
             {showPortWatch && portwatch && (
-              <div className="space-y-1 border-t border-border pt-1.5 text-[10px]">
-                <div className="font-semibold text-foreground">Сбои морской торговли (IMF PortWatch):</div>
+              <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-1.5 text-[10px]">
+                <div className="font-semibold text-[var(--text-primary)]">
+                  Проливы и порты (IMF PortWatch — клик → инспектор):
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {portwatch.chokepoints.map((cp) => (
+                    <button
+                      key={cp.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCountry(null);
+                        setSelectedPortWatch(cp);
+                        mapRef.current?.flyTo({ center: [cp.lon, cp.lat], zoom: 4.5, duration: 700 });
+                      }}
+                      className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] transition-colors ${
+                        selectedPortWatch?.id === cp.id
+                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/20 font-semibold text-[var(--accent-blue)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--accent-blue)]"
+                      }`}
+                    >
+                      {cp.name}
+                    </button>
+                  ))}
+                </div>
                 {portwatch.recent_disruptions.map((d) => (
-                  <div key={d.id} className="text-muted-foreground">
-                    <strong className="text-foreground">{d.chokepoint}:</strong> {d.impact}
+                  <div key={d.id} className="text-[var(--text-muted)]">
+                    <strong className="text-[var(--text-primary)]">{d.chokepoint}:</strong> {d.impact}
                   </div>
                 ))}
               </div>
@@ -617,12 +675,163 @@ export function BmapChunk8Overlay({
         )}
       </div>
 
-      {/* Country Dossier Drawer */}
-      <BmapCountryDrawer
-        country={selectedCountry}
-        onClose={() => setSelectedCountry(null)}
-        onOpenSymbol={(sym) => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
-      />
+      {/* Unified Right-Side SplitViewInspector: IMF PortWatch OR Country Dossier */}
+      {selectedPortWatch ? (
+        <SplitViewInspector
+          open={Boolean(selectedPortWatch)}
+          onClose={() => setSelectedPortWatch(null)}
+          title={selectedPortWatch.name}
+          badge={
+            selectedPortWatch.status === "disrupted"
+              ? "СБОЙ"
+              : selectedPortWatch.status === "elevated"
+                ? "ПОВЫШЕН"
+                : "ШТАТНО"
+          }
+          subtitle="IMF PortWatch · Морской узел / пролив"
+          icon={<Ship className="size-4" />}
+          assetSymbol={selectedPortWatch.tickers[0]}
+          className="z-20 rounded-none border-y-0 border-r-0 lg:w-[380px]"
+          bodyClassName="space-y-3 text-xs"
+        >
+          {(() => {
+            const tankersEst =
+              selectedPortWatch.tankers_daily ??
+              Math.max(1, Math.min(selectedPortWatch.daily_vessels, Math.round(selectedPortWatch.oil_mbd * 1.85)));
+            const containersEst =
+              selectedPortWatch.containers_daily ??
+              Math.max(0, Math.round((selectedPortWatch.daily_vessels - tankersEst) * 0.62));
+            const bulkOtherEst = Math.max(0, selectedPortWatch.daily_vessels - tankersEst - containersEst);
+            const matchedDisruptions = (portwatch?.recent_disruptions ?? []).filter(
+              (d) =>
+                d.chokepoint.toLowerCase().includes(selectedPortWatch.name.split(" ")[0]?.toLowerCase() ?? "") ||
+                d.chokepoint.toLowerCase().includes(selectedPortWatch.id.replace(/-/g, " ")),
+            );
+
+            return (
+              <>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                    1. Суточный трафик судов (IMF PortWatch)
+                  </div>
+                  <div className="grid grid-cols-2 gap-y-1.5 text-[11px]">
+                    <span className="text-[var(--text-muted)]">Всего судов / сутки</span>
+                    <span className="text-right font-mono font-semibold tabular-nums">
+                      {selectedPortWatch.daily_vessels} судов/д
+                    </span>
+                    <span className="text-[var(--text-muted)]">Танкеры (оценка / сутки)</span>
+                    <span className="text-right font-mono font-semibold tabular-nums text-[var(--accent-blue)]">
+                      {tankersEst} судов/д
+                    </span>
+                    <span className="text-[var(--text-muted)]">Контейнеровозы (оценка / сутки)</span>
+                    <span className="text-right font-mono tabular-nums">{containersEst} судов/д</span>
+                    <span className="text-[var(--text-muted)]">Балкеры и прочие суда</span>
+                    <span className="text-right font-mono tabular-nums">{bulkOtherEst} судов/д</span>
+                  </div>
+                </div>
+
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                    2. Индекс транзита и нефтяной поток
+                  </div>
+                  <div className="grid grid-cols-2 gap-y-1.5 text-[11px]">
+                    <span className="text-[var(--text-muted)]">Индекс транзита</span>
+                    <span className="text-right font-mono font-semibold tabular-nums">
+                      {selectedPortWatch.transit_index_pct.toFixed(1)}%
+                    </span>
+                    <span className="text-[var(--text-muted)]">Динамика YoY</span>
+                    <span
+                      className={`text-right font-mono font-semibold tabular-nums ${
+                        selectedPortWatch.yoy_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                      }`}
+                    >
+                      {selectedPortWatch.yoy_pct >= 0 ? "+" : ""}
+                      {selectedPortWatch.yoy_pct.toFixed(1)}%
+                    </span>
+                    <span className="text-[var(--text-muted)]">Поток нефти и нефтепродуктов</span>
+                    <span className="text-right font-mono font-semibold tabular-nums">
+                      {selectedPortWatch.oil_mbd.toFixed(1)} млн барр./д
+                    </span>
+                    <span className="text-[var(--text-muted)]">Координаты узла</span>
+                    <span className="text-right font-mono tabular-nums">
+                      {selectedPortWatch.lat.toFixed(2)}°, {selectedPortWatch.lon.toFixed(2)}°
+                    </span>
+                    {portwatch?.total_ports_tracked ? (
+                      <>
+                        <span className="text-[var(--text-muted)]">Портов в контуре PortWatch</span>
+                        <span className="text-right font-mono tabular-nums">
+                          {portwatch.total_ports_tracked.toLocaleString("en-US")}
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+
+                {(matchedDisruptions.length > 0 || (portwatch?.recent_disruptions.length ?? 0) > 0) && (
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      3. Активные сбои морской торговли
+                    </div>
+                    <div className="space-y-1.5 text-[11px]">
+                      {(matchedDisruptions.length > 0
+                        ? matchedDisruptions
+                        : (portwatch?.recent_disruptions ?? [])
+                      ).map((d) => (
+                        <div
+                          key={d.id}
+                          className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[var(--text-primary)]">{d.chokepoint}</span>
+                            <span
+                              className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase ${
+                                d.severity === "high"
+                                  ? "bg-[var(--bear-bg)] text-[var(--bear)]"
+                                  : d.severity === "medium"
+                                    ? "bg-amber-500/15 text-amber-500"
+                                    : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                              }`}
+                            >
+                              {d.severity}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[10.5px] text-[var(--text-muted)]">{d.impact}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedPortWatch.tickers.length > 0 && (
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      4. Связанные рынки (клик → график)
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedPortWatch.tickers.map((sym) => (
+                        <button
+                          key={sym}
+                          type="button"
+                          onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
+                          className="rounded-[3px] border border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/10 px-2 py-1 font-mono text-[10px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                        >
+                          {sym}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </SplitViewInspector>
+      ) : (
+        <BmapCountryDrawer
+          country={selectedCountry}
+          onClose={() => setSelectedCountry(null)}
+          onOpenSymbol={(sym) => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
+        />
+      )}
     </>
   );
 }
