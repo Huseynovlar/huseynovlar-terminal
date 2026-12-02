@@ -579,8 +579,11 @@ USGS_MINERALS_SUMMARY: list[dict[str, Any]] = [
 
 @chunk9_router.get("/commodities/desk")
 async def commodities_desk_endpoint(_user: User = Depends(get_current_user)):
-    """Unified Commodities & Physical Markets Desk (Chunk 9 §3)."""
-    comex, eia, gie, usda, cboe, portwatch, weather = await asyncio.gather(
+    """Unified Commodities & Physical Markets Desk (Chunk 9 §3 + Free Feeds v2.2)."""
+    from app.modules.institutional.bmap_feeds import fetch_jodi_oil_gas_balances
+    from app.modules.intelligence.free_calendars import fetch_eia_wpsr_operational_csv
+
+    comex, eia, gie, usda, cboe, portwatch, weather, jodi, eia_wpsr = await asyncio.gather(
         get_comex_vaults(),
         get_eia_energy_balance(),
         get_gie_eu_gas_storage(),
@@ -588,6 +591,8 @@ async def commodities_desk_endpoint(_user: User = Depends(get_current_user)):
         get_cboe_volatility(),
         get_imf_portwatch(),
         get_bmap_weather_and_storms(),
+        fetch_jodi_oil_gas_balances(),
+        fetch_eia_wpsr_operational_csv(),
     )
 
     # Futures curve (WTI & Brent contango/backwardation structure)
@@ -605,9 +610,20 @@ async def commodities_desk_endpoint(_user: User = Depends(get_current_user)):
     return {
         "updated_at": datetime.now(UTC).isoformat(),
         "comex": comex,
-        "usgs_minerals": USGS_MINERALS_SUMMARY,
+        "usgs_minerals": [
+            {
+                **m,
+                "inventory_type": "USGS Mineral Commodity Summaries",
+                "unit": "Metric Tons",
+                "reporting_period": "Annual",
+                "freshness": "ANNUAL",
+            }
+            for m in USGS_MINERALS_SUMMARY
+        ],
         "eia": eia,
-        "gie_eu_gas": gie,
+        "eia_wpsr_csv": eia_wpsr,
+        "gie_eu_gas": {**gie, "attribution": "GIE AGSI+ & ALSI+", "freshness": "DAILY"},
+        "jodi_oil_gas": jodi,
         "usda_agri": usda,
         "cboe_vol": cboe,
         "energy_curve": {
@@ -618,8 +634,8 @@ async def commodities_desk_endpoint(_user: User = Depends(get_current_user)):
             "gas_structure": "Контанго (Contango)",
             "curve": futures_curve,
         },
-        "portwatch": portwatch,
-        "weather_nhc": weather,
+        "portwatch": {**portwatch, "attribution": "IMF PortWatch", "freshness": "DAILY"},
+        "weather_nhc": {**weather, "attribution": "Open-Meteo (CC BY 4.0) + NOAA NHC", "freshness": "FORECAST"},
     }
 
 

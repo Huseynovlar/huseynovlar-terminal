@@ -2589,3 +2589,111 @@ async def get_institutional_ai_snapshot_endpoint(
     from app.modules.institutional.open_apis_service import get_ai_institutional_snapshot
 
     return await get_ai_institutional_snapshot()
+
+
+@router.get("/onchain/liquidations")
+async def get_onchain_liquidations_endpoint(
+    limit: int = Query(default=50, ge=1, le=200),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Live multi-exchange liquidations (Binance 1000ms snapshot, Bybit 500ms, OKX 443) + Hyperliquid derivatives."""
+    from app.modules.institutional.onchain_feeds import (
+        ensure_onchain_streams,
+        fetch_hyperliquid_derivatives,
+        get_live_liquidations_snapshot,
+    )
+
+    ensure_onchain_streams()
+    liq = get_live_liquidations_snapshot(limit=limit)
+    hl = await fetch_hyperliquid_derivatives()
+    return {**liq, "hyperliquid": hl}
+
+
+@router.get("/onchain/etf-flows")
+async def get_onchain_etf_flows_endpoint(
+    asset: str = Query(default="BTC", pattern="^(BTC|ETH|btc|eth)$"),
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """SoSoValue Spot BTC/ETH ETF flows (PostgreSQL persisted, null T+1 = pending) + CoinGecko Demo dominance."""
+    from app.modules.institutional.onchain_feeds import (
+        fetch_coingecko_global_dominance,
+        fetch_sosovalue_etf_flows,
+    )
+
+    flows, dominance = await asyncio.gather(
+        fetch_sosovalue_etf_flows(db, asset=asset.upper()),
+        fetch_coingecko_global_dominance(),
+    )
+    return {**flows, "coingecko_global": dominance}
+
+
+@router.get("/onchain/whales")
+async def get_onchain_whales_endpoint(
+    limit: int = Query(default=50, ge=1, le=200),
+    include_internal: bool = Query(default=False),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Self-built free Whale Alert & Mempool Engine (mempool.space WSS + PublicNode EVM WSS + optional Etherscan)."""
+    from app.modules.institutional.onchain_feeds import (
+        ensure_onchain_streams,
+        fetch_etherscan_whale_fallback,
+        get_whale_alerts_snapshot,
+    )
+
+    ensure_onchain_streams()
+    snap = get_whale_alerts_snapshot(limit=limit, include_internal=include_internal)
+    etherscan = await fetch_etherscan_whale_fallback()
+    return {**snap, "etherscan_fallback": etherscan}
+
+
+@router.get("/onchain/dex")
+async def get_onchain_dex_analytics_endpoint(
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """DeFiLlama DEX volumes & protocol fees/revenue (no /pools) + GeckoTerminal v2 (<= 10 req/min)."""
+    from app.modules.institutional.onchain_feeds import (
+        fetch_defillama_dex_and_fees,
+        fetch_geckoterminal_trending_pools,
+    )
+
+    llama, gecko = await asyncio.gather(
+        fetch_defillama_dex_and_fees(),
+        fetch_geckoterminal_trending_pools(),
+    )
+    return {"defillama": llama, "geckoterminal": gecko}
+
+
+@router.get("/bmap/earth-observation")
+async def get_bmap_earth_observation_endpoint(
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """NASA EONET v3 natural events + NASA GIBS raster tile configs + optional Copernicus Data Space STAC/OAuth2."""
+    from app.modules.institutional.bmap_feeds import (
+        fetch_copernicus_stac_scenes,
+        fetch_nasa_eonet_events,
+    )
+
+    eonet, copernicus = await asyncio.gather(
+        fetch_nasa_eonet_events(),
+        fetch_copernicus_stac_scenes(),
+    )
+    return {"eonet": eonet, "copernicus": copernicus}
+
+
+@router.get("/bmap/conflicts")
+async def get_bmap_conflicts_endpoint(
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """UCDP GED (verified) vs Candidate events (CC BY 4.0) + optional ACLED OAuth conflict events."""
+    from app.modules.institutional.bmap_feeds import (
+        fetch_acled_conflicts,
+        fetch_ucdp_conflicts,
+    )
+
+    ucdp, acled = await asyncio.gather(
+        fetch_ucdp_conflicts(),
+        fetch_acled_conflicts(),
+    )
+    return {"ucdp": ucdp, "acled": acled}
+

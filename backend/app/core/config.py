@@ -130,7 +130,26 @@ class Settings(BaseSettings):
     )
     coinmarketcal_api_key: str = Field(default="", alias="COINMARKETCAL_API_KEY")
     openwaters_api_key: str = Field(default="", alias="OPENWATERS_API_KEY")
-    aisstream_api_key: str = Field(default="", alias="AISSTREAM_API_KEY")
+    digitraffic_user: str = Field(
+        default="HuseynovlarTerminal/2.2 (research@huseynovlar.com)",
+        alias="DIGITRAFFIC_USER",
+    )
+
+    # Free Data Feeds v2.2 optional adapters (gracefully skipped when unset)
+    marketaux_api_key: str = Field(default="", alias="MARKETAUX_API_KEY")
+    alpha_vantage_api_key: str = Field(default="", alias="ALPHA_VANTAGE_API_KEY")
+    bea_api_key: str = Field(default="", alias="BEA_API_KEY")
+    sosovalue_api_key: str = Field(default="", alias="SOSOVALUE_API_KEY")
+    coingecko_demo_api_key: str = Field(default="", alias="COINGECKO_DEMO_API_KEY")
+    etherscan_api_key: str = Field(default="", alias="ETHERSCAN_API_KEY")
+    jodi_email: str = Field(default="", alias="JODI_EMAIL")
+    jodi_password: str = Field(default="", alias="JODI_PASSWORD")
+    acled_email: str = Field(default="", alias="ACLED_EMAIL")
+    acled_password: str = Field(default="", alias="ACLED_PASSWORD")
+    copernicus_client_id: str = Field(default="", alias="COPERNICUS_CLIENT_ID")
+    copernicus_client_secret: str = Field(default="", alias="COPERNICUS_CLIENT_SECRET")
+    barentswatch_client_id: str = Field(default="", alias="BARENTSWATCH_CLIENT_ID")
+    barentswatch_client_secret: str = Field(default="", alias="BARENTSWATCH_CLIENT_SECRET")
 
     # FreeLLMAPI internal gateway (huseynovlar_webhooks network) + OpenAI-compatible fallback
     freellmapi_url: str = Field(default="http://freellmapi:3001/v1", alias="FREELLMAPI_URL")
@@ -232,7 +251,21 @@ class Settings(BaseSettings):
                 ("SEC_USER_AGENT", "sec_user_agent"),
                 ("COINMARKETCAL_API_KEY", "coinmarketcal_api_key"),
                 ("OPENWATERS_API_KEY", "openwaters_api_key"),
-                ("AISSTREAM_API_KEY", "aisstream_api_key"),
+                ("DIGITRAFFIC_USER", "digitraffic_user"),
+                ("MARKETAUX_API_KEY", "marketaux_api_key"),
+                ("ALPHA_VANTAGE_API_KEY", "alpha_vantage_api_key"),
+                ("BEA_API_KEY", "bea_api_key"),
+                ("SOSOVALUE_API_KEY", "sosovalue_api_key"),
+                ("COINGECKO_DEMO_API_KEY", "coingecko_demo_api_key"),
+                ("ETHERSCAN_API_KEY", "etherscan_api_key"),
+                ("JODI_EMAIL", "jodi_email"),
+                ("JODI_PASSWORD", "jodi_password"),
+                ("ACLED_EMAIL", "acled_email"),
+                ("ACLED_PASSWORD", "acled_password"),
+                ("COPERNICUS_CLIENT_ID", "copernicus_client_id"),
+                ("COPERNICUS_CLIENT_SECRET", "copernicus_client_secret"),
+                ("BARENTSWATCH_CLIENT_ID", "barentswatch_client_id"),
+                ("BARENTSWATCH_CLIENT_SECRET", "barentswatch_client_secret"),
                 ("FREELLMAPI_URL", "freellmapi_url"),
                 ("FREELLMAPI_API_KEY", "freellmapi_api_key"),
                 ("FREELLMAPI_MODEL", "freellmapi_model"),

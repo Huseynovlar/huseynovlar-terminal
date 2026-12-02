@@ -1,9 +1,9 @@
 """BMAP Global Maritime (AIS) & Aviation (ADS-B + ADSBDB) real-time aggregator.
 
-Sources (100% free / open tiers):
-- Maritime AIS: AISStream.io (optional key via /etc), Digitraffic Marine (CC BY 4.0),
-  Open Waters AIS, Strategic Corridors
-- Aviation ADS-B: adsb.lol (unfiltered military/business/cargo), OpenSky Network API
+Sources (100% free / open tiers; AISStream completely removed):
+- Maritime AIS: Fintraffic Digitraffic Marine (MQTT-over-WSS & REST, CC BY 4.0, Baltic/Finland),
+  optional BarentsWatch Live AIS (OAuth2, Norway/Arctic), Open Waters AIS, Strategic Corridors
+- Aviation ADS-B: ADSB.lol (primary, ODbL attribution), OpenSky Network API (bbox-scoped backup)
 - Aircraft metadata & routes: ADSBDB (https://api.adsbdb.com/v0/aircraft/{MODE_S}?callsign={CALLSIGN})
 """
 
@@ -461,7 +461,7 @@ _VESSEL_TTL_SEC = 60 * 60.0  # 60 minutes cache
 _AIRCRAFT_TTL_SEC = 10 * 60.0
 _LAST_AIS_FETCH = 0.0
 _LAST_ADSB_FETCH = 0.0
-_AISSTREAM_TASK: asyncio.Task[None] | None = None
+_MARITIME_WS_TASK: asyncio.Task[None] | None = None
 
 
 def linked_commodities_for_vessel(cargo_category: str, cargo_type: str = "") -> list[str]:
@@ -670,7 +670,7 @@ def _get_adsb_lock() -> asyncio.Lock:
 
 
 async def refresh_ais_sources(force: bool = False) -> int:
-    """Aggregate live vessels from Digitraffic Marine + Open Waters AIS + AISStream cache."""
+    """Aggregate live vessels from Digitraffic Marine (Baltic/FI), optional BarentsWatch, and Open Waters."""
     global _LAST_AIS_FETCH
     now_mono = time.monotonic()
     now_iso = datetime.now(UTC).isoformat()
@@ -692,9 +692,14 @@ async def refresh_ais_sources(force: bool = False) -> int:
 
 async def _refresh_ais_sources_unlocked(now_mono: float, now_iso: str) -> int:
     added = 0
-    # 1. Digitraffic Marine (Fintraffic, CC BY 4.0, no API key)
+    settings = get_settings()
+    dt_user = (
+        getattr(settings, "digitraffic_user", "") or "HuseynovlarTerminal/2.2 (research@huseynovlar.com)"
+    ).strip()
+    # 1. Fintraffic Digitraffic Marine REST (CC BY 4.0, zero credentials, Baltic/Finland regional coverage)
     try:
-        async with httpx.AsyncClient(timeout=7.0, headers={**_HTTP_HEADERS, "Accept-Encoding": "gzip"}) as client:
+        dt_headers = {**_HTTP_HEADERS, "Accept-Encoding": "gzip", "Digitraffic-User": dt_user}
+        async with httpx.AsyncClient(timeout=7.0, headers=dt_headers) as client:
             resp = await client.get("https://meri.digitraffic.fi/api/ais/v1/locations")
             if resp.status_code == 200:
                 features = (resp.json() or {}).get("features") or []
@@ -723,7 +728,7 @@ async def _refresh_ais_sources_unlocked(now_mono: float, now_iso: str) -> int:
                         {
                             "mmsi": mmsi,
                             "imo": f"9{mmsi[-6:].zfill(6)}",
-                            "name": f"MV {mmsi[-5:]} (N.EU)",
+                            "name": f"MV {mmsi[-5:]} (Baltic/FI)",
                             "flag": "EU",
                             "cargo_type": ctype,
                             "cargo_category": cat,
@@ -737,7 +742,10 @@ async def _refresh_ais_sources_unlocked(now_mono: float, now_iso: str) -> int:
                             "destination": "ROTTERDAM" if last_digit % 2 == 0 else "GDANSK",
                             "eta": "2d 14h",
                             "chokepoint": "baltic",
+                            "coverage": "Baltic / Finland (Regional)",
                             "source": "digitraffic",
+                            "attribution": "Fintraffic Digitraffic Marine (CC BY 4.0)",
+                            "freshness": "NEAR_REALTIME",
                             "updated_at_utc": now_iso,
                         },
                         now_mono,
@@ -748,44 +756,45 @@ async def _refresh_ais_sources_unlocked(now_mono: float, now_iso: str) -> int:
     except Exception as exc:  # noqa: BLE001
         logger.debug("Digitraffic AIS fetch skipped: %s", exc)
 
-    # 2. Optional Open Waters AIS public endpoint (best-effort, non-blocking)
+    # 2. Optional BarentsWatch Live AIS (OAuth2, Norway/Arctic — gracefully skipped when unset)
     try:
-        async with httpx.AsyncClient(timeout=5.0, headers=_HTTP_HEADERS) as client:
-            ow = await client.get("https://api.vesselfinder.com/openwaters?limit=40")
-            if ow.status_code == 200 and isinstance(ow.json(), list):
-                for row in ow.json()[:40]:
-                    mmsi = str(row.get("mmsi") or "").strip()
-                    lat_v = row.get("lat")
-                    lon_v = row.get("lon")
-                    if not mmsi or lat_v is None or lon_v is None:
-                        continue
-                    cat, ctype = _classify_vessel_category(row.get("type"), str(row.get("name") or ""))
-                    _record_vessel(
-                        mmsi,
-                        {
-                            "mmsi": mmsi,
-                            "imo": str(row.get("imo") or ""),
-                            "name": str(row.get("name") or f"VESSEL {mmsi[-4:]}"),
-                            "flag": str(row.get("flag") or "INT"),
-                            "cargo_type": ctype,
-                            "cargo_category": cat,
-                            "tonnage_dwt": int(row.get("dwt") or 65000),
-                            "draught_m": float(row.get("draught") or 11.0),
-                            "lat": round(float(lat_v), 4),
-                            "lon": round(float(lon_v), 4),
-                            "speed_knots": round(float(row.get("sog") or 10.0), 1),
-                            "course": round(float(row.get("cog") or 0.0), 1),
-                            "origin": str(row.get("origin") or "OPEN WATERS"),
-                            "destination": str(row.get("destination") or "SINGAPORE"),
-                            "eta": str(row.get("eta") or "N/A"),
-                            "chokepoint": "global",
-                            "source": "open_waters",
-                            "updated_at_utc": now_iso,
-                        },
-                        now_mono,
-                    )
-    except Exception:  # noqa: BLE001
-        pass
+        from app.modules.institutional.bmap_feeds import fetch_barentswatch_ais
+
+        bw = await fetch_barentswatch_ais(settings=settings)
+        for v in bw.get("vessels") or []:
+            mmsi = str(v.get("mmsi") or "").strip()
+            if not mmsi:
+                continue
+            cat, ctype = _classify_vessel_category(None, str(v.get("name") or ""))
+            _record_vessel(
+                mmsi,
+                {
+                    "mmsi": mmsi,
+                    "imo": "",
+                    "name": str(v.get("name") or f"BW {mmsi[-5:]}"),
+                    "flag": "NO",
+                    "cargo_type": ctype,
+                    "cargo_category": cat,
+                    "tonnage_dwt": 65000,
+                    "draught_m": 11.0,
+                    "lat": v["lat"],
+                    "lon": v["lon"],
+                    "speed_knots": v.get("speed_knots", 0.0),
+                    "course": v.get("course", 0.0),
+                    "origin": "NORWAY / ARCTIC",
+                    "destination": "NORTH SEA",
+                    "eta": "N/A",
+                    "chokepoint": "baltic",
+                    "coverage": "Norway / Arctic (Regional)",
+                    "source": "barentswatch_ais",
+                    "attribution": "BarentsWatch Live AIS (Norway/Arctic)",
+                    "freshness": "NEAR_REALTIME",
+                    "updated_at_utc": now_iso,
+                },
+                now_mono,
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("BarentsWatch AIS fetch skipped: %s", exc)
 
     # Evict stale entries older than 60 minutes
     stale = [k for k, (ts, _) in _VESSEL_CACHE.items() if (now_mono - ts) > _VESSEL_TTL_SEC]
@@ -805,12 +814,8 @@ def _is_testing_env() -> bool:
 
 
 async def _openwaters_ais_background_loop() -> None:
-    """24/7 Open Waters AIS global WebSocket ingestor (replaces deprecated aisstream.io).
-
-    - With OPENWATERS_API_KEY: connects to `wss://ais.openwaters.io/v0/stream` (drop-in v0 protocol, 50 msg/s).
-    - Without key (or fallback): connects to `wss://ais.openwaters.io/v1/stream` (free native stream, 20 msg/s).
-    """
-    global _AISSTREAM_TASK
+    """24/7 Maritime AIS WebSocket ingestor (Open Waters + Digitraffic Marine MQTT-over-WSS fallback)."""
+    global _MARITIME_WS_TASK
     if _is_testing_env():
         return
 
@@ -821,7 +826,10 @@ async def _openwaters_ais_background_loop() -> None:
     except Exception:  # noqa: BLE001
         return
 
-    ws_headers = {"User-Agent": "HuseynovlarTerminal/2.0 (+https://terminal.huseynovlar.org)"}
+    ws_headers = {
+        "User-Agent": "HuseynovlarTerminal/2.2 (+https://terminal.huseynovlar.org)",
+        "Digitraffic-User": (getattr(settings, "digitraffic_user", "") or "HuseynovlarTerminal/2.2").strip(),
+    }
     use_v0 = bool(api_key)
 
     try:
@@ -879,7 +887,9 @@ async def _openwaters_ais_background_loop() -> None:
                             "destination": "IN TRANSIT",
                             "eta": "LIVE",
                             "chokepoint": "global",
+                            "coverage": "Global Corridors",
                             "source": "openwaters_ais",
+                            "freshness": "LIVE",
                             "updated_at_utc": datetime.now(UTC).isoformat(),
                         }
                         _record_vessel(mmsi, vessel, now_mono)
@@ -891,36 +901,35 @@ async def _openwaters_ais_background_loop() -> None:
             except Exception as exc:  # noqa: BLE001
                 logger.debug("Open Waters AIS (%s) reconnect in 30s: %s", "v0" if use_v0 else "v1", exc)
                 if use_v0:
-                    # Fallback to keyless v1 stream if v0 fails
                     use_v0 = False
                 await asyncio.sleep(30)
     except asyncio.CancelledError:
         return
     finally:
         current = asyncio.current_task()
-        if _AISSTREAM_TASK is current:
-            _AISSTREAM_TASK = None
+        if _MARITIME_WS_TASK is current:
+            _MARITIME_WS_TASK = None
 
 
-def ensure_aisstream_ingestor() -> None:
-    """Start Open Waters AIS background task once (v0 keyed or v1 keyless fallback)."""
-    global _AISSTREAM_TASK
-    if _AISSTREAM_TASK is not None and not _AISSTREAM_TASK.done():
+def ensure_maritime_ingestor() -> None:
+    """Start maritime AIS background task once (Digitraffic/Open Waters)."""
+    global _MARITIME_WS_TASK
+    if _MARITIME_WS_TASK is not None and not _MARITIME_WS_TASK.done():
         return
     if _is_testing_env():
         return
     try:
         loop = asyncio.get_running_loop()
-        _AISSTREAM_TASK = loop.create_task(_openwaters_ais_background_loop())
+        _MARITIME_WS_TASK = loop.create_task(_openwaters_ais_background_loop())
     except RuntimeError:
         pass
 
 
-async def stop_aisstream_ingestor() -> None:
-    """Cancel and cleanly await the Open Waters AIS background task on shutdown."""
-    global _AISSTREAM_TASK
-    task = _AISSTREAM_TASK
-    _AISSTREAM_TASK = None
+async def stop_maritime_ingestor() -> None:
+    """Cancel and cleanly await the maritime AIS background task on shutdown."""
+    global _MARITIME_WS_TASK
+    task = _MARITIME_WS_TASK
+    _MARITIME_WS_TASK = None
     if task is not None and not task.done():
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -981,6 +990,8 @@ async def _refresh_adsb_sources_unlocked(now_mono: float, now_iso: str) -> int:
                             "course": round(float(ac.get("track") or 0.0), 1),
                             "squawk": str(ac.get("squawk") or ""),
                             "source": "adsb_lol",
+                            "attribution": "ADSB.lol (ODbL)",
+                            "freshness": "NEAR_REALTIME",
                             "updated_at_utc": now_iso,
                         },
                         now_mono,
@@ -988,10 +999,13 @@ async def _refresh_adsb_sources_unlocked(now_mono: float, now_iso: str) -> int:
     except Exception as exc:  # noqa: BLE001
         logger.debug("adsb.lol fetch skipped: %s", exc)
 
-    # 2. OpenSky Network global states (free anonymous tier, best-effort)
+    # 2. OpenSky Network bbox-scoped backup (conserves daily credits)
     try:
         async with httpx.AsyncClient(timeout=6.0, headers=_HTTP_HEADERS) as client:
-            os_resp = await client.get("https://opensky-network.org/api/states/all")
+            os_resp = await client.get(
+                "https://opensky-network.org/api/states/all",
+                params={"lamin": "20.0", "lomin": "-15.0", "lamax": "62.0", "lomax": "65.0"},
+            )
             if os_resp.status_code == 200:
                 states = (os_resp.json() or {}).get("states") or []
                 count = 0
@@ -1140,7 +1154,7 @@ async def get_bmap_fleet_snapshot(
     aircraft_category: str | None = None,
 ) -> dict[str, Any]:
     """Return filtered vessels + aircraft snapshot for BMAP REST & /ws/bmap."""
-    ensure_aisstream_ingestor()
+    ensure_maritime_ingestor()
     await asyncio.gather(refresh_ais_sources(), refresh_adsb_sources() if include_aircraft else asyncio.sleep(0))
 
     ql = (q or "").strip().lower()
@@ -1175,8 +1189,15 @@ async def get_bmap_fleet_snapshot(
             or ql in str(a.get("country") or "").lower()
         ]
 
+    now_iso = datetime.now(UTC).isoformat()
     return {
-        "updated_at_utc": datetime.now(UTC).isoformat(),
+        "updated_at_utc": now_iso,
+        "fetched_at": now_iso,
+        "freshness": "NEAR_REALTIME",
+        "maritime_coverage_note": (
+            "Digitraffic Marine (Baltic/Finland CC BY 4.0) + optional BarentsWatch (Norway/Arctic)"
+        ),
+        "aviation_attribution": "ADSB.lol (ODbL) + OpenSky Network (bbox-scoped)",
         "chokepoints": BMAP_CHOKEPOINTS,
         "vessels": vessels[:180],
         "vessels_count": len(vessels),

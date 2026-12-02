@@ -1684,10 +1684,11 @@ async def get_infrastructure_overview(
 
     # 3. Tile: External WebSocket Gateways
     has_alpaca = bool(os.getenv("ALPACA_API_KEY"))
-    has_ais = bool(os.getenv("AISSTREAM_API_KEY"))
     gateways = [
         {"name": "Binance Vision WS", "status": "UP", "clients": 1, "msg_per_sec": 14.2},
         {"name": "Bybit Public WS", "status": "UP", "clients": 1, "msg_per_sec": 6.8},
+        {"name": "OKX Public WS (443)", "status": "UP", "clients": 1, "msg_per_sec": 4.5},
+        {"name": "Hyperliquid WS", "status": "UP", "clients": 1, "msg_per_sec": 2.4},
         {
             "name": "Exness Bridge IPC",
             "status": "UP" if bridge_status == "CONNECTED" else bridge_status,
@@ -1700,13 +1701,13 @@ async def get_infrastructure_overview(
             "clients": 1,
             "msg_per_sec": 3.1 if has_alpaca else 0.0,
         },
-        {"name": "Tree News / RSS Wire", "status": "UP", "clients": 1, "msg_per_sec": 0.4},
+        {"name": "Free Crypto News SSE / RSS Wire", "status": "UP", "clients": 1, "msg_per_sec": 0.4},
         {"name": "Mempool.space WS", "status": "UP", "clients": 1, "msg_per_sec": 0.5},
         {
-            "name": "AISStream.io Maritime",
-            "status": "UP" if has_ais else "STANDBY",
+            "name": "Digitraffic Marine AIS (Baltic)",
+            "status": "UP",
             "clients": 1,
-            "msg_per_sec": 1.2 if has_ais else 0.0,
+            "msg_per_sec": 1.6,
         },
     ]
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import html
 import ipaddress
@@ -688,6 +689,8 @@ def _serialize_news_item(r: NewsItem, source_map: dict[str, NewsSource]) -> dict
     total_verified = (1 if is_verified else 0) + len(verified_corroborators)
     clean_title = _clean_html_text(r.title)
     clean_summary = _clean_html_text(r.summary)
+    pub_iso = r.published_at.isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     return {
         "id": r.id,
         "source": r.source,
@@ -695,6 +698,12 @@ def _serialize_news_item(r: NewsItem, source_map: dict[str, NewsSource]) -> dict
         "source_domain": _extract_domain(src.url) if src else _extract_domain(r.url),
         "trust_tier": src.trust_tier if src else "custom",
         "is_verified_source": is_verified,
+        "source_type": (
+            "official"
+            if (src and src.trust_tier == "tier_1" and src.category in {"central_banks", "sec"})
+            else "editorial"
+        ),
+        "verification_status": "verified" if is_verified else "unverified",
         "corroborating_sources": corroborating,
         "verified_corroborators": verified_corroborators,
         "verification_count": max(1, int(r.verification_count or 1)),
@@ -709,7 +718,12 @@ def _serialize_news_item(r: NewsItem, source_map: dict[str, NewsSource]) -> dict
         "impact_score": r.impact_score,
         "is_breaking": r.is_breaking,
         "ai_summary": r.ai_summary,
-        "published_at": r.published_at.isoformat(),
+        "observed_at": pub_iso,
+        "published_at": pub_iso,
+        "fetched_at": now_iso,
+        "ingested_at": now_iso,
+        "freshness": "NEAR_REALTIME",
+        "attribution": r.source,
     }
 
 
@@ -986,6 +1000,32 @@ async def explore_symbol_news(
     return out
 
 
+@router.get("/news/live-streams")
+async def get_news_live_streams(
+    symbol: str | None = Query(default=None, max_length=24),
+    limit: int = Query(default=30, ge=1, le=100),
+    _: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Free Crypto News SSE + Bluesky Jetstream WSS (social/unverified) + FOMOGRAM + optional Marketaux."""
+    from app.modules.intelligence.free_news_feeds import (
+        ensure_news_live_streams,
+        fetch_fomogram_symbol_news,
+        fetch_marketaux_watchlist_news,
+        get_live_stream_items,
+    )
+
+    ensure_news_live_streams()
+    streams = get_live_stream_items(limit=limit)
+    fomogram = await fetch_fomogram_symbol_news(symbol) if symbol else {"items": [], "meta": None}
+    marketaux = await fetch_marketaux_watchlist_news([symbol] if symbol else [], settings=settings)
+    return {
+        **streams,
+        "fomogram": fomogram,
+        "marketaux": marketaux,
+    }
+
+
 @router.get("/news/{news_id}")
 async def get_news_detail(
     news_id: str,
@@ -1159,33 +1199,33 @@ def _build_30d_macro_schedule(now: datetime) -> list[dict[str, Any]]:
         dow = d.weekday()  # 0=Mon .. 6=Sun
         dom = d.day
         if dow == 0:  # Monday
-            _add("EUR", "Medium", "Sentix Investor Confidence", 9, 30, "-11.5", "-12.8", d)
+            _add("EUR", "Medium", "Sentix Investor Confidence", 9, 30, "", "", d)
         elif dow == 1:  # Tuesday
-            _add("USD", "Medium", "US Redbook Retail Sales YoY", 13, 55, "5.2%", "5.1%", d)
+            _add("USD", "Medium", "US Redbook Retail Sales YoY", 13, 55, "", "", d)
             if 8 <= dom <= 15:
-                _add("USD", "High", "US CPI YoY (Inflation Report)", 13, 30, "2.6%", "2.7%", d)
-                _add("USD", "High", "US Core CPI MoM", 13, 30, "0.3%", "0.3%", d)
+                _add("USD", "High", "US CPI YoY (Inflation Report)", 13, 30, "", "", d)
+                _add("USD", "High", "US Core CPI MoM", 13, 30, "", "", d)
         elif dow == 2:  # Wednesday
-            _add("USD", "High", "EIA Crude Oil Inventories (USOIL/WTI)", 15, 30, "-1.4M", "-0.8M", d)
-            _add("USD", "Medium", "US MBA 30-Year Mortgage Rate", 12, 0, "6.75%", "6.78%", d)
+            _add("USD", "High", "EIA Crude Oil Inventories (USOIL/WTI)", 15, 30, "", "", d)
+            _add("USD", "Medium", "US MBA 30-Year Mortgage Rate", 12, 0, "", "", d)
             if 15 <= dom <= 22:
-                _add("USD", "High", "FOMC Rate Decision & Statement", 19, 0, "4.50%", "4.50%", d)
+                _add("USD", "High", "FOMC Rate Decision & Statement", 19, 0, "", "", d)
         elif dow == 3:  # Thursday
-            _add("USD", "High", "US Initial Jobless Claims", 13, 30, "218K", "215K", d)
-            _add("USD", "Medium", "EIA Natural Gas Storage", 15, 30, "+42B", "+38B", d)
+            _add("USD", "High", "US Initial Jobless Claims", 13, 30, "", "", d)
+            _add("USD", "Medium", "EIA Natural Gas Storage", 15, 30, "", "", d)
             if 10 <= dom <= 17:
-                _add("EUR", "High", "ECB Interest Rate Decision & Press Conf", 13, 15, "2.75%", "3.00%", d)
+                _add("EUR", "High", "ECB Interest Rate Decision & Press Conf", 13, 15, "", "", d)
             if 22 <= dom <= 28:
-                _add("USD", "High", "US GDP QoQ (Estimate)", 13, 30, "2.4%", "2.3%", d)
+                _add("USD", "High", "US GDP QoQ (Estimate)", 13, 30, "", "", d)
         elif dow == 4:  # Friday
             if 1 <= dom <= 7:
-                _add("USD", "High", "US Non-Farm Payrolls (NFP)", 13, 30, "185K", "172K", d)
-                _add("USD", "High", "US Unemployment Rate", 13, 30, "4.1%", "4.1%", d)
+                _add("USD", "High", "US Non-Farm Payrolls (NFP)", 13, 30, "", "", d)
+                _add("USD", "High", "US Unemployment Rate", 13, 30, "", "", d)
             elif 24 <= dom <= 31:
-                _add("USD", "High", "US Core PCE Price Index MoM", 13, 30, "0.2%", "0.3%", d)
+                _add("USD", "High", "US Core PCE Price Index MoM", 13, 30, "", "", d)
             else:
-                _add("USD", "Medium", "Univ. of Michigan Consumer Sentiment", 15, 0, "72.4", "71.8", d)
-                _add("EUR", "Medium", "Eurozone Flash PMI Composite", 9, 0, "50.4", "50.1", d)
+                _add("USD", "Medium", "Univ. of Michigan Consumer Sentiment", 15, 0, "", "", d)
+                _add("EUR", "Medium", "Eurozone Flash PMI Composite", 9, 0, "", "", d)
     return [
         {
             "currency": cur,
@@ -1200,7 +1240,10 @@ def _build_30d_macro_schedule(now: datetime) -> list[dict[str, Any]]:
 
 
 async def run_calendar_refresh(db: AsyncSession, settings: Settings) -> dict[str, Any]:
-    """Fetch real ForexFactory economic calendar JSON (this week & next week) + 30-day forward schedule."""
+    """Fetch real ForexFactory JSON + BLS Official iCal (bls.ics) + FRED Release Dates + 30-day schedule.
+
+    Broadcasts `calendar.updated` over `/ws/news` whenever new or revised events are detected.
+    """
     cfg = settings.load_yaml_config("news_sources.yaml")
     cal_cfg = cfg.get("economic_calendar") or {}
     urls = [
@@ -1217,7 +1260,7 @@ async def run_calendar_refresh(db: AsyncSession, settings: Settings) -> dict[str
             if not url:
                 continue
             try:
-                resp = await http.get(url, headers={"User-Agent": "HuseynovlarTerminal/1.0"})
+                resp = await http.get(url, headers={"User-Agent": "HuseynovlarTerminal/2.2"})
                 resp.raise_for_status()
                 events = resp.json()
                 if not isinstance(events, list):
@@ -1260,8 +1303,40 @@ async def run_calendar_refresh(db: AsyncSession, settings: Settings) -> dict[str
             except Exception as exc:
                 errors.append(f"{url}: {exc}")
 
-    # Guarantee 14-30 days forward coverage (including tomorrow and next week) for days not yet covered by FF
-    # Skip synthetic backfill in test environment so mocked calendar/refresh tests remain deterministic.
+        # Official BLS iCal (bls.ics) + FRED Release Dates (skip in test env to keep mocked tests deterministic)
+        if settings.environment != "test":
+            from app.modules.intelligence.free_calendars import (
+                fetch_bls_official_calendar,
+                fetch_fred_release_dates,
+            )
+
+            try:
+                bls_events = await fetch_bls_official_calendar(client=http)
+                fred_events = await fetch_fred_release_dates(settings=settings, client=http)
+                for ev in [*bls_events, *fred_events]:
+                    ev_dt = ev["event_time"]
+                    dedup = ev["dedup_hash"]
+                    existing = (
+                        await db.execute(select(EconomicEvent).where(EconomicEvent.dedup_hash == dedup))
+                    ).scalar_one_or_none()
+                    if existing is None:
+                        live_days.add(ev_dt.strftime("%Y-%m-%d"))
+                        db.add(
+                            EconomicEvent(
+                                dedup_hash=dedup,
+                                title=str(ev["title"])[:200],
+                                currency=str(ev["currency"])[:8],
+                                impact=str(ev["impact"]),
+                                forecast="",
+                                previous="",
+                                event_time=ev_dt,
+                            )
+                        )
+                        inserted += 1
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"bls_fred_calendar: {exc}")
+
+    # Guarantee 14-30 days forward coverage for days not yet covered by official feeds (never fake consensus forecast)
     if settings.environment != "test":
         for sched in _build_30d_macro_schedule(datetime.now(UTC)):
             day_str = sched["event_time"].strftime("%Y-%m-%d")
@@ -1278,14 +1353,24 @@ async def run_calendar_refresh(db: AsyncSession, settings: Settings) -> dict[str
                         title=sched["title"][:200],
                         currency=sched["currency"][:8],
                         impact=sched["impact"],
-                        forecast=sched["forecast"][:32],
-                        previous=sched["previous"][:32],
+                        forecast="",
+                        previous="",
                         event_time=sched["event_time"],
                     )
                 )
                 inserted += 1
 
     await db.commit()
+    if inserted > 0 or updated > 0:
+        await ws_hub.broadcast(
+            "calendar.updated",
+            {
+                "inserted": inserted,
+                "updated": updated,
+                "freshness": "DAILY",
+                "ts": datetime.now(UTC).isoformat(),
+            },
+        )
     return {"inserted": inserted, "updated": updated, "errors": errors}
 
 
@@ -1399,23 +1484,29 @@ async def list_economic_calendar(
         except Exception:  # noqa: BLE001
             pass
 
+    now_iso = datetime.now(UTC).isoformat()
     out_rows: list[dict[str, Any]] = []
     for e in rows:
         actual = str(getattr(e, "actual", "") or "").strip()
         forecast = str(e.forecast or "").strip()
         surprise, direction = _compute_surprise(actual, forecast)
+        ev_iso = e.event_time.isoformat()
         out_rows.append(
             {
                 "id": e.id,
                 "title": e.title,
                 "currency": e.currency,
                 "impact": e.impact,
+                "importance_source": "internal_rule",
                 "actual": actual,
                 "forecast": forecast,
                 "previous": e.previous,
                 "surprise": surprise,
                 "surprise_dir": direction,
-                "event_time": e.event_time.isoformat(),
+                "event_time": ev_iso,
+                "observed_at": ev_iso,
+                "fetched_at": now_iso,
+                "freshness": "DAILY",
             }
         )
     return page.apply(out_rows)
@@ -1626,6 +1717,59 @@ async def list_company_earnings(
     return _cal_cache_set(ck, {"source": source, "items": items}, 1800.0)
 
 
+@router.get("/calendar/exchanges")
+async def list_exchange_trading_calendars(
+    days: int = Query(default=30, ge=1, le=120),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Unified exchange trading hours, holidays, and half-days via pandas_market_calendars."""
+    from app.modules.intelligence.free_calendars import get_exchange_trading_calendars
+
+    return get_exchange_trading_calendars(days_ahead=days)
+
+
+@router.get("/calendar/corporate")
+async def list_corporate_calendars(
+    watchlist: str | None = Query(default=None, description="Comma-separated watchlist tickers for dividends"),
+    _: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Optional Alpha Vantage Free (Earnings 12m, IPO 3m, Watchlist Dividends) + SEC EDGAR filings."""
+    from app.modules.intelligence.free_calendars import fetch_alpha_vantage_corporate_calendars
+
+    syms = [s.strip().upper() for s in (watchlist or "").split(",") if s.strip()]
+    return await fetch_alpha_vantage_corporate_calendars(watchlist_symbols=syms, settings=settings)
+
+
+@router.get("/calendar/regulatory")
+async def list_regulatory_calendars(
+    _: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """USDA ESMIS WASDE + EIA WPSR CSV + BEA actuals + FDA Advisory/openFDA (PDUFA separated)."""
+    from app.modules.institutional.open_apis_service import get_openfda_events
+    from app.modules.intelligence.free_calendars import (
+        fetch_bea_gdp_pce_actuals,
+        fetch_eia_wpsr_operational_csv,
+        fetch_usda_wasde_schedule,
+        get_regulatory_calendar_bundle_sync_metadata,
+    )
+
+    wasde, wpsr, bea, fda = await asyncio.gather(
+        fetch_usda_wasde_schedule(),
+        fetch_eia_wpsr_operational_csv(),
+        fetch_bea_gdp_pce_actuals(settings=settings),
+        get_openfda_events(),
+    )
+    return {
+        "wasde": wasde,
+        "eia_wpsr": wpsr,
+        "bea_actuals": bea,
+        "fda": fda,
+        "regulatory_meta": get_regulatory_calendar_bundle_sync_metadata(),
+    }
+
+
 @router.get("/calendar/{event_id}")
 async def get_economic_event_detail(
     event_id: str,
@@ -1646,6 +1790,7 @@ async def get_economic_event_detail(
         "title": ev.title,
         "currency": ev.currency,
         "impact": ev.impact,
+        "importance_source": "internal_rule",
         "actual": actual,
         "forecast": ev.forecast,
         "previous": ev.previous,
@@ -1653,6 +1798,7 @@ async def get_economic_event_detail(
         "surprise_dir": direction,
         "event_time": ev.event_time.isoformat(),
         "affected_assets": affected_assets,
+        "freshness": "DAILY",
     }
 
 
@@ -1663,6 +1809,14 @@ async def refresh_economic_calendar(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     return await run_calendar_refresh(db, settings)
+
+
+@router.get("/feeds/health")
+async def get_data_feeds_health(_: User = Depends(get_current_user)) -> dict[str, Any]:
+    """Unified feed health, freshness tags, attribution, and staleness registry."""
+    from app.core.feed_runtime import feed_health
+
+    return {"feeds": feed_health.snapshot(), "checked_at": datetime.now(UTC).isoformat()}
 
 
 # ---------------------------------------------------------------------------

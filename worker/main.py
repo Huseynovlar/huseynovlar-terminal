@@ -426,12 +426,12 @@ async def run_worker_loop() -> None:
             if now_mono >= next_bmap_sync:
                 async def _job_bmap_sync() -> None:
                     from app.modules.institutional.bmap_service import (
-                        ensure_aisstream_ingestor,
+                        ensure_maritime_ingestor,
                         refresh_adsb_sources,
                         refresh_ais_sources,
                     )
 
-                    ensure_aisstream_ingestor()
+                    ensure_maritime_ingestor()
                     await asyncio.gather(
                         refresh_ais_sources(),
                         refresh_adsb_sources(),

@@ -18,6 +18,20 @@ rss_feeds:
     asset_tags: [XAUUSD, USTEC, SPX, EURUSD]
     poll_interval_sec: 120
 
+  - id: fed_monetary
+    name: Federal Reserve Monetary Policy
+    domain: federalreserve.gov
+    url: https://www.federalreserve.gov/feeds/press_monetary.xml
+    category: central_banks
+    priority: critical
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [XAUUSD, USTEC, SPX, EURUSD, USDJPY]
+    asset_tags: [XAUUSD, USTEC, SPX, EURUSD, USDJPY]
+    poll_interval_sec: 120
+
   - id: ecb_press
     name: European Central Bank Press
     domain: ecb.europa.eu
@@ -362,6 +376,48 @@ rss_feeds:
     default_assets: [SPX, USTEC, XAUUSD, USOIL]
     asset_tags: [SPX, USTEC, XAUUSD, USOIL]
     poll_interval_sec: 150
+
+  - id: bbc_world
+    name: BBC World News
+    domain: bbc.co.uk
+    url: http://feeds.bbci.co.uk/news/world/rss.xml
+    category: geopolitics
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [XAUUSD, USOIL, EURUSD, GBPUSD]
+    asset_tags: [XAUUSD, USOIL, EURUSD, GBPUSD]
+    poll_interval_sec: 180
+
+  - id: cointelegraph_crypto
+    name: Cointelegraph Wire
+    domain: cointelegraph.com
+    url: https://cointelegraph.com/rss
+    category: crypto
+    priority: medium
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_2
+    default_assets: [BTCUSD, ETHUSD, SOLUSD]
+    asset_tags: [BTCUSD, ETHUSD, SOLUSD]
+    poll_interval_sec: 180
+
+  - id: gdacs_disasters
+    name: GDACS Global Disasters
+    domain: gdacs.org
+    url: https://www.gdacs.org/xml/rss.xml
+    category: geopolitics
+    priority: high
+    verified: true
+    is_verified: true
+    is_enabled: true
+    trust_tier: tier_1
+    default_assets: [USOIL, XAUUSD]
+    asset_tags: [USOIL, XAUUSD]
+    poll_interval_sec: 360
 
 economic_calendar:
   primary_url: https://nfs.faireconomy.media/ff_calendar_thisweek.json

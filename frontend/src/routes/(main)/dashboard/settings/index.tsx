@@ -76,7 +76,7 @@ const HUB_TILES: Array<{
   { id: "ui_sound", title: "Интерфейс и звук", meta: "Тема, часовой пояс, SoundEngine (громкость и тест)", icon: Sliders },
   { id: "hotkeys", title: "Горячие клавиши", meta: "Конструктор macOS/Win хоткеев с проверкой конфликтов", icon: Keyboard },
   { id: "ai", title: "AI-провайдеры (LLM Adapter)", meta: "OpenAI, Anthropic, Gemini, Custom OpenAI-Compatible", icon: Bot },
-  { id: "market_keys", title: "Источники рыночных данных", meta: "Alpaca, Finnhub, FRED, AISStream, CoinMarketCal, Exness", icon: Database },
+  { id: "market_keys", title: "Источники рыночных данных", meta: "Alpaca, Finnhub, FRED, Digitraffic, SoSoValue, JODI, Exness", icon: Database },
   { id: "telegram", title: "Уведомления и Telegram Bot", meta: "Внутренняя Docker-сеть huseynovlar_webhooks и алерты", icon: Bell },
   { id: "desktop", title: "Десктоп-клиент (Скачать)", meta: "Установщики macOS (.pkg), Windows (.exe), Linux (.deb / .AppImage)", icon: Download },
 ];

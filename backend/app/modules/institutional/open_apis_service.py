@@ -2235,11 +2235,13 @@ async def _fetch_single_celestrak_group(g: str, limit: int) -> tuple[list[dict[s
     if cached is not None:
         return cached["satellites"], cached["source"], cached["label"]
 
+    from app.modules.institutional.bmap_feeds import celestrak_2h_limiter
+
     celestrak_group, label = _CELESTRAK_GROUPS[g]
     items = [dict(s, group=g) for s in _FALLBACK_SATELLITES.get(g, _FALLBACK_SATELLITES["stations"])]
     source = "celestrak_cached"
 
-    if not _is_test_env():
+    if not _is_test_env() and celestrak_2h_limiter().can_call():
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(7.0, connect=3.5)) as http:
                 r = await http.get(
@@ -2248,6 +2250,7 @@ async def _fetch_single_celestrak_group(g: str, limit: int) -> tuple[list[dict[s
                     headers=_http_headers(),
                 )
                 if r.status_code == 200:
+                    celestrak_2h_limiter().try_acquire()
                     raw = r.json()
                     if isinstance(raw, list) and raw:
                         items = [dict(s, group=g) for s in raw[:limit] if isinstance(s, dict)]
@@ -2255,15 +2258,17 @@ async def _fetch_single_celestrak_group(g: str, limit: int) -> tuple[list[dict[s
         except Exception:  # noqa: BLE001
             pass
 
-    _cache_set(ck, {"satellites": items, "source": source, "label": label}, 43200.0)
+    _cache_set(ck, {"satellites": items, "source": source, "label": label}, 7200.0)
     return items, source, label
 
 
 async def get_celestrak_satellites(group: str = "stations", limit: int = 45) -> dict[str, Any]:
-    """CelesTrak GP JSON (keyless, cached 12h) for 60 FPS client-side satellite.js propagation.
+    """CelesTrak GP/OMM JSON (poll max 1x/2h per usage policy) with server-side SGP4 orbit propagation.
 
     Supports single group, comma-separated multi-select (e.g. 'stations,gnss'), or 'all'.
     """
+    from app.modules.institutional.bmap_feeds import propagate_omm_sgp4
+
     tokens = [t.strip().lower() for t in group.split(",") if t.strip()]
     if not tokens or "all" in tokens:
         selected_groups = list(_CELESTRAK_GROUPS.keys())
@@ -2294,6 +2299,7 @@ async def get_celestrak_satellites(group: str = "stations", limit: int = 45) -> 
     labels: list[str] = []
     sources: set[str] = set()
     seen_norad: set[str] = set()
+    now_dt = datetime.now(UTC)
 
     for res in fetched:
         if isinstance(res, Exception):
@@ -2307,7 +2313,11 @@ async def get_celestrak_satellites(group: str = "stations", limit: int = 45) -> 
                 continue
             if norad_key:
                 seen_norad.add(norad_key)
-            merged.append(sat)
+            sat_copy = dict(sat)
+            pos = propagate_omm_sgp4(sat_copy, at_time=now_dt)
+            if pos:
+                sat_copy.update(pos)
+            merged.append(sat_copy)
 
     merged = merged[:limit]
     final_source = "celestrak_live" if "celestrak_live" in sources else "celestrak_cached"
@@ -2318,11 +2328,13 @@ async def get_celestrak_satellites(group: str = "stations", limit: int = 45) -> 
         "groups": selected_groups,
         "label": final_label,
         "source": final_source,
-        "updated_at_utc": datetime.now(UTC).isoformat(),
+        "freshness": "DELAYED_8H",
+        "attribution": "CelesTrak GP/OMM (SGP4)",
+        "updated_at_utc": now_dt.isoformat(),
         "count": len(merged),
         "satellites": merged,
     }
-    return _cache_set(ck, result, 43200.0)
+    return _cache_set(ck, result, 7200.0)
 
 
 # ---------------------------------------------------------------------------
@@ -3872,9 +3884,13 @@ async def get_fear_greed_and_dex(horizon: str = "90D") -> dict[str, Any]:
     result = {
         "source": source,
         "horizon": h,
+        "freshness": "DAILY",
+        "attribution": "Alternative.me + DEX Screener",
         "fear_greed": {
             "value": fg_value,
             "label": fg_label,
+            "attribution": "Alternative.me",
+            "freshness": "DAILY",
             "history": fg_history,
         },
         "dex_radar": dex_pairs,

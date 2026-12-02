@@ -1457,7 +1457,15 @@ async def get_etc_diagnostics(
             {"key": "ALPACA_API_KEY", "configured": _is_set("ALPACA_API_KEY"), "scope": "Equities WS"},
             {"key": "FINNHUB_API_KEY", "configured": _is_set("FINNHUB_API_KEY"), "scope": "Earnings / News"},
             {"key": "FRED_API_KEY", "configured": _is_set("FRED_API_KEY"), "scope": "Macro Series"},
-            {"key": "AISSTREAM_API_KEY", "configured": _is_set("AISSTREAM_API_KEY"), "scope": "BMAP AIS"},
+            {"key": "SOSOVALUE_API_KEY", "configured": _is_set("SOSOVALUE_API_KEY"), "scope": "Spot ETF Flows"},
+            {"key": "MARKETAUX_API_KEY", "configured": _is_set("MARKETAUX_API_KEY"), "scope": "News Sentiment"},
+            {"key": "ALPHA_VANTAGE_API_KEY", "configured": _is_set("ALPHA_VANTAGE_API_KEY"), "scope": "Corp Calendars"},
+            {"key": "BEA_API_KEY", "configured": _is_set("BEA_API_KEY"), "scope": "US GDP / PCE"},
+            {"key": "COINGECKO_DEMO_API_KEY", "configured": _is_set("COINGECKO_DEMO_API_KEY"), "scope": "Dominance"},
+            {"key": "ETHERSCAN_API_KEY", "configured": _is_set("ETHERSCAN_API_KEY"), "scope": "EVM Whale Fallback"},
+            {"key": "JODI_EMAIL", "configured": _is_set("JODI_EMAIL"), "scope": "JODI Oil & Gas"},
+            {"key": "ACLED_EMAIL", "configured": _is_set("ACLED_EMAIL"), "scope": "ACLED Conflicts"},
+            {"key": "COPERNICUS_CLIENT_ID", "configured": _is_set("COPERNICUS_CLIENT_ID"), "scope": "Copernicus EO"},
         ],
         "network_routes": [
             {

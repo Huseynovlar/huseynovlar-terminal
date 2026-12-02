@@ -878,6 +878,24 @@ class CalculatorPreset(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+class EtfFlowHistory(Base):
+    """Persisted daily US BTC/ETH Spot ETF flows from SoSoValue (retains history beyond 30-day API window)."""
+
+    __tablename__ = "etf_flow_history"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    asset: Mapped[str] = mapped_column(String(16), nullable=False, index=True)  # BTC | ETH
+    fund_ticker: Mapped[str] = mapped_column(String(24), nullable=False, default="TOTAL", index=True)  # TOTAL|IBIT|FBTC
+    trade_date: Mapped[str] = mapped_column(String(16), nullable=False, index=True)  # YYYY-MM-DD
+    net_inflow_usd: Mapped[float | None] = mapped_column(Float, nullable=True)  # None => T+1 pending, NEVER 0
+    total_net_assets_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    volume_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_pending: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="sosovalue")
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
 Index("ix_audit_logs_action_created", AuditLog.action, AuditLog.created_at)
 Index("ix_market_bars_lookup", MarketBar.symbol, MarketBar.timeframe, MarketBar.bar_time)
 Index("ix_dashboard_layouts_user_active", UserDashboardLayout.user_id, UserDashboardLayout.is_active)
@@ -886,3 +904,10 @@ Index("ix_desk_briefs_period", DeskBrief.period_type, DeskBrief.period_key, Desk
 Index("ix_research_notes_user_symbol", ResearchNote.user_id, ResearchNote.symbol, ResearchNote.created_at)
 Index("ix_console_macros_user_alias", ConsoleMacro.user_id, ConsoleMacro.alias)
 Index("ix_calculator_presets_user_calc", CalculatorPreset.user_id, CalculatorPreset.calculator_id)
+Index(
+    "ix_etf_flow_history_unique_row",
+    EtfFlowHistory.asset,
+    EtfFlowHistory.fund_ticker,
+    EtfFlowHistory.trade_date,
+    unique=True,
+)

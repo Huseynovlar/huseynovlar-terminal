@@ -67,14 +67,18 @@ async def _lifespan(_app: FastAPI):
     try:
         yield
     finally:
-        from app.modules.institutional.bmap_service import stop_aisstream_ingestor
+        from app.modules.institutional.bmap_service import stop_maritime_ingestor
+        from app.modules.institutional.onchain_feeds import stop_onchain_streams
+        from app.modules.intelligence.free_news_feeds import stop_news_live_streams
 
         ext_sync_stop.set()
         if ext_sync_task is not None:
             ext_sync_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await ext_sync_task
-        await stop_aisstream_ingestor()
+        await stop_maritime_ingestor()
+        await stop_news_live_streams()
+        await stop_onchain_streams()
         if settings.environment != "test":
             await mt5_watchdog.stop()
             await equity_ws_bridge.stop()
