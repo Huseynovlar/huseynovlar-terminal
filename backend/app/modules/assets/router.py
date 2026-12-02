@@ -1386,7 +1386,10 @@ async def get_asset_detail(
     for r in all_robots:
         if _is_bridge_robot(r):
             continue
-        if (not is_ephemeral and r.asset_id == asset.id) or symbol_matches_asset(r.symbol, asset.code, asset.broker_symbols):
+        is_linked_robot = (not is_ephemeral and r.asset_id == asset.id) or symbol_matches_asset(
+            r.symbol, asset.code, asset.broker_symbols
+        )
+        if is_linked_robot:
             if not is_ephemeral and r.asset_id is None:
                 r.asset_id = asset.id
                 healed = True

@@ -192,7 +192,10 @@ def create_app() -> FastAPI:
     from datetime import UTC as _UTC
     from datetime import datetime as _dt
 
-    _boot_build_id = _os.getenv("FRONTEND_BUILD_ID", "").strip() or f"{settings.app_version}-{int(_dt.now(_UTC).timestamp())}"
+    _boot_build_id = (
+        _os.getenv("FRONTEND_BUILD_ID", "").strip()
+        or f"{settings.app_version}-{int(_dt.now(_UTC).timestamp())}"
+    )
     _boot_built_at = _dt.now(_UTC).isoformat()
 
     @app.get("/version.json", tags=["system"])
