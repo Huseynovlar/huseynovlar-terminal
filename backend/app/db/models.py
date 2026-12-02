@@ -693,7 +693,7 @@ class ManualPortfolio(Base):
 
 
 class ManualPosition(Base):
-    """Positions inside an external/manual or paper portfolio (stocks, ETFs, bonds, crypto)."""
+    """Positions inside an external/manual or paper portfolio (stocks, ETFs, bonds, crypto, options)."""
 
     __tablename__ = "manual_positions"
 
@@ -701,13 +701,24 @@ class ManualPosition(Base):
     portfolio_id: Mapped[str] = mapped_column(
         ForeignKey("manual_portfolios.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    asset_class: Mapped[str] = mapped_column(String(32), nullable=False, default="equity")  # equity|etf|bond|crypto
+    symbol: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    asset_class: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="equity"
+    )  # equity|etf|bond|crypto|option
     quantity: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     avg_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     current_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     commission_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     realized_pnl_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    # Option contract metadata (used when asset_class == "option")
+    underlying_symbol: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    contract_symbol: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    option_type: Mapped[str] = mapped_column(String(12), nullable=False, default="")  # call | put
+    side: Mapped[str] = mapped_column(String(12), nullable=False, default="long")  # long | short
+    strike: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    expiration_date: Mapped[str] = mapped_column(String(16), nullable=False, default="")  # YYYY-MM-DD
+    multiplier: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)  # 100 for US equity/ETF, 1 for crypto
+    avg_premium: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)

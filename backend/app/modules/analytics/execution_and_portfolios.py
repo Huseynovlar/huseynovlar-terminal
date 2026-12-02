@@ -325,13 +325,21 @@ class ExternalPortfolioCreate(BaseModel):
 
 
 class ExternalPositionCreate(BaseModel):
-    symbol: str = Field(min_length=1, max_length=32)
-    asset_class: Literal["equity", "etf", "bond", "crypto"] = "equity"
+    symbol: str = Field(min_length=1, max_length=48)
+    asset_class: Literal["equity", "etf", "bond", "crypto", "option"] = "equity"
     quantity: float = Field(gt=0.0)
     avg_price: float = Field(gt=0.0)
     current_price: float = Field(default=0.0, ge=0.0)
     commission_usd: float = Field(default=0.0, ge=0.0)
     realized_pnl_usd: float = 0.0
+    underlying_symbol: str = Field(default="", max_length=32)
+    contract_symbol: str = Field(default="", max_length=64)
+    option_type: Literal["", "call", "put"] = ""
+    side: Literal["long", "short"] = "long"
+    strike: float | None = Field(default=None, gt=0.0)
+    expiration_date: str = Field(default="", max_length=16)
+    multiplier: float = Field(default=1.0, gt=0.0)
+    avg_premium: float = Field(default=0.0, ge=0.0)
     acquired_at: str | None = None
     notes: str = Field(default="", max_length=1000)
 
@@ -342,6 +350,14 @@ class ExternalPositionUpdate(BaseModel):
     current_price: float | None = Field(default=None, ge=0.0)
     commission_usd: float | None = Field(default=None, ge=0.0)
     realized_pnl_usd: float | None = None
+    underlying_symbol: str | None = Field(default=None, max_length=32)
+    contract_symbol: str | None = Field(default=None, max_length=64)
+    option_type: Literal["", "call", "put"] | None = None
+    side: Literal["long", "short"] | None = None
+    strike: float | None = Field(default=None, gt=0.0)
+    expiration_date: str | None = Field(default=None, max_length=16)
+    multiplier: float | None = Field(default=None, gt=0.0)
+    avg_premium: float | None = Field(default=None, ge=0.0)
     notes: str | None = Field(default=None, max_length=1000)
 
 
@@ -368,12 +384,54 @@ def _live_or_stored_price(symbol: str, stored_price: float, avg_price: float) ->
     return avg_price
 
 
+def _compute_option_position_greeks(pos: ManualPosition, now_date: Any) -> dict[str, Any]:
+    from datetime import date as _date
+
+    from app.modules.options.black_scholes import bs_price_and_greeks
+
+    und = (getattr(pos, "underlying_symbol", "") or pos.symbol or "").strip().upper()
+    otype = (getattr(pos, "option_type", "") or "call").strip().lower() or "call"
+    side = (getattr(pos, "side", "") or "long").strip().lower() or "long"
+    sign = 1.0 if side == "long" else -1.0
+    mult = float(getattr(pos, "multiplier", 1.0) or 1.0)
+    strike = float(getattr(pos, "strike", None) or pos.avg_price or 100.0)
+    exp_str = (getattr(pos, "expiration_date", "") or "").strip()
+    dte: int | None = None
+    if exp_str:
+        try:
+            dte = max(0, (_date.fromisoformat(exp_str[:10]) - now_date).days)
+        except ValueError:
+            dte = None
+    t_yr = max(1e-4, (dte if dte is not None else 30) / 365.0)
+    spot = _live_or_stored_price(und, strike, strike)
+    is_crypto = und in ("BTC", "ETH", "SOL", "BTCUSD", "ETHUSD", "SOLUSD")
+    g = bs_price_and_greeks(
+        spot,
+        strike,
+        t_yr,
+        0.0 if is_crypto else 0.045,
+        0.55 if is_crypto else 0.28,
+        otype,
+    )
+    qty = abs(float(pos.quantity or 0.0))
+    return {
+        "dte_days": dte,
+        "expiring_soon": dte is not None and dte <= 7,
+        "delta": round(sign * g["delta"] * qty * mult, 4),
+        "gamma": round(sign * g["gamma"] * qty * mult, 6),
+        "theta": round(sign * g["theta"] * qty * mult, 3),
+        "vega": round(sign * g["vega"] * qty * mult, 3),
+        "rho": round(sign * g["rho"] * qty * mult, 3),
+    }
+
+
 def _serialize_external_portfolio(
     p: ManualPortfolio,
     positions: list[ManualPosition],
     cashflows: list[ManualCashflow],
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
+    now_date = now.date()
     pos_out: list[dict[str, Any]] = []
     total_cost = 0.0
     total_market_value = 0.0
@@ -381,16 +439,57 @@ def _serialize_external_portfolio(
     total_realized = 0.0
     total_comm = 0.0
 
+    net_delta = 0.0
+    net_gamma = 0.0
+    net_theta = 0.0
+    net_vega = 0.0
+    net_rho = 0.0
+    options_count = 0
+    expiring_soon_count = 0
+
     for pos in positions:
-        cur_px = _live_or_stored_price(pos.symbol, pos.current_price, pos.avg_price)
-        cost = pos.quantity * pos.avg_price + pos.commission_usd
-        mv = pos.quantity * cur_px
-        unrl = mv - cost
+        is_opt = (pos.asset_class or "").lower() == "option"
+        mult = float(getattr(pos, "multiplier", 1.0) or 1.0) if is_opt else 1.0
+        side = (getattr(pos, "side", "long") or "long").lower()
+        side_sign = -1.0 if (is_opt and side == "short") else 1.0
+        eff_avg = (
+            float(getattr(pos, "avg_premium", 0.0) or 0.0)
+            if (is_opt and getattr(pos, "avg_premium", 0.0))
+            else pos.avg_price
+        )
+        cur_px = _live_or_stored_price(pos.symbol, pos.current_price, eff_avg)
+        cost = pos.quantity * eff_avg * mult + pos.commission_usd
+        mv = pos.quantity * cur_px * mult
+        unrl = (mv - cost) * side_sign
         total_cost += cost
-        total_market_value += mv
+        total_market_value += mv * side_sign if is_opt else mv
         total_unrealized += unrl
         total_realized += pos.realized_pnl_usd
         total_comm += pos.commission_usd
+
+        opt_meta: dict[str, Any] = {}
+        if is_opt:
+            options_count += 1
+            og = _compute_option_position_greeks(pos, now_date)
+            net_delta += og["delta"]
+            net_gamma += og["gamma"]
+            net_theta += og["theta"]
+            net_vega += og["vega"]
+            net_rho += og["rho"]
+            if og["expiring_soon"]:
+                expiring_soon_count += 1
+            opt_meta = {
+                "underlying_symbol": getattr(pos, "underlying_symbol", "") or pos.symbol,
+                "contract_symbol": getattr(pos, "contract_symbol", "") or pos.symbol,
+                "option_type": getattr(pos, "option_type", "") or "call",
+                "side": side,
+                "strike": getattr(pos, "strike", None),
+                "expiration_date": getattr(pos, "expiration_date", "") or "",
+                "multiplier": mult,
+                "avg_premium": round(eff_avg, 4),
+                **og,
+            }
+
         pos_out.append(
             {
                 "id": pos.id,
@@ -398,7 +497,7 @@ def _serialize_external_portfolio(
                 "symbol": pos.symbol,
                 "asset_class": pos.asset_class,
                 "quantity": round(pos.quantity, 6),
-                "avg_price": round(pos.avg_price, 4),
+                "avg_price": round(eff_avg, 4),
                 "current_price": round(cur_px, 4),
                 "market_value_usd": round(mv, 2),
                 "cost_basis_usd": round(cost, 2),
@@ -408,6 +507,7 @@ def _serialize_external_portfolio(
                 "realized_pnl_usd": round(pos.realized_pnl_usd, 2),
                 "acquired_at": pos.acquired_at.isoformat(),
                 "notes": pos.notes,
+                **opt_meta,
             }
         )
 
@@ -447,6 +547,7 @@ def _serialize_external_portfolio(
     return {
         "id": p.id,
         "name": p.name,
+        "display_label": f"{p.name} ({prov})",
         "kind": p.kind,
         "provider": prov,
         "portfolio_type": getattr(p, "portfolio_type", "REAL") or "REAL",
@@ -463,6 +564,15 @@ def _serialize_external_portfolio(
         "commission_usd": round(total_comm, 2),
         "xirr_pct": xirr_pct,
         "twr_pct": twr_pct,
+        "options_summary": {
+            "options_count": options_count,
+            "expiring_soon_count": expiring_soon_count,
+            "net_delta": round(net_delta, 4),
+            "net_gamma": round(net_gamma, 6),
+            "theta_per_day": round(net_theta, 3),
+            "net_vega": round(net_vega, 3),
+            "net_rho": round(net_rho, 3),
+        },
         "auto_sync_enabled": bool(getattr(p, "auto_sync_enabled", False)),
         "has_credentials": bool(getattr(p, "api_key_enc", None)),
         "last_sync_at": last_sync_at.isoformat() if last_sync_at else None,
@@ -476,7 +586,7 @@ def _serialize_external_portfolio(
 
 class ExternalConnectorConnectRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    provider: Literal["IBKR", "ALPACA", "BINANCE", "BYBIT", "OKX", "MANUAL", "PAPER"] = "IBKR"
+    provider: Literal["IBKR", "ALPACA", "DERIBIT", "BINANCE", "BYBIT", "OKX", "MANUAL", "PAPER"] = "IBKR"
     portfolio_type: Literal["REAL", "DEMO"] = "REAL"
     currency: str = Field(default="USD", max_length=8)
     api_key: str = Field(default="", max_length=512)
@@ -495,11 +605,7 @@ async def list_external_portfolios(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    stmt = (
-        select(ManualPortfolio)
-        .where(ManualPortfolio.user_id == user.id)
-        .order_by(ManualPortfolio.created_at.asc())
-    )
+    stmt = select(ManualPortfolio).where(ManualPortfolio.user_id == user.id).order_by(ManualPortfolio.created_at.asc())
     if env == "live":
         stmt = stmt.where(ManualPortfolio.portfolio_type != "DEMO", ManualPortfolio.kind != "PAPER")
     elif env == "demo":
@@ -572,21 +678,21 @@ async def connect_external_broker_account(
     from app.modules.analytics.external_sync_service import sync_external_portfolio
 
     prov = body.provider.upper()
-    is_api_connector = prov in ("IBKR", "ALPACA", "BINANCE", "BYBIT", "OKX")
+    is_api_connector = prov in ("IBKR", "ALPACA", "DERIBIT", "BINANCE", "BYBIT", "OKX")
     if is_api_connector:
         verify_action_2fa(user, totp_code=body.totp_code, biometric_signature=body.biometric_signature)
         if not body.api_key.strip():
             raise HTTPException(status_code=400, detail="Укажите Read-Only API Key / Flex Token")
         if prov == "IBKR" and not body.api_extra.strip():
             raise HTTPException(status_code=400, detail="Укажите IBKR Flex Query ID")
-        if prov in ("ALPACA", "BINANCE", "BYBIT", "OKX") and not body.api_secret.strip():
+        if prov in ("ALPACA", "DERIBIT", "BINANCE", "BYBIT", "OKX") and not body.api_secret.strip():
             raise HTTPException(status_code=400, detail="Укажите Read-Only API Secret")
         if prov == "OKX" and not body.api_extra.strip():
             raise HTTPException(status_code=400, detail="Укажите OKX Passphrase")
 
     settings = get_settings()
     ptype = "DEMO" if (prov == "PAPER" or body.portfolio_type == "DEMO") else "REAL"
-    kind_val = "PAPER" if ptype == "DEMO" else ("CRYPTO" if prov in ("BINANCE", "BYBIT", "OKX") else prov)
+    kind_val = "PAPER" if ptype == "DEMO" else ("CRYPTO" if prov in ("DERIBIT", "BINANCE", "BYBIT", "OKX") else prov)
 
     p = ManualPortfolio(
         user_id=user.id,
@@ -687,6 +793,9 @@ async def add_external_position(
                 acq = acq.replace(tzinfo=UTC)
         except ValueError:
             pass
+    is_opt = body.asset_class == "option"
+    eff_mult = body.multiplier if body.multiplier > 0 else (100.0 if is_opt else 1.0)
+    eff_prem = body.avg_premium if body.avg_premium > 0 else body.avg_price
     pos = ManualPosition(
         portfolio_id=p.id,
         symbol=body.symbol.strip().upper(),
@@ -696,13 +805,35 @@ async def add_external_position(
         current_price=body.current_price if body.current_price > 0 else body.avg_price,
         commission_usd=body.commission_usd,
         realized_pnl_usd=body.realized_pnl_usd,
+        underlying_symbol=body.underlying_symbol.strip().upper(),
+        contract_symbol=body.contract_symbol.strip().upper(),
+        option_type=body.option_type,
+        side=body.side,
+        strike=body.strike,
+        expiration_date=body.expiration_date.strip(),
+        multiplier=eff_mult,
+        avg_premium=eff_prem if is_opt else 0.0,
         acquired_at=acq,
         notes=body.notes.strip(),
     )
     db.add(pos)
     await db.commit()
     await ws_hub.broadcast_entity_changed("external_portfolio", "position_added", p.id, {"position_id": pos.id})
-    return {"id": pos.id, "symbol": pos.symbol, "quantity": pos.quantity, "avg_price": pos.avg_price}
+    return {
+        "id": pos.id,
+        "symbol": pos.symbol,
+        "asset_class": pos.asset_class,
+        "quantity": pos.quantity,
+        "avg_price": pos.avg_price,
+        "contract_symbol": pos.contract_symbol,
+        "underlying_symbol": pos.underlying_symbol,
+        "option_type": pos.option_type,
+        "side": pos.side,
+        "strike": pos.strike,
+        "expiration_date": pos.expiration_date,
+        "multiplier": pos.multiplier,
+        "avg_premium": pos.avg_premium,
+    }
 
 
 @ext_router.patch("/portfolio/external/{portfolio_id}/positions/{pos_id}")
@@ -729,11 +860,108 @@ async def update_external_position(
         pos.commission_usd = body.commission_usd
     if body.realized_pnl_usd is not None:
         pos.realized_pnl_usd = body.realized_pnl_usd
+    if body.underlying_symbol is not None:
+        pos.underlying_symbol = body.underlying_symbol.strip().upper()
+    if body.contract_symbol is not None:
+        pos.contract_symbol = body.contract_symbol.strip().upper()
+    if body.option_type is not None:
+        pos.option_type = body.option_type
+    if body.side is not None:
+        pos.side = body.side
+    if body.strike is not None:
+        pos.strike = body.strike
+    if body.expiration_date is not None:
+        pos.expiration_date = body.expiration_date.strip()
+    if body.multiplier is not None:
+        pos.multiplier = body.multiplier
+    if body.avg_premium is not None:
+        pos.avg_premium = body.avg_premium
     if body.notes is not None:
         pos.notes = body.notes.strip()
     await db.commit()
     await ws_hub.broadcast_entity_changed("external_portfolio", "position_updated", p.id, {"position_id": pos.id})
     return {"id": pos.id, "symbol": pos.symbol, "quantity": pos.quantity, "avg_price": pos.avg_price}
+
+
+@ext_router.get("/portfolio/options-risk")
+async def get_portfolio_options_risk_summary(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return aggregated Portfolio Net Greeks and contracts expiring within <= 7 days across all user portfolios."""
+    portfolios = (await db.execute(select(ManualPortfolio).where(ManualPortfolio.user_id == user.id))).scalars().all()
+    if not portfolios:
+        return {
+            "options_count": 0,
+            "net_delta": 0.0,
+            "theta_per_day": 0.0,
+            "net_vega": 0.0,
+            "net_gamma": 0.0,
+            "net_rho": 0.0,
+            "expiring_soon": [],
+            "positions": [],
+        }
+    p_map = {p.id: p for p in portfolios}
+    opt_rows = (
+        (
+            await db.execute(
+                select(ManualPosition).where(
+                    ManualPosition.portfolio_id.in_(list(p_map.keys())),
+                    ManualPosition.asset_class == "option",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    now_date = datetime.now(UTC).date()
+    net_delta = 0.0
+    net_gamma = 0.0
+    net_theta = 0.0
+    net_vega = 0.0
+    net_rho = 0.0
+    expiring_soon: list[dict[str, Any]] = []
+    positions_out: list[dict[str, Any]] = []
+
+    for pos in opt_rows:
+        og = _compute_option_position_greeks(pos, now_date)
+        net_delta += og["delta"]
+        net_gamma += og["gamma"]
+        net_theta += og["theta"]
+        net_vega += og["vega"]
+        net_rho += og["rho"]
+        pf = p_map.get(pos.portfolio_id)
+        prov = (getattr(pf, "provider", None) or (pf.kind if pf else "MANUAL") or "MANUAL").upper()
+        item = {
+            "id": pos.id,
+            "portfolio_id": pos.portfolio_id,
+            "account_label": f"{pf.name} ({prov})" if pf else "Портфель",
+            "symbol": pos.symbol,
+            "underlying_symbol": pos.underlying_symbol or pos.symbol,
+            "contract_symbol": pos.contract_symbol or pos.symbol,
+            "option_type": pos.option_type or "call",
+            "side": pos.side or "long",
+            "strike": pos.strike,
+            "expiration_date": pos.expiration_date,
+            "multiplier": pos.multiplier,
+            "quantity": pos.quantity,
+            "avg_premium": pos.avg_premium or pos.avg_price,
+            **og,
+        }
+        positions_out.append(item)
+        if og["expiring_soon"]:
+            expiring_soon.append(item)
+
+    return {
+        "options_count": len(positions_out),
+        "net_delta": round(net_delta, 4),
+        "theta_per_day": round(net_theta, 3),
+        "net_vega": round(net_vega, 3),
+        "net_gamma": round(net_gamma, 6),
+        "net_rho": round(net_rho, 3),
+        "expiring_soon": expiring_soon,
+        "positions": positions_out,
+    }
 
 
 @ext_router.delete("/portfolio/external/{portfolio_id}/positions/{pos_id}", status_code=status.HTTP_204_NO_CONTENT)

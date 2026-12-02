@@ -49,6 +49,47 @@ def load_integrations_env(path: str | Path) -> dict[str, str]:
     return parsed
 
 
+def normalize_itick_urls(ws_url: str, rest_base: str) -> tuple[str, str]:
+    """Normalize bare hostnames in ITICK_FX_WS_URL (e.g. `api-free.itick.org` or `api-free`).
+
+    Returns `(normalized_ws_url, normalized_rest_base)`.
+    """
+    raw_ws = (ws_url or "").strip()
+    raw_rest = (rest_base or "").strip()
+
+    if not raw_ws:
+        norm_ws = "wss://api-free.itick.org/forex"
+    elif raw_ws.startswith(("wss://", "ws://")):
+        stripped = raw_ws.rstrip("/")
+        # If no path after host, append /forex
+        scheme, rest = stripped.split("://", 1)
+        norm_ws = f"{scheme}://{rest}/forex" if "/" not in rest else stripped
+    elif raw_ws.startswith(("https://", "http://")):
+        scheme, rest = raw_ws.rstrip("/").split("://", 1)
+        ws_scheme = "wss" if scheme == "https" else "ws"
+        norm_ws = f"{ws_scheme}://{rest}/forex" if "/" not in rest else f"{ws_scheme}://{rest}"
+    else:
+        # Bare hostname (e.g. `api-free.itick.org` or `api-free.itick.org/forex`)
+        host_part = raw_ws.lstrip("/").rstrip("/")
+        if "." not in host_part.split("/", 1)[0]:
+            host_part = f"{host_part}.itick.org"
+        norm_ws = f"wss://{host_part}/forex" if "/" not in host_part else f"wss://{host_part}"
+
+    # Extract host from normalized WS URL for REST base fallback
+    ws_host = norm_ws.split("://", 1)[1].split("/", 1)[0]
+    if not raw_rest:
+        norm_rest = f"https://{ws_host}"
+    elif raw_rest.startswith(("https://", "http://")):
+        norm_rest = raw_rest.rstrip("/")
+    else:
+        r_host = raw_rest.lstrip("/").rstrip("/")
+        if "." not in r_host.split("/", 1)[0]:
+            r_host = f"{r_host}.itick.org"
+        norm_rest = f"https://{r_host}"
+
+    return norm_ws, norm_rest
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -150,6 +191,17 @@ class Settings(BaseSettings):
     copernicus_client_secret: str = Field(default="", alias="COPERNICUS_CLIENT_SECRET")
     barentswatch_client_id: str = Field(default="", alias="BARENTSWATCH_CLIENT_ID")
     barentswatch_client_secret: str = Field(default="", alias="BARENTSWATCH_CLIENT_SECRET")
+
+    # Options & Volatility providers (v2.2.0, gracefully skipped when unset)
+    oanor_api_key: str = Field(default="", alias="OANOR_API_KEY")
+    alpaca_options_ws_url: str = Field(
+        default="wss://stream.data.alpaca.markets/v1beta1/indicative",
+        alias="ALPACA_OPTIONS_WS_URL",
+    )
+    tradytics_api_key: str = Field(default="", alias="TRADYTICS_API_KEY")
+    deribit_client_id: str = Field(default="", alias="DERIBIT_CLIENT_ID")
+    deribit_client_secret: str = Field(default="", alias="DERIBIT_CLIENT_SECRET")
+    enable_dukascopy_default: bool = Field(default=False, alias="ENABLE_DUKASCOPY_DEFAULT")
 
     # FreeLLMAPI internal gateway (huseynovlar_webhooks network) + OpenAI-compatible fallback
     freellmapi_url: str = Field(default="http://freellmapi:3001/v1", alias="FREELLMAPI_URL")
@@ -266,6 +318,11 @@ class Settings(BaseSettings):
                 ("COPERNICUS_CLIENT_SECRET", "copernicus_client_secret"),
                 ("BARENTSWATCH_CLIENT_ID", "barentswatch_client_id"),
                 ("BARENTSWATCH_CLIENT_SECRET", "barentswatch_client_secret"),
+                ("OANOR_API_KEY", "oanor_api_key"),
+                ("ALPACA_OPTIONS_WS_URL", "alpaca_options_ws_url"),
+                ("TRADYTICS_API_KEY", "tradytics_api_key"),
+                ("DERIBIT_CLIENT_ID", "deribit_client_id"),
+                ("DERIBIT_CLIENT_SECRET", "deribit_client_secret"),
                 ("FREELLMAPI_URL", "freellmapi_url"),
                 ("FREELLMAPI_API_KEY", "freellmapi_api_key"),
                 ("FREELLMAPI_MODEL", "freellmapi_model"),
@@ -292,6 +349,16 @@ class Settings(BaseSettings):
             req_sig = etc_values.get("REQUIRE_DESKTOP_APP_SIGNATURE")
             if req_sig is not None:
                 self.require_desktop_app_signature = req_sig.strip().lower() in ("1", "true", "yes", "on")
+
+            en_duka = etc_values.get("ENABLE_DUKASCOPY_DEFAULT")
+            if en_duka is not None:
+                self.enable_dukascopy_default = en_duka.strip().lower() in ("1", "true", "yes", "on")
+
+        # Normalize bare hostnames in ITICK_FX_WS_URL (e.g. `api-free.itick.org` -> `wss://.../forex` + `https://...`)
+        self.itick_fx_ws_url, self.itick_rest_base = normalize_itick_urls(
+            self.itick_fx_ws_url,
+            self.itick_rest_base,
+        )
 
     def load_yaml_config(self, filename: str) -> dict[str, Any]:
         path = self.config_dir / filename

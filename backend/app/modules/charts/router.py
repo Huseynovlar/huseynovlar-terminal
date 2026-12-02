@@ -129,6 +129,8 @@ async def fetch_yahoo_chart(
     timeframe: str = "H1",
     provider: str = "auto",
     before_ts: int | None = None,
+    *,
+    allow_twelvedata: bool = True,
 ) -> dict[str, Any]:
     """OHLC bars with 429-resistant caching, multi-provider routing, and backward pagination."""
     clean = canonical_asset_code(symbol) or symbol.strip().upper().replace(" ", "")
@@ -142,6 +144,7 @@ async def fetch_yahoo_chart(
         range_str,
         provider=provider,
         before_ts=before_ts,
+        allow_twelvedata=allow_twelvedata,
     )
     if not res:
         raise ValueError(f"Symbol '{clean}' unavailable: all market data providers failed or rate-limited")
@@ -1426,13 +1429,13 @@ async def get_market_rolling_windows(
 
                     async def _fetch() -> dict[str, Any] | None:
                         try:
-                            ydata = await fetch_yahoo_chart(sym, "H1")
+                            ydata = await fetch_yahoo_chart(sym, "H1", allow_twelvedata=False)
                         except Exception:
                             ydata = None
                         raw_bars = (ydata or {}).get("bars") or []
                         if len(raw_bars) < 2:
                             try:
-                                ydata = await fetch_yahoo_chart(sym, "D1")
+                                ydata = await fetch_yahoo_chart(sym, "D1", allow_twelvedata=False)
                                 raw_bars = (ydata or {}).get("bars") or []
                             except Exception:
                                 raw_bars = []

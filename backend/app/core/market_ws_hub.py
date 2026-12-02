@@ -425,8 +425,11 @@ class ServerMarketWsHub:
             settings.alpaca_iex_ws_url if settings else ALPACA_IEX_WS_URL
         ).strip() or ALPACA_IEX_WS_URL
         self._itick_key = (settings.itick_api_key if settings else "").strip()
-        self._itick_rest_base = (settings.itick_rest_base if settings else ITICK_REST_BASE).strip() or ITICK_REST_BASE
-        self._itick_fx_ws_url = (settings.itick_fx_ws_url if settings else ITICK_FX_WS_URL).strip() or ITICK_FX_WS_URL
+        from app.core.config import normalize_itick_urls
+
+        raw_itick_ws = (settings.itick_fx_ws_url if settings else ITICK_FX_WS_URL).strip() or ITICK_FX_WS_URL
+        raw_itick_rest = (settings.itick_rest_base if settings else ITICK_REST_BASE).strip() or ITICK_REST_BASE
+        self._itick_fx_ws_url, self._itick_rest_base = normalize_itick_urls(raw_itick_ws, raw_itick_rest)
         self._siftingio_key = (settings.siftingio_api_key if settings else "").strip()
         self._siftingio_ws_url = (
             settings.siftingio_ws_url if settings else SIFTINGIO_WS_URL
@@ -933,25 +936,30 @@ class ServerMarketWsHub:
             except Exception:
                 pass
 
-        # 3. Gold, Silver, Forex & Commodities via iTick Free REST (`https://api-free.itick.org`)
+        # 3. Gold, Silver, Forex & Commodities via iTick Free REST (strictly <= 4 req/min; prefer WSS)
         if self._itick_key and sym in ITICK_FX_CODES.values():
-            itick_code = next((k for k, v in ITICK_FX_CODES.items() if v == sym), sym)
-            try:
-                base = self._itick_rest_base.rstrip("/")
-                r = await http.get(
-                    f"{base}/forex/tick",
-                    params={"region": "gb", "code": itick_code},
-                    headers={"accept": "application/json", "token": self._itick_key},
-                )
-                if r.status_code == 200:
-                    d = (r.json() or {}).get("data") or {}
-                    px = float(d.get("ld") or d.get("p") or 0.0)
-                    bp = float(d.get("bp") or px)
-                    ap = float(d.get("ap") or bp)
-                    if bp > 0:
-                        return bp, max(bp, ap), float(d.get("bv") or 1.0), float(d.get("av") or 1.0), "itick_free"
-            except Exception:
-                pass
+            from app.core import dukascopy_feed
+
+            if dukascopy_feed._acquire_itick_rest_slot():
+                itick_code = next((k for k, v in ITICK_FX_CODES.items() if v == sym), sym)
+                try:
+                    base = self._itick_rest_base.rstrip("/")
+                    r = await http.get(
+                        f"{base}/forex/tick",
+                        params={"region": "gb", "code": itick_code},
+                        headers={"accept": "application/json", "token": self._itick_key},
+                    )
+                    if r.status_code == 429:
+                        dukascopy_feed._trip_itick_429()
+                    elif r.status_code == 200:
+                        d = (r.json() or {}).get("data") or {}
+                        px = float(d.get("ld") or d.get("p") or 0.0)
+                        bp = float(d.get("bp") or px)
+                        ap = float(d.get("ap") or bp)
+                        if bp > 0:
+                            return bp, max(bp, ap), float(d.get("bv") or 1.0), float(d.get("av") or 1.0), "itick_free"
+                except Exception:
+                    pass
 
         # 4. Any Crypto pair via Binance Vision bookTicker REST
         if sym.endswith("USD") and sym not in _FX_METAL_SET and sym not in _COMMODITY_SET:

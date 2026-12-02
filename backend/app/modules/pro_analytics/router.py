@@ -1352,6 +1352,49 @@ async def delete_research_note(
     return {"deleted": True}
 
 
+@router.get("/etf/catalog")
+async def get_etf_catalog(
+    category: str = Query(default="all"),
+    q: str = Query(default=""),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Expanded 8-category ETF directory (85+ core ETFs) with TER, AUM, Yield, Top-10 holdings & sectors."""
+    from app.modules.pro_analytics.etf_catalog import ETF_CATEGORIES, list_etf_catalog
+
+    items = list_etf_catalog(category=category, q=q)
+    return {
+        "categories": ETF_CATEGORIES,
+        "total": len(items),
+        "items": items,
+    }
+
+
+@router.get("/etf/profile/{symbol}")
+async def get_etf_profile_endpoint(
+    symbol: str,
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Single ETF overview, Top-10 holdings (SEC EDGAR N-PORT), and sector breakdown."""
+    from app.modules.pro_analytics.etf_catalog import get_etf_profile
+
+    prof = get_etf_profile(symbol)
+    if not prof:
+        raise HTTPException(status_code=404, detail=f"ETF '{symbol.upper()}' не найден в каталоге")
+    return prof
+
+
+@router.get("/etf/compare")
+async def compare_etfs_endpoint(
+    symbols: str = Query(default="SPY,QQQ", description="Comma-separated 2-3 ETF tickers"),
+    _: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Deep 2-3 ETF side-by-side comparison: holdings overlap %, TER diff, yield & correlation matrix."""
+    from app.modules.pro_analytics.etf_catalog import compare_etfs
+
+    sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    return compare_etfs(sym_list)
+
+
 from app.modules.pro_analytics.chunk9_router import chunk9_router  # noqa: E402
 
 router.include_router(chunk9_router)

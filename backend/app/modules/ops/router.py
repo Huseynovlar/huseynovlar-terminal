@@ -1307,10 +1307,12 @@ async def get_market_data_keys(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    from app.core import dukascopy_feed
     from app.core.market_ws_hub import market_ws_hub
 
     env_file = load_integrations_env(settings.integrations_env_path)
     telemetry_map = market_ws_hub.get_provider_telemetry()
+    runtime_status = dukascopy_feed.get_provider_runtime_status()
     items: list[dict[str, Any]] = []
 
     # Keyless public chart & crypto feeds with weekend-safe availability probes
@@ -1324,14 +1326,22 @@ async def get_market_data_keys(
         else:
             ok, latency_ms = False, None
         tel = telemetry_map.get(slug) or {}
+        rt = runtime_status.get(slug) or {}
         eff_latency = tel.get("latency_ms") if tel.get("latency_ms") is not None else latency_ms
+        reason = str(rt.get("reason") or "")
+        status_text = "Доступен" if ok else (f"Недоступен ({reason})" if reason else "Недоступен")
+        if slug == "dukascopy" and not ok and not settings.enable_dukascopy_default:
+            status_text = f"Отключён на VPS ({reason or 'timeout'})"
         items.append(
             {
                 "id": slug,
                 "label": label,
                 "configured": ok,
-                "status": "Доступен" if ok else "Недоступен",
-                "provider_status": tel.get("provider_status") or ("connected" if ok else "unavailable"),
+                "status": status_text,
+                "status_reason": reason,
+                "provider_status": rt.get("status")
+                or tel.get("provider_status")
+                or ("connected" if ok else "unavailable"),
                 "last_message_at": tel.get("last_message_at"),
                 "reconnect_count": int(tel.get("reconnect_count") or 0),
                 "source": "public_datafeed",
@@ -1358,16 +1368,21 @@ async def get_market_data_keys(
                     val = cand
                     source = "env"
                     break
-        tel = telemetry_map.get(_tel_slug_map.get(slug, slug)) or {}
+        tel_key = _tel_slug_map.get(slug, slug)
+        tel = telemetry_map.get(tel_key) or {}
+        rt = runtime_status.get(tel_key) or runtime_status.get(slug) or {}
+        reason = str(rt.get("reason") or "")
         latency_ms = tel.get("latency_ms")
         status_label = "Подключён" if val else "Не задан"
-        if slug == "twelvedata" and val:
+        if val and rt.get("status") == "rate_limited":
+            status_label = f"Лимит ({reason or '429 quota'})"
+        elif slug == "twelvedata" and val:
             ok, probe_ms = await _probe_public_provider(
                 "twelvedata_api",
                 f"https://api.twelvedata.com/api_usage?apikey={val}",
             )
             latency_ms = probe_ms if probe_ms is not None else latency_ms
-            status_label = "Доступен" if ok else "Недоступен"
+            status_label = "Доступен" if ok else (f"Недоступен ({reason})" if reason else "Недоступен")
         items.append(
             {
                 "id": slug,

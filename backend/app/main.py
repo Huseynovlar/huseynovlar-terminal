@@ -29,6 +29,7 @@ from app.modules.intelligence.router import router as intelligence_router
 from app.modules.ops.docker_drop import router as docker_drop_router
 from app.modules.ops.router import router as ops_router
 from app.modules.ops.router import serve_tool_download
+from app.modules.options.router import router as options_router
 from app.modules.pro_analytics.router import router as pro_analytics_router
 from app.modules.pro_tools.router import calculators_presets_router
 from app.modules.pro_tools.router import router as pro_tools_router
@@ -127,6 +128,7 @@ def create_app() -> FastAPI:
             ModuleSpec("pro-tools", pro_tools_router),
             ModuleSpec("calculators-presets", calculators_presets_router),
             ModuleSpec("pro-analytics", pro_analytics_router),
+            ModuleSpec("options", options_router),
             ModuleSpec("search", search_router),
             ModuleSpec("wiki", wiki_router),
         ],

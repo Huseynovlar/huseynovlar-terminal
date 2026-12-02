@@ -667,20 +667,37 @@ _TF_TO_TIINGO_FX: dict[str, tuple[str, int]] = {
 
 _YAHOO_TO_TIINGO_FX: dict[str, str] = {
     "GC=F": "xauusd",
+    "XAUUSD": "xauusd",
+    "GOLD": "xauusd",
     "SI=F": "xagusd",
+    "XAGUSD": "xagusd",
+    "SILVER": "xagusd",
     "EURUSD=X": "eurusd",
+    "EURUSD": "eurusd",
     "GBPUSD=X": "gbpusd",
+    "GBPUSD": "gbpusd",
     "JPY=X": "usdjpy",
+    "USDJPY": "usdjpy",
     "CHF=X": "usdchf",
+    "USDCHF": "usdchf",
     "AUDUSD=X": "audusd",
+    "AUDUSD": "audusd",
     "CAD=X": "usdcad",
+    "USDCAD": "usdcad",
     "NZDUSD=X": "nzdusd",
+    "NZDUSD": "nzdusd",
     "EURGBP=X": "eurgbp",
+    "EURGBP": "eurgbp",
     "EURJPY=X": "eurjpy",
+    "EURJPY": "eurjpy",
     "GBPJPY=X": "gbpjpy",
+    "GBPJPY": "gbpjpy",
     "AUDJPY=X": "audjpy",
+    "AUDJPY": "audjpy",
     "EURAUD=X": "euraud",
+    "EURAUD": "euraud",
     "EURCHF=X": "eurchf",
+    "EURCHF": "eurchf",
 }
 
 _STOOQ_INDEX_MAP: dict[str, str] = {
@@ -978,18 +995,17 @@ async def fetch_chart_with_fallback(
     provider: str = "auto",
     before_ts: int | None = None,
     http: httpx.AsyncClient | None = None,
+    allow_twelvedata: bool = True,
 ) -> dict[str, Any] | None:
     """Return {"bars","price","prev_close","name","currency","source","timeframe"} or None if all providers fail.
 
-    Cascade (NO MT5 Bridge, NO Yahoo v8, NO Alpaca IEX ETF proxies for indices/commodities):
-      1. Dukascopy Bank SA Public Datafeed (100% free, intraday M1..H4 + D1/W1 for commodities, real indices, FX, ETFs)
-      2. Binance Vision (crypto spot & PAXG)
-      3. Twelve Data REST API (optional TWELVEDATA_API_KEY backup for stocks/ETFs/commodities/FX)
-      4. Tiingo FX (optional TIINGO_API_KEY for metals/FX)
-      5. Alpaca Market Data v2 (ONLY for genuine US stocks & ETFs, NEVER index/commodity proxies like UUP/USO)
-      6. Cboe Volatility History (VIX / GVZ / OVX)
-      7. Stooq (D1/W1 reserve for futures, indices, US stocks & ETFs)
-      8. Frankfurter (FX D1 reserve)
+    VPS-Verified Cascade (NO MT5 Bridge, NO Yahoo v8, NO Alpaca IEX ETF proxies for indices/commodities,
+    Dukascopy disabled from default cascade due to VPS IP timeout):
+      - Crypto: Binance Vision -> Twelve Data (if allowed & under quota)
+      - Volatility (VIX/VIX3M/GVZ/OVX/VXN/RVX): FRED -> Stooq
+      - Forex & Metals (XAU/XAG/FX): Tiingo FX -> Finnhub -> iTick Free (<=4/min) -> Twelve Data -> Frankfurter/Stooq
+      - US Stocks & ETFs: Alpaca IEX -> Finnhub -> Twelve Data (if allowed) -> Stooq
+      - Commodities & Real Indices: iTick Free (<=4/min) -> Finnhub -> Twelve Data (if allowed) -> Stooq
     """
     from app.core import dukascopy_feed
     from app.core.config import get_settings
@@ -1025,11 +1041,13 @@ async def fetch_chart_with_fallback(
         }
 
     async def _try_twelvedata() -> dict[str, Any] | None:
+        if not allow_twelvedata:
+            return None
         settings = get_settings()
         if not settings.twelvedata_api_key:
             return None
         cursor_tag = f":b{int(before_ts) // 300}" if before_ts else ""
-        ttl = 60.0 if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
+        ttl = 90.0 if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC * 2
 
         async def _go() -> list[dict[str, Any]] | None:
             return await dukascopy_feed.fetch_twelvedata_bars(
@@ -1051,7 +1069,7 @@ async def fetch_chart_with_fallback(
         }
 
     async def _try_binance() -> dict[str, Any] | None:
-        sym = "PAXG-USD" if yahoo_sym.upper() == "GC=F" else yahoo_sym
+        sym = "PAXG-USD" if yahoo_sym.upper() in ("GC=F", "XAUUSD") else yahoo_sym
         if not to_binance_symbol(sym):
             return None
         b_bars = await binance_bars(client, sym, timeframe, limit=1000, before_ts=before_ts)
@@ -1064,7 +1082,7 @@ async def fetch_chart_with_fallback(
             "prev_close": prev,
             "name": None,
             "currency": "USD",
-            "source": "binance_paxg" if yahoo_sym.upper() == "GC=F" else "binance_vision",
+            "source": "binance_paxg" if yahoo_sym.upper() in ("GC=F", "XAUUSD") else "binance_vision",
             "timeframe": timeframe,
         }
 
@@ -1099,6 +1117,32 @@ async def fetch_chart_with_fallback(
             "timeframe": timeframe,
         }
 
+    async def _try_finnhub() -> dict[str, Any] | None:
+        settings = get_settings()
+        if not settings.finnhub_api_key:
+            return None
+        cursor_tag = f":b{int(before_ts) // 300}" if before_ts else ""
+        ttl = 60.0 if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
+
+        async def _go() -> list[dict[str, Any]] | None:
+            return await dukascopy_feed.fetch_finnhub_bars(
+                client, yahoo_sym, timeframe, settings.finnhub_api_key, limit=500, before_ts=before_ts
+            )
+
+        fh_bars = await cached_call(f"fh:bars:{yahoo_sym.upper()}:{timeframe}{cursor_tag}", ttl, _go)
+        if not fh_bars:
+            return None
+        prev = fh_bars[-2]["close"] if len(fh_bars) >= 2 else None
+        return {
+            "bars": fh_bars[-1000:],
+            "price": fh_bars[-1]["close"],
+            "prev_close": prev,
+            "name": None,
+            "currency": "USD",
+            "source": "finnhub",
+            "timeframe": timeframe,
+        }
+
     async def _try_fred_vol() -> dict[str, Any] | None:
         settings = get_settings()
         f_bars = await cached_call(
@@ -1129,7 +1173,7 @@ async def fetch_chart_with_fallback(
         if not settings.itick_api_key:
             return None
         cursor_tag = f":b{int(before_ts) // 300}" if before_ts else ""
-        ttl = 45.0 if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
+        ttl = 60.0 if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
 
         async def _go() -> list[dict[str, Any]] | None:
             return await dukascopy_feed.fetch_itick_bars(
@@ -1202,34 +1246,64 @@ async def fetch_chart_with_fallback(
         }
 
     try:
+        settings = get_settings()
         sym_up = yahoo_sym.upper()
         is_crypto = to_binance_symbol(sym_up) is not None
-        is_vol = sym_up in ("VIX", "^VIX", "GVZ", "OVX")
+        is_vol = sym_up in ("VIX", "^VIX", "VIX3M", "VXV", "GVZ", "OVX", "VXN", "RVX")
+        is_fx_or_metal = sym_up in _YAHOO_TO_TIINGO_FX or to_fx_pair(sym_up) is not None
+        is_us_stock_or_etf = (
+            not is_crypto and not is_vol and not is_fx_or_metal and sym_up.isalpha() and 1 <= len(sym_up) <= 5
+        )
+
         if is_crypto:
-            default_chain = [_try_binance, _try_twelvedata, _try_dukascopy]
+            default_chain = [_try_binance, _try_twelvedata]
         elif is_vol:
-            default_chain = [_try_fred_vol, _try_twelvedata, _try_dukascopy, _try_stooq]
-        else:
-            # Historical candles from Dukascopy .bi5 + Twelve Data + iTick Free + Alpaca (stocks/ETFs only)
+            default_chain = [_try_fred_vol, _try_stooq]
+        elif is_fx_or_metal:
+            # Verified VPS cascade for Forex & Metals: Tiingo FX -> Finnhub -> iTick -> TwelveData -> Frankfurter/Stooq
             default_chain = [
-                _try_twelvedata,
-                _try_dukascopy,
+                _try_tiingo,
+                _try_finnhub,
                 _try_itick,
-                _try_alpaca,
-                _try_stooq,
+                _try_twelvedata,
                 _try_frankfurter,
+                _try_stooq,
                 _try_binance,
             ]
+        elif is_us_stock_or_etf:
+            # Verified VPS cascade for US Stocks & ETFs: Alpaca IEX -> Finnhub -> TwelveData -> Stooq
+            default_chain = [
+                _try_alpaca,
+                _try_finnhub,
+                _try_twelvedata,
+                _try_stooq,
+            ]
+        else:
+            # Commodities & Real Indices: iTick -> Finnhub -> TwelveData -> Stooq (NO Alpaca ETF substitution)
+            default_chain = [
+                _try_itick,
+                _try_finnhub,
+                _try_twelvedata,
+                _try_stooq,
+                _try_frankfurter,
+            ]
+
+        if settings.enable_dukascopy_default:
+            default_chain.append(_try_dukascopy)
+
         preferred_map = {
-            "dukascopy": _try_dukascopy,
-            "twelvedata": _try_twelvedata,
+            "tiingo": _try_tiingo,
+            "tiingo_fx": _try_tiingo,
+            "alpaca": _try_alpaca,
+            "alpaca_iex": _try_alpaca,
+            "finnhub": _try_finnhub,
             "itick": _try_itick,
             "itick_free": _try_itick,
+            "twelvedata": _try_twelvedata,
+            "dukascopy": _try_dukascopy,
             "binance": _try_binance,
             "binance_ws": _try_binance,
             "binance_vision": _try_binance,
-            "alpaca": _try_alpaca,
-            "alpaca_iex": _try_alpaca,
             "fred": _try_fred_vol,
             "stooq": _try_stooq,
             "frankfurter": _try_frankfurter,
@@ -1238,7 +1312,11 @@ async def fetch_chart_with_fallback(
         chain = [first_fn, *[fn for fn in default_chain if fn is not first_fn]] if first_fn else default_chain
 
         for fn in chain:
-            res = await fn()
+            try:
+                res = await fn()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("market_data provider %s failed for %s: %s", fn.__name__, yahoo_sym, exc)
+                continue
             if res and res.get("bars"):
                 cleaned = sanitize_ohlc_bars(res["bars"])[-1000:]
                 if cleaned:

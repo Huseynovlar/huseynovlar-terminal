@@ -11,6 +11,7 @@ import {
   SegmentedTabs,
   SparklineSkeleton,
 } from "@/components/core";
+import { EtfDirectoryPanel } from "@/components/pro/EtfDirectoryPanel";
 import { MarketScannerPanel } from "@/components/pro/MarketScannerPanel";
 import { formatDynamicVolume } from "@/components/terminal/MicrostructurePanel";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
@@ -688,28 +689,32 @@ function MarketTickersPage() {
         </div>
       </div>
 
-      <div className="space-y-2">
-        <DataTable
-          tableId="markets-directory-v1"
-          columns={tickerColumns}
-          data={sortedItems}
-          getRowId={(tk) => tk.symbol}
-          loading={loading}
-          emptyText={t.common.noData}
-          serverSort
-          sort={{ field: sortKey, dir: sortDir }}
-          onSortChange={handleTableSortChange}
-          searchable
-          searchPlaceholder="Быстрый фильтр по текущей странице…"
-          enableExport
-          exportFilename="huseynovlar-markets-directory.csv"
-          enableColumnManager
-          onRowClick={(tk) => void navigate({ to: "/markets/$symbol", params: { symbol: tk.symbol } })}
-        />
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
-          <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+      {assetClass === "etf" ? (
+        <EtfDirectoryPanel search={search} />
+      ) : (
+        <div className="space-y-2">
+          <DataTable
+            tableId="markets-directory-v1"
+            columns={tickerColumns}
+            data={sortedItems}
+            getRowId={(tk) => tk.symbol}
+            loading={loading}
+            emptyText={t.common.noData}
+            serverSort
+            sort={{ field: sortKey, dir: sortDir }}
+            onSortChange={handleTableSortChange}
+            searchable
+            searchPlaceholder="Быстрый фильтр по текущей странице…"
+            enableExport
+            exportFilename="huseynovlar-markets-directory.csv"
+            enableColumnManager
+            onRowClick={(tk) => void navigate({ to: "/markets/$symbol", params: { symbol: tk.symbol } })}
+          />
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
+            <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+          </div>
         </div>
-      </div>
+      )}
         </>
       )}
     </TerminalPageShell>

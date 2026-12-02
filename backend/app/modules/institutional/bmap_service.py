@@ -698,7 +698,12 @@ async def _refresh_ais_sources_unlocked(now_mono: float, now_iso: str) -> int:
     ).strip()
     # 1. Fintraffic Digitraffic Marine REST (CC BY 4.0, zero credentials, Baltic/Finland regional coverage)
     try:
-        dt_headers = {**_HTTP_HEADERS, "Accept-Encoding": "gzip", "Digitraffic-User": dt_user}
+        dt_headers = {
+            **_HTTP_HEADERS,
+            "Accept-Encoding": "gzip",
+            "Accept": "application/json",
+            "Digitraffic-User": dt_user,
+        }
         async with httpx.AsyncClient(timeout=7.0, headers=dt_headers) as client:
             resp = await client.get("https://meri.digitraffic.fi/api/ais/v1/locations")
             if resp.status_code == 200:
@@ -843,12 +848,12 @@ async def _openwaters_ais_background_loop() -> None:
                                 {
                                     "APIKey": api_key,
                                     "BoundingBoxes": [
-                                        [[24.5, 54.0], [27.5, 58.0]],   # Strait of Hormuz
-                                        [[12.0, 42.5], [15.5, 45.0]],   # Bab el-Mandeb / Red Sea
-                                        [[29.0, 32.0], [32.0, 34.0]],   # Suez Canal
-                                        [[1.0, 100.5], [4.5, 104.5]],   # Strait of Malacca / Singapore
-                                        [[40.5, 28.0], [42.0, 30.0]],   # Bosphorus / Black Sea
-                                        [[49.5, -2.0], [51.8, 2.5]],    # English Channel
+                                        [[24.5, 54.0], [27.5, 58.0]],  # Strait of Hormuz
+                                        [[12.0, 42.5], [15.5, 45.0]],  # Bab el-Mandeb / Red Sea
+                                        [[29.0, 32.0], [32.0, 34.0]],  # Suez Canal
+                                        [[1.0, 100.5], [4.5, 104.5]],  # Strait of Malacca / Singapore
+                                        [[40.5, 28.0], [42.0, 30.0]],  # Bosphorus / Black Sea
+                                        [[49.5, -2.0], [51.8, 2.5]],  # English Channel
                                     ],
                                     "FilterMessageTypes": ["PositionReport"],
                                 }

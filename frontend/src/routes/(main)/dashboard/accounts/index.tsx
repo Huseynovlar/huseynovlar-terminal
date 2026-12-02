@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
+import { PortfolioOptionsRiskStrip } from "@/components/pro/PortfolioOptionsRiskStrip";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
 import {
   ConfirmDialog,
@@ -581,6 +582,8 @@ function AccountsAndBrokersPage() {
           </div>
         }
       />
+
+      <PortfolioOptionsRiskStrip />
 
       {/* Page Tabs: Accounts vs Execution Quality */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">

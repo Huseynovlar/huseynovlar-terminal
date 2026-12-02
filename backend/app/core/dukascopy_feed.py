@@ -11,12 +11,175 @@ import asyncio
 import logging
 import lzma
 import struct
+import time
+from collections import deque
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Provider Rate Limiters & Circuit Breakers (VPS-Verified Section 0 Guards)
+# ---------------------------------------------------------------------------
+_PROVIDER_RUNTIME: dict[str, dict[str, Any]] = {}
+_DUKASCOPY_CIRCUIT_UNTIL: float = 0.0
+_DUKASCOPY_COOLDOWN_SEC = 1800.0  # 30 min circuit breaker on VPS timeout
+
+_TWELVEDATA_MINUTE_HITS: deque[float] = deque()
+_TWELVEDATA_MAX_PER_MIN = 6
+_TWELVEDATA_DAILY_CAP = 700
+_TWELVEDATA_DAY_KEY: str = ""
+_TWELVEDATA_DAY_COUNT: int = 0
+_TWELVEDATA_BLOCKED_UNTIL_TS: float = 0.0  # epoch seconds (00:00 UTC next day on 429)
+
+_ITICK_MINUTE_HITS: deque[float] = deque()
+_ITICK_MAX_PER_MIN = 4
+_ITICK_CIRCUIT_UNTIL: float = 0.0
+
+_FINNHUB_MINUTE_HITS: deque[float] = deque()
+_FINNHUB_MAX_PER_MIN = 55
+_FINNHUB_CIRCUIT_UNTIL: float = 0.0
+
+
+def _next_utc_midnight_ts(now: datetime | None = None) -> float:
+    ref = (now or datetime.now(UTC)).astimezone(UTC)
+    nxt = datetime(ref.year, ref.month, ref.day, tzinfo=UTC) + timedelta(days=1)
+    return nxt.timestamp()
+
+
+def _record_provider_status(provider: str, status: str, reason: str = "", **extra: Any) -> None:
+    _PROVIDER_RUNTIME[provider] = {
+        "status": status,
+        "reason": reason,
+        "updated_at": datetime.now(UTC).isoformat(),
+        **extra,
+    }
+
+
+def get_provider_runtime_status() -> dict[str, dict[str, Any]]:
+    """Return runtime circuit-breaker & quota telemetry for Provider Status UI."""
+    now_mono = time.monotonic()
+    now_ts = time.time()
+    out = {k: dict(v) for k, v in _PROVIDER_RUNTIME.items()}
+    if now_mono < _DUKASCOPY_CIRCUIT_UNTIL:
+        out.setdefault("dukascopy", {})["status"] = "circuit_open"
+        out["dukascopy"]["reason"] = out["dukascopy"].get("reason") or "timeout (VPS blocked)"
+    if now_ts < _TWELVEDATA_BLOCKED_UNTIL_TS:
+        out.setdefault("twelvedata", {})["status"] = "rate_limited"
+        out["twelvedata"]["reason"] = "429 quota (circuit open until 00:00 UTC)"
+    if now_mono < _ITICK_CIRCUIT_UNTIL:
+        out.setdefault("itick_free", {})["status"] = "rate_limited"
+        out["itick_free"]["reason"] = "429 quota"
+    return out
+
+
+def reset_provider_guards() -> None:
+    """Reset in-memory rate limiters & circuit breakers (used in tests)."""
+    global _DUKASCOPY_CIRCUIT_UNTIL, _TWELVEDATA_DAY_KEY, _TWELVEDATA_DAY_COUNT
+    global _TWELVEDATA_BLOCKED_UNTIL_TS, _ITICK_CIRCUIT_UNTIL, _FINNHUB_CIRCUIT_UNTIL
+    _PROVIDER_RUNTIME.clear()
+    _DUKASCOPY_CIRCUIT_UNTIL = 0.0
+    _TWELVEDATA_MINUTE_HITS.clear()
+    _TWELVEDATA_DAY_KEY = ""
+    _TWELVEDATA_DAY_COUNT = 0
+    _TWELVEDATA_BLOCKED_UNTIL_TS = 0.0
+    _ITICK_MINUTE_HITS.clear()
+    _ITICK_CIRCUIT_UNTIL = 0.0
+    _FINNHUB_MINUTE_HITS.clear()
+    _FINNHUB_CIRCUIT_UNTIL = 0.0
+
+
+def _dukascopy_circuit_open() -> bool:
+    return time.monotonic() < _DUKASCOPY_CIRCUIT_UNTIL
+
+
+def _trip_dukascopy_circuit(reason: str = "timeout") -> None:
+    global _DUKASCOPY_CIRCUIT_UNTIL
+    _DUKASCOPY_CIRCUIT_UNTIL = time.monotonic() + _DUKASCOPY_COOLDOWN_SEC
+    _record_provider_status("dukascopy", "circuit_open", reason)
+
+
+def _acquire_twelvedata_slot() -> tuple[bool, str]:
+    """Enforce <= 6 req/min, <= 700 req/day, and 429 circuit breaker until 00:00 UTC."""
+    global _TWELVEDATA_DAY_KEY, _TWELVEDATA_DAY_COUNT
+    now_ts = time.time()
+    if now_ts < _TWELVEDATA_BLOCKED_UNTIL_TS:
+        return False, "429 quota (blocked until 00:00 UTC)"
+    today_key = datetime.now(UTC).strftime("%Y-%m-%d")
+    if today_key != _TWELVEDATA_DAY_KEY:
+        _TWELVEDATA_DAY_KEY = today_key
+        _TWELVEDATA_DAY_COUNT = 0
+    if _TWELVEDATA_DAY_COUNT >= _TWELVEDATA_DAILY_CAP:
+        _record_provider_status(
+            "twelvedata",
+            "rate_limited",
+            f"daily quota cap ({_TWELVEDATA_DAY_COUNT}/{_TWELVEDATA_DAILY_CAP})",
+            daily_used=_TWELVEDATA_DAY_COUNT,
+            daily_cap=_TWELVEDATA_DAILY_CAP,
+        )
+        return False, "daily_cap"
+    now_mono = time.monotonic()
+    while _TWELVEDATA_MINUTE_HITS and (now_mono - _TWELVEDATA_MINUTE_HITS[0]) >= 60.0:
+        _TWELVEDATA_MINUTE_HITS.popleft()
+    if len(_TWELVEDATA_MINUTE_HITS) >= _TWELVEDATA_MAX_PER_MIN:
+        _record_provider_status("twelvedata", "rate_limited", "minute cap (6 req/min)")
+        return False, "minute_cap"
+    _TWELVEDATA_MINUTE_HITS.append(now_mono)
+    _TWELVEDATA_DAY_COUNT += 1
+    return True, "ok"
+
+
+def _trip_twelvedata_429() -> None:
+    global _TWELVEDATA_BLOCKED_UNTIL_TS
+    _TWELVEDATA_BLOCKED_UNTIL_TS = _next_utc_midnight_ts()
+    _record_provider_status(
+        "twelvedata",
+        "rate_limited",
+        "429 quota (circuit open until 00:00 UTC)",
+        daily_used=_TWELVEDATA_DAY_COUNT,
+        daily_cap=_TWELVEDATA_DAILY_CAP,
+    )
+
+
+def _acquire_itick_rest_slot() -> bool:
+    """Enforce iTick Free REST <= 4 req/min and 429 cooldown."""
+    now_mono = time.monotonic()
+    if now_mono < _ITICK_CIRCUIT_UNTIL:
+        return False
+    while _ITICK_MINUTE_HITS and (now_mono - _ITICK_MINUTE_HITS[0]) >= 60.0:
+        _ITICK_MINUTE_HITS.popleft()
+    if len(_ITICK_MINUTE_HITS) >= _ITICK_MAX_PER_MIN:
+        _record_provider_status("itick_free", "rate_limited", "minute cap (4 req/min)")
+        return False
+    _ITICK_MINUTE_HITS.append(now_mono)
+    return True
+
+
+def _trip_itick_429() -> None:
+    global _ITICK_CIRCUIT_UNTIL
+    _ITICK_CIRCUIT_UNTIL = time.monotonic() + 120.0
+    _record_provider_status("itick_free", "rate_limited", "429 quota")
+
+
+def _acquire_finnhub_slot() -> bool:
+    now_mono = time.monotonic()
+    if now_mono < _FINNHUB_CIRCUIT_UNTIL:
+        return False
+    while _FINNHUB_MINUTE_HITS and (now_mono - _FINNHUB_MINUTE_HITS[0]) >= 60.0:
+        _FINNHUB_MINUTE_HITS.popleft()
+    if len(_FINNHUB_MINUTE_HITS) >= _FINNHUB_MAX_PER_MIN:
+        return False
+    _FINNHUB_MINUTE_HITS.append(now_mono)
+    return True
+
+
+def _trip_finnhub_429() -> None:
+    global _FINNHUB_CIRCUIT_UNTIL
+    _FINNHUB_CIRCUIT_UNTIL = time.monotonic() + 65.0
+    _record_provider_status("finnhub", "rate_limited", "429 quota")
+
 
 _DUKASCOPY_BASE = "https://datafeed.dukascopy.com/datafeed"
 _DUKASCOPY_HEADERS = {
@@ -173,8 +336,12 @@ _TF_TO_TWELVEDATA: dict[str, str] = {
 _FRED_VOL_SERIES: dict[str, str] = {
     "VIX": "VIXCLS",
     "^VIX": "VIXCLS",
+    "VIX3M": "VXVCLS",
+    "VXV": "VXVCLS",
     "GVZ": "GVZCLS",
     "OVX": "OVXCLS",
+    "VXN": "VXNCLS",
+    "RVX": "RVXCLS",
 }
 
 _ITICK_FX_SYMBOLS: dict[str, str] = {
@@ -240,21 +407,25 @@ def build_dukascopy_healthcheck_urls(now_utc: datetime | None = None) -> list[st
 
 
 async def probe_dukascopy_health(http: httpx.AsyncClient, now_utc: datetime | None = None) -> tuple[bool, int | None]:
-    """Probe Dukascopy Public Datafeed using last valid market trading day/hour (weekend-safe)."""
-    import time as _time
+    """Probe Dukascopy Public Datafeed with short 2s timeout + circuit breaker."""
+    if _dukascopy_circuit_open():
+        return False, None
 
-    t0 = _time.monotonic()
+    t0 = time.monotonic()
     for url in build_dukascopy_healthcheck_urls(now_utc):
         try:
             resp = await http.get(
                 url,
                 headers={**_DUKASCOPY_HEADERS, "Range": "bytes=0-127"},
-                timeout=6.0,
+                timeout=2.0,
             )
             if resp.status_code in (200, 206) and resp.content:
-                return True, max(1, int((_time.monotonic() - t0) * 1000))
+                _record_provider_status("dukascopy", "ok", "")
+                return True, max(1, int((time.monotonic() - t0) * 1000))
         except httpx.HTTPError:
-            continue
+            _trip_dukascopy_circuit("timeout (VPS blocked)")
+            return False, None
+    _trip_dukascopy_circuit("empty response")
     return False, None
 
 
@@ -363,11 +534,17 @@ def _resample_bars(bars: list[dict[str, Any]], bucket_sec: int) -> list[dict[str
 
 
 async def _fetch_bi5(http: httpx.AsyncClient, url: str) -> bytes:
+    if _dukascopy_circuit_open():
+        return b""
     try:
-        resp = await http.get(url, headers=_DUKASCOPY_HEADERS, timeout=8.0)
+        resp = await http.get(url, headers=_DUKASCOPY_HEADERS, timeout=2.0)
         if resp.status_code == 200 and resp.content:
             return resp.content
+    except httpx.TimeoutException:
+        _trip_dukascopy_circuit("timeout (VPS blocked)")
+        return b""
     except httpx.HTTPError:
+        _trip_dukascopy_circuit("connect error")
         return b""
     return b""
 
@@ -381,6 +558,8 @@ async def fetch_dukascopy_bars(
     before_ts: int | None = None,
 ) -> list[dict[str, Any]] | None:
     """Fetch real intraday (M1..H4) and daily/weekly (D1/W1) OHLCV bars from Dukascopy Public Datafeed."""
+    if _dukascopy_circuit_open():
+        return None
     resolved = resolve_dukascopy_instrument(symbol)
     if not resolved:
         return None
@@ -515,8 +694,12 @@ async def fetch_twelvedata_bars(
     *,
     before_ts: int | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Backup provider: Twelve Data REST API (`api.twelvedata.com/time_series`) when TWELVEDATA_API_KEY is set."""
+    """Backup provider: Twelve Data REST API (<= 6 req/min, <= 700 req/day, 429 CB until 00:00 UTC)."""
     if not api_key:
+        return None
+    allowed, reason = _acquire_twelvedata_slot()
+    if not allowed:
+        logger.debug("twelvedata skipped for %s: %s", symbol, reason)
         return None
     td_sym = _TWELVEDATA_ALIASES.get(symbol.strip().upper(), symbol.strip().upper())
     interval = _TF_TO_TWELVEDATA.get(timeframe, "1h")
@@ -530,11 +713,24 @@ async def fetch_twelvedata_bars(
     if before_ts is not None and before_ts > 0:
         params["end_date"] = datetime.fromtimestamp(int(before_ts) - 1, tz=UTC).strftime("%Y-%m-%d %H:%M:%S")
     try:
-        resp = await http.get("https://api.twelvedata.com/time_series", params=params, timeout=8.0)
+        resp = await http.get("https://api.twelvedata.com/time_series", params=params, timeout=6.0)
+        if resp.status_code == 429:
+            _trip_twelvedata_429()
+            return None
         if resp.status_code != 200:
+            _record_provider_status("twelvedata", "error", f"HTTP {resp.status_code}")
             return None
         payload = resp.json()
-        values = payload.get("values")
+        if isinstance(payload, dict) and (
+            payload.get("code") == 429
+            or (
+                payload.get("status") == "error"
+                and any(k in str(payload.get("message") or "").lower() for k in ("credit", "limit", "429", "quota"))
+            )
+        ):
+            _trip_twelvedata_429()
+            return None
+        values = payload.get("values") if isinstance(payload, dict) else None
         if not isinstance(values, list) or not values:
             return None
         bars: list[dict[str, Any]] = []
@@ -562,6 +758,14 @@ async def fetch_twelvedata_bars(
                 )
             except (ValueError, KeyError, TypeError):
                 continue
+        if bars:
+            _record_provider_status(
+                "twelvedata",
+                "ok",
+                "",
+                daily_used=_TWELVEDATA_DAY_COUNT,
+                daily_cap=_TWELVEDATA_DAILY_CAP,
+            )
         return bars[-limit:] if bars else None
     except (httpx.HTTPError, ValueError):
         return None
@@ -574,7 +778,7 @@ async def fetch_fred_volatility_bars(
     *,
     before_ts: int | None = None,
 ) -> list[dict[str, Any]] | None:
-    """FRED API daily series for VIX (VIXCLS), GVZ (GVZCLS), and OVX (OVXCLS) — replaces Cboe CSV."""
+    """FRED API daily series for VIX (VIXCLS), VIX3M (VXVCLS), GVZ, OVX, VXN, RVX."""
     series_id = _FRED_VOL_SERIES.get(symbol.strip().upper())
     if not series_id:
         return None
@@ -609,9 +813,7 @@ async def fetch_fred_volatility_bars(
                         ts_sec = int(datetime(dt.year, dt.month, dt.day, tzinfo=UTC).timestamp())
                         if before_ts is not None and ts_sec >= int(before_ts):
                             continue
-                        bars.append(
-                            {"time": ts_sec, "open": val, "high": val, "low": val, "close": val, "volume": 0.0}
-                        )
+                        bars.append({"time": ts_sec, "open": val, "high": val, "low": val, "close": val, "volume": 0.0})
                     except ValueError:
                         continue
                 if bars:
@@ -662,14 +864,18 @@ async def fetch_itick_bars(
     limit: int = 500,
     before_ts: int | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Fetch Gold/Silver/Forex/Commodity OHLCV bars from iTick Free REST API (`api-free.itick.org`)."""
+    """Fetch Gold/Silver/Forex/Commodity OHLCV bars from iTick Free REST API (strictly <= 4 req/min)."""
     if not api_key:
         return None
     code = _ITICK_FX_SYMBOLS.get(symbol.strip().upper())
     if not code:
         return None
+    if not _acquire_itick_rest_slot():
+        return None
     ktype = _TF_TO_ITICK_KTYPE.get(timeframe, 5)
-    base = (rest_base or "https://api-free.itick.org").rstrip("/")
+    base = (rest_base or "https://api-free.itick.org").strip().rstrip("/")
+    if not base.startswith(("https://", "http://")):
+        base = f"https://{base}"
     params: dict[str, Any] = {
         "region": "gb",
         "code": code,
@@ -685,9 +891,16 @@ async def fetch_itick_bars(
             headers={"accept": "application/json", "token": api_key},
             timeout=6.0,
         )
+        if resp.status_code == 429:
+            _trip_itick_429()
+            return None
         if resp.status_code != 200:
+            _record_provider_status("itick_free", "error", f"HTTP {resp.status_code}")
             return None
         payload = resp.json()
+        if isinstance(payload, dict) and payload.get("code") == 429:
+            _trip_itick_429()
+            return None
         rows = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(rows, list) or not rows:
             return None
@@ -719,6 +932,113 @@ async def fetch_itick_bars(
             except (ValueError, TypeError):
                 continue
         bars.sort(key=lambda x: x["time"])
+        if bars:
+            _record_provider_status("itick_free", "ok", "")
+        return bars[-limit:] if bars else None
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+_TF_TO_FINNHUB_RES: dict[str, tuple[str, int]] = {
+    "M1": ("1", 4),
+    "M5": ("5", 14),
+    "M15": ("15", 25),
+    "M30": ("30", 35),
+    "H1": ("60", 90),
+    "H4": ("60", 150),
+    "D1": ("D", 500),
+    "W1": ("W", 1200),
+}
+
+_FINNHUB_FX_MAP: dict[str, str] = {
+    "EURUSD": "OANDA:EUR_USD",
+    "EURUSD=X": "OANDA:EUR_USD",
+    "GBPUSD": "OANDA:GBP_USD",
+    "GBPUSD=X": "OANDA:GBP_USD",
+    "USDJPY": "OANDA:USD_JPY",
+    "JPY=X": "OANDA:USD_JPY",
+    "USDCHF": "OANDA:USD_CHF",
+    "CHF=X": "OANDA:USD_CHF",
+    "AUDUSD": "OANDA:AUD_USD",
+    "AUDUSD=X": "OANDA:AUD_USD",
+    "USDCAD": "OANDA:USD_CAD",
+    "CAD=X": "OANDA:USD_CAD",
+    "NZDUSD": "OANDA:NZD_USD",
+    "NZDUSD=X": "OANDA:NZD_USD",
+    "XAUUSD": "OANDA:XAU_USD",
+    "GC=F": "OANDA:XAU_USD",
+    "XAGUSD": "OANDA:XAG_USD",
+    "SI=F": "OANDA:XAG_USD",
+}
+
+
+async def fetch_finnhub_bars(
+    http: httpx.AsyncClient,
+    symbol: str,
+    timeframe: str,
+    api_key: str,
+    *,
+    limit: int = 500,
+    before_ts: int | None = None,
+) -> list[dict[str, Any]] | None:
+    """Finnhub Free backup for US Stocks/ETFs and Forex/Metals candles (60 REST/min)."""
+    if not api_key or not _acquire_finnhub_slot():
+        return None
+    sym_up = symbol.strip().upper()
+    res, lookback_days = _TF_TO_FINNHUB_RES.get(timeframe, ("60", 90))
+    end_ts = int(before_ts) - 1 if (before_ts is not None and before_ts > 0) else int(time.time())
+    start_ts = max(0, end_ts - lookback_days * 86400)
+
+    if sym_up in _FINNHUB_FX_MAP:
+        url = "https://finnhub.io/api/v1/forex/candle"
+        fh_sym = _FINNHUB_FX_MAP[sym_up]
+    elif sym_up.isalpha() and 1 <= len(sym_up) <= 5:
+        url = "https://finnhub.io/api/v1/stock/candle"
+        fh_sym = sym_up
+    else:
+        return None
+
+    try:
+        resp = await http.get(
+            url,
+            params={"symbol": fh_sym, "resolution": res, "from": start_ts, "to": end_ts, "token": api_key},
+            timeout=6.0,
+        )
+        if resp.status_code == 429:
+            _trip_finnhub_429()
+            return None
+        if resp.status_code != 200:
+            _record_provider_status("finnhub", "error", f"HTTP {resp.status_code}")
+            return None
+        data = resp.json()
+        if not isinstance(data, dict) or data.get("s") != "ok":
+            return None
+        ts_list = data.get("t") or []
+        o_list = data.get("o") or []
+        h_list = data.get("h") or []
+        l_list = data.get("l") or []
+        c_list = data.get("c") or []
+        v_list = data.get("v") or []
+        bars: list[dict[str, Any]] = []
+        for idx, raw_t in enumerate(ts_list):
+            try:
+                t_sec = int(raw_t)
+                if before_ts is not None and t_sec >= int(before_ts):
+                    continue
+                o = float(o_list[idx])
+                h = float(h_list[idx])
+                lo = float(l_list[idx])
+                c = float(c_list[idx])
+                v = float(v_list[idx]) if idx < len(v_list) else 0.0
+                if o <= 0 or h <= 0 or lo <= 0 or c <= 0:
+                    continue
+                bars.append({"time": t_sec, "open": o, "high": h, "low": lo, "close": c, "volume": v})
+            except (ValueError, TypeError, IndexError):
+                continue
+        if timeframe == "H4" and bars:
+            bars = _resample_bars(bars, 14400)
+        if bars:
+            _record_provider_status("finnhub", "ok", "")
         return bars[-limit:] if bars else None
     except (httpx.HTTPError, ValueError):
         return None

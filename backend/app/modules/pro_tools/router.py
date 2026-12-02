@@ -1007,20 +1007,15 @@ _FALLBACK_GDELT: list[dict[str, Any]] = [
 ]
 
 
-@router.get("/bmap/gdelt")
-async def get_bmap_gdelt_events(
-    user: User = Depends(get_current_user),
-) -> dict[str, Any]:
-    global _GDELT_CACHE
-    del user
-    now_mono = time.monotonic()
-    if _GDELT_CACHE and (now_mono - _GDELT_CACHE[0]) < _GDELT_TTL:
-        return _GDELT_CACHE[1]
+_GDELT_BG_TASK: asyncio.Task[None] | None = None
 
+
+async def _refresh_bmap_gdelt_background() -> None:
+    global _GDELT_CACHE
     events: list[dict[str, Any]] = []
     source = "gdelt_live"
     try:
-        async with httpx.AsyncClient(timeout=7.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
             resp = await client.get(
                 "https://api.gdeltproject.org/api/v2/geo/geo",
                 params={
@@ -1039,7 +1034,6 @@ async def get_bmap_gdelt_events(
                         continue
                     lon, lat = float(coords[0]), float(coords[1])
                     name = str(props.get("name") or props.get("html") or "Geopolitical Event").strip()
-                    # Strip any HTML tags safely
                     if "<" in name:
                         import re
 
@@ -1067,10 +1061,36 @@ async def get_bmap_gdelt_events(
         source = "gdelt_cached"
         events = list(_FALLBACK_GDELT)
 
+    _GDELT_CACHE = (
+        time.monotonic(),
+        {
+            "source": source,
+            "updated_at": datetime.now(UTC).isoformat(),
+            "items": events,
+        },
+    )
+
+
+@router.get("/bmap/gdelt")
+async def get_bmap_gdelt_events(
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    global _GDELT_CACHE, _GDELT_BG_TASK
+    del user
+    now_mono = time.monotonic()
+    if _GDELT_CACHE and (now_mono - _GDELT_CACHE[0]) < _GDELT_TTL:
+        return _GDELT_CACHE[1]
+
+    # Never block user requests on slow GDELT DOC/GEO API: dispatch 15s background refresh and return cached immediately
+    if _GDELT_BG_TASK is None or _GDELT_BG_TASK.done():
+        _GDELT_BG_TASK = asyncio.create_task(_refresh_bmap_gdelt_background())
+
+    if _GDELT_CACHE:
+        return _GDELT_CACHE[1]
     payload = {
-        "source": source,
+        "source": "gdelt_cached",
         "updated_at": datetime.now(UTC).isoformat(),
-        "items": events,
+        "items": list(_FALLBACK_GDELT),
     }
     _GDELT_CACHE = (now_mono, payload)
     return payload
@@ -1660,5 +1680,3 @@ async def delete_calculator_preset(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preset not found")
     await db.delete(row)
     await db.commit()
-
-

@@ -785,31 +785,37 @@ async def _live_external_news_search(
         except Exception:  # noqa: BLE001
             pass
 
-        # 2. GDELT 2.0 Doc API fallback
-        if len(discovered) < 6:
-            try:
-                gd_resp = await http.get(
-                    "https://api.gdeltproject.org/api/v2/doc/doc",
-                    params={"query": q_clean, "mode": "ArtList", "maxrecords": "10", "format": "json"},
-                )
-                if gd_resp.status_code == 200:
-                    arts = (gd_resp.json() or {}).get("articles") or []
-                    for a in arts[:8]:
-                        title = _clean_html_text(str(a.get("title") or ""))
-                        url = str(a.get("url") or "")
-                        if title and url:
-                            discovered.append(
-                                {
-                                    "title": title,
-                                    "url": url,
-                                    "summary": f"GDELT live search match ({a.get('domain') or 'global'})",
-                                    "source": str(a.get("domain") or "GDELT 2.0")[:48],
-                                    "category": "global",
-                                    "published_at": now,
-                                }
-                            )
-            except Exception:  # noqa: BLE001
-                pass
+        # 2. Finnhub Company News backup (fast, 60 req/min; GDELT runs strictly in background worker)
+        if len(discovered) < 6 and q_clean.isalpha() and 1 <= len(q_clean) <= 5:
+            from app.core.config import get_settings
+
+            fh_key = (get_settings().finnhub_api_key or "").strip()
+            if fh_key:
+                try:
+                    today_s = now.strftime("%Y-%m-%d")
+                    week_ago_s = (now - timedelta(days=7)).strftime("%Y-%m-%d")
+                    fh_resp = await http.get(
+                        "https://finnhub.io/api/v1/company-news",
+                        params={"symbol": q_clean.upper(), "from": week_ago_s, "to": today_s, "token": fh_key},
+                        timeout=4.0,
+                    )
+                    if fh_resp.status_code == 200 and isinstance(fh_resp.json(), list):
+                        for a in (fh_resp.json() or [])[:8]:
+                            title = _clean_html_text(str(a.get("headline") or ""))
+                            url = str(a.get("url") or "")
+                            if title and url:
+                                discovered.append(
+                                    {
+                                        "title": title,
+                                        "url": url,
+                                        "summary": _clean_html_text(str(a.get("summary") or ""))[:280],
+                                        "source": str(a.get("source") or "Finnhub")[:48],
+                                        "category": "equities",
+                                        "published_at": now,
+                                    }
+                                )
+                except Exception:  # noqa: BLE001
+                    pass
 
     if not discovered:
         return []
@@ -1191,6 +1197,7 @@ def _build_30d_macro_schedule(now: datetime) -> list[dict[str, Any]]:
     feeds only cover 7 days or are temporarily rate-limited."""
     base_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     out: list[dict[str, Any]] = []
+
     def _add(cur: str, imp: str, ttl: str, h: int, m: int, fc: str, pv: str, day: datetime) -> None:
         out.append((cur, imp, ttl, day.replace(hour=h, minute=m), fc, pv))
 

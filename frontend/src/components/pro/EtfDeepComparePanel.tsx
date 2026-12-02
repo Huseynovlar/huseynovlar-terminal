@@ -1,0 +1,263 @@
+import * as React from "react";
+
+import { AssetIcon, DropSelect, TableSkeleton } from "@/components/core";
+import { apiRequest } from "@/framework/api-client";
+
+interface CompareFund {
+  symbol: string;
+  name: string;
+  category_label: string;
+  issuer: string;
+  expense_ratio_pct: number;
+  aum_billions: number;
+  dividend_yield_pct: number;
+  ref_price: number;
+}
+
+interface CompareResponse {
+  symbols: string[];
+  funds: CompareFund[];
+  pairwise: Array<{
+    pair: string;
+    symbol_a: string;
+    symbol_b: string;
+    overlap_pct: number;
+    shared_holdings_count: number;
+    shared_tickers: string[];
+    correlation: number;
+  }>;
+  correlation_matrix: Record<string, Record<string, number>>;
+  holdings_matrix: Array<Record<string, unknown>>;
+  summary: {
+    lowest_ter_symbol: string;
+    lowest_ter_pct: number;
+    highest_yield_symbol: string;
+    highest_yield_pct: number;
+    avg_overlap_pct: number;
+  };
+}
+
+export function EtfDeepComparePanel() {
+  const [etfList, setEtfList] = React.useState<Array<{ value: string; label: string }>>([]);
+  const [sym1, setSym1] = React.useState("SPY");
+  const [sym2, setSym2] = React.useState("QQQ");
+  const [sym3, setSym3] = React.useState("SCHD");
+  const [data, setData] = React.useState<CompareResponse | null>(null);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    let active = true;
+    void apiRequest<{ items: Array<{ symbol: string; name: string }> }>("/pro-analytics/etf/catalog?category=all")
+      .then((res) => {
+        if (active && res?.items) {
+          setEtfList(res.items.map((i) => ({ value: i.symbol, label: `${i.symbol} — ${i.name}` })));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    setLoading(true);
+    const chosen = [sym1, sym2, sym3].filter(Boolean).join(",");
+    void apiRequest<CompareResponse>(`/pro-analytics/etf/compare?symbols=${encodeURIComponent(chosen)}`)
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch(() => {
+        if (active) setData(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sym1, sym2, sym3]);
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Selector Row */}
+      <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+        <span className="text-[11px] font-semibold text-[var(--text-primary)]">Сравнение 2–3 ETF:</span>
+        <div className="w-[210px]">
+          <DropSelect value={sym1} onChange={setSym1} options={etfList} searchable placeholder="ETF #1" />
+        </div>
+        <div className="w-[210px]">
+          <DropSelect value={sym2} onChange={setSym2} options={etfList} searchable placeholder="ETF #2" />
+        </div>
+        <div className="w-[210px]">
+          <DropSelect
+            value={sym3}
+            onChange={setSym3}
+            options={[{ value: "", label: "— Не выбран —" }, ...etfList]}
+            searchable
+            placeholder="ETF #3 (опционально)"
+          />
+        </div>
+      </div>
+
+      {loading || !data ? (
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+          <TableSkeleton rows={6} columns={5} />
+        </div>
+      ) : (
+        <>
+          {/* Side-by-Side Fund Cards */}
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+            {data.funds.map((f) => (
+              <div
+                key={f.symbol}
+                className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[11.5px]"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                  <div className="flex items-center gap-2">
+                    <AssetIcon symbol={f.symbol} size={22} />
+                    <div>
+                      <div className="font-mono text-[13px] font-semibold text-[var(--text-primary)]">{f.symbol}</div>
+                      <div className="truncate text-[10.5px] text-[var(--text-muted)]">{f.name}</div>
+                    </div>
+                  </div>
+                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                    {f.issuer}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-3 gap-2 font-mono tabular-nums">
+                  <div>
+                    <div className="text-[10px] text-[var(--text-muted)]">TER %</div>
+                    <div
+                      className={`font-semibold ${
+                        f.symbol === data.summary.lowest_ter_symbol ? "text-[var(--bull)]" : "text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {f.expense_ratio_pct.toFixed(2)}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[var(--text-muted)]">AUM</div>
+                    <div className="font-semibold text-[var(--text-primary)]">${f.aum_billions.toFixed(1)}B</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[var(--text-muted)]">Див. %</div>
+                    <div
+                      className={`font-semibold ${
+                        f.symbol === data.summary.highest_yield_symbol ? "text-[var(--bull)]" : "text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {f.dividend_yield_pct > 0 ? `${f.dividend_yield_pct.toFixed(2)}%` : "—"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Overlap & Correlation Matrix */}
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="mb-2 text-[11px] font-semibold text-[var(--text-primary)]">
+                Пересечение бумаг (Holdings Overlap %)
+              </div>
+              <div className="flex flex-col gap-1.5 text-[11.5px]">
+                {data.pairwise.map((pw) => (
+                  <div
+                    key={pw.pair}
+                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold text-[var(--text-primary)]">{pw.pair}</span>
+                      <span className="ml-2 text-[10.5px] text-[var(--text-muted)]">
+                        общих бумаг: {pw.shared_holdings_count}
+                      </span>
+                    </div>
+                    <span className="font-mono font-semibold text-[var(--accent-blue)] tabular-nums">
+                      {pw.overlap_pct.toFixed(2)}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="mb-2 text-[11px] font-semibold text-[var(--text-primary)]">Матрица корреляций</div>
+              <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
+                <thead>
+                  <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
+                    <th className="py-1 text-left">ETF</th>
+                    {data.symbols.map((s) => (
+                      <th key={s} className="py-1 text-right">
+                        {s}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.symbols.map((rSym) => (
+                    <tr key={rSym} className="border-b border-[var(--border-subtle)]/50">
+                      <td className="py-1.5 font-semibold text-[var(--text-primary)]">{rSym}</td>
+                      {data.symbols.map((cSym) => {
+                        const val = data.correlation_matrix[rSym]?.[cSym] ?? 0;
+                        const color =
+                          rSym === cSym
+                            ? "text-[var(--text-muted)]"
+                            : val >= 0.75
+                              ? "text-[var(--bear)]"
+                              : val <= 0.25
+                                ? "text-[var(--bull)]"
+                                : "text-[var(--text-primary)]";
+                        return (
+                          <td key={cSym} className={`py-1.5 text-right font-semibold ${color}`}>
+                            {val.toFixed(2)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Holdings Comparison Table */}
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="mb-2 text-[11px] font-semibold text-[var(--text-primary)]">
+              Веса топ-бумаг по сравниваемым ETF (%)
+            </div>
+            <div className="overflow-auto">
+              <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
+                <thead className="bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+                  <tr className="border-b border-[var(--border-subtle)]">
+                    <th className="px-2 py-1 text-left">Тикер</th>
+                    {data.symbols.map((s) => (
+                      <th key={s} className="px-2 py-1 text-right">
+                        {s} %
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.holdings_matrix.map((row) => (
+                    <tr key={String(row.ticker)} className="h-[27px] border-b border-[var(--border-subtle)]/50">
+                      <td className="px-2 font-semibold text-[var(--text-primary)]">{String(row.ticker)}</td>
+                      {data.symbols.map((s) => {
+                        const w = Number(row[s] || 0);
+                        return (
+                          <td key={s} className="px-2 text-right text-[var(--text-secondary)]">
+                            {w > 0 ? `${w.toFixed(2)}%` : "—"}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

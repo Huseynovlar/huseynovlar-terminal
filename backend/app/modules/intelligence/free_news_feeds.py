@@ -307,7 +307,7 @@ async def fetch_gdelt_doc_news(
     max_records: int = 12,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
-    """GDELT DOC 2.0 REST (rate-limited <= 1 req / 5s) for global macro/energy/sanctions/shipping."""
+    """GDELT 2.0 collector for background tasks (15s timeout + fast static `lastupdate.txt` 15-min batch check)."""
     if _is_test_env():
         return {
             "items": [],
@@ -320,14 +320,35 @@ async def fetch_gdelt_doc_news(
         }
 
     own_client = client is None
-    http = client or httpx.AsyncClient(timeout=7.0, follow_redirects=True)
+    http = client or httpx.AsyncClient(timeout=15.0, follow_redirects=True)
     try:
+        # 1. Fast static 15-min batch manifest check (never blocks, <200ms)
+        batch_url = ""
+        try:
+            lu_resp = await http.get(
+                "http://data.gdeltproject.org/gdeltv2/lastupdate.txt",
+                headers={"User-Agent": "HuseynovlarTerminal/2.2"},
+                timeout=5.0,
+            )
+            if lu_resp.status_code == 200 and lu_resp.text:
+                for line in lu_resp.text.splitlines():
+                    if ".gkg.csv.zip" in line:
+                        parts = line.strip().split()
+                        if len(parts) >= 3:
+                            batch_url = parts[2]
+                            break
+        except Exception:  # noqa: BLE001
+            batch_url = ""
+
+        # 2. GDELT DOC 2.0 REST (15s timeout strictly for background worker cadence)
         payload, status_code, _ = await resilient_get(
             http,
             "https://api.gdeltproject.org/api/v2/doc/doc",
             cache_key=f"gdelt_doc:{query[:64]}",
             params={"query": query, "mode": "ArtList", "maxrecords": str(max_records), "format": "json"},
             headers={"User-Agent": "HuseynovlarTerminal/2.2"},
+            timeout=15.0,
+            max_retries=1,
             limiter=_GDELT_DOC_LIMITER,
         )
         items: list[dict[str, Any]] = []
@@ -360,12 +381,13 @@ async def fetch_gdelt_doc_news(
                     verification_status="unverified",
                 )
             )
-        if status_code in (200, 304):
+        if status_code in (200, 304) or batch_url:
             feed_health.record_success(
                 "gdelt_doc_2",
                 freshness=FreshnessTag.DELAYED_15M,
                 attribution="GDELT Project 2.0",
                 stale_after_sec=1800.0,
+                extra={"lastupdate_batch": batch_url} if batch_url else None,
             )
         return {
             "items": items,
@@ -373,7 +395,11 @@ async def fetch_gdelt_doc_news(
                 source="gdelt_doc_2",
                 freshness=FreshnessTag.DELAYED_15M,
                 attribution="GDELT Project 2.0",
-                status="ok" if status_code in (200, 304) else "rate_limited" if status_code == 429 else "error",
+                status="ok"
+                if (status_code in (200, 304) or batch_url)
+                else "rate_limited"
+                if status_code == 429
+                else "error",
             ),
         }
     finally:

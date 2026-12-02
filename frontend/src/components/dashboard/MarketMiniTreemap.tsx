@@ -139,13 +139,16 @@ export function MarketMiniTreemap({
         formatter: (params: unknown) => {
           const d = (params as { data?: (typeof data)[number] })?.data;
           if (!d) return "";
-          const sign = d.change_pct >= 0 ? "+" : "";
+          const chg = Number(d?.change_pct);
+          const hasChg = Number.isFinite(chg);
+          const sign = hasChg && chg >= 0 ? "+" : "";
+          const chgText = hasChg ? `${sign}${chg.toFixed(2)}%` : "—";
           const color =
-            d.change_pct > 0
+            hasChg && chg > 0
               ? isDark
                 ? "#00D488"
                 : "#00A86B"
-              : d.change_pct < 0
+              : hasChg && chg < 0
                 ? isDark
                   ? "#FF4757"
                   : "#DC2626"
@@ -153,8 +156,8 @@ export function MarketMiniTreemap({
                   ? "#8B949E"
                   : "#475569";
           return [
-            `<div style="font-weight:600;margin-bottom:2px;">${d.name}${d.sector ? ` · ${d.sector}` : ""}</div>`,
-            `<div style="font-variant-numeric:tabular-nums;color:${color};font-weight:600;">${sign}${d.change_pct.toFixed(2)}%</div>`,
+            `<div style="font-weight:600;margin-bottom:2px;">${d.name ?? ""}${d.sector ? ` · ${d.sector}` : ""}</div>`,
+            `<div style="font-variant-numeric:tabular-nums;color:${color};font-weight:600;">${chgText}</div>`,
             d.price != null
               ? `<div style="font-variant-numeric:tabular-nums;opacity:0.75;">Цена: ${d.price}</div>`
               : "",
@@ -178,8 +181,11 @@ export function MarketMiniTreemap({
             formatter: (params: unknown) => {
               const d = (params as { data?: (typeof data)[number] })?.data;
               if (!d) return "";
-              const sign = d.change_pct >= 0 ? "+" : "";
-              return `{sym|${d.name}}\n{chg|${sign}${d.change_pct.toFixed(1)}%}`;
+              const chg = Number(d?.change_pct);
+              const hasChg = Number.isFinite(chg);
+              const sign = hasChg && chg >= 0 ? "+" : "";
+              const chgText = hasChg ? `${sign}${chg.toFixed(1)}%` : "—";
+              return `{sym|${d.name ?? ""}}\n{chg|${chgText}}`;
             },
             rich: {
               sym: {

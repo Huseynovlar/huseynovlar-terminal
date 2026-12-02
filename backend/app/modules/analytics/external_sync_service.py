@@ -26,19 +26,20 @@ from app.core.crypto import decrypt_secret
 from app.core.database import get_session_factory
 from app.core.ws_hub import ws_hub
 from app.db.models import ManualCashflow, ManualPortfolio, ManualPosition
+from app.modules.options.providers import parse_deribit_instrument_name, parse_occ_symbol
+from app.modules.pro_analytics.etf_catalog import ALL_ETF_SYMBOLS
 
 logger = logging.getLogger(__name__)
 
 _STABLECOINS = {"USD", "USDT", "USDC", "BUSD", "FDUSD", "DAI", "TUSD", "PYUSD"}
-_COMMON_ETFS = {
-    "SPY", "QQQ", "VOO", "VTI", "IVV", "SCHD", "JEPI", "JEPQ", "VYM", "VIG",
-    "TLT", "AGG", "BND", "GLD", "SLV", "IAU", "XLF", "XLK", "XLE", "XLV", "VNQ", "ARKK",
-}
-_SYNC_PROVIDERS = {"IBKR", "ALPACA", "BINANCE", "BYBIT", "OKX"}
+_COMMON_ETFS = set(ALL_ETF_SYMBOLS) | {"ARKK"}
+_SYNC_PROVIDERS = {"IBKR", "ALPACA", "DERIBIT", "BINANCE", "BYBIT", "OKX"}
 
 
 def _guess_asset_class(symbol: str, raw_class: str = "") -> str:
     rc = raw_class.strip().lower()
+    if rc in ("option", "opt", "us_option"):
+        return "option"
     if rc in ("crypto", "cryptocurrency"):
         return "crypto"
     if rc in ("bond", "fixed_income", "bill"):
@@ -66,7 +67,10 @@ async def _sync_ibkr_flex(
         err = (root.findtext("ErrorMessage") or "IBKR Flex error").strip()
         raise RuntimeError(f"IBKR Flex: {err}")
     ref_code = (root.findtext("ReferenceCode") or "").strip()
-    base_url = (root.findtext("Url") or "https://gdcdyn.interactivebrokers.com/Universal/servlet/FlexStatementService.GetStatement").strip()
+    base_url = (
+        root.findtext("Url")
+        or "https://gdcdyn.interactivebrokers.com/Universal/servlet/FlexStatementService.GetStatement"
+    ).strip()
     if not ref_code:
         raise RuntimeError("IBKR Flex: пустой ReferenceCode")
 
@@ -85,23 +89,53 @@ async def _sync_ibkr_flex(
     positions: list[dict[str, Any]] = []
     for node in doc.iter("OpenPosition"):
         sym = (node.attrib.get("symbol") or "").strip().upper()
-        qty = float(node.attrib.get("position") or 0.0)
+        raw_qty = float(node.attrib.get("position") or 0.0)
+        qty = abs(raw_qty)
         if not sym or qty <= 0:
             continue
         mark = float(node.attrib.get("markPrice") or 0.0)
         cost_px = float(node.attrib.get("costBasisPrice") or mark or 1.0)
-        cat = node.attrib.get("assetCategory") or ""
-        positions.append(
-            {
-                "symbol": sym,
-                "asset_class": _guess_asset_class(sym, "bond" if cat == "BOND" else ("etf" if cat == "FUND" else "")),
-                "quantity": qty,
-                "avg_price": cost_px if cost_px > 0 else mark,
-                "current_price": mark if mark > 0 else cost_px,
-                "realized_pnl_usd": float(node.attrib.get("fifoPnlUnrealized") or 0.0) * 0.0,
-                "notes": f"IBKR Flex ({cat or 'STK'})",
-            }
-        )
+        cat = (node.attrib.get("assetCategory") or "").upper()
+        if cat == "OPT":
+            put_call = (node.attrib.get("putCall") or "C").upper()
+            exp_raw = (node.attrib.get("expiry") or "").strip()
+            exp_iso = f"{exp_raw[:4]}-{exp_raw[4:6]}-{exp_raw[6:8]}" if len(exp_raw) == 8 else exp_raw
+            und = (node.attrib.get("underlyingSymbol") or sym.split()[0]).strip().upper()
+            strike_val = float(node.attrib.get("strike") or 0.0) or None
+            mult_val = float(node.attrib.get("multiplier") or 100.0)
+            positions.append(
+                {
+                    "symbol": sym,
+                    "asset_class": "option",
+                    "quantity": qty,
+                    "avg_price": cost_px if cost_px > 0 else mark,
+                    "current_price": mark if mark > 0 else cost_px,
+                    "underlying_symbol": und,
+                    "contract_symbol": sym,
+                    "option_type": "put" if put_call.startswith("P") else "call",
+                    "side": "short" if raw_qty < 0 else "long",
+                    "strike": strike_val,
+                    "expiration_date": exp_iso,
+                    "multiplier": mult_val,
+                    "avg_premium": cost_px if cost_px > 0 else mark,
+                    "realized_pnl_usd": 0.0,
+                    "notes": "IBKR Flex (OPT)",
+                }
+            )
+        else:
+            positions.append(
+                {
+                    "symbol": sym,
+                    "asset_class": _guess_asset_class(
+                        sym, "bond" if cat == "BOND" else ("etf" if cat == "FUND" else "")
+                    ),
+                    "quantity": qty,
+                    "avg_price": cost_px if cost_px > 0 else mark,
+                    "current_price": mark if mark > 0 else cost_px,
+                    "realized_pnl_usd": 0.0,
+                    "notes": f"IBKR Flex ({cat or 'STK'})",
+                }
+            )
 
     cash_usd = 0.0
     for cnode in doc.iter("CashReportCurrency"):
@@ -128,7 +162,7 @@ async def _sync_ibkr_flex(
 async def _sync_alpaca(
     http: httpx.AsyncClient, api_key: str, api_secret: str, is_paper: bool
 ) -> tuple[list[dict[str, Any]], float, list[dict[str, Any]]]:
-    """Fetch US stocks/ETF positions and cash balance from Alpaca Trading API v2 (Read-Only)."""
+    """Fetch US stocks/ETF/Option positions and cash balance from Alpaca Trading API v2 (Read-Only)."""
     base = "https://paper-api.alpaca.markets" if is_paper else "https://api.alpaca.markets"
     headers = {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": api_secret}
     acc_r = await http.get(f"{base}/v2/account", headers=headers, timeout=15.0)
@@ -146,22 +180,47 @@ async def _sync_alpaca(
     positions: list[dict[str, Any]] = []
     for row in pos_r.json() or []:
         sym = str(row.get("symbol") or "").strip().upper()
-        qty = abs(float(row.get("qty") or 0.0))
+        raw_qty = float(row.get("qty") or 0.0)
+        qty = abs(raw_qty)
         if not sym or qty <= 0:
             continue
         avg_px = float(row.get("avg_entry_price") or 0.0)
         cur_px = float(row.get("current_price") or avg_px)
-        positions.append(
-            {
-                "symbol": sym,
-                "asset_class": _guess_asset_class(sym, str(row.get("asset_class") or "")),
-                "quantity": qty,
-                "avg_price": avg_px if avg_px > 0 else cur_px,
-                "current_price": cur_px if cur_px > 0 else avg_px,
-                "realized_pnl_usd": 0.0,
-                "notes": f"Alpaca {'Paper' if is_paper else 'Live'} Read-Only",
-            }
-        )
+        raw_ac = str(row.get("asset_class") or "")
+        ac = _guess_asset_class(sym, raw_ac)
+        occ = parse_occ_symbol(sym) if (ac == "option" or len(sym) >= 15) else None
+        if occ:
+            positions.append(
+                {
+                    "symbol": sym,
+                    "asset_class": "option",
+                    "quantity": qty,
+                    "avg_price": avg_px if avg_px > 0 else cur_px,
+                    "current_price": cur_px if cur_px > 0 else avg_px,
+                    "underlying_symbol": occ["underlying"],
+                    "contract_symbol": sym,
+                    "option_type": occ["option_type"],
+                    "side": "short" if raw_qty < 0 else "long",
+                    "strike": occ["strike"],
+                    "expiration_date": occ["expiration_date"],
+                    "multiplier": 100.0,
+                    "avg_premium": avg_px if avg_px > 0 else cur_px,
+                    "realized_pnl_usd": 0.0,
+                    "notes": f"Alpaca {'Paper' if is_paper else 'Live'} Option",
+                }
+            )
+        else:
+            positions.append(
+                {
+                    "symbol": sym,
+                    "asset_class": ac,
+                    "quantity": qty,
+                    "avg_price": avg_px if avg_px > 0 else cur_px,
+                    "current_price": cur_px if cur_px > 0 else avg_px,
+                    "realized_pnl_usd": 0.0,
+                    "notes": f"Alpaca {'Paper' if is_paper else 'Live'} Read-Only",
+                }
+            )
     return positions, round(cash_usd, 2), []
 
 
@@ -325,6 +384,118 @@ async def _sync_okx(
                     "notes": "OKX Spot Read-Only",
                 }
             )
+    # Also fetch open OKX Option positions (Read-Only)
+    try:
+        opt_path = "/api/v5/account/positions?instType=OPTION"
+        ts2 = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        sig2 = base64.b64encode(
+            hmac.new(api_secret.encode("utf-8"), f"{ts2}GET{opt_path}".encode(), hashlib.sha256).digest()
+        ).decode("ascii")
+        or_resp = await http.get(
+            f"https://www.okx.com{opt_path}",
+            headers={
+                "OK-ACCESS-KEY": api_key,
+                "OK-ACCESS-SIGN": sig2,
+                "OK-ACCESS-TIMESTAMP": ts2,
+                "OK-ACCESS-PASSPHRASE": passphrase,
+            },
+            timeout=10.0,
+        )
+        if or_resp.status_code == 200 and str((or_resp.json() or {}).get("code")) == "0":
+            for op in (or_resp.json() or {}).get("data") or []:
+                inst_id = str(op.get("instId") or "").strip().upper()
+                raw_pos = float(op.get("pos") or 0.0)
+                if not inst_id or abs(raw_pos) <= 0:
+                    continue
+                parts = inst_id.split("-")
+                und = parts[0] if parts else inst_id
+                strike_v = float(parts[3]) if len(parts) >= 5 else None
+                otype = "put" if (len(parts) >= 5 and parts[4] == "P") else "call"
+                avg_px = float(op.get("avgPx") or 0.0)
+                mark_px = float(op.get("markPx") or avg_px)
+                positions.append(
+                    {
+                        "symbol": inst_id,
+                        "asset_class": "option",
+                        "quantity": abs(raw_pos),
+                        "avg_price": avg_px,
+                        "current_price": mark_px,
+                        "underlying_symbol": und,
+                        "contract_symbol": inst_id,
+                        "option_type": otype,
+                        "side": "short" if raw_pos < 0 else "long",
+                        "strike": strike_v,
+                        "expiration_date": "",
+                        "multiplier": 1.0,
+                        "avg_premium": avg_px,
+                        "realized_pnl_usd": 0.0,
+                        "notes": "OKX Option Read-Only",
+                    }
+                )
+    except Exception:  # noqa: BLE001
+        pass
+
+    return positions, round(cash_usd, 2), []
+
+
+async def _sync_deribit(
+    http: httpx.AsyncClient, client_id: str, client_secret: str
+) -> tuple[list[dict[str, Any]], float, list[dict[str, Any]]]:
+    """Fetch Deribit Read-Only Option positions (BTC, ETH, SOL) via OAuth2 client_credentials."""
+    auth_r = await http.get(
+        "https://www.deribit.com/api/v2/public/auth",
+        params={"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret},
+        timeout=12.0,
+    )
+    if auth_r.status_code != 200:
+        raise RuntimeError(f"Deribit Auth HTTP {auth_r.status_code}")
+    access_token = str(((auth_r.json() or {}).get("result") or {}).get("access_token") or "")
+    if not access_token:
+        raise RuntimeError("Deribit: неверный Client ID / Client Secret")
+
+    headers = {"Authorization": f"Bearer {access_token}"}
+    positions: list[dict[str, Any]] = []
+    cash_usd = 0.0
+    for cur in ("BTC", "ETH", "SOL"):
+        try:
+            r = await http.get(
+                "https://www.deribit.com/api/v2/private/get_positions",
+                params={"currency": cur, "kind": "option"},
+                headers=headers,
+                timeout=12.0,
+            )
+            if r.status_code != 200:
+                continue
+            for row in (r.json() or {}).get("result") or []:
+                iname = str(row.get("instrument_name") or "").strip().upper()
+                raw_sz = float(row.get("size") or 0.0)
+                if not iname or abs(raw_sz) <= 0:
+                    continue
+                parsed = parse_deribit_instrument_name(iname)
+                idx_px = float(row.get("index_price") or 1.0)
+                avg_px = float(row.get("average_price_usd") or (float(row.get("average_price") or 0.0) * idx_px))
+                mark_px = float(row.get("mark_price") or 0.0) * idx_px
+                positions.append(
+                    {
+                        "symbol": iname,
+                        "asset_class": "option",
+                        "quantity": abs(raw_sz),
+                        "avg_price": round(avg_px, 4),
+                        "current_price": round(mark_px if mark_px > 0 else avg_px, 4),
+                        "underlying_symbol": parsed["underlying"] if parsed else cur,
+                        "contract_symbol": iname,
+                        "option_type": parsed["option_type"] if parsed else "call",
+                        "side": "short" if raw_sz < 0 else "long",
+                        "strike": parsed["strike"] if parsed else None,
+                        "expiration_date": parsed["expiration_date"] if parsed else "",
+                        "multiplier": 1.0,
+                        "avg_premium": round(avg_px, 4),
+                        "realized_pnl_usd": float(row.get("realized_profit_loss") or 0.0) * idx_px,
+                        "notes": "Deribit Option Read-Only",
+                    }
+                )
+        except Exception:  # noqa: BLE001
+            continue
     return positions, round(cash_usd, 2), []
 
 
@@ -363,6 +534,8 @@ async def sync_external_portfolio(
             elif prov == "ALPACA":
                 is_paper = portfolio.portfolio_type == "DEMO" or portfolio.kind == "PAPER"
                 pos_rows, cash_usd, div_rows = await _sync_alpaca(http, api_key, api_secret, is_paper=is_paper)
+            elif prov == "DERIBIT":
+                pos_rows, cash_usd, div_rows = await _sync_deribit(http, api_key, api_secret)
             elif prov == "BINANCE":
                 pos_rows, cash_usd, div_rows = await _sync_binance(http, api_key, api_secret)
             elif prov == "BYBIT":
@@ -384,6 +557,14 @@ async def sync_external_portfolio(
                     avg_price=float(item["avg_price"]),
                     current_price=float(item["current_price"]),
                     realized_pnl_usd=float(item.get("realized_pnl_usd") or 0.0),
+                    underlying_symbol=str(item.get("underlying_symbol") or ""),
+                    contract_symbol=str(item.get("contract_symbol") or ""),
+                    option_type=str(item.get("option_type") or ""),
+                    side=str(item.get("side") or "long"),
+                    strike=item.get("strike"),
+                    expiration_date=str(item.get("expiration_date") or ""),
+                    multiplier=float(item.get("multiplier") or 1.0),
+                    avg_premium=float(item.get("avg_premium") or 0.0),
                     acquired_at=now,
                     notes=str(item.get("notes") or f"{prov} Auto-Sync"),
                 )

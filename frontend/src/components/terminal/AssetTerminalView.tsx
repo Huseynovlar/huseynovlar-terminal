@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { AssetOptionsPanel } from "@/components/terminal/AssetOptionsPanel";
 import { EtfHoldingsPanel } from "@/components/terminal/EtfHoldingsPanel";
 import { navigateBackWithState } from "@/hooks/usePersistedRouteFilters";
 import {
@@ -169,7 +170,7 @@ interface MarketTickerMeta {
   news_keywords?: string[];
 }
 
-type DockTab = "robots" | "positions" | "deals" | "news" | "calendar" | "derivatives" | "dividends" | "etf_holdings";
+type DockTab = "robots" | "positions" | "deals" | "news" | "calendar" | "derivatives" | "dividends" | "etf_holdings" | "options";
 
 const LS_RIGHT_W = "ht:asset-terminal:right-width";
 const LS_DOCK_H = "ht:asset-terminal:dock-height";
@@ -911,6 +912,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     !canonSym.toUpperCase().endsWith("USDT") &&
     /^[A-Z]{1,5}(\.[A-Z])?$/.test(canonSym.toUpperCase());
 
+  const isOptionsEligible =
+    isEtfAsset ||
+    isDividendEligible ||
+    ["BTCUSD", "ETHUSD", "SOLUSD", "BTC", "ETH", "SOL"].includes(canonSym.toUpperCase());
+
   const dockTabs: Array<{ id: DockTab; label: string }> =
     mode === "portfolio"
       ? [
@@ -920,6 +926,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
+          ...(isOptionsEligible ? [{ id: "options" as const, label: "Опционы" }] : []),
           ...(isDividendEligible ? [{ id: "dividends" as const, label: "Дивиденды" }] : []),
           ...(isEtfAsset ? [{ id: "etf_holdings" as const, label: "Состав ETF (Holdings)" }] : []),
         ]
@@ -927,6 +934,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
+          ...(isOptionsEligible ? [{ id: "options" as const, label: "Опционы" }] : []),
           ...(isDividendEligible ? [{ id: "dividends" as const, label: "Дивиденды" }] : []),
           ...(isEtfAsset ? [{ id: "etf_holdings" as const, label: "Состав ETF (Holdings)" }] : []),
         ];
@@ -2268,6 +2276,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               </div>
             ) : dockTab === "etf_holdings" ? (
               <EtfHoldingsPanel symbol={canonSym} />
+            ) : dockTab === "options" ? (
+              <AssetOptionsPanel symbol={canonSym} />
             ) : null}
           </div>
         ) : null}

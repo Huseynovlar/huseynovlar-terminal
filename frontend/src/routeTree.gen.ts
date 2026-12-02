@@ -34,6 +34,7 @@ import { Route as mainTerminalMacroRouteImport } from './routes/(main)/_terminal
 import { Route as mainTerminalMultichartRouteImport } from './routes/(main)/_terminal/multichart'
 import { Route as mainTerminalNewsRouteImport } from './routes/(main)/_terminal/news'
 import { Route as mainTerminalOnchainRouteImport } from './routes/(main)/_terminal/onchain'
+import { Route as mainTerminalOptionsRouteImport } from './routes/(main)/_terminal/options'
 import { Route as mainTerminalOwnershipRouteImport } from './routes/(main)/_terminal/ownership'
 import { Route as mainTerminalRobotsRouteImport } from './routes/(main)/_terminal/robots'
 import { Route as mainTerminalSeasonalityRouteImport } from './routes/(main)/_terminal/seasonality'
@@ -249,6 +250,11 @@ const mainTerminalNewsRoute = mainTerminalNewsRouteImport.update({
 const mainTerminalOnchainRoute = mainTerminalOnchainRouteImport.update({
   id: '/onchain',
   path: '/onchain',
+  getParentRoute: () => mainTerminalRoute,
+} as any)
+const mainTerminalOptionsRoute = mainTerminalOptionsRouteImport.update({
+  id: '/options',
+  path: '/options',
   getParentRoute: () => mainTerminalRoute,
 } as any)
 const mainTerminalOwnershipRoute = mainTerminalOwnershipRouteImport.update({
@@ -803,6 +809,7 @@ export interface FileRoutesByFullPath {
   '/multichart': typeof mainTerminalMultichartRoute
   '/news': typeof mainTerminalNewsRoute
   '/onchain': typeof mainTerminalOnchainRoute
+  '/options': typeof mainTerminalOptionsRoute
   '/ownership': typeof mainTerminalOwnershipRoute
   '/robots': typeof mainTerminalRobotsRoute
   '/seasonality': typeof mainTerminalSeasonalityRoute
@@ -918,6 +925,7 @@ export interface FileRoutesByTo {
   '/multichart': typeof mainTerminalMultichartRoute
   '/news': typeof mainTerminalNewsRoute
   '/onchain': typeof mainTerminalOnchainRoute
+  '/options': typeof mainTerminalOptionsRoute
   '/ownership': typeof mainTerminalOwnershipRoute
   '/robots': typeof mainTerminalRobotsRoute
   '/seasonality': typeof mainTerminalSeasonalityRoute
@@ -1036,6 +1044,7 @@ export interface FileRoutesById {
   '/(main)/_terminal/multichart': typeof mainTerminalMultichartRoute
   '/(main)/_terminal/news': typeof mainTerminalNewsRoute
   '/(main)/_terminal/onchain': typeof mainTerminalOnchainRoute
+  '/(main)/_terminal/options': typeof mainTerminalOptionsRoute
   '/(main)/_terminal/ownership': typeof mainTerminalOwnershipRoute
   '/(main)/_terminal/robots': typeof mainTerminalRobotsRoute
   '/(main)/_terminal/seasonality': typeof mainTerminalSeasonalityRoute
@@ -1154,6 +1163,7 @@ export interface FileRouteTypes {
     | '/multichart'
     | '/news'
     | '/onchain'
+    | '/options'
     | '/ownership'
     | '/robots'
     | '/seasonality'
@@ -1269,6 +1279,7 @@ export interface FileRouteTypes {
     | '/multichart'
     | '/news'
     | '/onchain'
+    | '/options'
     | '/ownership'
     | '/robots'
     | '/seasonality'
@@ -1386,6 +1397,7 @@ export interface FileRouteTypes {
     | '/(main)/_terminal/multichart'
     | '/(main)/_terminal/news'
     | '/(main)/_terminal/onchain'
+    | '/(main)/_terminal/options'
     | '/(main)/_terminal/ownership'
     | '/(main)/_terminal/robots'
     | '/(main)/_terminal/seasonality'
@@ -1653,6 +1665,13 @@ declare module '@tanstack/react-router' {
       path: '/onchain'
       fullPath: '/onchain'
       preLoaderRoute: typeof mainTerminalOnchainRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/options': {
+      id: '/(main)/_terminal/options'
+      path: '/options'
+      fullPath: '/options'
+      preLoaderRoute: typeof mainTerminalOptionsRouteImport
       parentRoute: typeof mainTerminalRoute
     }
     '/(main)/_terminal/ownership': {
@@ -2475,6 +2494,7 @@ interface mainTerminalRouteChildren {
   mainTerminalMultichartRoute: typeof mainTerminalMultichartRoute
   mainTerminalNewsRoute: typeof mainTerminalNewsRoute
   mainTerminalOnchainRoute: typeof mainTerminalOnchainRoute
+  mainTerminalOptionsRoute: typeof mainTerminalOptionsRoute
   mainTerminalOwnershipRoute: typeof mainTerminalOwnershipRoute
   mainTerminalRobotsRoute: typeof mainTerminalRobotsRoute
   mainTerminalSeasonalityRoute: typeof mainTerminalSeasonalityRoute
@@ -2510,6 +2530,7 @@ const mainTerminalRouteChildren: mainTerminalRouteChildren = {
   mainTerminalMultichartRoute: mainTerminalMultichartRoute,
   mainTerminalNewsRoute: mainTerminalNewsRoute,
   mainTerminalOnchainRoute: mainTerminalOnchainRoute,
+  mainTerminalOptionsRoute: mainTerminalOptionsRoute,
   mainTerminalOwnershipRoute: mainTerminalOwnershipRoute,
   mainTerminalRobotsRoute: mainTerminalRobotsRoute,
   mainTerminalSeasonalityRoute: mainTerminalSeasonalityRoute,

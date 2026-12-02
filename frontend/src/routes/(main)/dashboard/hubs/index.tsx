@@ -17,6 +17,7 @@ import {
 import { AssetIcon, DataTable, LivePriceCell, SparklineSkeleton, TableSkeleton } from "@/components/core";
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
 import { ExternalPortfoliosPanel } from "@/components/portfolio/ExternalPortfoliosPanel";
+import { PortfolioOptionsRiskStrip } from "@/components/pro/PortfolioOptionsRiskStrip";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { notify } from "@/components/ui/toast";
@@ -334,6 +335,11 @@ function MyAssetsListPage() {
         </>
       }
     >
+      {/* Portfolio Options Net Greeks & ETF/Option Quick Entry Strip */}
+      <div className="mb-2 flex flex-col gap-1.5">
+        <PortfolioOptionsRiskStrip />
+      </div>
+
       {/* Tabs: MT5 Assets vs External / Paper Portfolios */}
       <div className="mb-2 flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
         <button

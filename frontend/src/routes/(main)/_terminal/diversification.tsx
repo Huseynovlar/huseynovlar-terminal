@@ -35,7 +35,9 @@ import { useQuantStream } from "@/framework/use-quant-stream";
 import { exportFile } from "@/lib/export-file";
 import { formatUsd } from "@/lib/format-currency";
 
-type DivTab = "overlap" | "lookthrough" | "scorecard" | "whatif" | "stress" | "backtest" | "rebalance";
+import { EtfDeepComparePanel } from "@/components/pro/EtfDeepComparePanel";
+
+type DivTab = "overlap" | "compare" | "lookthrough" | "scorecard" | "whatif" | "stress" | "backtest" | "rebalance";
 
 export const Route = createFileRoute("/(main)/_terminal/diversification")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -585,6 +587,7 @@ function DiversificationPage() {
 
   const tabs: Array<{ id: DivTab; label: string; icon: typeof Layers }> = [
     { id: "overlap", label: "ETF Overlap (2–6)", icon: Layers },
+    { id: "compare", label: "Сравнение ETF (2–3)", icon: Scale },
     { id: "lookthrough", label: "Рентген портфеля", icon: PieChart },
     { id: "scorecard", label: "Scorecard и Риски", icon: ShieldAlert },
     { id: "whatif", label: "What-If и Оптимизатор", icon: Sliders },
@@ -690,6 +693,9 @@ function DiversificationPage() {
           ))}
         </div>
       ) : null}
+
+      {/* TAB: DEEP ETF COMPARISON (2-3) */}
+      {activeTab === "compare" ? <EtfDeepComparePanel /> : null}
 
       {/* TAB 1: ETF OVERLAP */}
       {activeTab === "overlap" && overlap ? (

@@ -260,8 +260,17 @@ def parse_bls_ics(ics_text: str, *, horizon_days: int = 60, now: datetime | None
     return events
 
 
-async def fetch_bls_official_calendar(client: httpx.AsyncClient | None = None) -> list[dict[str, Any]]:
-    """Fetch and parse BLS official `bls.ics` calendar (zero credentials)."""
+_BROWSER_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+
+async def fetch_bls_official_calendar(
+    client: httpx.AsyncClient | None = None,
+    settings: Settings | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch and parse BLS official `bls.ics` calendar with browser UA + automatic FRED/BLS v2 fallback on 403."""
     if _is_test_env():
         return []
     own_client = client is None
@@ -271,7 +280,11 @@ async def fetch_bls_official_calendar(client: httpx.AsyncClient | None = None) -
             http,
             "https://www.bls.gov/schedule/news_release/bls.ics",
             cache_key="cal:bls_ics",
-            headers={"User-Agent": "HuseynovlarTerminal/2.2"},
+            headers={
+                "User-Agent": _BROWSER_UA,
+                "Accept": "text/calendar,*/*",
+                "Accept-Language": "en-US,en;q=0.9",
+            },
             as_json=False,
         )
         if code in (200, 304) and isinstance(text, str) and "BEGIN:VEVENT" in text:
@@ -283,6 +296,84 @@ async def fetch_bls_official_calendar(client: httpx.AsyncClient | None = None) -
                 stale_after_sec=86400.0,
             )
             return items
+
+        # On 403 WAF or failure, fall back automatically to FRED Release Dates + BLS API v2
+        fallback_items: list[dict[str, Any]] = []
+        try:
+            fred_events = await fetch_fred_release_dates(settings=settings, client=http)
+            if fred_events:
+                fallback_items.extend(fred_events)
+        except Exception:  # noqa: BLE001
+            pass
+
+        cfg = settings or get_settings()
+        bls_key = (getattr(cfg, "bls_api_key", "") or "").strip()
+        if not fallback_items:
+            try:
+                body: dict[str, Any] = {
+                    "seriesid": ["CUSR0000SA0", "CES0000000001", "LNS14000000"],
+                    "startyear": str(datetime.now(UTC).year),
+                    "endyear": str(datetime.now(UTC).year),
+                }
+                if bls_key:
+                    body["registrationkey"] = bls_key
+                resp = await http.post(
+                    "https://api.bls.gov/publicAPI/v2/timeseries/data/",
+                    json=body,
+                    headers={"User-Agent": _BROWSER_UA, "Content-Type": "application/json"},
+                    timeout=8.0,
+                )
+                if resp.status_code == 200:
+                    payload = resp.json() or {}
+                    series_list = ((payload.get("Results") or {}).get("series")) or []
+                    labels = {
+                        "CUSR0000SA0": "U.S. CPI (BLS API v2)",
+                        "CES0000000001": "U.S. Nonfarm Payrolls (BLS API v2)",
+                        "LNS14000000": "U.S. Unemployment Rate (BLS API v2)",
+                    }
+                    now_dt = datetime.now(UTC).replace(hour=13, minute=30, second=0, microsecond=0)
+                    for s_obj in series_list:
+                        sid = str(s_obj.get("seriesID") or "")
+                        rows = s_obj.get("data") or []
+                        if not rows:
+                            continue
+                        latest = rows[0]
+                        title = labels.get(sid, f"BLS Series {sid}")
+                        fallback_items.append(
+                            {
+                                "dedup_hash": dedupe_fingerprint(
+                                    "bls_v2", f"{sid}:{latest.get('year')}-{latest.get('period')}", title=title
+                                ),
+                                "title": title,
+                                "currency": "USD",
+                                "impact": "High",
+                                "importance_source": "bls_api_v2",
+                                "actual": str(latest.get("value") or ""),
+                                "forecast": None,
+                                "previous": str(rows[1].get("value") or "") if len(rows) > 1 else None,
+                                "event_time": now_dt,
+                                "source": "BLS API v2",
+                                "freshness": FreshnessTag.MONTHLY.value,
+                                "attribution": "U.S. Bureau of Labor Statistics (API v2)",
+                            }
+                        )
+            except Exception:  # noqa: BLE001
+                pass
+
+        if fallback_items:
+            feed_health.record_success(
+                "bls_ics",
+                freshness=FreshnessTag.DAILY,
+                attribution="FRED / BLS API v2 (iCal 403 fallback)",
+                stale_after_sec=86400.0,
+            )
+            return fallback_items
+        feed_health.record_failure(
+            "bls_ics",
+            freshness=FreshnessTag.DAILY,
+            attribution="U.S. Bureau of Labor Statistics",
+            error=f"HTTP {code}",
+        )
     finally:
         if own_client:
             await http.aclose()

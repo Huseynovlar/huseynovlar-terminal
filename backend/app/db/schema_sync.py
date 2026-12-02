@@ -74,6 +74,15 @@ COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
         "VARCHAR(24) NOT NULL DEFAULT 'idle'",
     ),
     ("manual_portfolios", "last_sync_error", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
+    # v2.2.0 ETF & Options positions metadata
+    ("manual_positions", "underlying_symbol", "VARCHAR(32) NOT NULL DEFAULT ''", "VARCHAR(32) NOT NULL DEFAULT ''"),
+    ("manual_positions", "contract_symbol", "VARCHAR(64) NOT NULL DEFAULT ''", "VARCHAR(64) NOT NULL DEFAULT ''"),
+    ("manual_positions", "option_type", "VARCHAR(12) NOT NULL DEFAULT ''", "VARCHAR(12) NOT NULL DEFAULT ''"),
+    ("manual_positions", "side", "VARCHAR(12) NOT NULL DEFAULT 'long'", "VARCHAR(12) NOT NULL DEFAULT 'long'"),
+    ("manual_positions", "strike", "DOUBLE PRECISION NULL", "REAL NULL"),
+    ("manual_positions", "expiration_date", "VARCHAR(16) NOT NULL DEFAULT ''", "VARCHAR(16) NOT NULL DEFAULT ''"),
+    ("manual_positions", "multiplier", "DOUBLE PRECISION NOT NULL DEFAULT 1.0", "REAL NOT NULL DEFAULT 1.0"),
+    ("manual_positions", "avg_premium", "DOUBLE PRECISION NOT NULL DEFAULT 0.0", "REAL NOT NULL DEFAULT 0.0"),
 ]
 
 PHANTOM_ROBOTS_CLEANUP_SQL = """

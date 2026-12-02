@@ -122,6 +122,7 @@ export function buildSidebarItems(
         { id: "treemap", title: dict.nav.treemap, url: "/heatmap", icon: Grid2x2 },
         { id: "stat-arb", title: "Стат. арбитраж и Спреды", url: "/stat-arb", icon: Scale },
         { id: "diversification", title: "Диверсификация и ETF", url: "/diversification", icon: PieChart },
+        { id: "options", title: "Опционы и Волатильность", url: "/options", icon: TrendingUp },
         { id: "seasonality", title: "Сезонность и Pro Quant", url: "/seasonality", icon: TrendingUp },
         { id: "derivatives", title: "Деривативы и Ончейн", url: "/onchain", icon: Activity },
         { id: "valuation", title: "Оценка акций и SEC", url: "/valuation", icon: FileSearch },

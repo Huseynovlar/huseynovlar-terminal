@@ -33,14 +33,15 @@ export interface ExternalAccountItem {
   last_sync_error: string;
 }
 
-type ProviderCode = "IBKR" | "ALPACA" | "BINANCE" | "BYBIT" | "OKX" | "MANUAL" | "PAPER";
+type ProviderCode = "IBKR" | "ALPACA" | "DERIBIT" | "BINANCE" | "BYBIT" | "OKX" | "MANUAL" | "PAPER";
 
 const PROVIDER_OPTIONS: Array<{ value: ProviderCode; label: string }> = [
-  { value: "IBKR", label: "Interactive Brokers (IBKR Flex Web Service — Read-Only)" },
-  { value: "ALPACA", label: "Alpaca Markets (Read-Only API — Live / Paper)" },
+  { value: "IBKR", label: "Interactive Brokers (IBKR Flex Read-Only — Акции / ETF / Опционы)" },
+  { value: "ALPACA", label: "Alpaca Markets (Read-Only API — Live / Paper · Акции / ETF / Опционы)" },
+  { value: "DERIBIT", label: "Deribit (Read-Only API — Крипто-опционы BTC / ETH / SOL)" },
   { value: "BINANCE", label: "Binance (Spot Read-Only API)" },
-  { value: "BYBIT", label: "Bybit (Unified Read-Only API)" },
-  { value: "OKX", label: "OKX (Spot Read-Only API)" },
+  { value: "BYBIT", label: "Bybit (Unified & Options Read-Only API)" },
+  { value: "OKX", label: "OKX (Spot & Options Read-Only API)" },
   { value: "MANUAL", label: "Ручной портфель (Manual + CSV)" },
   { value: "PAPER", label: "Демо-портфель (Paper + CSV)" },
 ];
@@ -48,6 +49,7 @@ const PROVIDER_OPTIONS: Array<{ value: ProviderCode; label: string }> = [
 const PROVIDER_LABELS: Record<string, string> = {
   IBKR: "IBKR Flex",
   ALPACA: "Alpaca",
+  DERIBIT: "Deribit",
   BINANCE: "Binance",
   BYBIT: "Bybit",
   OKX: "OKX",
@@ -109,7 +111,7 @@ export function ExternalBrokerAccountsSection() {
     }
   }, [lastEvent, load]);
 
-  const isApiConnector = ["IBKR", "ALPACA", "BINANCE", "BYBIT", "OKX"].includes(provider);
+  const isApiConnector = ["IBKR", "ALPACA", "DERIBIT", "BINANCE", "BYBIT", "OKX"].includes(provider);
 
   const resetForm = () => {
     setProvider("IBKR");
@@ -287,7 +289,7 @@ export function ExternalBrokerAccountsSection() {
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {items.map((it) => {
-                const canSync = ["IBKR", "ALPACA", "BINANCE", "BYBIT", "OKX"].includes(it.provider) && it.has_credentials;
+                const canSync = ["IBKR", "ALPACA", "DERIBIT", "BINANCE", "BYBIT", "OKX"].includes(it.provider) && it.has_credentials;
                 const statusBadge = !canSync
                   ? { label: "Ручной / CSV", cls: "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]" }
                   : it.last_sync_status === "ok"
