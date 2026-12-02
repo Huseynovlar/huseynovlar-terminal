@@ -840,7 +840,7 @@ function DataTableInner<T>({
               </tr>
             ) : (() => {
               const virtualize = sortedRows.length > 100;
-              const estRowH = density === "compact" ? 28 : 36;
+              const estRowH = prefs.density === "compact" ? 28 : 36;
               const overscan = 12;
               const startIdx = virtualize ? Math.max(0, Math.floor(virtualScrollTop / estRowH) - overscan) : 0;
               const visibleCount = virtualize ? Math.ceil(virtualViewportH / estRowH) + overscan * 2 : sortedRows.length;

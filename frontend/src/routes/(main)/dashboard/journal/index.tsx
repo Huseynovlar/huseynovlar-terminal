@@ -661,7 +661,7 @@ function JournalPage() {
           <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] xl:col-span-4">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
               <div className="flex items-center gap-2">
-                <AssetLogo symbol={canonicalMarketSymbol(selected.symbol)} size={18} />
+                <AssetIcon symbol={canonicalMarketSymbol(selected.symbol)} size={18} />
                 <div>
                   <div className="text-[12px] font-semibold text-[var(--text-primary)]">
                     {selected.symbol} · {selected.side}
