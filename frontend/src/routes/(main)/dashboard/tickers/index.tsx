@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, ArrowUpDown, Plus, Search, Star, X } from "lucide-react";
+import { ArrowRight, Plus, Search, Star, X } from "lucide-react";
 
+import { AssetIcon, DataTable, type DataTableColumn } from "@/components/core";
 import { MarketScannerPanel } from "@/components/pro/MarketScannerPanel";
 import { formatDynamicVolume } from "@/components/terminal/MicrostructurePanel";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { SearchSelect } from "@/components/ui/search-select";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
-import { AssetLogo } from "@/framework/components/AssetLogo";
 import { useI18n } from "@/framework/i18n";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
-import { TerminalDataPanel, TerminalPageShell } from "@/framework/templates";
+import { TerminalPageShell } from "@/framework/templates";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
 import { usePersistedRouteFilters } from "@/hooks/usePersistedRouteFilters";
 import { localizeMarketStatus } from "@/lib/status-labels";
@@ -194,15 +194,14 @@ function MarketTickersPage() {
     return arr;
   }, [items, liveQuotes, preset, sortKey, sortDir]);
 
-  const toggleSort = (key: SortKey) => {
-    setPreset("none");
-    if (sortKey === key) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir(key === "id" || key === "symbol" ? "asc" : "desc");
-    }
-  };
+  const handleTableSortChange = useCallback(
+    (next: { field: string; dir: "asc" | "desc" }) => {
+      setPreset("none");
+      setSortKey(next.field as SortKey);
+      setSortDir(next.dir);
+    },
+    [],
+  );
 
   async function handleTogglePortfolio(tk: MarketTickerItem) {
     const canon = canonicalMarketSymbol(tk.symbol);
@@ -262,6 +261,245 @@ function MarketTickersPage() {
       setManualSaving(false);
     }
   }
+
+  const tickerColumns: DataTableColumn<MarketTickerItem>[] = useMemo(
+    () => [
+      {
+        id: "id",
+        header: "ID",
+        sortable: true,
+        sortField: "id",
+        accessor: (tk) => tk.id ?? 0,
+        render: (tk, idx) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">#{tk.id ?? idx + 1}</span>
+        ),
+      },
+      {
+        id: "symbol",
+        header: "Актив",
+        sortable: true,
+        sortField: "symbol",
+        accessor: (tk) => `${tk.symbol} ${tk.name}`,
+        render: (tk) => (
+          <div className="flex items-center gap-2">
+            <AssetIcon symbol={tk.symbol} src={tk.logo_url} size="sm" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono font-semibold text-[var(--text-primary)]">{tk.symbol}</span>
+                {tk.market_session ? (
+                  <span
+                    className="rounded-[2px] px-1 py-0.5 font-mono text-[8.5px] font-bold uppercase"
+                    style={{
+                      backgroundColor:
+                        tk.market_session === "ONLINE"
+                          ? "color-mix(in srgb, var(--bull) 16%, transparent)"
+                          : tk.market_session === "OFFLINE"
+                            ? "var(--bg-elevated)"
+                            : "color-mix(in srgb, var(--accent-amber) 16%, transparent)",
+                      color:
+                        tk.market_session === "ONLINE"
+                          ? "var(--bull)"
+                          : tk.market_session === "OFFLINE"
+                            ? "var(--text-muted)"
+                            : "var(--accent-amber)",
+                    }}
+                  >
+                    {localizeMarketStatus(tk.market_session)}
+                  </span>
+                ) : null}
+              </div>
+              <div className="max-w-[200px] truncate text-[10px] text-[var(--text-muted)]">{tk.name}</div>
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: "asset_class",
+        header: "Класс",
+        sortable: true,
+        sortField: "asset_class",
+        accessor: (tk) => tk.asset_class,
+        render: (tk) => (
+          <span className="rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-secondary)]">
+            {tk.asset_class}
+          </span>
+        ),
+      },
+      {
+        id: "price",
+        header: "Цена (Live)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "price",
+        accessor: (tk) => liveQuotes[canonicalMarketSymbol(tk.symbol)]?.price ?? tk.price ?? 0,
+        render: (tk) => {
+          const q = liveQuotes[canonicalMarketSymbol(tk.symbol)];
+          const displayPrice = q?.price ?? tk.price ?? null;
+          return displayPrice ? (
+            <div className="flex flex-col items-end leading-tight font-mono tabular-nums">
+              <span
+                className={`rounded-[2px] px-1 font-semibold text-[var(--text-primary)] ${
+                  q?.flash === "bull" ? "ht-flash-bull" : q?.flash === "bear" ? "ht-flash-bear" : ""
+                }`}
+              >
+                {formatPrice(displayPrice)}
+              </span>
+              <span className="text-[9px] text-[var(--text-muted)]">{q?.source || tk.ws_source || tk.exchange}</span>
+            </div>
+          ) : (
+            <span className="text-[var(--text-muted)]">—</span>
+          );
+        },
+      },
+      {
+        id: "change",
+        header: "24ч % + Тренд",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "change",
+        accessor: (tk) => liveQuotes[canonicalMarketSymbol(tk.symbol)]?.changePct ?? tk.change_pct_24h ?? 0,
+        render: (tk) => {
+          const q = liveQuotes[canonicalMarketSymbol(tk.symbol)];
+          const displayChange = q?.changePct ?? tk.change_pct_24h ?? null;
+          return (
+            <div className="inline-flex items-center justify-end gap-2 font-mono tabular-nums">
+              {displayChange !== null ? (
+                <span className={displayChange >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                  {displayChange >= 0 ? "+" : ""}
+                  {displayChange.toFixed(2)}%
+                </span>
+              ) : (
+                <span className="text-[var(--text-muted)]">—</span>
+              )}
+              {q?.spark && q.spark.length >= 2 ? (
+                <svg width="56" height="18" viewBox="0 0 56 18" className="shrink-0 overflow-visible">
+                  <polyline
+                    fill="none"
+                    stroke={(displayChange ?? 0) >= 0 ? "var(--bull)" : "var(--bear)"}
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    points={(() => {
+                      const pts = q.spark;
+                      const min = Math.min(...pts);
+                      const max = Math.max(...pts);
+                      const span = max - min || 1;
+                      return pts
+                        .map((p, i) => {
+                          const x = (i / Math.max(1, pts.length - 1)) * 54 + 1;
+                          const y = 16 - ((p - min) / span) * 14;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        })
+                        .join(" ");
+                    })()}
+                  />
+                </svg>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: "high",
+        header: "24ч High / Low",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "high",
+        accessor: (tk) => liveQuotes[canonicalMarketSymbol(tk.symbol)]?.high24h ?? tk.high_24h ?? 0,
+        render: (tk) => {
+          const q = liveQuotes[canonicalMarketSymbol(tk.symbol)];
+          const displayHigh = q?.high24h ?? tk.high_24h ?? null;
+          const displayLow = q?.low24h ?? tk.low_24h ?? null;
+          return displayHigh && displayLow ? (
+            <span className="whitespace-nowrap font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+              {formatPrice(displayHigh)} / {formatPrice(displayLow)}
+            </span>
+          ) : (
+            <span className="text-[var(--text-muted)]">—</span>
+          );
+        },
+      },
+      {
+        id: "volume",
+        header: "Объём 24ч",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "volume",
+        accessor: (tk) => liveQuotes[canonicalMarketSymbol(tk.symbol)]?.volume24h ?? tk.volume_24h ?? 0,
+        render: (tk) => {
+          const q = liveQuotes[canonicalMarketSymbol(tk.symbol)];
+          const displayVol = q?.volume24h ?? tk.volume_24h ?? null;
+          return displayVol ? (
+            <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+              ${formatDynamicVolume(displayVol)}
+            </span>
+          ) : (
+            <span className="text-[var(--text-muted)]">—</span>
+          );
+        },
+      },
+      {
+        id: "spread",
+        header: "Спред",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        sortField: "spread",
+        accessor: (tk) => liveQuotes[canonicalMarketSymbol(tk.symbol)]?.spreadBps ?? tk.spread_bps ?? 0,
+        render: (tk) => {
+          const q = liveQuotes[canonicalMarketSymbol(tk.symbol)];
+          const displaySpread = q?.spreadBps ?? tk.spread_bps ?? null;
+          return displaySpread != null ? (
+            <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+              {displaySpread.toFixed(1)} bps
+            </span>
+          ) : (
+            <span className="text-[var(--text-muted)]">—</span>
+          );
+        },
+      },
+      {
+        id: "actions",
+        header: "Действия",
+        align: "right",
+        sortable: false,
+        render: (tk) => {
+          const canon = canonicalMarketSymbol(tk.symbol);
+          const inPortfolio = portfolioSet.has(canon);
+          return (
+            <div className="inline-flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => void handleTogglePortfolio(tk)}
+                className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 text-[11px] transition-colors duration-75 ${
+                  inPortfolio
+                    ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)]"
+                }`}
+                title={inPortfolio ? "Убрать из «Моего портфеля»" : "Добавить в «Мой портфель»"}
+              >
+                <Star className={`size-3 ${inPortfolio ? "fill-current" : ""}`} />
+                {inPortfolio ? "В портфеле" : "В мой портфель"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: tk.symbol } })}
+                className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+              >
+                График
+                <ArrowRight className="size-3" />
+              </button>
+            </div>
+          );
+        },
+      },
+    ],
+    [liveQuotes, portfolioSet, navigate],
+  );
 
   return (
     <TerminalPageShell
@@ -426,7 +664,7 @@ function MarketTickersPage() {
             <button
               key={p.id}
               type="button"
-              onClick={() => setPreset((cur) => (cur === p.id ? "none" : p.id))}
+              onClick={() => setPreset(preset === p.id ? "none" : p.id)}
               className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-75 ${
                 preset === p.id
                   ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]"
@@ -439,235 +677,28 @@ function MarketTickersPage() {
         </div>
       </div>
 
-      <TerminalDataPanel
-        footer={<PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />}
-      >
-        {loading ? (
-          <div className="space-y-1 p-3">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-8 rounded-[3px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-            ))}
-          </div>
-        ) : sortedItems.length === 0 ? (
-          <div className="flex h-32 items-center justify-center text-[12px] text-[var(--text-muted)]">
-            {t.common.noData}
-          </div>
-        ) : (
-          <table className="w-full border-collapse text-[12px]">
-            <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
-              <tr className="h-8">
-                <th className="w-14 px-3 text-left font-medium">
-                  <button type="button" onClick={() => toggleSort("id")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                    ID <ArrowUpDown className="size-3" />
-                  </button>
-                </th>
-                <th className="px-3 text-left font-medium">
-                  <button type="button" onClick={() => toggleSort("symbol")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                    Актив <ArrowUpDown className="size-3" />
-                  </button>
-                </th>
-                <th className="px-3 text-left font-medium">
-                  <button type="button" onClick={() => toggleSort("asset_class")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                    Класс <ArrowUpDown className="size-3" />
-                  </button>
-                </th>
-                <th className="px-3 text-right font-medium">
-                  <button type="button" onClick={() => toggleSort("price")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                    Цена (Live) <ArrowUpDown className="size-3" />
-                  </button>
-                </th>
-                <th className="px-3 text-right font-medium">
-                  <button type="button" onClick={() => toggleSort("change")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                    24ч % + Тренд <ArrowUpDown className="size-3" />
-                  </button>
-                </th>
-                <th className="px-3 text-right font-medium">
-                  <button type="button" onClick={() => toggleSort("high")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                    24ч High / Low <ArrowUpDown className="size-3" />
-                  </button>
-                </th>
-                <th className="px-3 text-right font-medium">
-                  <button type="button" onClick={() => toggleSort("volume")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                    Объём 24ч <ArrowUpDown className="size-3" />
-                  </button>
-                </th>
-                <th className="px-3 text-right font-medium">
-                  <button type="button" onClick={() => toggleSort("spread")} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[var(--text-primary)]">
-                    Спред <ArrowUpDown className="size-3" />
-                  </button>
-                </th>
-                <th className="px-3 text-right font-medium whitespace-nowrap">Действия</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {sortedItems.map((tk, idx) => {
-                const canon = canonicalMarketSymbol(tk.symbol);
-                const q = liveQuotes[canon];
-                const inPortfolio = portfolioSet.has(canon);
-                const displayPrice = q?.price ?? tk.price ?? null;
-                const displayChange = q?.changePct ?? tk.change_pct_24h ?? null;
-                const displayHigh = q?.high24h ?? tk.high_24h ?? null;
-                const displayLow = q?.low24h ?? tk.low_24h ?? null;
-                const displayVol = q?.volume24h ?? tk.volume_24h ?? null;
-                const displaySpread = q?.spreadBps ?? tk.spread_bps ?? null;
-
-                return (
-                  <tr
-                    key={tk.symbol}
-                    onClick={() => void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: tk.symbol } })}
-                    className="h-10 cursor-pointer transition-colors duration-75 hover:bg-[var(--bg-elevated)]"
-                  >
-                    <td className="px-3 text-left font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                      #{tk.id ?? idx + 1}
-                    </td>
-
-                    <td className="px-3 text-left">
-                      <div className="flex items-center gap-2">
-                        <AssetLogo symbol={tk.symbol} size={20} logoUrl={tk.logo_url} />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-semibold text-[var(--text-primary)]">{tk.symbol}</span>
-                            {tk.market_session ? (
-                              <span
-                                className="rounded-[2px] px-1 py-0.5 font-mono text-[8.5px] font-bold uppercase"
-                                style={{
-                                  backgroundColor:
-                                    tk.market_session === "ONLINE"
-                                      ? "color-mix(in srgb, var(--bull) 16%, transparent)"
-                                      : tk.market_session === "OFFLINE"
-                                        ? "var(--bg-elevated)"
-                                        : "color-mix(in srgb, var(--accent-amber) 16%, transparent)",
-                                  color:
-                                    tk.market_session === "ONLINE"
-                                      ? "var(--bull)"
-                                      : tk.market_session === "OFFLINE"
-                                        ? "var(--text-muted)"
-                                        : "var(--accent-amber)",
-                                }}
-                              >
-                                {localizeMarketStatus(tk.market_session)}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="max-w-[200px] truncate text-[10px] text-[var(--text-muted)]">{tk.name}</div>
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="px-3 text-left">
-                      <span className="rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-secondary)]">
-                        {tk.asset_class}
-                      </span>
-                    </td>
-
-                    <td className="px-3 text-right font-mono tabular-nums">
-                      {displayPrice ? (
-                        <div className="flex flex-col items-end leading-tight">
-                          <span
-                            className={`rounded-[2px] px-1 font-semibold text-[var(--text-primary)] ${
-                              q?.flash === "bull" ? "ht-flash-bull" : q?.flash === "bear" ? "ht-flash-bear" : ""
-                            }`}
-                          >
-                            {formatPrice(displayPrice)}
-                          </span>
-                          <span className="text-[9px] text-[var(--text-muted)]">
-                            {q?.source || tk.ws_source || tk.exchange}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-
-                    <td className="px-3 text-right font-mono tabular-nums">
-                      <div className="inline-flex items-center justify-end gap-2">
-                        {displayChange !== null ? (
-                          <span className={displayChange >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
-                            {displayChange >= 0 ? "+" : ""}
-                            {displayChange.toFixed(2)}%
-                          </span>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">—</span>
-                        )}
-                        {q?.spark && q.spark.length >= 2 ? (
-                          <svg width="56" height="18" viewBox="0 0 56 18" className="shrink-0 overflow-visible">
-                            <polyline
-                              fill="none"
-                              stroke={(displayChange ?? 0) >= 0 ? "var(--bull)" : "var(--bear)"}
-                              strokeWidth="1.5"
-                              strokeLinejoin="round"
-                              strokeLinecap="round"
-                              points={(() => {
-                                const pts = q.spark;
-                                const min = Math.min(...pts);
-                                const max = Math.max(...pts);
-                                const span = max - min || 1;
-                                return pts
-                                  .map((p, i) => {
-                                    const x = (i / Math.max(1, pts.length - 1)) * 54 + 1;
-                                    const y = 16 - ((p - min) / span) * 14;
-                                    return `${x.toFixed(1)},${y.toFixed(1)}`;
-                                  })
-                                  .join(" ");
-                              })()}
-                            />
-                          </svg>
-                        ) : null}
-                      </div>
-                    </td>
-
-                    <td className="px-3 text-right font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                      {displayHigh && displayLow ? (
-                        <span className="whitespace-nowrap">
-                          {formatPrice(displayHigh)} / {formatPrice(displayLow)}
-                        </span>
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-
-                    <td className="px-3 text-right font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                      {displayVol ? `$${formatDynamicVolume(displayVol)}` : <span className="text-[var(--text-muted)]">—</span>}
-                    </td>
-
-                    <td className="px-3 text-right font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                      {displaySpread != null ? `${displaySpread.toFixed(1)} bps` : <span className="text-[var(--text-muted)]">—</span>}
-                    </td>
-
-                    <td className="px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => void handleTogglePortfolio(tk)}
-                          className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 text-[11px] transition-colors duration-75 ${
-                            inPortfolio
-                              ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)]"
-                          }`}
-                          title={inPortfolio ? "Убрать из «Моего портфеля»" : "Добавить в «Мой портфель»"}
-                        >
-                          <Star className={`size-3 ${inPortfolio ? "fill-current" : ""}`} />
-                          {inPortfolio ? "В портфеле" : "В мой портфель"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: tk.symbol } })
-                          }
-                          className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
-                        >
-                          График
-                          <ArrowRight className="size-3" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </TerminalDataPanel>
+      <div className="space-y-2">
+        <DataTable
+          tableId="markets-directory-v1"
+          columns={tickerColumns}
+          data={sortedItems}
+          getRowId={(tk) => tk.symbol}
+          loading={loading}
+          emptyText={t.common.noData}
+          serverSort
+          sort={{ field: sortKey, dir: sortDir }}
+          onSortChange={handleTableSortChange}
+          searchable
+          searchPlaceholder="Быстрый фильтр по текущей странице…"
+          enableExport
+          exportFilename="huseynovlar-markets-directory.csv"
+          enableColumnManager
+          onRowClick={(tk) => void navigate({ to: "/markets/$symbol", params: { symbol: tk.symbol } })}
+        />
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
+          <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+        </div>
+      </div>
         </>
       )}
     </TerminalPageShell>

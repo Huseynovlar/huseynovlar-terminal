@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import {
+  AssetIcon,
   DataTable,
   type DataTableColumn,
   PageHeader,
@@ -383,14 +384,27 @@ function DiversificationPage() {
 
   const overlapColumns: DataTableColumn<OverlapResponse["holdings"][number]>[] = useMemo(
     () => [
-      { id: "ticker", header: "Тикер", accessor: (r) => r.ticker, render: (r) => <span className="font-mono font-semibold text-[var(--accent-blue)]">{r.ticker}</span> },
-      { id: "name", header: "Компания / Актив", accessor: (r) => r.name },
-      { id: "sector", header: "Сектор", accessor: (r) => r.sector },
-      { id: "country", header: "Страна", accessor: (r) => r.country },
+      {
+        id: "ticker",
+        header: "Тикер",
+        sortable: true,
+        accessor: (r) => r.ticker,
+        render: (r) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={r.ticker} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-blue)]">{r.ticker}</span>
+          </div>
+        ),
+      },
+      { id: "name", header: "Компания / Актив", sortable: true, accessor: (r) => r.name },
+      { id: "sector", header: "Сектор", sortable: true, accessor: (r) => r.sector },
+      { id: "country", header: "Страна", sortable: true, accessor: (r) => r.country },
       {
         id: "overlap_weight",
         header: "Overlap %",
         numeric: true,
+        align: "right",
+        sortable: true,
         accessor: (r) => r.overlap_weight,
         render: (r) => (
           <span className={`font-mono tabular-nums ${r.is_shared ? "font-semibold text-[var(--accent-amber)]" : "text-[var(--text-muted)]"}`}>
@@ -403,6 +417,8 @@ function DiversificationPage() {
           id: sym,
           header: `${sym} %`,
           numeric: true,
+          align: "right",
+          sortable: true,
           accessor: (r) => r.weights[sym] ?? 0,
           render: (r) => <span className="font-mono tabular-nums">{(r.weights[sym] ?? 0).toFixed(2)}%</span>,
         }),
@@ -410,6 +426,151 @@ function DiversificationPage() {
     ],
     [selectedFunds],
   );
+
+  const fundCardsColumns: DataTableColumn<OverlapResponse["fund_cards"][number]>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Фонд",
+        sortable: true,
+        accessor: (fc) => `${fc.symbol} ${fc.fund_name}`,
+        render: (fc) => (
+          <div className="flex items-center gap-2">
+            <AssetIcon symbol={fc.symbol} size="xs" />
+            <div className="min-w-0">
+              <div className="font-mono font-semibold text-[var(--accent-blue)]">{fc.symbol}</div>
+              <div className="truncate font-sans text-[10px] font-normal text-[var(--text-muted)]">{fc.fund_name}</div>
+            </div>
+          </div>
+        ),
+      },
+      { id: "aum_usd", header: "AUM", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.aum_usd, render: (fc) => <span className="font-mono tabular-nums">${(fc.aum_usd / 1e9).toFixed(1)}B</span> },
+      { id: "expense_ratio_pct", header: "ER %", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.expense_ratio_pct, render: (fc) => <span className="font-mono tabular-nums">{fc.expense_ratio_pct.toFixed(2)}%</span> },
+      { id: "top10_pct", header: "Top-10 %", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.top10_pct, render: (fc) => <span className="font-mono tabular-nums">{fc.top10_pct.toFixed(1)}%</span> },
+      { id: "sharpe", header: "Sharpe", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.sharpe, render: (fc) => <span className="font-mono text-[var(--bull)] tabular-nums">{fc.sharpe.toFixed(2)}</span> },
+      { id: "max_dd_pct", header: "Max DD", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.max_dd_pct, render: (fc) => <span className="font-mono text-[var(--bear)] tabular-nums">{fc.max_dd_pct.toFixed(1)}%</span> },
+      { id: "as_of_date", header: "As of", align: "right", sortable: true, accessor: (fc) => fc.as_of_date, render: (fc) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{fc.as_of_date}</span> },
+    ],
+    [],
+  );
+
+  const lookthroughCompaniesColumns: DataTableColumn<LookthroughResponse["lookthrough"]["companies"][number]>[] = useMemo(
+    () => [
+      {
+        id: "ticker",
+        header: "Тикер",
+        sortable: true,
+        accessor: (c) => c.ticker,
+        render: (c) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={c.ticker} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-blue)]">{c.ticker}</span>
+          </div>
+        ),
+      },
+      { id: "name", header: "Компания", sortable: true, accessor: (c) => c.name },
+      { id: "sector", header: "Сектор", sortable: true, accessor: (c) => c.sector, render: (c) => <span className="text-[var(--text-muted)]">{c.sector}</span> },
+      { id: "weight_pct", header: "Вес %", numeric: true, align: "right", sortable: true, accessor: (c) => c.weight_pct, render: (c) => <span className="font-mono tabular-nums">{c.weight_pct.toFixed(2)}%</span> },
+      { id: "value_usd", header: "Стоимость ($)", numeric: true, align: "right", sortable: true, accessor: (c) => c.value_usd, render: (c) => <span className="font-mono tabular-nums">{formatUsd(c.value_usd)}</span> },
+      { id: "sources", header: "Источники", align: "right", sortable: true, accessor: (c) => c.sources.join(", "), render: (c) => <span className="font-mono text-[var(--text-muted)]">{c.sources.join(", ")}</span> },
+    ],
+    [],
+  );
+
+  const riskContribColumns: DataTableColumn<LookthroughResponse["scorecard"]["risk_contribution"][number]>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Актив",
+        sortable: true,
+        accessor: (rc) => rc.symbol,
+        render: (rc) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={rc.symbol} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-blue)]">{rc.symbol}</span>
+          </div>
+        ),
+      },
+      { id: "weight_pct", header: "Вес капитала %", numeric: true, align: "right", sortable: true, accessor: (rc) => rc.weight_pct, render: (rc) => <span className="font-mono tabular-nums">{rc.weight_pct.toFixed(1)}%</span> },
+      { id: "risk_contrib_pct", header: "Вклад в риск %", numeric: true, align: "right", sortable: true, accessor: (rc) => rc.risk_contrib_pct, render: (rc) => <span className="font-mono text-[var(--accent-amber)] tabular-nums">{rc.risk_contrib_pct.toFixed(1)}%</span> },
+      { id: "cvar_contrib_usd", header: "CVaR вклад ($)", numeric: true, align: "right", sortable: true, accessor: (rc) => rc.cvar_contrib_usd, render: (rc) => <span className="font-mono text-[var(--bear)] tabular-nums">{formatUsd(rc.cvar_contrib_usd)}</span> },
+    ],
+    [],
+  );
+
+  const stressTestColumns: DataTableColumn<LookthroughResponse["stress_tests"][number]>[] = useMemo(
+    () => [
+      { id: "scenario", header: "Сценарий шока", sortable: true, accessor: (st) => st.scenario, render: (st) => <span className="font-medium text-[var(--text-primary)]">{st.scenario}</span> },
+      { id: "drawdown_pct", header: "Просадка %", numeric: true, align: "right", sortable: true, accessor: (st) => st.drawdown_pct, render: (st) => <span className="font-mono font-semibold text-[var(--bear)] tabular-nums">{st.drawdown_pct.toFixed(2)}%</span> },
+      { id: "drawdown_usd", header: "Убыток ($)", numeric: true, align: "right", sortable: true, accessor: (st) => st.drawdown_usd, render: (st) => <span className="font-mono text-[var(--bear)] tabular-nums">{formatUsd(st.drawdown_usd)}</span> },
+      { id: "recovery_months", header: "Восстановление", numeric: true, align: "right", sortable: true, accessor: (st) => st.recovery_months, render: (st) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{st.recovery_months} мес.</span> },
+      {
+        id: "most_vulnerable_asset",
+        header: "Самый уязвимый актив",
+        align: "right",
+        sortable: true,
+        accessor: (st) => st.most_vulnerable_asset,
+        render: (st) => (
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <AssetIcon symbol={st.most_vulnerable_asset} size="xs" />
+            <span className="font-mono text-[var(--accent-amber)] tabular-nums">
+              {st.most_vulnerable_asset} ({st.most_vulnerable_impact_pct.toFixed(1)}%)
+            </span>
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const rebalanceColumns: DataTableColumn<RebalanceResponse["trades"][number]>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Тикер",
+        sortable: true,
+        accessor: (t) => t.symbol,
+        render: (t) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={t.symbol} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-blue)]">{t.symbol}</span>
+          </div>
+        ),
+      },
+      {
+        id: "action",
+        header: "Действие",
+        sortable: true,
+        accessor: (t) => t.action,
+        render: (t) => (
+          <span
+            className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+              t.action === "BUY"
+                ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                : t.action === "SELL"
+                  ? "bg-[var(--bear-bg)] text-[var(--bear)]"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+            }`}
+          >
+            {t.action === "BUY" ? "КУПИТЬ" : t.action === "SELL" ? "ПРОДАТЬ" : "ДЕРЖАТЬ"}
+          </span>
+        ),
+      },
+      { id: "current_usd", header: "Текущая ($)", numeric: true, align: "right", sortable: true, accessor: (t) => t.current_usd, render: (t) => <span className="font-mono tabular-nums">{formatUsd(t.current_usd)}</span> },
+      { id: "target_pct", header: "Цель %", numeric: true, align: "right", sortable: true, accessor: (t) => t.target_pct, render: (t) => <span className="font-mono tabular-nums">{t.target_pct.toFixed(1)}%</span> },
+      { id: "post_trade_pct", header: "После %", numeric: true, align: "right", sortable: true, accessor: (t) => t.post_trade_pct, render: (t) => <span className="font-mono tabular-nums">{t.post_trade_pct.toFixed(1)}%</span> },
+      { id: "trade_usd", header: "Сумма ордера ($)", numeric: true, align: "right", sortable: true, accessor: (t) => t.trade_usd, render: (t) => <span className="font-mono font-semibold tabular-nums">{formatUsd(t.trade_usd)}</span> },
+      { id: "shares", header: "Кол-во (шт.)", numeric: true, align: "right", sortable: true, accessor: (t) => t.shares, render: (t) => <span className="font-mono tabular-nums">{t.shares.toFixed(3)}</span> },
+    ],
+    [],
+  );
+
+  const filteredHedgingCandidates = useMemo(() => {
+    const selectedSet = new Set(selectedFunds.map((s) => s.toUpperCase()));
+    return (lt?.hedging_finder ?? [])
+      .filter((h) => !selectedSet.has(h.symbol.toUpperCase()))
+      .slice(0, 5);
+  }, [lt?.hedging_finder, selectedFunds]);
 
   const tabs: Array<{ id: DivTab; label: string; icon: typeof Layers }> = [
     { id: "overlap", label: "ETF Overlap (2–6)", icon: Layers },
@@ -607,41 +768,21 @@ function DiversificationPage() {
               </div>
             </div>
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
-              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Сравнение фондов бок-о-бок (SEC N-PORT)
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left font-mono text-[11px] tabular-nums">
-                  <thead>
-                    <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                      <th className="py-1.5 pr-2">Фонд</th>
-                      <th className="px-2 py-1.5 text-right">AUM</th>
-                      <th className="px-2 py-1.5 text-right">ER %</th>
-                      <th className="px-2 py-1.5 text-right">Top-10 %</th>
-                      <th className="px-2 py-1.5 text-right">Sharpe</th>
-                      <th className="px-2 py-1.5 text-right">Max DD</th>
-                      <th className="pl-2 py-1.5 text-right">As of</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {overlap.fund_cards.map((fc) => (
-                      <tr key={fc.symbol}>
-                        <td className="py-1.5 pr-2 font-semibold text-[var(--accent-blue)]">
-                          {fc.symbol}
-                          <div className="font-sans text-[10px] font-normal text-[var(--text-muted)]">{fc.fund_name}</div>
-                        </td>
-                        <td className="px-2 py-1.5 text-right">${(fc.aum_usd / 1e9).toFixed(1)}B</td>
-                        <td className="px-2 py-1.5 text-right">{fc.expense_ratio_pct.toFixed(2)}%</td>
-                        <td className="px-2 py-1.5 text-right">{fc.top10_pct.toFixed(1)}%</td>
-                        <td className="px-2 py-1.5 text-right text-[var(--bull)]">{fc.sharpe.toFixed(2)}</td>
-                        <td className="px-2 py-1.5 text-right text-[var(--bear)]">{fc.max_dd_pct.toFixed(1)}%</td>
-                        <td className="pl-2 py-1.5 text-right text-[var(--text-muted)]">{fc.as_of_date}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            <div className="lg:col-span-7">
+              <DataTable
+                tableId="etf-fund-cards-v1"
+                columns={fundCardsColumns}
+                data={overlap.fund_cards}
+                getRowId={(fc) => fc.symbol}
+                searchable
+                searchPlaceholder="Поиск фонда…"
+                toolbarLeft={
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Сравнение фондов бок-о-бок (SEC N-PORT)
+                  </span>
+                }
+                onRowClick={(fc) => void navigate({ to: "/markets/$symbol", params: { symbol: fc.symbol } })}
+              />
             </div>
           </div>
 
@@ -650,6 +791,8 @@ function DiversificationPage() {
             columns={overlapColumns}
             data={overlap.holdings}
             getRowId={(r) => r.ticker}
+            searchable
+            searchPlaceholder="Поиск по тикеру, компании, сектору…"
             serverSort
             sort={{ field: sortBy, dir: sortDir }}
             onSortChange={(s) => {
@@ -659,6 +802,7 @@ function DiversificationPage() {
               }
             }}
             exportFilename={`etf-overlap-${selectedFunds.join("-")}`}
+            onRowClick={(r) => void navigate({ to: "/markets/$symbol", params: { symbol: r.ticker } })}
           />
         </div>
       ) : null}
@@ -722,37 +866,23 @@ function DiversificationPage() {
             ))}
           </div>
 
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Истинная суммарная экспозиция по компаниям (прямая + через ETF)
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left font-mono text-[11px] tabular-nums">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                    <th className="py-1.5">Тикер</th>
-                    <th className="py-1.5">Компания</th>
-                    <th className="py-1.5">Сектор</th>
-                    <th className="py-1.5 text-right">Вес %</th>
-                    <th className="py-1.5 text-right">Стоимость ($)</th>
-                    <th className="py-1.5 text-right">Источники</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {lt.lookthrough.companies.slice(0, 20).map((c) => (
-                    <tr key={c.ticker}>
-                      <td className="py-1.5 font-semibold text-[var(--accent-blue)]">{c.ticker}</td>
-                      <td className="py-1.5 font-sans text-[var(--text-primary)]">{c.name}</td>
-                      <td className="py-1.5 font-sans text-[var(--text-muted)]">{c.sector}</td>
-                      <td className="py-1.5 text-right">{c.weight_pct.toFixed(2)}%</td>
-                      <td className="py-1.5 text-right">{formatUsd(c.value_usd)}</td>
-                      <td className="py-1.5 text-right text-[var(--text-muted)]">{c.sources.join(", ")}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <DataTable
+            tableId="etf-lookthrough-companies-v1"
+            columns={lookthroughCompaniesColumns}
+            data={lt.lookthrough.companies}
+            getRowId={(c) => c.ticker}
+            searchable
+            searchPlaceholder="Поиск компании, тикера или сектора…"
+            enableExport
+            exportFilename="huseynovlar-lookthrough-companies.csv"
+            maxHeight={420}
+            toolbarLeft={
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Истинная суммарная экспозиция по компаниям (прямая + через ETF)
+              </span>
+            }
+            onRowClick={(c) => void navigate({ to: "/markets/$symbol", params: { symbol: c.ticker } })}
+          />
         </div>
       ) : null}
 
@@ -819,31 +949,20 @@ function DiversificationPage() {
             ))}
           </div>
 
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Risk Contribution (вклад актива в волатильность и CVaR)
-            </div>
-            <table className="w-full text-left font-mono text-[11px] tabular-nums">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                  <th className="py-1.5">Актив</th>
-                  <th className="py-1.5 text-right">Вес капитала %</th>
-                  <th className="py-1.5 text-right">Вклад в риск %</th>
-                  <th className="py-1.5 text-right">CVaR вклад ($)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {lt.scorecard.risk_contribution.map((rc) => (
-                  <tr key={rc.symbol}>
-                    <td className="py-1.5 font-semibold text-[var(--accent-blue)]">{rc.symbol}</td>
-                    <td className="py-1.5 text-right">{rc.weight_pct.toFixed(1)}%</td>
-                    <td className="py-1.5 text-right text-[var(--accent-amber)]">{rc.risk_contrib_pct.toFixed(1)}%</td>
-                    <td className="py-1.5 text-right text-[var(--bear)]">{formatUsd(rc.cvar_contrib_usd)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            tableId="etf-risk-contribution-v1"
+            columns={riskContribColumns}
+            data={lt.scorecard.risk_contribution}
+            getRowId={(rc) => rc.symbol}
+            searchable
+            searchPlaceholder="Поиск актива…"
+            toolbarLeft={
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Risk Contribution (вклад актива в волатильность и CVaR)
+              </span>
+            }
+            onRowClick={(rc) => void navigate({ to: "/markets/$symbol", params: { symbol: rc.symbol } })}
+          />
         </div>
       ) : null}
 
@@ -886,7 +1005,10 @@ function DiversificationPage() {
                 return (
                   <div key={sym} className="space-y-0.5">
                     <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                      <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-blue)]">
+                        <AssetIcon symbol={sym} size="xs" />
+                        {sym}
+                      </span>
                       <span>{w.toFixed(1)}%</span>
                     </div>
                     <input
@@ -909,27 +1031,36 @@ function DiversificationPage() {
                 Hedging Finder (Топ-5 анти-коррелируемых активов)
               </div>
               <div className="space-y-1.5">
-                {lt.hedging_finder.map((h) => (
-                  <div
-                    key={h.symbol}
-                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px]"
-                  >
-                    <div>
-                      <span className="font-mono font-semibold text-[var(--text-primary)]">{h.symbol}</span>{" "}
-                      <span className="text-[var(--text-muted)]">({h.asset_class})</span>
-                      <div className="font-mono text-[10px] text-[var(--bull)] tabular-nums">
-                        Downside Corr: {h.downside_corr.toFixed(2)} · Yield {h.dividend_yield_pct.toFixed(2)}%
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleFund(h.symbol)}
-                      className="h-6 rounded-[3px] border border-[var(--accent-blue)] px-2 text-[10px] text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
-                    >
-                      + Добавить
-                    </button>
+                {filteredHedgingCandidates.length === 0 ? (
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-[11px] text-[var(--text-muted)]">
+                    Все доступные анти-коррелируемые кандидаты уже добавлены в портфель.
                   </div>
-                ))}
+                ) : (
+                  filteredHedgingCandidates.map((h) => (
+                    <div
+                      key={h.symbol}
+                      className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="flex items-center gap-2">
+                        <AssetIcon symbol={h.symbol} size="xs" />
+                        <div>
+                          <span className="font-mono font-semibold text-[var(--text-primary)]">{h.symbol}</span>{" "}
+                          <span className="text-[var(--text-muted)]">({h.asset_class})</span>
+                          <div className="font-mono text-[10px] text-[var(--bull)] tabular-nums">
+                            Downside Corr: {h.downside_corr.toFixed(2)} · Yield {h.dividend_yield_pct.toFixed(2)}%
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleFund(h.symbol)}
+                        className="h-6 rounded-[3px] border border-[var(--accent-blue)] px-2 text-[10px] text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                      >
+                        + Добавить
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -968,35 +1099,26 @@ function DiversificationPage() {
 
       {/* TAB 5: CRISIS STRESS-TESTING */}
       {activeTab === "stress" && lt ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            Исторические стресс-тесты портфеля (Капитал {formatUsd(capitalUsd)})
-          </div>
-          <table className="w-full text-left font-mono text-[12px] tabular-nums">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                <th className="py-2">Сценарий шока</th>
-                <th className="py-2 text-right">Просадка %</th>
-                <th className="py-2 text-right">Убыток ($)</th>
-                <th className="py-2 text-right">Восстановление</th>
-                <th className="py-2 text-right">Самый уязвимый актив</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {lt.stress_tests.map((st) => (
-                <tr key={st.id}>
-                  <td className="py-2 font-sans font-medium text-[var(--text-primary)]">{st.scenario}</td>
-                  <td className="py-2 text-right font-semibold text-[var(--bear)]">{st.drawdown_pct.toFixed(2)}%</td>
-                  <td className="py-2 text-right text-[var(--bear)]">{formatUsd(st.drawdown_usd)}</td>
-                  <td className="py-2 text-right text-[var(--text-secondary)]">{st.recovery_months} мес.</td>
-                  <td className="py-2 text-right text-[var(--accent-amber)]">
-                    {st.most_vulnerable_asset} ({st.most_vulnerable_impact_pct.toFixed(1)}%)
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          tableId="etf-stress-tests-v1"
+          columns={stressTestColumns}
+          data={lt.stress_tests}
+          getRowId={(st) => st.id}
+          searchable
+          searchPlaceholder="Поиск сценария или актива…"
+          enableExport
+          exportFilename="huseynovlar-stress-tests.csv"
+          toolbarLeft={
+            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Исторические стресс-тесты портфеля (Капитал {formatUsd(capitalUsd)})
+            </span>
+          }
+          onRowClick={(st) => {
+            if (st.most_vulnerable_asset && st.most_vulnerable_asset !== "N/A") {
+              void navigate({ to: "/markets/$symbol", params: { symbol: st.most_vulnerable_asset } });
+            }
+          }}
+        />
       ) : null}
 
       {/* TAB 6: PORTFOLIO BACKTESTER */}
@@ -1146,46 +1268,17 @@ function DiversificationPage() {
           </div>
 
           {rebalance ? (
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <table className="w-full text-left font-mono text-[12px] tabular-nums">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                    <th className="py-2">Тикер</th>
-                    <th className="py-2">Действие</th>
-                    <th className="py-2 text-right">Текущая ($)</th>
-                    <th className="py-2 text-right">Цель %</th>
-                    <th className="py-2 text-right">После %</th>
-                    <th className="py-2 text-right">Сумма ордера ($)</th>
-                    <th className="py-2 text-right">Кол-во (шт.)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {rebalance.trades.map((t) => (
-                    <tr key={t.symbol}>
-                      <td className="py-2 font-semibold text-[var(--accent-blue)]">{t.symbol}</td>
-                      <td className="py-2">
-                        <span
-                          className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${
-                            t.action === "BUY"
-                              ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                              : t.action === "SELL"
-                                ? "bg-[var(--bear-bg)] text-[var(--bear)]"
-                                : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-                          }`}
-                        >
-                          {t.action === "BUY" ? "КУПИТЬ" : t.action === "SELL" ? "ПРОДАТЬ" : "ДЕРЖАТЬ"}
-                        </span>
-                      </td>
-                      <td className="py-2 text-right">{formatUsd(t.current_usd)}</td>
-                      <td className="py-2 text-right">{t.target_pct.toFixed(1)}%</td>
-                      <td className="py-2 text-right">{t.post_trade_pct.toFixed(1)}%</td>
-                      <td className="py-2 text-right font-semibold">{formatUsd(t.trade_usd)}</td>
-                      <td className="py-2 text-right">{t.shares.toFixed(3)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              tableId="etf-rebalance-trades-v1"
+              columns={rebalanceColumns}
+              data={rebalance.trades}
+              getRowId={(t) => t.symbol}
+              searchable
+              searchPlaceholder="Поиск ордера по тикеру…"
+              enableExport
+              exportFilename="huseynovlar-rebalance-orders.csv"
+              onRowClick={(t) => void navigate({ to: "/markets/$symbol", params: { symbol: t.symbol } })}
+            />
           ) : null}
         </div>
       ) : null}

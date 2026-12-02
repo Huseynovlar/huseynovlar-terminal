@@ -16,12 +16,11 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-import { PageHeader, TerminalSkeleton, useContextMenu } from "@/components/core";
+import { AssetIcon, DataTable, type DataTableColumn, PageHeader, TerminalSkeleton, useContextMenu } from "@/components/core";
 import { buildAnalyticsWidgetContextMenu, buildAssetContextMenu } from "@/components/core/context-menu-builders";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
-import { AssetLogo } from "@/framework/components/AssetLogo";
 import { formatUsd } from "@/lib/format-currency";
 
 type QuantTab =
@@ -272,6 +271,304 @@ function ProQuantHubPage() {
     void navigate({ to: "/markets/$symbol" as never, params: { symbol: symbol.toUpperCase() } as never });
   };
 
+  type SeasonalityRow = { year: number; months?: number[]; ytd_pct?: number };
+  const seasonalityMonths = useMemo<string[]>(
+    () => (Array.isArray(tabData.seasonality?.months) ? (tabData.seasonality?.months as string[]) : []),
+    [tabData.seasonality?.months],
+  );
+  const seasonalityColumns: DataTableColumn<SeasonalityRow>[] = useMemo(
+    () => [
+      {
+        id: "year",
+        header: "Год",
+        sortable: true,
+        accessor: (row) => row.year,
+        render: (row) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={appliedSymbol} size="xs" />
+            <span className="font-mono font-semibold text-[var(--text-primary)]">{row.year}</span>
+          </div>
+        ),
+      },
+      ...seasonalityMonths.map(
+        (m, idx): DataTableColumn<SeasonalityRow> => ({
+          id: `m_${idx}`,
+          header: m,
+          numeric: true,
+          align: "right",
+          sortable: true,
+          accessor: (row) => safeNum(row.months?.[idx]),
+          render: (row) => {
+            const num = safeNum(row.months?.[idx]);
+            return (
+              <span
+                className="inline-block rounded-[2px] px-1 py-0.5 font-mono text-[10.5px] tabular-nums"
+                style={{
+                  color: num >= 0 ? "var(--bull)" : "var(--bear)",
+                  backgroundColor: num >= 0 ? "var(--bull-bg)" : "var(--bear-bg)",
+                }}
+              >
+                {num >= 0 ? "+" : ""}
+                {num.toFixed(1)}%
+              </span>
+            );
+          },
+        }),
+      ),
+      {
+        id: "ytd_pct",
+        header: "YTD %",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (row) => safeNum(row.ytd_pct),
+        render: (row) => (
+          <span className={`font-mono font-semibold tabular-nums ${safeNum(row.ytd_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+            {safeNum(row.ytd_pct) >= 0 ? "+" : ""}
+            {safeNum(row.ytd_pct).toFixed(1)}%
+          </span>
+        ),
+      },
+    ],
+    [seasonalityMonths, appliedSymbol],
+  );
+
+  const fxcCurrencies = useMemo<string[]>(
+    () => (Array.isArray(tabData.fxc?.currencies) ? (tabData.fxc?.currencies as string[]) : []),
+    [tabData.fxc?.currencies],
+  );
+  const fxcColumns: DataTableColumn<Record<string, any>>[] = useMemo(
+    () => [
+      {
+        id: "base",
+        header: "Base\\Quote",
+        sortable: true,
+        accessor: (row) => String(row?.base ?? ""),
+        render: (row) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={String(row?.base ?? "USD")} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-blue)]">{row?.base ?? "—"}</span>
+          </div>
+        ),
+      },
+      ...fxcCurrencies.map(
+        (q): DataTableColumn<Record<string, any>> => ({
+          id: `q_${q}`,
+          header: q,
+          numeric: true,
+          align: "right",
+          sortable: true,
+          accessor: (row) => safeNum(row?.rates?.[q]?.rate),
+          render: (row) => {
+            const cell = row?.rates?.[q];
+            const isDiag = row?.base === q || !cell;
+            return (
+              <span
+                onClick={(e) => {
+                  if (!isDiag) {
+                    e.stopPropagation();
+                    openMarket(`${row.base}${q}`);
+                  }
+                }}
+                className={`font-mono text-[10.5px] tabular-nums ${
+                  isDiag
+                    ? "text-[var(--text-muted)]"
+                    : safeNum(cell?.change_pct) >= 0
+                      ? "cursor-pointer text-[var(--bull)] hover:underline"
+                      : "cursor-pointer text-[var(--bear)] hover:underline"
+                }`}
+              >
+                {isDiag ? "—" : cell?.rate ?? "—"}
+              </span>
+            );
+          },
+        }),
+      ),
+    ],
+    [fxcCurrencies],
+  );
+
+  const weiColumns: DataTableColumn<Record<string, any>>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Индекс",
+        sortable: true,
+        accessor: (i) => `${i?.symbol ?? ""} ${i?.name ?? ""}`,
+        render: (i) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={String(i?.symbol ?? "")} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-blue)]">{i?.symbol ?? "—"}</span>
+          </div>
+        ),
+      },
+      { id: "name", header: "Название", sortable: true, accessor: (i) => String(i?.name ?? "") },
+      { id: "price", header: "Цена", numeric: true, align: "right", sortable: true, accessor: (i) => safeNum(i?.price), render: (i) => <span className="font-mono tabular-nums">{safeNum(i?.price).toLocaleString()}</span> },
+      {
+        id: "change_pct",
+        header: "24ч %",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (i) => safeNum(i?.change_pct),
+        render: (i) => (
+          <span className={`font-mono tabular-nums ${safeNum(i?.change_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+            {safeNum(i?.change_pct) >= 0 ? "+" : ""}
+            {safeNum(i?.change_pct).toFixed(2)}%
+          </span>
+        ),
+      },
+      { id: "ytd_pct", header: "YTD %", numeric: true, align: "right", sortable: true, accessor: (i) => safeNum(i?.ytd_pct), render: (i) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{safeNum(i?.ytd_pct).toFixed(1)}%</span> },
+    ],
+    [],
+  );
+
+  const glcoColumns: DataTableColumn<Record<string, any>>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Сырьё",
+        sortable: true,
+        accessor: (c) => `${c?.symbol ?? ""} ${c?.name ?? ""}`,
+        render: (c) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={String(c?.symbol ?? "")} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-amber)]">{c?.symbol ?? "—"}</span>
+          </div>
+        ),
+      },
+      { id: "name", header: "Название", sortable: true, accessor: (c) => String(c?.name ?? "") },
+      { id: "price", header: "Цена ($)", numeric: true, align: "right", sortable: true, accessor: (c) => safeNum(c?.price), render: (c) => <span className="font-mono tabular-nums">${safeNum(c?.price).toLocaleString()}</span> },
+      {
+        id: "change_pct",
+        header: "24ч %",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (c) => safeNum(c?.change_pct),
+        render: (c) => (
+          <span className={`font-mono tabular-nums ${safeNum(c?.change_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+            {safeNum(c?.change_pct) >= 0 ? "+" : ""}
+            {safeNum(c?.change_pct).toFixed(2)}%
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const farvColumns: DataTableColumn<Record<string, any>>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Тикер",
+        sortable: true,
+        accessor: (p) => String(p?.symbol ?? ""),
+        render: (p) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={String(p?.symbol ?? "")} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-blue)]">{p?.symbol ?? "—"}</span>
+          </div>
+        ),
+      },
+      { id: "pe_ratio", header: "P/E", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.pe_ratio), render: (p) => <span className="font-mono tabular-nums">{p?.pe_ratio ?? "—"}</span> },
+      { id: "forward_pe", header: "Fwd P/E", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.forward_pe), render: (p) => <span className="font-mono tabular-nums">{p?.forward_pe ?? "—"}</span> },
+      { id: "ev_ebitda", header: "EV/EBITDA", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.ev_ebitda), render: (p) => <span className="font-mono tabular-nums">{p?.ev_ebitda ?? "—"}</span> },
+      { id: "roe_pct", header: "ROE %", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.roe_pct), render: (p) => <span className="font-mono tabular-nums">{p?.roe_pct != null ? `${p.roe_pct}%` : "—"}</span> },
+      { id: "debt_equity", header: "Debt/Eq", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.debt_equity), render: (p) => <span className="font-mono tabular-nums">{p?.debt_equity ?? "—"}</span> },
+      { id: "revenue_growth_pct", header: "Rev Growth", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.revenue_growth_pct), render: (p) => <span className="font-mono text-[var(--bull)] tabular-nums">+{safeNum(p?.revenue_growth_pct)}%</span> },
+      { id: "fcf_margin_pct", header: "FCF Margin", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.fcf_margin_pct), render: (p) => <span className="font-mono tabular-nums">{p?.fcf_margin_pct != null ? `${p.fcf_margin_pct}%` : "—"}</span> },
+    ],
+    [],
+  );
+
+  const carryColumns: DataTableColumn<Record<string, any>>[] = useMemo(
+    () => [
+      {
+        id: "pair",
+        header: "Пара",
+        sortable: true,
+        accessor: (p) => String(p?.pair ?? ""),
+        render: (p) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={String(p?.pair ?? "")} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-blue)]">{p?.pair ?? "—"}</span>
+          </div>
+        ),
+      },
+      { id: "base_rate_pct", header: "Ставка A %", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.base_rate_pct), render: (p) => <span className="font-mono tabular-nums">{safeNum(p?.base_rate_pct).toFixed(2)}%</span> },
+      { id: "quote_rate_pct", header: "Ставка B %", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.quote_rate_pct), render: (p) => <span className="font-mono tabular-nums">{safeNum(p?.quote_rate_pct).toFixed(2)}%</span> },
+      {
+        id: "differential_pct",
+        header: "Дифференциал %",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (p) => safeNum(p?.differential_pct),
+        render: (p) => {
+          const diff = safeNum(p?.differential_pct);
+          return (
+            <span className={`font-mono font-semibold tabular-nums ${diff >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+              {diff >= 0 ? "+" : ""}
+              {diff.toFixed(2)}%
+            </span>
+          );
+        },
+      },
+      { id: "direction_bias", header: "Направление", align: "right", sortable: true, accessor: (p) => String(p?.direction_bias ?? "") },
+      { id: "est_daily_swap_usd", header: "Оценка Swap/день (1 лот)", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.est_daily_swap_usd), render: (p) => <span className="font-mono tabular-nums">{formatUsd(safeNum(p?.est_daily_swap_usd))}</span> },
+    ],
+    [],
+  );
+
+  const screenerColumns: DataTableColumn<Record<string, any>>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Тикер",
+        sortable: true,
+        accessor: (row) => String(row?.symbol ?? ""),
+        render: (row) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={String(row?.symbol ?? "")} size="xs" />
+            <span className="font-mono font-semibold text-[var(--accent-blue)]">{row?.symbol ?? "—"}</span>
+          </div>
+        ),
+      },
+      { id: "price", header: "Цена ($)", numeric: true, align: "right", sortable: true, accessor: (row) => safeNum(row?.price), render: (row) => <span className="font-mono tabular-nums">{formatUsd(safeNum(row?.price))}</span> },
+      { id: "rsi", header: "RSI", numeric: true, align: "right", sortable: true, accessor: (row) => safeNum(row?.rsi), render: (row) => <span className="font-mono tabular-nums">{row?.rsi ?? "—"}</span> },
+      { id: "rvol", header: "RVOL", numeric: true, align: "right", sortable: true, accessor: (row) => safeNum(row?.rvol), render: (row) => <span className="font-mono tabular-nums">{row?.rvol != null ? `${row.rvol}×` : "—"}</span> },
+      { id: "atr_pct", header: "ATR %", numeric: true, align: "right", sortable: true, accessor: (row) => safeNum(row?.atr_pct), render: (row) => <span className="font-mono tabular-nums">{row?.atr_pct != null ? `${row.atr_pct}%` : "—"}</span> },
+      { id: "pe", header: "P/E", numeric: true, align: "right", sortable: true, accessor: (row) => safeNum(row?.pe), render: (row) => <span className="font-mono tabular-nums">{row?.pe || "—"}</span> },
+      { id: "div_yield_pct", header: "Div %", numeric: true, align: "right", sortable: true, accessor: (row) => safeNum(row?.div_yield_pct), render: (row) => <span className="font-mono tabular-nums">{row?.div_yield_pct != null ? `${row.div_yield_pct}%` : "—"}</span> },
+      { id: "short_vol_pct", header: "Short Vol %", numeric: true, align: "right", sortable: true, accessor: (row) => safeNum(row?.short_vol_pct), render: (row) => <span className="font-mono tabular-nums">{row?.short_vol_pct != null ? `${row.short_vol_pct}%` : "—"}</span> },
+    ],
+    [],
+  );
+
+  const playbookColumns: DataTableColumn<Record<string, any>>[] = useMemo(
+    () => [
+      { id: "tag", header: "Тег / Сетап", sortable: true, accessor: (s) => String(s?.tag ?? "") },
+      { id: "deals_count", header: "Сделок", numeric: true, align: "right", sortable: true, accessor: (s) => safeNum(s?.deals_count), render: (s) => <span className="font-mono tabular-nums">{s?.deals_count ?? 0}</span> },
+      { id: "winrate_pct", header: "WinRate", numeric: true, align: "right", sortable: true, accessor: (s) => safeNum(s?.winrate_pct), render: (s) => <span className="font-mono tabular-nums">{safeNum(s?.winrate_pct).toFixed(1)}%</span> },
+      { id: "avg_r", header: "Avg R", numeric: true, align: "right", sortable: true, accessor: (s) => safeNum(s?.avg_r), render: (s) => <span className="font-mono tabular-nums">{safeNum(s?.avg_r).toFixed(2)}R</span> },
+      {
+        id: "net_pnl_usd",
+        header: "Net PnL ($)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (s) => safeNum(s?.net_pnl_usd),
+        render: (s) => (
+          <span className={`font-mono tabular-nums ${safeNum(s?.net_pnl_usd) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+            {formatUsd(safeNum(s?.net_pnl_usd))}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
   return (
     <div
       className="space-y-3"
@@ -477,47 +774,22 @@ function ProQuantHubPage() {
       {/* 1. SEASONALITY & SESSION EDGE */}
       {!loading && tab === "seasonality" && d ? (
         <div className="space-y-3">
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-            <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
-              Матрица сезонности {appliedSymbol} ({d.years ?? 10} лет)
-            </div>
-            <table className="w-full text-center font-mono text-[11px] tabular-nums">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                  <th className="py-1.5 text-left">Год</th>
-                  {((d?.months as string[] | undefined) ?? []).map((m) => (
-                    <th key={m} className="py-1.5">{m}</th>
-                  ))}
-                  <th className="py-1.5 text-right">YTD %</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {((d?.grid as Array<{ year: number; months?: number[]; ytd_pct?: number }> | undefined) ?? []).map((row) => (
-                  <tr key={row.year}>
-                    <td className="py-1.5 text-left font-semibold">{row.year}</td>
-                    {(row.months ?? []).map((val, idx) => {
-                      const num = safeNum(val);
-                      return (
-                        <td
-                          key={idx}
-                          className="py-1.5"
-                          style={{
-                            color: num >= 0 ? "var(--bull)" : "var(--bear)",
-                            backgroundColor: num >= 0 ? "var(--bull-bg)" : "var(--bear-bg)",
-                          }}
-                        >
-                          {num >= 0 ? "+" : ""}{num.toFixed(1)}%
-                        </td>
-                      );
-                    })}
-                    <td className={`py-1.5 text-right font-semibold ${safeNum(row.ytd_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                      {safeNum(row.ytd_pct) >= 0 ? "+" : ""}{safeNum(row.ytd_pct).toFixed(1)}%
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            tableId={`quant-seasonality-v1-${seasonalityMonths.length}`}
+            columns={seasonalityColumns}
+            data={(d?.grid as SeasonalityRow[] | undefined) ?? []}
+            getRowId={(row) => String(row.year)}
+            searchable
+            searchPlaceholder="Фильтр по году…"
+            enableExport
+            exportFilename={`huseynovlar-seasonality-${appliedSymbol}.csv`}
+            toolbarLeft={
+              <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                Матрица сезонности {appliedSymbol} ({d.years ?? 10} лет)
+              </span>
+            }
+            onRowClick={() => openMarket(appliedSymbol)}
+          />
           {Array.isArray(d?.session_edge) && d.session_edge.length > 0 ? (
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
               <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">Session Edge (24ч UTC)</div>
@@ -643,44 +915,24 @@ function ProQuantHubPage() {
                 })}
               </div>
             </div>
-            <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-8">
-              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">Матрица кросс-курсов 9×9</div>
-              <table className="w-full text-center font-mono text-[10px] tabular-nums">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
-                    <th className="py-1 text-left">Base\Quote</th>
-                    {(Array.isArray(d?.currencies) ? d.currencies : []).map((c: string) => (
-                      <th key={c} className="py-1">{c}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {(Array.isArray(d?.matrix) ? d.matrix : []).map((row: any, rIdx: number) => (
-                    <tr key={row?.base ?? rIdx} className="hover:bg-[var(--bg-elevated)]/40">
-                      <td className="py-1.5 text-left font-semibold text-[var(--accent-blue)]">{row?.base ?? "—"}</td>
-                      {(Array.isArray(d?.currencies) ? d.currencies : []).map((q: string) => {
-                        const cell = row?.rates?.[q];
-                        const isDiag = row?.base === q || !cell;
-                        return (
-                          <td
-                            key={q}
-                            onClick={() => !isDiag && openMarket(`${row.base}${q}`)}
-                            className={`py-1.5 ${
-                              isDiag
-                                ? "text-[var(--text-muted)]"
-                                : safeNum(cell?.change_pct) >= 0
-                                  ? "cursor-pointer text-[var(--bull)] hover:underline"
-                                  : "cursor-pointer text-[var(--bear)] hover:underline"
-                            }`}
-                          >
-                            {isDiag ? "—" : cell?.rate ?? "—"}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="lg:col-span-8">
+              <DataTable
+                tableId={`quant-fxc-9x9-v1-${fxcCurrencies.length}`}
+                columns={fxcColumns}
+                data={Array.isArray(d?.matrix) ? d.matrix : []}
+                getRowId={(row, idx) => String(row?.base ?? idx)}
+                searchable
+                searchPlaceholder="Поиск валюты…"
+                toolbarLeft={
+                  <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                    Матрица кросс-курсов 9×9
+                  </span>
+                }
+                onRowClick={(row) => {
+                  const base = String(row?.base ?? "");
+                  if (base) openMarket(base === "USD" ? "EURUSD" : `${base}USD`);
+                }}
+              />
             </div>
           </div>
         </div>
@@ -738,70 +990,41 @@ function ProQuantHubPage() {
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">Мировые индексы (WEI)</div>
-              <table className="w-full font-mono text-[11px] tabular-nums">
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {(Array.isArray(d?.indices) ? d.indices : []).map((i: any, idx: number) => (
-                    <tr
-                      key={i?.symbol ?? idx}
-                      onClick={() => openMarket(i?.symbol)}
-                      onContextMenu={(e) =>
-                        openMenu(
-                          e,
-                          buildAssetContextMenu({
-                            symbol: i?.symbol ?? "",
-                            price: safeNum(i?.price),
-                            navigate: (to, s) => void navigate({ to: to as never, search: s as never }),
-                          }),
-                          i?.symbol ?? "",
-                        )
-                      }
-                      className="cursor-pointer hover:bg-[var(--bg-elevated)]"
-                    >
-                      <td className="py-1.5 font-semibold text-[var(--accent-blue)]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <AssetLogo symbol={i?.symbol ?? ""} size={16} />
-                          {i?.symbol ?? "—"}
-                        </span>
-                      </td>
-                      <td className="py-1.5 font-sans">{i?.name ?? "—"}</td>
-                      <td className="py-1.5 text-right">{safeNum(i?.price).toLocaleString()}</td>
-                      <td className={`py-1.5 text-right ${safeNum(i?.change_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                        {safeNum(i?.change_pct) >= 0 ? "+" : ""}{safeNum(i?.change_pct).toFixed(2)}%
-                      </td>
-                      <td className="py-1.5 text-right text-[var(--text-muted)]">YTD {safeNum(i?.ytd_pct).toFixed(1)}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">Сырьевая доска (GLCO)</div>
-              <table className="w-full font-mono text-[11px] tabular-nums">
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {(Array.isArray(d?.commodities) ? d.commodities : []).map((c: any, idx: number) => (
-                    <tr
-                      key={c?.symbol ?? idx}
-                      onClick={() => openMarket(c?.symbol)}
-                      className="cursor-pointer hover:bg-[var(--bg-elevated)]"
-                    >
-                      <td className="py-1.5 font-semibold text-[var(--accent-amber)]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <AssetLogo symbol={c?.symbol ?? ""} size={16} />
-                          {c?.symbol ?? "—"}
-                        </span>
-                      </td>
-                      <td className="py-1.5 font-sans">{c?.name ?? "—"}</td>
-                      <td className="py-1.5 text-right">${safeNum(c?.price).toLocaleString()}</td>
-                      <td className={`py-1.5 text-right ${safeNum(c?.change_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                        {safeNum(c?.change_pct) >= 0 ? "+" : ""}{safeNum(c?.change_pct).toFixed(2)}%
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              tableId="quant-wei-indices-v1"
+              columns={weiColumns}
+              data={Array.isArray(d?.indices) ? d.indices : []}
+              getRowId={(i, idx) => String(i?.symbol ?? idx)}
+              searchable
+              searchPlaceholder="Поиск индекса…"
+              toolbarLeft={
+                <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                  Мировые индексы (WEI)
+                </span>
+              }
+              getRowContextMenu={(i) =>
+                buildAssetContextMenu({
+                  symbol: i?.symbol ?? "",
+                  price: safeNum(i?.price),
+                  navigate: (to, s) => void navigate({ to: to as never, search: s as never }),
+                })
+              }
+              onRowClick={(i) => openMarket(i?.symbol)}
+            />
+            <DataTable
+              tableId="quant-glco-commodities-v1"
+              columns={glcoColumns}
+              data={Array.isArray(d?.commodities) ? d.commodities : []}
+              getRowId={(c, idx) => String(c?.symbol ?? idx)}
+              searchable
+              searchPlaceholder="Поиск сырья…"
+              toolbarLeft={
+                <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                  Сырьевая доска (GLCO)
+                </span>
+              }
+              onRowClick={(c) => openMarket(c?.symbol)}
+            />
           </div>
         </div>
       ) : null}
@@ -826,45 +1049,17 @@ function ProQuantHubPage() {
               }}
             />
           </div>
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-            <table className="w-full font-mono text-[11px] tabular-nums">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                  <th className="py-1.5 text-left">Тикер</th>
-                  <th className="py-1.5 text-right">P/E</th>
-                  <th className="py-1.5 text-right">Fwd P/E</th>
-                  <th className="py-1.5 text-right">EV/EBITDA</th>
-                  <th className="py-1.5 text-right">ROE %</th>
-                  <th className="py-1.5 text-right">Debt/Eq</th>
-                  <th className="py-1.5 text-right">Rev Growth</th>
-                  <th className="py-1.5 text-right">FCF Margin</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {(Array.isArray(d?.peers) ? d.peers : []).map((p: any, idx: number) => (
-                  <tr
-                    key={p?.symbol ?? idx}
-                    onClick={() => openMarket(p?.symbol)}
-                    className="cursor-pointer hover:bg-[var(--bg-elevated)]"
-                  >
-                    <td className="py-1.5 font-semibold text-[var(--accent-blue)]">
-                      <span className="inline-flex items-center gap-1.5">
-                        <AssetLogo symbol={p?.symbol ?? ""} size={16} />
-                        {p?.symbol ?? "—"}
-                      </span>
-                    </td>
-                    <td className="py-1.5 text-right">{p?.pe_ratio ?? "—"}</td>
-                    <td className="py-1.5 text-right">{p?.forward_pe ?? "—"}</td>
-                    <td className="py-1.5 text-right">{p?.ev_ebitda ?? "—"}</td>
-                    <td className="py-1.5 text-right">{p?.roe_pct != null ? `${p.roe_pct}%` : "—"}</td>
-                    <td className="py-1.5 text-right">{p?.debt_equity ?? "—"}</td>
-                    <td className="py-1.5 text-right text-[var(--bull)]">+{safeNum(p?.revenue_growth_pct)}%</td>
-                    <td className="py-1.5 text-right">{p?.fcf_margin_pct != null ? `${p.fcf_margin_pct}%` : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            tableId="quant-farv-peers-v1"
+            columns={farvColumns}
+            data={Array.isArray(d?.peers) ? d.peers : []}
+            getRowId={(p, idx) => String(p?.symbol ?? idx)}
+            searchable
+            searchPlaceholder="Поиск конкурента…"
+            enableExport
+            exportFilename={`huseynovlar-farv-${appliedSymbol}.csv`}
+            onRowClick={(p) => openMarket(p?.symbol)}
+          />
         </div>
       ) : null}
 
@@ -976,92 +1171,38 @@ function ProQuantHubPage() {
 
       {/* 10. FX CARRY TRADE MATRIX */}
       {!loading && tab === "carry" && d ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-          <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
-            Матрица Керри-трейда (Rate A − Rate B · {d?.source ?? "Central Banks"})
-          </div>
-          <table className="w-full font-mono text-[11px] tabular-nums">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                <th className="py-1.5 text-left">Пара</th>
-                <th className="py-1.5 text-right">Ставка A %</th>
-                <th className="py-1.5 text-right">Ставка B %</th>
-                <th className="py-1.5 text-right">Дифференциал %</th>
-                <th className="py-1.5 text-right">Направление</th>
-                <th className="py-1.5 text-right">Оценка Swap/день (1 лот)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {(Array.isArray(d?.pairs) ? d.pairs : []).map((p: any, idx: number) => {
-                const diff = safeNum(p?.differential_pct);
-                return (
-                  <tr
-                    key={p?.pair ?? idx}
-                    onClick={() => openMarket(p?.pair)}
-                    className="cursor-pointer hover:bg-[var(--bg-elevated)]"
-                  >
-                    <td className="py-1.5 font-semibold text-[var(--accent-blue)]">
-                      <span className="inline-flex items-center gap-1.5">
-                        <AssetLogo symbol={p?.pair ?? ""} size={16} />
-                        {p?.pair ?? "—"}
-                      </span>
-                    </td>
-                    <td className="py-1.5 text-right">{safeNum(p?.base_rate_pct).toFixed(2)}%</td>
-                    <td className="py-1.5 text-right">{safeNum(p?.quote_rate_pct).toFixed(2)}%</td>
-                    <td className={`py-1.5 text-right font-semibold ${diff >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                      {diff >= 0 ? "+" : ""}{diff.toFixed(2)}%
-                    </td>
-                    <td className="py-1.5 text-right">{p?.direction_bias ?? "—"}</td>
-                    <td className="py-1.5 text-right">{formatUsd(safeNum(p?.est_daily_swap_usd))}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          tableId="quant-fx-carry-v1"
+          columns={carryColumns}
+          data={Array.isArray(d?.pairs) ? d.pairs : []}
+          getRowId={(p, idx) => String(p?.pair ?? idx)}
+          searchable
+          searchPlaceholder="Поиск валютной пары…"
+          enableExport
+          exportFilename="huseynovlar-fx-carry.csv"
+          toolbarLeft={
+            <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+              Матрица Керри-трейда (Rate A − Rate B · {d?.source ?? "Central Banks"})
+            </span>
+          }
+          onRowClick={(p) => openMarket(p?.pair)}
+        />
       ) : null}
 
       {/* 11. MULTI-FACTOR SCREENER */}
       {!loading && tab === "screener" && d ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-          <table className="w-full font-mono text-[11px] tabular-nums">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                <th className="py-1.5 text-left">Тикер</th>
-                <th className="py-1.5 text-right">Цена ($)</th>
-                <th className="py-1.5 text-right">RSI</th>
-                <th className="py-1.5 text-right">RVOL</th>
-                <th className="py-1.5 text-right">ATR %</th>
-                <th className="py-1.5 text-right">P/E</th>
-                <th className="py-1.5 text-right">Div %</th>
-                <th className="py-1.5 text-right">Short Vol %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {(Array.isArray(d?.items) ? d.items : []).map((row: any, idx: number) => (
-                <tr
-                  key={row?.symbol ?? idx}
-                  onClick={() => openMarket(row?.symbol)}
-                  className="cursor-pointer hover:bg-[var(--bg-elevated)]"
-                >
-                  <td className="py-1.5 font-semibold text-[var(--accent-blue)]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <AssetLogo symbol={row?.symbol ?? ""} size={16} />
-                      {row?.symbol ?? "—"}
-                    </span>
-                  </td>
-                  <td className="py-1.5 text-right">{formatUsd(safeNum(row?.price))}</td>
-                  <td className="py-1.5 text-right">{row?.rsi ?? "—"}</td>
-                  <td className="py-1.5 text-right">{row?.rvol != null ? `${row.rvol}×` : "—"}</td>
-                  <td className="py-1.5 text-right">{row?.atr_pct != null ? `${row.atr_pct}%` : "—"}</td>
-                  <td className="py-1.5 text-right">{row?.pe || "—"}</td>
-                  <td className="py-1.5 text-right">{row?.div_yield_pct != null ? `${row.div_yield_pct}%` : "—"}</td>
-                  <td className="py-1.5 text-right">{row?.short_vol_pct != null ? `${row.short_vol_pct}%` : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          tableId="quant-multi-factor-screener-v1"
+          columns={screenerColumns}
+          data={Array.isArray(d?.items) ? d.items : []}
+          getRowId={(row, idx) => String(row?.symbol ?? idx)}
+          searchable
+          searchPlaceholder="Поиск тикера в скринере…"
+          enableExport
+          exportFilename="huseynovlar-screener.csv"
+          enableColumnManager
+          onRowClick={(row) => openMarket(row?.symbol)}
+        />
       ) : null}
 
       {/* 12. KELLY / PLAYBOOK / MULTI-EA / PORT RISK */}
@@ -1169,41 +1310,21 @@ function ProQuantHubPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
-                Trade Playbook Analytics (Сетапы и Аудит ошибок)
-              </div>
-              {((riskBundle.playbook?.setups ?? []) as Array<Record<string, any>>).length === 0 ? (
-                <div className="py-6 text-center text-[11px] text-[var(--text-muted)]">
-                  Добавьте теги сетапов в Журнале сделок для расчёта статистики Playbook.
-                </div>
-              ) : (
-                <table className="w-full font-mono text-[11px] tabular-nums">
-                  <thead>
-                    <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                      <th className="py-1 text-left">Тег / Сетап</th>
-                      <th className="py-1 text-right">Сделок</th>
-                      <th className="py-1 text-right">WinRate</th>
-                      <th className="py-1 text-right">Avg R</th>
-                      <th className="py-1 text-right">Net PnL ($)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {((riskBundle.playbook?.setups ?? []) as Array<Record<string, any>>).map((s, idx) => (
-                      <tr key={s?.tag ?? idx}>
-                        <td className="py-1 font-sans">{s?.tag ?? "—"}</td>
-                        <td className="py-1 text-right">{s?.deals_count ?? 0}</td>
-                        <td className="py-1 text-right">{safeNum(s?.winrate_pct).toFixed(1)}%</td>
-                        <td className="py-1 text-right">{safeNum(s?.avg_r).toFixed(2)}R</td>
-                        <td className={`py-1 text-right ${safeNum(s?.net_pnl_usd) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                          {formatUsd(safeNum(s?.net_pnl_usd))}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
+            <DataTable
+              tableId="quant-playbook-setups-v1"
+              columns={playbookColumns}
+              data={(riskBundle.playbook?.setups ?? []) as Array<Record<string, any>>}
+              getRowId={(s, idx) => String(s?.tag ?? idx)}
+              searchable
+              searchPlaceholder="Поиск сетапа…"
+              emptyText="Добавьте теги сетапов в Журнале сделок для расчёта статистики Playbook."
+              toolbarLeft={
+                <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                  Trade Playbook Analytics (Сетапы и Аудит ошибок)
+                </span>
+              }
+              onRowClick={() => void navigate({ to: "/journal" as never })}
+            />
 
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
               <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">

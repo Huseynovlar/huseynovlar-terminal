@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
@@ -11,6 +11,9 @@ import {
 } from "lucide-react";
 
 import {
+  AssetIcon,
+  DataTable,
+  type DataTableColumn,
   PageHeader,
   TerminalSkeleton,
   useContextMenu,
@@ -124,12 +127,240 @@ function CommoditiesPage() {
     };
   }, [quantTick]);
 
-  const depositories = data?.comex?.depositories ?? [
-    { name: "JPMorgan Chase Bank", gold_moz: 6.42, silver_moz: 138.4, delta_pct: -0.8 },
-    { name: "HSBC Bank USA", gold_moz: 4.18, silver_moz: 46.2, delta_pct: 0.4 },
-    { name: "Brink's Incorporated", gold_moz: 3.91, silver_moz: 58.7, delta_pct: -1.2 },
-    { name: "Loomis International", gold_moz: 1.84, silver_moz: 24.5, delta_pct: 0.1 },
-  ];
+  const depositories = useMemo(
+    () =>
+      data?.comex?.depositories ?? [
+        { name: "JPMorgan Chase Bank", gold_moz: 6.42, silver_moz: 138.4, delta_pct: -0.8 },
+        { name: "HSBC Bank USA", gold_moz: 4.18, silver_moz: 46.2, delta_pct: 0.4 },
+        { name: "Brink's Incorporated", gold_moz: 3.91, silver_moz: 58.7, delta_pct: -1.2 },
+        { name: "Loomis International", gold_moz: 1.84, silver_moz: 24.5, delta_pct: 0.1 },
+      ],
+    [data?.comex?.depositories],
+  );
+
+  const euGasCountries = useMemo(
+    () =>
+      data?.gie_eu_gas?.countries ?? [
+        { country: "Германия", fill_pct: 91.2, trend_pct: -0.18 },
+        { country: "Италия", fill_pct: 92.6, trend_pct: -0.12 },
+        { country: "Франция", fill_pct: 89.4, trend_pct: -0.22 },
+        { country: "Нидерланды", fill_pct: 84.1, trend_pct: -0.31 },
+        { country: "Австрия", fill_pct: 90.8, trend_pct: -0.09 },
+      ],
+    [data?.gie_eu_gas?.countries],
+  );
+
+  const agriItems = useMemo(
+    () =>
+      data?.usda_agri?.items ?? [
+        { commodity: "Пшеница (Wheat)", production_mt: 792.4, ending_stocks_mt: 257.2, exports_mt: 215.1, stocks_to_use_pct: 32.1 },
+        { commodity: "Кукуруза (Corn)", production_mt: 1218.5, ending_stocks_mt: 306.4, exports_mt: 191.8, stocks_to_use_pct: 25.4 },
+        { commodity: "Соя (Soybeans)", production_mt: 421.8, ending_stocks_mt: 131.5, exports_mt: 181.2, stocks_to_use_pct: 31.8 },
+        { commodity: "Кофе (Coffee)", production_mt: 10.6, ending_stocks_mt: 1.4, exports_mt: 7.4, stocks_to_use_pct: 13.5 },
+        { commodity: "Сахар (Sugar)", production_mt: 186.2, ending_stocks_mt: 38.4, exports_mt: 64.9, stocks_to_use_pct: 20.8 },
+      ],
+    [data?.usda_agri?.items],
+  );
+
+  const resolveAgriSymbol = (name: string): string => {
+    const low = name.toLowerCase();
+    if (low.includes("wheat") || low.includes("пшениц")) return "ZW";
+    if (low.includes("corn") || low.includes("кукуруз")) return "ZC";
+    if (low.includes("soy") || low.includes("соя")) return "ZS";
+    if (low.includes("coffee") || low.includes("кофе")) return "KC";
+    if (low.includes("sugar") || low.includes("сахар")) return "SB";
+    return "DBA";
+  };
+
+  type DepositoryRow = NonNullable<CommoditiesDeskDto["comex"]["depositories"]>[number];
+  const depositoryColumns: DataTableColumn<DepositoryRow>[] = useMemo(
+    () => [
+      {
+        id: "name",
+        header: "Депозитарий",
+        sortable: true,
+        accessor: (d) => d.name,
+        render: (d) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol="XAU" size="xs" />
+            <span className="font-medium text-[var(--text-primary)]">{d.name}</span>
+          </div>
+        ),
+      },
+      { id: "gold_moz", header: "Gold (Moz)", numeric: true, align: "right", sortable: true, accessor: (d) => Number(d.gold_moz) || 0, render: (d) => <span className="font-mono tabular-nums">{(Number(d.gold_moz) || 0).toFixed(2)}</span> },
+      { id: "silver_moz", header: "Silver (Moz)", numeric: true, align: "right", sortable: true, accessor: (d) => Number(d.silver_moz) || 0, render: (d) => <span className="font-mono tabular-nums">{(Number(d.silver_moz) || 0).toFixed(1)}</span> },
+      {
+        id: "delta_pct",
+        header: "Δ день",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (d) => Number(d.delta_pct) || 0,
+        render: (d) => {
+          const deltaPct = Number(d.delta_pct) || 0;
+          return (
+            <span className={`font-mono font-semibold tabular-nums ${deltaPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+              {deltaPct >= 0 ? "+" : ""}
+              {deltaPct.toFixed(1)}%
+            </span>
+          );
+        },
+      },
+    ],
+    [],
+  );
+
+  type MineralRow = CommoditiesDeskDto["usgs_minerals"][number];
+  const mineralColumns: DataTableColumn<MineralRow>[] = useMemo(
+    () => [
+      {
+        id: "mineral",
+        header: "Минерал",
+        sortable: true,
+        accessor: (m) => `${m.symbol} ${m.mineral}`,
+        render: (m) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={m.symbol || m.mineral.slice(0, 3)} size="xs" />
+            <span className="font-medium text-[var(--text-primary)]">{m.mineral}</span>
+          </div>
+        ),
+      },
+      { id: "top_producer", header: "Лидер добычи", sortable: true, accessor: (m) => m.top_producer, render: (m) => <span className="text-[var(--text-secondary)]">{m.top_producer}</span> },
+      { id: "global_output", header: "Мировая добыча", numeric: true, align: "right", sortable: true, accessor: (m) => m.global_output, render: (m) => <span className="font-mono tabular-nums">{m.global_output}</span> },
+      { id: "reserves", header: "Запасы", numeric: true, align: "right", sortable: true, accessor: (m) => m.reserves, render: (m) => <span className="font-mono tabular-nums">{m.reserves}</span> },
+      { id: "concentration_pct", header: "Доля #1", numeric: true, align: "right", sortable: true, accessor: (m) => Number(m.concentration_pct) || 0, render: (m) => <span className="font-mono tabular-nums">{(Number(m.concentration_pct) || 0).toFixed(1)}%</span> },
+      {
+        id: "risk",
+        header: "Риск поставок",
+        align: "right",
+        sortable: true,
+        accessor: (m) => m.risk,
+        render: (m) => (
+          <span
+            className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-semibold ${
+              m.risk === "Критический"
+                ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                : m.risk === "Высокий"
+                  ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+            }`}
+          >
+            {m.risk}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
+  type EuGasRow = NonNullable<CommoditiesDeskDto["gie_eu_gas"]["countries"]>[number];
+  const euGasColumns: DataTableColumn<EuGasRow>[] = useMemo(
+    () => [
+      {
+        id: "country",
+        header: "Страна ЕС",
+        sortable: true,
+        accessor: (c) => c.country,
+        render: (c) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol="NG" size="xs" />
+            <span className="text-[var(--text-primary)]">{c.country}</span>
+          </div>
+        ),
+      },
+      { id: "fill_pct", header: "Заполненность %", numeric: true, align: "right", sortable: true, accessor: (c) => Number(c.fill_pct) || 0, render: (c) => <span className="font-mono font-semibold tabular-nums">{(Number(c.fill_pct) || 0).toFixed(1)}%</span> },
+      {
+        id: "trend_pct",
+        header: "Тренд",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (c) => Number(c.trend_pct) || 0,
+        render: (c) => {
+          const trendPct = Number(c.trend_pct) || 0;
+          return (
+            <span className={`font-mono tabular-nums ${trendPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+              {trendPct >= 0 ? "+" : ""}
+              {trendPct.toFixed(2)}%
+            </span>
+          );
+        },
+      },
+    ],
+    [],
+  );
+
+  type AgriRow = NonNullable<CommoditiesDeskDto["usda_agri"]["items"]>[number];
+  const agriColumns: DataTableColumn<AgriRow>[] = useMemo(
+    () => [
+      {
+        id: "commodity",
+        header: "Культура",
+        sortable: true,
+        accessor: (a) => a.commodity,
+        render: (a) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={resolveAgriSymbol(a.commodity)} size="xs" />
+            <span className="font-medium text-[var(--text-primary)]">{a.commodity}</span>
+          </div>
+        ),
+      },
+      { id: "production_mt", header: "Производство (Mt)", numeric: true, align: "right", sortable: true, accessor: (a) => Number(a.production_mt) || 0, render: (a) => <span className="font-mono tabular-nums">{(Number(a.production_mt) || 0).toFixed(1)}</span> },
+      { id: "ending_stocks_mt", header: "Конечные запасы (Mt)", numeric: true, align: "right", sortable: true, accessor: (a) => Number(a.ending_stocks_mt) || 0, render: (a) => <span className="font-mono tabular-nums">{(Number(a.ending_stocks_mt) || 0).toFixed(1)}</span> },
+      { id: "exports_mt", header: "Экспорт (Mt)", numeric: true, align: "right", sortable: true, accessor: (a) => Number(a.exports_mt) || 0, render: (a) => <span className="font-mono tabular-nums">{(Number(a.exports_mt) || 0).toFixed(1)}</span> },
+      {
+        id: "stocks_to_use_pct",
+        header: "Stocks-to-Use %",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (a) => Number(a.stocks_to_use_pct) || 0,
+        render: (a) => {
+          const stu = Number(a.stocks_to_use_pct) || 0;
+          return <span className={`font-mono font-semibold tabular-nums ${stu < 20 ? "text-[var(--accent-amber)]" : "text-[var(--text-primary)]"}`}>{stu.toFixed(1)}%</span>;
+        },
+      },
+    ],
+    [],
+  );
+
+  type ChokepointRow = NonNullable<CommoditiesDeskDto["portwatch"]["chokepoints"]>[number];
+  const chokepointColumns: DataTableColumn<ChokepointRow>[] = useMemo(
+    () => [
+      {
+        id: "name",
+        header: "Пролив / Канал",
+        sortable: true,
+        accessor: (cp) => cp.name,
+        render: (cp) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol="USOIL" size="xs" />
+            <span className="font-medium text-[var(--text-primary)]">{cp.name}</span>
+          </div>
+        ),
+      },
+      { id: "daily_transits", header: "Судов / день", numeric: true, align: "right", sortable: true, accessor: (cp) => Number(cp.daily_transits) || 0, render: (cp) => <span className="font-mono tabular-nums">{cp.daily_transits}</span> },
+      {
+        id: "change_pct",
+        header: "Изм. %",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (cp) => Number(cp.change_pct) || 0,
+        render: (cp) => {
+          const chgPct = Number(cp.change_pct) || 0;
+          return (
+            <span className={`font-mono font-semibold tabular-nums ${chgPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+              {chgPct >= 0 ? "+" : ""}
+              {chgPct.toFixed(1)}%
+            </span>
+          );
+        },
+      },
+      { id: "status", header: "Статус", align: "right", sortable: true, accessor: (cp) => cp.status, render: (cp) => <span className="text-[11px] text-[var(--text-secondary)]">{cp.status}</span> },
+    ],
+    [],
+  );
 
   useAiPageContext(
     "/commodities",
@@ -215,10 +446,11 @@ function CommoditiesPage() {
             <button
               key={sym}
               type="button"
-              onClick={() => void navigate({ to: `/markets/${sym}` as never })}
-              className="ht-pressable rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
+              className="ht-pressable inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
             >
-              {sym}
+              <AssetIcon symbol={sym} size="xs" />
+              <span>{sym}</span>
             </button>
           ))}
         </div>
@@ -248,78 +480,42 @@ function CommoditiesPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-            <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-              <div className="mb-2 text-[12px] font-semibold text-[var(--text-primary)]">
-                Депозитарии COMEX (Registered + Eligible, дневная Δ)
-              </div>
-              <table className="w-full text-right font-mono text-[11.5px] tabular-nums">
-                <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
-                  <tr>
-                    <th className="py-1 text-left font-sans">Депозитарий</th>
-                    <th className="py-1">Gold (Moz)</th>
-                    <th className="py-1">Silver (Moz)</th>
-                    <th className="py-1">Δ день</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {(depositories ?? []).map((d, idx) => {
-                    const deltaPct = Number(d?.delta_pct) || 0;
-                    return (
-                      <tr key={d?.name ?? idx} className="hover:bg-[var(--bg-elevated)]">
-                        <td className="py-1.5 text-left font-sans text-[var(--text-primary)]">{d?.name ?? "—"}</td>
-                        <td className="py-1.5">{(Number(d?.gold_moz) || 0).toFixed(2)}</td>
-                        <td className="py-1.5">{(Number(d?.silver_moz) || 0).toFixed(1)}</td>
-                        <td className={`py-1.5 font-semibold ${deltaPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                          {deltaPct >= 0 ? "+" : ""}
-                          {deltaPct.toFixed(1)}%
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="lg:col-span-5">
+              <DataTable
+                tableId="commodities-comex-depositories-v1"
+                columns={depositoryColumns}
+                data={depositories}
+                getRowId={(d, idx) => d.name || String(idx)}
+                searchable
+                searchPlaceholder="Поиск депозитария…"
+                toolbarLeft={
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    Депозитарии COMEX (Registered + Eligible)
+                  </span>
+                }
+                onRowClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: "XAUUSD" } })}
+              />
             </div>
 
-            <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
-              <div className="mb-2 text-[12px] font-semibold text-[var(--text-primary)]">
-                USGS Mineral Commodity Summaries — Мировая добыча и концентрация запасов
-              </div>
-              <table className="w-full text-left text-[11.5px]">
-                <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
-                  <tr>
-                    <th className="py-1">Минерал</th>
-                    <th className="py-1">Лидер добычи</th>
-                    <th className="py-1 text-right">Мировая добыча</th>
-                    <th className="py-1 text-right">Запасы</th>
-                    <th className="py-1 text-right">Доля #1</th>
-                    <th className="py-1 text-right">Риск поставок</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {(data.usgs_minerals ?? []).map((m, idx) => (
-                    <tr key={m?.mineral ?? idx} className="hover:bg-[var(--bg-elevated)]">
-                      <td className="py-1.5 font-medium text-[var(--text-primary)]">{m?.mineral ?? "—"}</td>
-                      <td className="py-1.5 text-[var(--text-secondary)]">{m?.top_producer ?? "—"}</td>
-                      <td className="py-1.5 text-right font-mono tabular-nums">{m?.global_output ?? "—"}</td>
-                      <td className="py-1.5 text-right font-mono tabular-nums">{m?.reserves ?? "—"}</td>
-                      <td className="py-1.5 text-right font-mono tabular-nums">{(Number(m?.concentration_pct) || 0).toFixed(1)}%</td>
-                      <td className="py-1.5 text-right">
-                        <span
-                          className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-semibold ${
-                            m?.risk === "Критический"
-                              ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
-                              : m?.risk === "Высокий"
-                                ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                                : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
-                          }`}
-                        >
-                          {m?.risk ?? "—"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="lg:col-span-7">
+              <DataTable
+                tableId="commodities-usgs-minerals-v1"
+                columns={mineralColumns}
+                data={data.usgs_minerals ?? []}
+                getRowId={(m, idx) => m.mineral || String(idx)}
+                searchable
+                searchPlaceholder="Поиск минерала или страны…"
+                enableExport
+                exportFilename="huseynovlar-usgs-minerals.csv"
+                toolbarLeft={
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    USGS Mineral Commodity Summaries — Мировая добыча и запасы
+                  </span>
+                }
+                onRowClick={(m) =>
+                  void navigate({ to: "/markets/$symbol", params: { symbol: m.symbol || "XAUUSD" } })
+                }
+              />
             </div>
           </div>
         </div>
@@ -365,41 +561,21 @@ function CommoditiesPage() {
               />
             </div>
 
-            <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-              <div className="mb-2 text-[12px] font-semibold text-[var(--text-primary)]">
-                Европейские ПХГ и СПГ (GIE AGSI+ / ALSI)
-              </div>
-              <table className="w-full text-right font-mono text-[11.5px] tabular-nums">
-                <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
-                  <tr>
-                    <th className="py-1 text-left font-sans">Страна ЕС</th>
-                    <th className="py-1">Заполненность %</th>
-                    <th className="py-1">Тренд</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {(data.gie_eu_gas?.countries ?? [
-                    { country: "Германия", fill_pct: 91.2, trend_pct: -0.18 },
-                    { country: "Италия", fill_pct: 92.6, trend_pct: -0.12 },
-                    { country: "Франция", fill_pct: 89.4, trend_pct: -0.22 },
-                    { country: "Нидерланды", fill_pct: 84.1, trend_pct: -0.31 },
-                    { country: "Австрия", fill_pct: 90.8, trend_pct: -0.09 },
-                  ]).map((c, idx) => {
-                    const fillPct = Number(c?.fill_pct) || 0;
-                    const trendPct = Number(c?.trend_pct) || 0;
-                    return (
-                      <tr key={c?.country ?? idx} className="hover:bg-[var(--bg-elevated)]">
-                        <td className="py-1.5 text-left font-sans text-[var(--text-primary)]">{c?.country ?? "—"}</td>
-                        <td className="py-1.5 font-semibold">{fillPct.toFixed(1)}%</td>
-                        <td className={`py-1.5 ${trendPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                          {trendPct >= 0 ? "+" : ""}
-                          {trendPct.toFixed(2)}%
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="lg:col-span-5">
+              <DataTable
+                tableId="commodities-eu-gas-v1"
+                columns={euGasColumns}
+                data={euGasCountries}
+                getRowId={(c, idx) => c.country || String(idx)}
+                searchable
+                searchPlaceholder="Поиск страны ЕС…"
+                toolbarLeft={
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    Европейские ПХГ и СПГ (GIE AGSI+ / ALSI)
+                  </span>
+                }
+                onRowClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: "NG" } })}
+              />
             </div>
           </div>
         </div>
@@ -407,92 +583,51 @@ function CommoditiesPage() {
 
       {/* TAB 3: AGRI (USDA FAS) */}
       {!loading && data && search.tab === "agri" ? (
-        <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-          <div className="mb-2 text-[12px] font-semibold text-[var(--text-primary)]">
-            Мировые агро-балансы (USDA FAS OpenData PSD — производство, запасы, экспорт)
-          </div>
-          <table className="w-full text-right font-mono text-[11.5px] tabular-nums">
-            <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
-              <tr>
-                <th className="py-1.5 text-left font-sans">Культура</th>
-                <th className="py-1.5">Производство (Mt)</th>
-                <th className="py-1.5">Конечные запасы (Mt)</th>
-                <th className="py-1.5">Экспорт (Mt)</th>
-                <th className="py-1.5">Stocks-to-Use %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {(data.usda_agri?.items ?? [
-                { commodity: "Пшеница (Wheat)", production_mt: 792.4, ending_stocks_mt: 257.2, exports_mt: 215.1, stocks_to_use_pct: 32.1 },
-                { commodity: "Кукуруза (Corn)", production_mt: 1218.5, ending_stocks_mt: 306.4, exports_mt: 191.8, stocks_to_use_pct: 25.4 },
-                { commodity: "Соя (Soybeans)", production_mt: 421.8, ending_stocks_mt: 131.5, exports_mt: 181.2, stocks_to_use_pct: 31.8 },
-                { commodity: "Кофе (Coffee)", production_mt: 10.6, ending_stocks_mt: 1.4, exports_mt: 7.4, stocks_to_use_pct: 13.5 },
-                { commodity: "Сахар (Sugar)", production_mt: 186.2, ending_stocks_mt: 38.4, exports_mt: 64.9, stocks_to_use_pct: 20.8 },
-              ]).map((a, idx) => {
-                const stu = Number(a?.stocks_to_use_pct) || 0;
-                return (
-                  <tr key={a?.commodity ?? idx} className="hover:bg-[var(--bg-elevated)]">
-                    <td className="py-1.5 text-left font-sans font-medium text-[var(--text-primary)]">{a?.commodity ?? "—"}</td>
-                    <td className="py-1.5">{(Number(a?.production_mt) || 0).toFixed(1)}</td>
-                    <td className="py-1.5">{(Number(a?.ending_stocks_mt) || 0).toFixed(1)}</td>
-                    <td className="py-1.5">{(Number(a?.exports_mt) || 0).toFixed(1)}</td>
-                    <td className={`py-1.5 font-semibold ${stu < 20 ? "text-[var(--accent-amber)]" : "text-[var(--text-primary)]"}`}>
-                      {stu.toFixed(1)}%
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          tableId="commodities-usda-agri-v1"
+          columns={agriColumns}
+          data={agriItems}
+          getRowId={(a, idx) => a.commodity || String(idx)}
+          searchable
+          searchPlaceholder="Поиск агро-культуры…"
+          enableExport
+          exportFilename="huseynovlar-usda-agri.csv"
+          toolbarLeft={
+            <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+              Мировые агро-балансы (USDA FAS OpenData PSD — производство, запасы, экспорт)
+            </span>
+          }
+          onRowClick={(a) => void navigate({ to: "/markets/$symbol", params: { symbol: resolveAgriSymbol(a.commodity) } })}
+        />
       ) : null}
 
       {/* TAB 4: LOGISTICS & PHYSICAL RISKS (PORTWATCH + NOAA NHC -> BMAP) */}
       {!loading && data && search.tab === "logistics" ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                Пропускная способность проливов (IMF PortWatch)
-              </span>
-              <button
-                type="button"
-                onClick={() => void navigate({ to: "/bmap", search: { layer: "maritime" } as never })}
-                className="ht-pressable rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 py-0.5 text-[10.5px] font-medium text-white"
-              >
-                Показать на BMAP →
-              </button>
-            </div>
-            <table className="w-full text-right font-mono text-[11.5px] tabular-nums">
-              <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
-                <tr>
-                  <th className="py-1 text-left font-sans">Пролив / Канал</th>
-                  <th className="py-1">Судов / день</th>
-                  <th className="py-1">Изм. %</th>
-                  <th className="py-1">Статус</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {(data.portwatch?.chokepoints ?? []).map((cp, idx) => {
-                  const chgPct = Number(cp?.change_pct) || 0;
-                  return (
-                    <tr
-                      key={cp?.name ?? idx}
-                      onClick={() => void navigate({ to: "/bmap", search: { q: cp?.name ?? "" } as never })}
-                      className="cursor-pointer hover:bg-[var(--bg-elevated)]"
-                    >
-                      <td className="py-1.5 text-left font-sans font-medium text-[var(--text-primary)]">{cp?.name ?? "—"}</td>
-                      <td className="py-1.5">{cp?.daily_transits ?? "—"}</td>
-                      <td className={`py-1.5 font-semibold ${chgPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                        {chgPct >= 0 ? "+" : ""}
-                        {chgPct.toFixed(1)}%
-                      </td>
-                      <td className="py-1.5 font-sans text-[11px] text-[var(--text-secondary)]">{cp?.status ?? "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="lg:col-span-7">
+            <DataTable
+              tableId="commodities-portwatch-v1"
+              columns={chokepointColumns}
+              data={data.portwatch?.chokepoints ?? []}
+              getRowId={(cp, idx) => cp.name || String(idx)}
+              searchable
+              searchPlaceholder="Поиск пролива или канала…"
+              toolbarLeft={
+                <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                  Пропускная способность проливов (IMF PortWatch)
+                </span>
+              }
+              toolbarRight={
+                <button
+                  type="button"
+                  onClick={() => void navigate({ to: "/bmap", search: { layer: "maritime" } as never })}
+                  className="ht-pressable rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 py-0.5 text-[10.5px] font-medium text-white"
+                >
+                  Показать на BMAP →
+                </button>
+              }
+              onRowClick={(cp) => void navigate({ to: "/bmap", search: { q: cp.name ?? "" } as never })}
+            />
           </div>
 
           <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">

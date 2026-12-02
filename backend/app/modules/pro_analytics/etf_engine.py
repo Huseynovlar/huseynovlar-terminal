@@ -1982,11 +1982,11 @@ def compute_portfolio_lookthrough_and_scorecard(
             }
         )
 
-    # Hedging Finder (top-5 anti-correlated candidates not already heavy in portfolio)
-    existing_set = {a["symbol"] for a in norm_allocs if a["weight"] > 0.15}
+    # Hedging Finder (top anti-correlated candidates not already in portfolio)
+    existing_set = {str(a["symbol"]).upper() for a in norm_allocs}
     hedge_candidates: list[dict[str, Any]] = []
     for cand_sym, cand_meta in BASELINE_ETF_UNIVERSE.items():
-        if cand_sym in existing_set:
+        if cand_sym.upper() in existing_set:
             continue
         avg_down_corr = sum(ws[i] * _pair_correlation(cand_sym, syms[i], True) for i in range(len(syms)))
         avg_norm_corr = sum(ws[i] * _pair_correlation(cand_sym, syms[i], False) for i in range(len(syms)))
@@ -2065,7 +2065,7 @@ def compute_portfolio_lookthrough_and_scorecard(
             "downside_correlation": downside_corr,
         },
         "stress_tests": stress_tests,
-        "hedging_finder": hedge_candidates[:5],
+        "hedging_finder": hedge_candidates[:10],
         "optimizer": {
             "equal_weight": eq_weights,
             "risk_parity": rp_weights,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import * as echarts from "echarts";
 
@@ -18,24 +18,26 @@ function useEChartsPalette() {
   }, [resolved]);
 
   const mode: "dark" | "light" = resolved === "light" || domMode === "light" ? "light" : "dark";
-  const pal = getChartPalette(mode);
-  return {
-    isLight: mode === "light",
-    panelBg: pal.bgPanel,
-    border: pal.borderSubtle,
-    borderStrong: pal.borderStrong,
-    text: pal.textPrimary,
-    muted: pal.axisText,
-    grid: pal.gridLine,
-    axis: pal.axisLine,
-    blue: pal.blue,
-    amber: pal.amber,
-    bull: pal.bull,
-    bear: pal.bear,
-    purple: mode === "light" ? "#7C3AED" : "#A855F7",
-    fontMono: pal.fontMono,
-    fontSans: pal.fontSans,
-  };
+  return useMemo(() => {
+    const pal = getChartPalette(mode);
+    return {
+      isLight: mode === "light",
+      panelBg: pal.bgPanel,
+      border: pal.borderSubtle,
+      borderStrong: pal.borderStrong,
+      text: pal.textPrimary,
+      muted: pal.axisText,
+      grid: pal.gridLine,
+      axis: pal.axisLine,
+      blue: pal.blue,
+      amber: pal.amber,
+      bull: pal.bull,
+      bear: pal.bear,
+      purple: mode === "light" ? "#7C3AED" : "#A855F7",
+      fontMono: pal.fontMono,
+      fontSans: pal.fontSans,
+    };
+  }, [mode]);
 }
 
 function useSyncedChart(groupId?: string) {
@@ -488,7 +490,7 @@ export function MiniZScoreSparkChart({
 }
 
 /** Interactive N x N Correlation / Cointegration / |Z-Score| Matrix */
-export function StatArbMatrixChart({
+export const StatArbMatrixChart = memo(function StatArbMatrixChart({
   assets,
   cells,
   mode,
@@ -502,22 +504,37 @@ export function StatArbMatrixChart({
   const { ref, chartRef } = useSyncedChart();
   const onSelectRef = useRef(onSelectPair);
   onSelectRef.current = onSelectPair;
+  const assetsRef = useRef(assets);
+  assetsRef.current = assets;
+  const lastSignatureRef = useRef<string>("");
   const p = useEChartsPalette();
 
+  // Bind click handler once per chart instance (reads latest assets/onSelect via refs)
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    chart.off("click");
-    chart.on("click", (params: unknown) => {
+    const handleClick = (params: unknown) => {
       const pr = params as { value?: [number, number, number] };
       if (Array.isArray(pr.value) && pr.value.length >= 2) {
         const [i, j] = pr.value;
-        if (i !== j && assets[i] && assets[j]) {
-          onSelectRef.current(assets[i], assets[j]);
+        const list = assetsRef.current;
+        if (i !== j && list[i] && list[j]) {
+          onSelectRef.current(list[i], list[j]);
         }
       }
-    });
+    };
+    chart.off("click");
+    chart.on("click", handleClick);
+    return () => {
+      chart.off("click", handleClick);
+    };
+  }, [chartRef]);
 
+  const dataSignature = useMemo(() => {
+    return `${mode}|${p.isLight ? "L" : "D"}|${assets.join(",")}|${cells.map((c) => `${c[0]}:${c[1]}:${c[2]}`).join(";")}`;
+  }, [assets, cells, mode, p.isLight]);
+
+  const option = useMemo<echarts.EChartsOption>(() => {
     const neutralCell = p.isLight ? "#E2E8F0" : "#1E293B";
     const visualCfg =
       mode === "correlation"
@@ -526,69 +543,77 @@ export function StatArbMatrixChart({
           ? { min: 0, max: 0.25, inRange: { color: ["#059669", "#D97706", neutralCell] } }
           : { min: 0, max: 3.5, inRange: { color: [neutralCell, "#2563EB", "#D97706", "#E11D48"] } };
 
-    chart.setOption(
-      {
-        backgroundColor: "transparent",
-        animation: false,
-        tooltip: {
-          position: "top",
-          backgroundColor: p.panelBg,
-          borderColor: p.borderStrong,
-          borderWidth: 1,
-          textStyle: { color: p.text, fontSize: 11, fontFamily: p.fontMono },
-          extraCssText: "border-radius: 4px; box-shadow: none;",
-          formatter: (params: unknown) => {
-            const pr = params as { value?: [number, number, number] };
-            const [i, j, v] = pr.value ?? [0, 0, 0];
-            const lbl =
-              mode === "correlation" ? "Pearson Corr" : mode === "cointegration" ? "ADF p-value" : "|Z-Score|";
-            return `<b>${assets[i]} / ${assets[j]}</b><br/>${lbl}: <b>${v}</b><br/><span style="color:${p.blue}">Клик — открыть анализ пары</span>`;
-          },
+    return {
+      backgroundColor: "transparent",
+      animation: false,
+      tooltip: {
+        trigger: "item",
+        position: "top",
+        confine: true,
+        backgroundColor: p.panelBg,
+        borderColor: p.borderStrong,
+        borderWidth: 1,
+        textStyle: { color: p.text, fontSize: 11, fontFamily: p.fontMono },
+        extraCssText: "border-radius: 4px; box-shadow: none;",
+        formatter: (params: unknown) => {
+          const pr = params as { value?: [number, number, number] };
+          const [i, j, v] = pr.value ?? [0, 0, 0];
+          const lbl =
+            mode === "correlation" ? "Pearson Corr" : mode === "cointegration" ? "ADF p-value" : "|Z-Score|";
+          return `<b>${assets[i]} / ${assets[j]}</b><br/>${lbl}: <b>${v}</b><br/><span style="color:${p.blue}">Клик — открыть анализ пары</span>`;
         },
-        grid: { left: 68, right: 16, top: 14, bottom: 54 },
-        xAxis: {
-          type: "category",
-          data: assets,
-          splitArea: { show: false },
-          axisLabel: { color: p.muted, fontSize: 10, rotate: 35, fontFamily: p.fontMono },
-        },
-        yAxis: {
-          type: "category",
-          data: assets,
-          splitArea: { show: false },
-          axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
-        },
-        visualMap: {
-          ...visualCfg,
-          calculable: false,
-          show: false,
-        },
-        series: [
-          {
-            type: "heatmap",
-            data: cells,
-            label: {
-              show: assets.length <= 14,
-              fontSize: 9,
-              fontFamily: p.fontMono,
-              fontWeight: 600,
-              color: "#FFFFFF",
-              formatter: (params: unknown) => {
-                const pr = params as { value?: [number, number, number] };
-                const v = pr.value?.[2] ?? 0;
-                return v.toFixed(2);
-              },
-            },
-            itemStyle: {
-              borderColor: p.panelBg,
-              borderWidth: 1,
-            },
-          },
-        ],
       },
-      true,
-    );
-  }, [assets, cells, mode, p, chartRef]);
+      grid: { left: 68, right: 16, top: 14, bottom: 54 },
+      xAxis: {
+        type: "category",
+        data: assets,
+        splitArea: { show: false },
+        axisLabel: { color: p.muted, fontSize: 10, rotate: 35, fontFamily: p.fontMono },
+      },
+      yAxis: {
+        type: "category",
+        data: assets,
+        splitArea: { show: false },
+        axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono },
+      },
+      visualMap: {
+        ...visualCfg,
+        calculable: false,
+        show: false,
+      },
+      series: [
+        {
+          id: "stat-arb-matrix-heatmap",
+          type: "heatmap",
+          data: cells,
+          label: {
+            show: assets.length <= 14,
+            fontSize: 9,
+            fontFamily: p.fontMono,
+            fontWeight: 600,
+            color: "#FFFFFF",
+            formatter: (params: unknown) => {
+              const pr = params as { value?: [number, number, number] };
+              const v = pr.value?.[2] ?? 0;
+              return v.toFixed(2);
+            },
+          },
+          itemStyle: {
+            borderColor: p.panelBg,
+            borderWidth: 1,
+          },
+        },
+      ],
+    };
+  }, [assets, cells, mode, p]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (lastSignatureRef.current === dataSignature) return;
+    lastSignatureRef.current = dataSignature;
+    chart.setOption(option, { notMerge: false, lazyUpdate: true });
+  }, [option, dataSignature, chartRef]);
 
   return <div ref={ref} className="h-[460px] w-full" />;
-}
+});

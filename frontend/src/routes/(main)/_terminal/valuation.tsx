@@ -5,14 +5,17 @@ import {
   AlertTriangle,
   Bot,
   Download,
+  ExternalLink,
   FileSearch,
   Flame,
   Scale,
   Search,
   Sliders,
+  X,
 } from "lucide-react";
 
 import {
+  AssetIcon,
   DataTable,
   type DataTableColumn,
   PageHeader,
@@ -116,12 +119,14 @@ interface EftsHit {
 interface FtdRow {
   symbol: string;
   name: string;
-  short_volume_pct: number;
+  short_volume_pct?: number;
+  short_vol_pct?: number;
   ftd_shares: number;
-  ftd_value_m: number;
+  ftd_value_m?: number;
+  ftd_usd?: number;
   days_to_cover: number;
   squeeze_score: number;
-  signal: string;
+  signal?: string;
 }
 
 const QUICK_TICKERS = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "JPM", "KO", "XOM"];
@@ -150,6 +155,7 @@ function ValuationPage() {
 
   const [eftsHits, setEftsHits] = useState<EftsHit[]>([]);
   const [loadingEfts, setLoadingEfts] = useState(false);
+  const [selectedEftsHit, setSelectedEftsHit] = useState<EftsHit | null>(null);
 
   const [ftdItems, setFtdItems] = useState<FtdRow[]>([]);
   const [loadingFtd, setLoadingFtd] = useState(false);
@@ -250,7 +256,37 @@ function ValuationPage() {
     if (search.q) qs.set("q", search.q);
     apiRequest<{ items?: FtdRow[] }>(`/institutional/ftd?${qs.toString()}`)
       .then((res) => {
-        if (active) setFtdItems(res.items ?? []);
+        if (!active) return;
+        const normalized = (res.items ?? []).map((r) => {
+          const ftdValueM =
+            r.ftd_value_m != null && Number.isFinite(Number(r.ftd_value_m))
+              ? Number(r.ftd_value_m)
+              : r.ftd_usd != null && Number.isFinite(Number(r.ftd_usd))
+                ? Number((Number(r.ftd_usd) / 1_000_000).toFixed(2))
+                : 0;
+          const shortVolPct =
+            r.short_volume_pct != null && Number.isFinite(Number(r.short_volume_pct))
+              ? Number(r.short_volume_pct)
+              : r.short_vol_pct != null && Number.isFinite(Number(r.short_vol_pct))
+                ? Number(r.short_vol_pct)
+                : 0;
+          const squeezeScore = Number(r.squeeze_score ?? 0);
+          const signal =
+            r.signal ??
+            (squeezeScore >= 80
+              ? "Высокий риск Short Squeeze"
+              : squeezeScore >= 65
+                ? "Повышенное давление шортов"
+                : "Умеренный FTD / Мониторинг");
+          return {
+            ...r,
+            ftd_value_m: ftdValueM,
+            short_volume_pct: shortVolPct,
+            squeeze_score: squeezeScore,
+            signal,
+          };
+        });
+        setFtdItems(normalized);
       })
       .catch(() => {
         if (active) setFtdItems([]);
@@ -291,16 +327,156 @@ function ValuationPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [handleDownloadPdf]);
 
+  type SensitivityRow = { wacc_pct: number; values: number[] };
+  const sensitivityColumns: DataTableColumn<SensitivityRow>[] = useMemo(() => {
+    const multiples = dcfData?.sensitivity.terminal_multiples ?? [];
+    const price = dcfData?.price_usd ?? 0;
+    return [
+      {
+        id: "wacc_pct",
+        header: "WACC \\ Mult",
+        sortable: true,
+        accessor: (r) => r.wacc_pct,
+        render: (r) => <span className="font-mono font-semibold text-[var(--text-secondary)]">{r.wacc_pct.toFixed(1)}%</span>,
+      },
+      ...multiples.map((m, idx): DataTableColumn<SensitivityRow> => ({
+        id: `m_${idx}`,
+        header: `${m.toFixed(1)}x`,
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (r) => r.values[idx] ?? 0,
+        render: (r) => {
+          const val = r.values[idx] ?? 0;
+          const under = val > price;
+          return (
+            <span
+              className={`inline-block rounded-[2px] px-1.5 py-0.5 font-mono tabular-nums ${
+                under ? "bg-[var(--bull-bg)] font-semibold text-[var(--bull)]" : "bg-[var(--bear-bg)] text-[var(--bear)]"
+              }`}
+            >
+              {formatUsd(val)}
+            </span>
+          );
+        },
+      })),
+    ];
+  }, [dcfData?.sensitivity.terminal_multiples, dcfData?.price_usd]);
+
+  type XbrlRow = ValuationDcfDto["financials_5y"][number];
+  const xbrlColumns: DataTableColumn<XbrlRow>[] = useMemo(
+    () => [
+      {
+        id: "year",
+        header: "Год",
+        sortable: true,
+        accessor: (r) => r.year,
+        render: (r) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={dcfData?.ticker ?? search.symbol} size="xs" />
+            <span className="font-mono font-semibold text-[var(--text-primary)]">{r.year}</span>
+          </div>
+        ),
+      },
+      { id: "revenue_b", header: "Revenue", numeric: true, align: "right", sortable: true, accessor: (r) => r.revenue_b, render: (r) => <span className="font-mono tabular-nums">${r.revenue_b.toFixed(1)}B</span> },
+      { id: "ebitda_b", header: "EBITDA", numeric: true, align: "right", sortable: true, accessor: (r) => r.ebitda_b, render: (r) => <span className="font-mono tabular-nums">${r.ebitda_b.toFixed(1)}B</span> },
+      { id: "net_income_b", header: "Net Inc.", numeric: true, align: "right", sortable: true, accessor: (r) => r.net_income_b, render: (r) => <span className="font-mono tabular-nums">${r.net_income_b.toFixed(1)}B</span> },
+      { id: "operating_cf_b", header: "Oper. CF", numeric: true, align: "right", sortable: true, accessor: (r) => r.operating_cf_b, render: (r) => <span className="font-mono tabular-nums">${r.operating_cf_b.toFixed(1)}B</span> },
+      { id: "capex_b", header: "CapEx", numeric: true, align: "right", sortable: true, accessor: (r) => r.capex_b, render: (r) => <span className="font-mono text-[var(--text-muted)] tabular-nums">-${r.capex_b.toFixed(1)}B</span> },
+      { id: "fcf_b", header: "FCF", numeric: true, align: "right", sortable: true, accessor: (r) => r.fcf_b, render: (r) => <span className="font-mono font-semibold text-[var(--bull)] tabular-nums">${r.fcf_b.toFixed(1)}B</span> },
+      { id: "cash_b", header: "Cash", numeric: true, align: "right", sortable: true, accessor: (r) => r.cash_b, render: (r) => <span className="font-mono tabular-nums">${r.cash_b.toFixed(1)}B</span> },
+      { id: "debt_b", header: "Debt", numeric: true, align: "right", sortable: true, accessor: (r) => r.debt_b, render: (r) => <span className="font-mono tabular-nums">${r.debt_b.toFixed(1)}B</span> },
+    ],
+    [dcfData?.ticker, search.symbol],
+  );
+
+  type RvPeerRow = NonNullable<ValuationDcfDto["relative_valuation"]["peers"]>[number];
+  const rvColumns: DataTableColumn<RvPeerRow>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Компания",
+        sortable: true,
+        accessor: (p) => `${p.symbol} ${p.name ?? ""}`,
+        render: (p) => (
+          <div className="flex items-center gap-2">
+            <AssetIcon symbol={p.symbol} size="xs" />
+            <span className="font-mono font-bold text-[var(--text-primary)]">{p.symbol}</span>
+            {p.name ? <span className="truncate text-[11px] text-[var(--text-muted)]">{p.name}</span> : null}
+          </div>
+        ),
+      },
+      { id: "pe", header: "P/E", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.pe ?? 0), render: (p) => <span className="font-mono tabular-nums">{Number(p.pe ?? 0).toFixed(1)}x</span> },
+      { id: "forward_pe", header: "Fwd P/E", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.forward_pe ?? p.pe * 0.9), render: (p) => <span className="font-mono tabular-nums">{Number(p.forward_pe ?? p.pe * 0.9).toFixed(1)}x</span> },
+      { id: "ev_ebitda", header: "EV/EBITDA", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.ev_ebitda ?? 0), render: (p) => <span className="font-mono tabular-nums">{Number(p.ev_ebitda ?? 0).toFixed(1)}x</span> },
+      { id: "p_fcf", header: "P/FCF", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.p_fcf ?? p.pe * 0.95), render: (p) => <span className="font-mono tabular-nums">{Number(p.p_fcf ?? p.pe * 0.95).toFixed(1)}x</span> },
+      { id: "peg", header: "PEG", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.peg ?? 1.8), render: (p) => <span className="font-mono tabular-nums">{Number(p.peg ?? 1.8).toFixed(2)}</span> },
+      { id: "roe_pct", header: "ROE %", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.roe_pct ?? 0), render: (p) => <span className="font-mono text-[var(--bull)] tabular-nums">{Number(p.roe_pct ?? 0).toFixed(1)}%</span> },
+      { id: "net_margin_pct", header: "Net Margin", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.net_margin_pct ?? 0), render: (p) => <span className="font-mono tabular-nums">{Number(p.net_margin_pct ?? 0).toFixed(1)}%</span> },
+      { id: "debt_equity", header: "Debt/Eq", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.debt_equity ?? 0.65), render: (p) => <span className="font-mono tabular-nums">{Number(p.debt_equity ?? 0.65).toFixed(2)}</span> },
+      { id: "div_yield_pct", header: "Div Yield", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.div_yield_pct ?? 0.8), render: (p) => <span className="font-mono tabular-nums">{Number(p.div_yield_pct ?? 0.8).toFixed(2)}%</span> },
+    ],
+    [],
+  );
+
+  const eftsColumns: DataTableColumn<EftsHit>[] = useMemo(
+    () => [
+      {
+        id: "form",
+        header: "Форма",
+        sortable: true,
+        accessor: (h) => h.form,
+        render: (h) => (
+          <span className="rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
+            {h.form}
+          </span>
+        ),
+      },
+      {
+        id: "entity",
+        header: "Эмитент / Тикер",
+        sortable: true,
+        accessor: (h) => `${h.ticker ?? ""} ${h.entity}`,
+        render: (h) => (
+          <div className="flex items-center gap-2">
+            <AssetIcon symbol={h.ticker || h.entity.slice(0, 4)} size="xs" />
+            {h.ticker ? <span className="font-mono font-bold text-[var(--text-primary)]">{h.ticker}</span> : null}
+            <span className="truncate text-[11.5px] font-medium text-[var(--text-primary)]">{h.entity}</span>
+          </div>
+        ),
+      },
+      {
+        id: "filed_at",
+        header: "Дата подачи",
+        sortable: true,
+        align: "right",
+        numeric: true,
+        accessor: (h) => h.filed_at,
+        render: (h) => <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">{h.filed_at}</span>,
+      },
+      {
+        id: "snippet",
+        header: "Фрагмент отчёта SEC",
+        sortable: false,
+        accessor: (h) => h.snippet,
+        render: (h) => <span className="line-clamp-1 text-[11px] text-[var(--text-secondary)]">{h.snippet}</span>,
+      },
+    ],
+    [],
+  );
+
   const ftdColumns: DataTableColumn<FtdRow>[] = useMemo(
     () => [
       {
         id: "symbol",
         header: "Тикер",
         sortable: true,
+        accessor: (r) => `${r.symbol} ${r.name}`,
         render: (r) => (
-          <div>
+          <div className="flex items-center gap-2">
+            <AssetIcon symbol={r.symbol} size="xs" />
             <span className="font-mono font-bold text-[var(--text-primary)]">{r.symbol}</span>
-            <span className="ml-2 text-[11px] text-[var(--text-muted)]">{r.name}</span>
+            <span className="truncate text-[11px] text-[var(--text-muted)]">{r.name}</span>
           </div>
         ),
       },
@@ -310,8 +486,9 @@ function ValuationPage() {
         numeric: true,
         align: "right",
         sortable: true,
+        accessor: (r) => Number(r.short_volume_pct ?? r.short_vol_pct ?? 0),
         render: (r) => {
-          const val = r?.short_volume_pct;
+          const val = r?.short_volume_pct ?? r?.short_vol_pct;
           const num = val != null && Number.isFinite(Number(val)) ? Number(val) : null;
           return (
             <span className={`font-mono tabular-nums ${num != null && num >= 55 ? "font-semibold text-[var(--bear)]" : ""}`}>
@@ -326,8 +503,9 @@ function ValuationPage() {
         numeric: true,
         align: "right",
         sortable: true,
+        accessor: (r) => Number(r.ftd_value_m ?? (r.ftd_usd ? r.ftd_usd / 1_000_000 : 0)),
         render: (r) => {
-          const val = r?.ftd_value_m;
+          const val = r?.ftd_value_m ?? (r?.ftd_usd != null ? r.ftd_usd / 1_000_000 : null);
           const num = val != null && Number.isFinite(Number(val)) ? Number(val) : null;
           return <span className="font-mono font-semibold tabular-nums">{num != null ? `$${num.toFixed(2)}M` : "—"}</span>;
         },
@@ -338,6 +516,7 @@ function ValuationPage() {
         numeric: true,
         align: "right",
         sortable: true,
+        accessor: (r) => Number(r.days_to_cover ?? 0),
         render: (r) => {
           const val = r?.days_to_cover;
           const num = val != null && Number.isFinite(Number(val)) ? Number(val) : null;
@@ -350,6 +529,7 @@ function ValuationPage() {
         numeric: true,
         align: "right",
         sortable: true,
+        accessor: (r) => Number(r.squeeze_score ?? 0),
         render: (r) => {
           const score = Number(r?.squeeze_score ?? 0);
           return (
@@ -370,11 +550,64 @@ function ValuationPage() {
       {
         id: "signal",
         header: "Сигнал",
-        render: (r) => <span className="text-[11px] text-[var(--text-secondary)]">{r.signal}</span>,
+        sortable: true,
+        accessor: (r) => r.signal ?? "",
+        render: (r) => <span className="text-[11px] text-[var(--text-secondary)]">{r.signal || "—"}</span>,
       },
     ],
     [],
   );
+
+  const ftdChartOption = useMemo(() => {
+    const top = ftdItems.slice(0, 12);
+    return {
+      tooltip: { trigger: "axis" as const },
+      legend: {
+        top: 0,
+        right: 8,
+        textStyle: { fontSize: 10.5 },
+        data: ["FTD ($M)", "Short Squeeze Score"],
+      },
+      grid: { left: 52, right: 44, top: 32, bottom: 26, containLabel: true },
+      xAxis: { type: "category" as const, data: top.map((r) => r.symbol) },
+      yAxis: [
+        {
+          type: "value" as const,
+          name: "FTD ($M)",
+          axisLabel: { formatter: (v: number) => `$${v}M` },
+        },
+        {
+          type: "value" as const,
+          name: "Score",
+          min: 0,
+          max: 100,
+          splitLine: { show: false },
+          axisLabel: { formatter: (v: number) => `${v}` },
+        },
+      ],
+      series: [
+        {
+          name: "FTD ($M)",
+          type: "bar" as const,
+          yAxisIndex: 0,
+          barMaxWidth: 28,
+          data: top.map((r) => Number(r.ftd_value_m ?? (r.ftd_usd ? r.ftd_usd / 1_000_000 : 0))),
+          itemStyle: { color: "#E11D48", borderRadius: [2, 2, 0, 0] },
+        },
+        {
+          name: "Short Squeeze Score",
+          type: "line" as const,
+          yAxisIndex: 1,
+          smooth: false,
+          symbol: "circle",
+          symbolSize: 6,
+          data: top.map((r) => Number(r.squeeze_score ?? 0)),
+          lineStyle: { color: "#2563EB", width: 2 },
+          itemStyle: { color: "#2563EB" },
+        },
+      ],
+    };
+  }, [ftdItems]);
 
   return (
     <div
@@ -578,80 +811,40 @@ function ValuationPage() {
                 </div>
               </div>
 
-              {/* Sensitivity Table + FCF Chart */}
+              {/* Sensitivity Table + 5Y SEC XBRL */}
               <div className="space-y-2 lg:col-span-8">
-                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                  <div className="mb-2 text-[12px] font-semibold text-[var(--text-primary)]">
-                    Матрица чувствительности Fair Value ($): WACC × Terminal Multiple
-                  </div>
-                  <table className="w-full text-right font-mono text-[11.5px] tabular-nums">
-                    <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
-                      <tr>
-                        <th className="py-1 text-left">WACC \ Mult</th>
-                        {dcfData.sensitivity.terminal_multiples.map((m) => (
-                          <th key={m} className="py-1">{m.toFixed(1)}x</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {dcfData.sensitivity.rows.map((row) => (
-                        <tr key={row.wacc_pct}>
-                          <td className="py-1.5 text-left font-semibold text-[var(--text-secondary)]">{row.wacc_pct.toFixed(1)}%</td>
-                          {row.values.map((val, idx) => {
-                            const under = val > dcfData.price_usd;
-                            return (
-                              <td
-                                key={idx}
-                                className={`py-1.5 ${
-                                  under ? "bg-[var(--bull-bg)] font-semibold text-[var(--bull)]" : "bg-[var(--bear-bg)] text-[var(--bear)]"
-                                }`}
-                              >
-                                {formatUsd(val)}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable
+                  tableId="valuation-sensitivity-v1"
+                  data={dcfData.sensitivity.rows}
+                  columns={sensitivityColumns}
+                  getRowId={(row) => String(row.wacc_pct)}
+                  searchable
+                  searchPlaceholder="Фильтр по WACC…"
+                  toolbarLeft={
+                    <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                      Матрица чувствительности Fair Value ($): WACC × Terminal Multiple
+                    </span>
+                  }
+                  onRowClick={(row) => setWaccPct(row.wacc_pct)}
+                />
 
                 {/* 5Y SEC XBRL Financial Statements */}
-                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                  <div className="mb-2 text-[12px] font-semibold text-[var(--text-primary)]">
-                    Отчётность SEC EDGAR XBRL (5 лет, $B): Income / Cash Flow / Balance
-                  </div>
-                  <table className="w-full text-right font-mono text-[11px] tabular-nums">
-                    <thead className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                      <tr>
-                        <th className="py-1 text-left">Год</th>
-                        <th className="py-1">Revenue</th>
-                        <th className="py-1">EBITDA</th>
-                        <th className="py-1">Net Inc.</th>
-                        <th className="py-1">Oper. CF</th>
-                        <th className="py-1">CapEx</th>
-                        <th className="py-1">FCF</th>
-                        <th className="py-1">Cash</th>
-                        <th className="py-1">Debt</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {dcfData.financials_5y.map((st) => (
-                        <tr key={st.year} className="hover:bg-[var(--bg-elevated)]">
-                          <td className="py-1 text-left font-semibold text-[var(--text-primary)]">{st.year}</td>
-                          <td className="py-1">${st.revenue_b.toFixed(1)}B</td>
-                          <td className="py-1">${st.ebitda_b.toFixed(1)}B</td>
-                          <td className="py-1">${st.net_income_b.toFixed(1)}B</td>
-                          <td className="py-1">${st.operating_cf_b.toFixed(1)}B</td>
-                          <td className="py-1 text-[var(--text-muted)]">-${st.capex_b.toFixed(1)}B</td>
-                          <td className="py-1 font-semibold text-[var(--bull)]">${st.fcf_b.toFixed(1)}B</td>
-                          <td className="py-1">${st.cash_b.toFixed(1)}B</td>
-                          <td className="py-1">${st.debt_b.toFixed(1)}B</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable
+                  tableId="valuation-xbrl-5y-v1"
+                  data={dcfData.financials_5y}
+                  columns={xbrlColumns}
+                  getRowId={(st) => String(st.year)}
+                  searchable
+                  searchPlaceholder="Поиск по годам XBRL…"
+                  enableExport
+                  exportFilename={`huseynovlar-xbrl-${dcfData.ticker}.csv`}
+                  toolbarLeft={
+                    <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                      Отчётность SEC EDGAR XBRL (5 лет, $B): Income / Cash Flow / Balance
+                    </span>
+                  }
+                  onRowClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: dcfData.ticker } })}
+                />
               </div>
             </div>
           </div>
@@ -663,59 +856,34 @@ function ValuationPage() {
         loadingDcf || !dcfData ? (
           <TerminalSkeleton className="h-72 w-full" />
         ) : (
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                Сравнение конкурентов (Relative Valuation / RV) — {dcfData.ticker} vs Сектор
-              </span>
-              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-                Медиана сектора: P/E {dcfData.relative_valuation.sector_median?.pe?.toFixed(1) ?? "22.4"}x · EV/EBITDA{" "}
-                {dcfData.relative_valuation.sector_median?.ev_ebitda?.toFixed(1) ?? "14.8"}x
-              </span>
-            </div>
-            <table className="w-full text-right font-mono text-[11.5px] tabular-nums">
-              <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
-                <tr>
-                  <th className="py-1.5 text-left">Компания</th>
-                  <th className="py-1.5">P/E</th>
-                  <th className="py-1.5">Fwd P/E</th>
-                  <th className="py-1.5">EV/EBITDA</th>
-                  <th className="py-1.5">P/FCF</th>
-                  <th className="py-1.5">PEG</th>
-                  <th className="py-1.5">ROE %</th>
-                  <th className="py-1.5">Net Margin</th>
-                  <th className="py-1.5">Debt/Eq</th>
-                  <th className="py-1.5">Div Yield</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {(dcfData.relative_valuation.peers ?? []).map((p) => {
-                  const isTarget = p.symbol.toUpperCase() === dcfData.ticker.toUpperCase();
-                  return (
-                    <tr
-                      key={p.symbol}
-                      onClick={() => updateSearch({ symbol: p.symbol })}
-                      className={`cursor-pointer hover:bg-[var(--bg-elevated)] ${isTarget ? "bg-[var(--bg-elevated)] font-semibold" : ""}`}
-                    >
-                      <td className="py-1.5 text-left font-sans">
-                        <span className="font-mono font-bold text-[var(--text-primary)]">{p.symbol}</span>
-                        {p.name ? <span className="ml-2 text-[11px] text-[var(--text-muted)]">{p.name}</span> : null}
-                      </td>
-                      <td className="py-1.5">{Number(p.pe ?? 0).toFixed(1)}x</td>
-                      <td className="py-1.5">{Number(p.forward_pe ?? (p.pe * 0.9)).toFixed(1)}x</td>
-                      <td className="py-1.5">{Number(p.ev_ebitda ?? 0).toFixed(1)}x</td>
-                      <td className="py-1.5">{Number(p.p_fcf ?? (p.pe * 0.95)).toFixed(1)}x</td>
-                      <td className="py-1.5">{Number(p.peg ?? 1.8).toFixed(2)}</td>
-                      <td className="py-1.5 text-[var(--bull)]">{Number(p.roe_pct ?? 0).toFixed(1)}%</td>
-                      <td className="py-1.5">{Number(p.net_margin_pct ?? 0).toFixed(1)}%</td>
-                      <td className="py-1.5">{Number(p.debt_equity ?? 0.65).toFixed(2)}</td>
-                      <td className="py-1.5">{Number(p.div_yield_pct ?? 0.8).toFixed(2)}%</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            tableId="valuation-rv-peers-v1"
+            data={dcfData.relative_valuation.peers ?? []}
+            columns={rvColumns}
+            getRowId={(p) => p.symbol}
+            searchable
+            searchPlaceholder="Поиск конкурента по тикеру или названию…"
+            enableExport
+            exportFilename={`huseynovlar-rv-${dcfData.ticker}.csv`}
+            enableColumnManager
+            rowClassName={(p) =>
+              p.symbol.toUpperCase() === dcfData.ticker.toUpperCase()
+                ? "bg-[var(--bg-elevated)] font-semibold"
+                : undefined
+            }
+            toolbarLeft={
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                  Сравнение конкурентов (Relative Valuation / RV) — {dcfData.ticker} vs Сектор
+                </span>
+                <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                  Медиана сектора: P/E {dcfData.relative_valuation.sector_median?.pe?.toFixed(1) ?? "22.4"}x · EV/EBITDA{" "}
+                  {dcfData.relative_valuation.sector_median?.ev_ebitda?.toFixed(1) ?? "14.8"}x
+                </span>
+              </div>
+            }
+            onRowClick={(p) => void navigate({ to: "/markets/$symbol", params: { symbol: p.symbol } })}
+          />
         )
       ) : null}
 
@@ -773,55 +941,127 @@ function ValuationPage() {
             );
           })() : null}
 
-          <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1">
-                {EFTS_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => updateSearch({ preset: p.id })}
-                    className={`ht-pressable h-6 rounded-[4px] border px-2 text-[11px] font-medium ${
-                      search.preset === p.id
-                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
+            <div className={selectedEftsHit ? "lg:col-span-8" : "lg:col-span-12"}>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  {EFTS_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => updateSearch({ preset: p.id })}
+                      className={`ht-pressable h-6 rounded-[4px] border px-2 text-[11px] font-medium ${
+                        search.preset === p.id
+                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative w-64">
+                  <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                  <input
+                    value={search.q}
+                    onChange={(e) => updateSearch({ q: e.target.value })}
+                    placeholder="Полнотекстовый поиск SEC EFTS…"
+                    className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                  />
+                </div>
               </div>
-              <div className="relative w-64">
-                <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-                <input
-                  value={search.q}
-                  onChange={(e) => updateSearch({ q: e.target.value })}
-                  placeholder="Полнотекстовый поиск SEC EFTS…"
-                  className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-                />
-              </div>
+
+              <DataTable
+                tableId="valuation-sec-efts-v1"
+                data={eftsHits}
+                columns={eftsColumns}
+                getRowId={(h) => h.id}
+                loading={loadingEfts}
+                searchable
+                searchPlaceholder="Фильтр по форме, эмитенту или тексту…"
+                enableExport
+                exportFilename="huseynovlar-sec-efts.csv"
+                enableColumnManager
+                maxHeight={420}
+                emptyText="По запросу SEC EFTS отчёты не найдены"
+                rowClassName={(h) =>
+                  selectedEftsHit?.id === h.id ? "bg-[var(--bg-elevated)]" : undefined
+                }
+                onRowClick={(h) => setSelectedEftsHit(h)}
+              />
             </div>
 
-            {loadingEfts ? (
-              <TerminalSkeleton className="h-48 w-full" />
-            ) : (
-              <div className="divide-y divide-[var(--border-subtle)]">
-                {eftsHits.map((hit) => (
-                  <div key={hit.id} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between">
+            {selectedEftsHit ? (
+              <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-4">
+                <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <AssetIcon symbol={selectedEftsHit.ticker || selectedEftsHit.entity.slice(0, 4)} size="md" />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
-                          {hit.form}
-                        </span>
-                        <span className="font-semibold text-[12px] text-[var(--text-primary)]">{hit.entity}</span>
-                        <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{hit.filed_at}</span>
+                      <div className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
+                        {selectedEftsHit.entity}
                       </div>
-                      <p className="mt-0.5 text-[11.5px] text-[var(--text-secondary)]">{hit.snippet}</p>
+                      <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--text-muted)]">
+                        <span className="rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-1 text-[var(--accent-blue)]">
+                          {selectedEftsHit.form}
+                        </span>
+                        <span>{selectedEftsHit.filed_at}</span>
+                      </div>
                     </div>
                   </div>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEftsHit(null)}
+                    className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    title="Закрыть панель деталей"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                  {selectedEftsHit.snippet}
+                </div>
+
+                <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
+                  {selectedEftsHit.ticker ? (
+                    <button
+                      type="button"
+                      onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: selectedEftsHit.ticker! } })}
+                      className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                    >
+                      <span>Открыть график {selectedEftsHit.ticker}</span>
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openAiDrawer({
+                        pageRoute: "/valuation",
+                        entityLabel: `SEC ${selectedEftsHit.form} — ${selectedEftsHit.entity}`,
+                        symbol: selectedEftsHit.ticker,
+                        initialQuestion: `Разбери отчёт SEC ${selectedEftsHit.form} (${selectedEftsHit.entity}, ${selectedEftsHit.filed_at}): ${selectedEftsHit.snippet}`,
+                        autoRun: true,
+                      })
+                    }
+                    className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                  >
+                    <Bot className="size-3.5 text-[var(--accent-blue)]" />
+                    <span>AI-разбор</span>
+                  </button>
+                  {selectedEftsHit.url ? (
+                    <a
+                      href={selectedEftsHit.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      <ExternalLink className="size-3.5" />
+                      <span>SEC EDGAR</span>
+                    </a>
+                  ) : null}
+                </div>
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -834,22 +1074,7 @@ function ValuationPage() {
               <div className="mb-1 text-[12px] font-semibold text-[var(--text-primary)]">
                 Всплески SEC Fails-to-Deliver ($M) и Short Squeeze Score
               </div>
-              <EChartBox
-                height={220}
-                option={{
-                  tooltip: { trigger: "axis" as const },
-                  xAxis: { type: "category" as const, data: ftdItems.slice(0, 12).map((r) => r.symbol) },
-                  yAxis: { type: "value" as const, axisLabel: { formatter: (v: number) => `$${v}M` } },
-                  series: [
-                    {
-                      name: "FTD ($M)",
-                      type: "bar" as const,
-                      data: ftdItems.slice(0, 12).map((r) => r.ftd_value_m),
-                      itemStyle: { color: "#E11D48", borderRadius: [2, 2, 0, 0] },
-                    },
-                  ],
-                }}
-              />
+              <EChartBox height={240} option={ftdChartOption} />
             </div>
           ) : null}
           <DataTable
@@ -858,11 +1083,13 @@ function ValuationPage() {
             columns={ftdColumns}
             getRowId={(r) => r.symbol}
             loading={loadingFtd}
+            searchable
+            searchPlaceholder="Поиск тикера или сигнала…"
             enableExport
             exportFilename="huseynovlar-sec-ftd-short-squeeze.csv"
             enableColumnManager
             maxHeight={380}
-            onRowClick={(r) => updateSearch({ symbol: r.symbol, tab: "dcf" })}
+            onRowClick={(r) => void navigate({ to: "/markets/$symbol", params: { symbol: r.symbol } })}
           />
         </div>
       ) : null}

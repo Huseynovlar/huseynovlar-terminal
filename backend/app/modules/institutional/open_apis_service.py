@@ -3109,10 +3109,40 @@ _FTD_ROWS: list[dict[str, Any]] = [
 def get_ftd_short_squeeze(q: str = "", sort_by: str = "squeeze_score", sort_dir: str = "desc") -> dict[str, Any]:
     """SEC Fails-to-Deliver (FTD) + FINRA Reg SHO Short Volume Ratio Monitor."""
     ql = q.strip().lower()
-    rows = [r for r in _FTD_ROWS if not ql or ql in r["symbol"].lower() or ql in r["name"].lower()]
-    valid_sort = {"symbol", "ftd_shares", "ftd_usd", "short_vol_pct", "days_to_cover", "squeeze_score"}
+    enriched: list[dict[str, Any]] = []
+    for raw in _FTD_ROWS:
+        if ql and ql not in raw["symbol"].lower() and ql not in raw["name"].lower():
+            continue
+        ftd_usd = float(raw.get("ftd_usd", 0.0) or 0.0)
+        ftd_value_m = round(ftd_usd / 1_000_000.0, 2)
+        short_vol = float(raw.get("short_vol_pct", 0.0) or 0.0)
+        score = int(raw.get("squeeze_score", 0) or 0)
+        if score >= 80:
+            signal = "Высокий риск Short Squeeze"
+        elif score >= 65:
+            signal = "Повышенное давление шортов"
+        else:
+            signal = "Умеренный FTD / Мониторинг"
+        enriched.append(
+            {
+                **raw,
+                "ftd_value_m": ftd_value_m,
+                "short_volume_pct": short_vol,
+                "signal": signal,
+            }
+        )
+    valid_sort = {
+        "symbol",
+        "ftd_shares",
+        "ftd_usd",
+        "ftd_value_m",
+        "short_vol_pct",
+        "short_volume_pct",
+        "days_to_cover",
+        "squeeze_score",
+    }
     skey = sort_by if sort_by in valid_sort else "squeeze_score"
-    rows = sorted(rows, key=lambda r: r[skey], reverse=(sort_dir.lower() != "asc"))
+    rows = sorted(enriched, key=lambda r: r[skey], reverse=(sort_dir.lower() != "asc"))
     return {
         "source": "sec_ftd_and_finra_reg_sho",
         "updated_at_utc": datetime.now(UTC).isoformat(),

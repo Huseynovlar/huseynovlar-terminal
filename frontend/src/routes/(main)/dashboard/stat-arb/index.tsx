@@ -385,6 +385,11 @@ function StatArbCockpitPage() {
     return [...analysis.z_series.slice(0, -1), live.z];
   }, [analysis, computeLiveZ]);
 
+  const handleSelectMatrixPair = useCallback((a: string, b: string) => {
+    setSelectedPair({ a, b });
+    setPreset("focus");
+  }, []);
+
   return (
     <TerminalPageShell
       title="Статистический арбитраж и Спреды"
@@ -671,10 +676,7 @@ function StatArbCockpitPage() {
                 assets={matrix.assets}
                 cells={matrix[matrixMode]}
                 mode={matrixMode}
-                onSelectPair={(a, b) => {
-                  setSelectedPair({ a, b });
-                  setPreset("focus");
-                }}
+                onSelectPair={handleSelectMatrixPair}
               />
             )}
           </div>

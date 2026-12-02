@@ -1,31 +1,56 @@
 import type { ReactNode } from "react";
 
+import { PageHeader } from "@/components/core";
+
 interface TerminalPageShellProps {
-  title: string;
+  title: ReactNode;
   subtitle?: string;
-  badge?: string;
+  badge?: ReactNode;
+  meta?: ReactNode;
   actions?: ReactNode;
+  showBack?: boolean;
+  backTo?: string;
+  backLabel?: string;
+  onBack?: () => void;
+  showAiButton?: boolean;
+  aiEntityLabel?: string;
+  aiSymbol?: string;
   children: ReactNode;
 }
 
 /**
- * Unified Anti-AI Pro UI institutional page template.
- * Single-line 14-16px header, zero marketing subtitles, crisp 1px borders, tabular numbers.
+ * Unified Anti-AI Pro UI institutional page template backed by <PageHeader />.
+ * Single-line 14px header, zero marketing subtitles, crisp 1px borders, tabular numbers.
  */
-export function TerminalPageShell({ title, badge, actions, children }: TerminalPageShellProps) {
+export function TerminalPageShell({
+  title,
+  badge,
+  meta,
+  actions,
+  showBack = false,
+  backTo,
+  backLabel,
+  onBack,
+  showAiButton = true,
+  aiEntityLabel,
+  aiSymbol,
+  children,
+}: TerminalPageShellProps) {
   return (
     <div className="space-y-3 tabular-nums">
-      <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-        <div className="flex items-center gap-2">
-          <h1 className="text-[15px] font-semibold tracking-tight text-foreground">{title}</h1>
-          {badge ? (
-            <span className="rounded-[3px] border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              {badge}
-            </span>
-          ) : null}
-        </div>
-        {actions ? <div className="flex flex-wrap items-center gap-1.5">{actions}</div> : null}
-      </div>
+      <PageHeader
+        title={title}
+        badge={badge}
+        meta={meta}
+        actions={actions}
+        showBack={showBack}
+        backTo={backTo}
+        backLabel={backLabel}
+        onBack={onBack}
+        showAiButton={showAiButton}
+        aiEntityLabel={aiEntityLabel}
+        aiSymbol={aiSymbol}
+      />
       <div className="space-y-3">{children}</div>
     </div>
   );

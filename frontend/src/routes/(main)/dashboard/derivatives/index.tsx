@@ -1,14 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, Bell, ExternalLink } from "lucide-react";
 
-import { ChartSkeleton, KpiGridSkeleton, TableSkeleton } from "@/components/core";
+import { AssetIcon, ChartSkeleton, DataTable, type DataTableColumn, KpiGridSkeleton, TableSkeleton } from "@/components/core";
 import { CexNetFlowChart, StablecoinsMcapChart } from "@/components/institutional/InstitutionalCharts";
 import { OnchainSentimentDexPanel } from "@/components/institutional/OnchainSentimentDexPanel";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
-import { AssetLogo } from "@/framework/components/AssetLogo";
 import { soundEngine } from "@/framework/sound-engine";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useQuantStream } from "@/framework/use-quant-stream";
@@ -279,6 +278,418 @@ function OnchainDerivativesPage() {
 
   const k = data?.kpis;
 
+  const stablecoinsColumns: DataTableColumn<OnchainResponse["stablecoins_breakdown"][number]>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Монета",
+        sortable: true,
+        accessor: (s) => s.symbol,
+        render: (s) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={s.symbol} size="xs" />
+            <span className="font-mono font-semibold text-[var(--text-primary)]">{s.symbol}</span>
+          </div>
+        ),
+      },
+      { id: "mcap_b", header: "MCap", numeric: true, align: "right", sortable: true, accessor: (s) => s.mcap_b, render: (s) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">${s.mcap_b.toFixed(1)}B</span> },
+      { id: "share_pct", header: "Доля", numeric: true, align: "right", sortable: true, accessor: (s) => s.share_pct, render: (s) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{s.share_pct.toFixed(1)}%</span> },
+      {
+        id: "delta_7d_pct",
+        header: "Δ 7d",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (s) => s.delta_7d_pct,
+        render: (s) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: s.delta_7d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            {s.delta_7d_pct >= 0 ? "+" : ""}{s.delta_7d_pct.toFixed(2)}%
+          </span>
+        ),
+      },
+      {
+        id: "delta_30d_pct",
+        header: "Δ 30d",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (s) => s.delta_30d_pct,
+        render: (s) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: s.delta_30d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            {s.delta_30d_pct >= 0 ? "+" : ""}{s.delta_30d_pct.toFixed(2)}%
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const deribitColumns: DataTableColumn<OnchainResponse["deribit_options"][number]>[] = useMemo(
+    () => [
+      {
+        id: "asset",
+        header: "Актив",
+        sortable: true,
+        accessor: (o) => o.asset,
+        render: (o) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={o.asset} size="xs" />
+            <span className="font-semibold text-[var(--text-primary)]">{o.asset} Options</span>
+          </div>
+        ),
+      },
+      { id: "dvol", header: "DVOL", numeric: true, align: "right", sortable: true, accessor: (o) => o.dvol, render: (o) => <span className="font-mono font-semibold text-[var(--accent-amber)] tabular-nums">{o.dvol.toFixed(2)}</span> },
+      { id: "put_call_oi", header: "Put/Call (OI)", numeric: true, align: "right", sortable: true, accessor: (o) => o.put_call_oi, render: (o) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{o.put_call_oi.toFixed(2)}</span> },
+      { id: "put_call_vol", header: "Put/Call (Vol)", numeric: true, align: "right", sortable: true, accessor: (o) => o.put_call_vol, render: (o) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{o.put_call_vol.toFixed(2)}</span> },
+      { id: "max_pain_usd", header: "Max Pain", numeric: true, align: "right", sortable: true, accessor: (o) => o.max_pain_usd, render: (o) => <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">${o.max_pain_usd.toLocaleString("en-US")}</span> },
+      { id: "skew_25d_pct", header: "25-Delta Skew", numeric: true, align: "right", sortable: true, accessor: (o) => o.skew_25d_pct, render: (o) => <span className="font-mono font-semibold text-[var(--bull)] tabular-nums">{o.skew_25d_pct.toFixed(1)}% ({o.skew_bias})</span> },
+    ],
+    [],
+  );
+
+  const binanceFuturesColumns: DataTableColumn<OnchainResponse["derivatives"][number]>[] = useMemo(
+    () => [
+      {
+        id: "symbol",
+        header: "Актив",
+        sortable: true,
+        accessor: (d) => d.symbol,
+        render: (d) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={d.symbol} size="xs" />
+            <span className="font-mono font-semibold text-[var(--text-primary)]">{d.symbol}</span>
+          </div>
+        ),
+      },
+      { id: "mark_price", header: "Mark Price", numeric: true, align: "right", sortable: true, accessor: (d) => d.mark_price, render: (d) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">${d.mark_price.toLocaleString("en-US")}</span> },
+      { id: "open_interest_usd", header: "Open Interest ($)", numeric: true, align: "right", sortable: true, accessor: (d) => d.open_interest_usd, render: (d) => <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">{fmtCompact(d.open_interest_usd)}</span> },
+      {
+        id: "oi_change_24h_pct",
+        header: "OI Δ 24h",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (d) => d.oi_change_24h_pct ?? 0,
+        render: (d) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: d.oi_change_24h_pct === null ? "var(--text-muted)" : d.oi_change_24h_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            {d.oi_change_24h_pct === null ? "—" : `${d.oi_change_24h_pct >= 0 ? "+" : ""}${d.oi_change_24h_pct.toFixed(2)}%`}
+          </span>
+        ),
+      },
+      {
+        id: "funding_rate_pct",
+        header: "Funding (8h)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (d) => d.funding_rate_pct,
+        render: (d) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: d.funding_rate_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            {d.funding_rate_pct >= 0 ? "+" : ""}{d.funding_rate_pct.toFixed(4)}%
+          </span>
+        ),
+      },
+      {
+        id: "annualized_funding_pct",
+        header: "Funding (Годовых)",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (d) => d.annualized_funding_pct,
+        render: (d) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: d.annualized_funding_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            {d.annualized_funding_pct >= 0 ? "+" : ""}{d.annualized_funding_pct.toFixed(1)}%
+          </span>
+        ),
+      },
+      {
+        id: "long_short_ratio",
+        header: "Long / Short",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (d) => d.long_short_ratio,
+        render: (d) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: d.long_short_ratio >= 1 ? "var(--bull)" : "var(--bear)" }}>
+            {d.long_short_ratio.toFixed(2)}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const cexColumns: DataTableColumn<OnchainResponse["cex_flows"][number]>[] = useMemo(
+    () => [
+      {
+        id: "exchange",
+        header: "Биржа",
+        sortable: true,
+        accessor: (c) => c.exchange,
+        render: (c) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={c.exchange} size="xs" />
+            <span className="font-semibold text-[var(--text-primary)]">{c.exchange}</span>
+          </div>
+        ),
+      },
+      { id: "clean_assets_b", header: "Clean Assets", numeric: true, align: "right", sortable: true, accessor: (c) => c.clean_assets_b, render: (c) => <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">${c.clean_assets_b.toFixed(1)}B</span> },
+      {
+        id: "net_flow_24h_m",
+        header: "Net Flow 24h",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (c) => c.net_flow_24h_m,
+        render: (c) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: c.net_flow_24h_m < 0 ? "var(--bull)" : "var(--bear)" }}>
+            {c.net_flow_24h_m >= 0 ? "+" : ""}${c.net_flow_24h_m.toFixed(1)}M
+          </span>
+        ),
+      },
+      {
+        id: "net_flow_7d_m",
+        header: "Net Flow 7d",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (c) => c.net_flow_7d_m,
+        render: (c) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: c.net_flow_7d_m < 0 ? "var(--bull)" : "var(--bear)" }}>
+            {c.net_flow_7d_m >= 0 ? "+" : ""}${c.net_flow_7d_m.toFixed(1)}M
+          </span>
+        ),
+      },
+      { id: "spot_vol_24h_b", header: "Spot Vol 24h", numeric: true, align: "right", sortable: true, accessor: (c) => c.spot_vol_24h_b, render: (c) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">${c.spot_vol_24h_b.toFixed(1)}B</span> },
+      { id: "perps_vol_24h_b", header: "Perps Vol 24h", numeric: true, align: "right", sortable: true, accessor: (c) => c.perps_vol_24h_b, render: (c) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">${c.perps_vol_24h_b.toFixed(1)}B</span> },
+      { id: "open_interest_b", header: "Open Interest", numeric: true, align: "right", sortable: true, accessor: (c) => c.open_interest_b, render: (c) => <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">${c.open_interest_b.toFixed(1)}B</span> },
+    ],
+    [],
+  );
+
+  const bridgesColumns: DataTableColumn<OnchainResponse["bridges"][number]>[] = useMemo(
+    () => [
+      {
+        id: "chain",
+        header: "Сеть (Chain)",
+        sortable: true,
+        accessor: (b) => b.chain,
+        render: (b) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={b.chain} size="xs" />
+            <span className="font-semibold text-[var(--text-primary)]">{b.chain}</span>
+          </div>
+        ),
+      },
+      {
+        id: "net_flow_24h_m",
+        header: "Net Flow 24h",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (b) => b.net_flow_24h_m,
+        render: (b) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: b.net_flow_24h_m >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            {b.net_flow_24h_m >= 0 ? "+" : ""}${b.net_flow_24h_m.toFixed(1)}M
+          </span>
+        ),
+      },
+      {
+        id: "net_flow_7d_m",
+        header: "Net Flow 7d",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (b) => b.net_flow_7d_m,
+        render: (b) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: b.net_flow_7d_m >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            {b.net_flow_7d_m >= 0 ? "+" : ""}${b.net_flow_7d_m.toFixed(1)}M
+          </span>
+        ),
+      },
+      { id: "top_bridge", header: "Top Bridge", align: "right", sortable: true, accessor: (b) => b.top_bridge, render: (b) => <span className="text-[var(--text-muted)]">{b.top_bridge}</span> },
+    ],
+    [],
+  );
+
+  const hacksColumns: DataTableColumn<OnchainResponse["hacks"][number]>[] = useMemo(
+    () => [
+      { id: "date", header: "Дата", sortable: true, accessor: (h) => h.date, render: (h) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{h.date}</span> },
+      {
+        id: "protocol",
+        header: "Протокол",
+        sortable: true,
+        accessor: (h) => `${h.protocol} ${h.chain} ${h.classification}`,
+        render: (h) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={h.protocol} size="xs" />
+            <div>
+              <div className="font-semibold text-[var(--text-primary)]">{h.protocol}</div>
+              <div className="text-[9.5px] text-[var(--text-muted)]">{h.chain} · {h.classification}</div>
+            </div>
+          </div>
+        ),
+      },
+      { id: "amount_usd", header: "Потери", numeric: true, align: "right", sortable: true, accessor: (h) => h.amount_usd, render: (h) => <span className="font-mono font-semibold text-[var(--bear)] tabular-nums">{fmtCompact(h.amount_usd)}</span> },
+      {
+        id: "source_url",
+        header: "Инфо",
+        align: "right",
+        sortable: false,
+        render: (h) => (
+          <a
+            href={h.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="text-[var(--accent-blue)] hover:underline"
+          >
+            <ExternalLink className="inline size-3" />
+          </a>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const protocolsColumns: DataTableColumn<OnchainResponse["top_protocols"][number]>[] = useMemo(
+    () => [
+      {
+        id: "name",
+        header: "Протокол",
+        sortable: true,
+        accessor: (p) => p.name,
+        render: (p) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={p.name} size="xs" />
+            <span className="font-semibold text-[var(--text-primary)]">{p.name}</span>
+          </div>
+        ),
+      },
+      { id: "category", header: "Категория", sortable: true, accessor: (p) => p.category, render: (p) => <span className="text-[var(--text-muted)]">{p.category}</span> },
+      { id: "chain", header: "Сеть", sortable: true, accessor: (p) => p.chain, render: (p) => <span className="text-[var(--text-secondary)]">{p.chain}</span> },
+      { id: "tvl_usd", header: "TVL ($)", numeric: true, align: "right", sortable: true, accessor: (p) => p.tvl_usd, render: (p) => <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">{fmtCompact(p.tvl_usd)}</span> },
+      {
+        id: "change_1d_pct",
+        header: "Δ 24h",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (p) => p.change_1d_pct,
+        render: (p) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: p.change_1d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            {p.change_1d_pct >= 0 ? "+" : ""}{p.change_1d_pct.toFixed(2)}%
+          </span>
+        ),
+      },
+      {
+        id: "change_7d_pct",
+        header: "Δ 7d",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (p) => p.change_7d_pct,
+        render: (p) => (
+          <span className="font-mono font-semibold tabular-nums" style={{ color: p.change_7d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            {p.change_7d_pct >= 0 ? "+" : ""}{p.change_7d_pct.toFixed(2)}%
+          </span>
+        ),
+      },
+      { id: "fees_24h_usd", header: "Fees 24h", numeric: true, align: "right", sortable: true, accessor: (p) => p.fees_24h_usd, render: (p) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{fmtCompact(p.fees_24h_usd)}</span> },
+      { id: "revenue_24h_usd", header: "Revenue 24h", numeric: true, align: "right", sortable: true, accessor: (p) => p.revenue_24h_usd, render: (p) => <span className="font-mono text-[var(--bull)] tabular-nums">{fmtCompact(p.revenue_24h_usd)}</span> },
+    ],
+    [],
+  );
+
+  const whalesColumns: DataTableColumn<OnchainResponse["whales"][number]>[] = useMemo(
+    () => [
+      { id: "timestamp_utc", header: "Время (UTC)", sortable: true, accessor: (w) => w.timestamp_utc, render: (w) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{formatTerminalDateTime(w.timestamp_utc, { timezone: "UTC" })}</span> },
+      {
+        id: "network",
+        header: "Сеть / Актив",
+        sortable: true,
+        accessor: (w) => `${w.network} ${w.asset}`,
+        render: (w) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={w.asset} size="xs" />
+            <span className="font-semibold text-[var(--text-primary)]">{w.network}</span>
+          </div>
+        ),
+      },
+      {
+        id: "usd_value",
+        header: "Сумма",
+        numeric: true,
+        align: "right",
+        sortable: true,
+        accessor: (w) => w.usd_value,
+        render: (w) => (
+          <div className="font-mono tabular-nums">
+            <div className="font-semibold text-[var(--text-primary)]">
+              {w.amount.toLocaleString("en-US")} {w.asset}
+            </div>
+            <div className="text-[10px] text-[var(--text-muted)]">{fmtCompact(w.usd_value)}</div>
+          </div>
+        ),
+      },
+      {
+        id: "from_label",
+        header: "Отправитель → Получатель",
+        sortable: true,
+        accessor: (w) => `${w.from_label} ${w.to_label}`,
+        render: (w) => (
+          <span className="text-[var(--text-secondary)]">
+            {w.from_label} <span className="text-[var(--text-muted)]">→</span> {w.to_label}
+          </span>
+        ),
+      },
+      {
+        id: "flow_type",
+        header: "Метка потока",
+        sortable: true,
+        accessor: (w) => w.flow_type,
+        render: (w) => {
+          const isDeposit = w.flow_type === "Exchange Deposit";
+          const isWithdrawal = w.flow_type === "Exchange Withdrawal";
+          return (
+            <span
+              className="rounded-[3px] px-1.5 py-0.5 text-[9.5px] font-bold"
+              style={{
+                backgroundColor: isWithdrawal
+                  ? "color-mix(in srgb, var(--bull) 16%, transparent)"
+                  : isDeposit
+                    ? "color-mix(in srgb, var(--bear) 16%, transparent)"
+                    : "var(--bg-elevated)",
+                color: isWithdrawal ? "var(--bull)" : isDeposit ? "var(--bear)" : "var(--text-muted)",
+              }}
+            >
+              {w.flow_type}
+            </span>
+          );
+        },
+      },
+      {
+        id: "tx_hash",
+        header: "Tx Hash ↗",
+        align: "right",
+        sortable: false,
+        render: (w) => (
+          <a
+            href={w.explorer_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 font-mono text-[var(--accent-blue)] hover:underline"
+          >
+            {w.tx_hash}
+            <ExternalLink className="size-3" />
+          </a>
+        ),
+      },
+    ],
+    [],
+  );
+
   return (
     <TerminalPageShell
       title="Деривативы и Ончейн"
@@ -420,71 +831,41 @@ function OnchainDerivativesPage() {
                   <StablecoinsMcapChart series={data.stablecoin_series} />
                 </div>
 
-                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-5">
-                  <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                    Потоки стейблкоинов (USDT / USDC / USDe / DAI / FDUSD)
-                  </div>
-                  <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                    <thead>
-                      <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                        <th className="px-3">Монета</th>
-                        <th className="px-2 text-right">MCap</th>
-                        <th className="px-2 text-right">Доля</th>
-                        <th className="px-2 text-right">Δ 7d</th>
-                        <th className="px-3 text-right">Δ 30d</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {data.stablecoins_breakdown.map((s) => (
-                        <tr key={s.symbol} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                          <td className="px-3 font-semibold text-[var(--text-primary)]">{s.symbol}</td>
-                          <td className="px-2 text-right text-[var(--text-secondary)]">${s.mcap_b.toFixed(1)}B</td>
-                          <td className="px-2 text-right text-[var(--text-muted)]">{s.share_pct.toFixed(1)}%</td>
-                          <td className="px-2 text-right font-semibold" style={{ color: s.delta_7d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
-                            {s.delta_7d_pct >= 0 ? "+" : ""}{s.delta_7d_pct.toFixed(2)}%
-                          </td>
-                          <td className="px-3 text-right font-semibold" style={{ color: s.delta_30d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
-                            {s.delta_30d_pct >= 0 ? "+" : ""}{s.delta_30d_pct.toFixed(2)}%
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="lg:col-span-5">
+                  <DataTable
+                    tableId="onchain-stablecoins-v1"
+                    columns={stablecoinsColumns}
+                    data={data.stablecoins_breakdown}
+                    getRowId={(s) => s.symbol}
+                    searchable
+                    searchPlaceholder="Поиск стейблкоина…"
+                    toolbarLeft={
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                        Потоки стейблкоинов (USDT / USDC / USDe / DAI)
+                      </span>
+                    }
+                    onRowClick={(s) => void navigate({ to: "/markets/$symbol", params: { symbol: s.symbol } })}
+                  />
                 </div>
               </div>
 
               {/* Deribit Options + Liquidations + Mempool & Mining Pools */}
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
                 <div className="space-y-3 lg:col-span-8">
-                  <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-                    <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                      Опционы и волатильность (Deribit — BTC &amp; ETH)
-                    </div>
-                    <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                      <thead>
-                        <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                          <th className="px-3">Актив</th>
-                          <th className="px-2 text-right">DVOL</th>
-                          <th className="px-2 text-right">Put/Call (OI)</th>
-                          <th className="px-2 text-right">Put/Call (Vol)</th>
-                          <th className="px-2 text-right">Max Pain</th>
-                          <th className="px-3 text-right">25-Delta Skew</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-subtle)]">
-                        {data.deribit_options.map((o) => (
-                          <tr key={o.asset} className="h-9 hover:bg-[var(--bg-elevated)]/40">
-                            <td className="px-3 font-semibold text-[var(--text-primary)]">{o.asset} Options</td>
-                            <td className="px-2 text-right font-semibold text-[var(--accent-amber)]">{o.dvol.toFixed(2)}</td>
-                            <td className="px-2 text-right text-[var(--text-secondary)]">{o.put_call_oi.toFixed(2)}</td>
-                            <td className="px-2 text-right text-[var(--text-secondary)]">{o.put_call_vol.toFixed(2)}</td>
-                            <td className="px-2 text-right font-semibold text-[var(--text-primary)]">${o.max_pain_usd.toLocaleString("en-US")}</td>
-                            <td className="px-3 text-right font-semibold text-[var(--bull)]">{o.skew_25d_pct.toFixed(1)}% ({o.skew_bias})</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <DataTable
+                    tableId="onchain-deribit-options-v1"
+                    columns={deribitColumns}
+                    data={data.deribit_options}
+                    getRowId={(o) => o.asset}
+                    searchable
+                    searchPlaceholder="Поиск актива…"
+                    toolbarLeft={
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                        Опционы и волатильность (Deribit — BTC &amp; ETH)
+                      </span>
+                    }
+                    onRowClick={(o) => void navigate({ to: "/markets/$symbol", params: { symbol: `${o.asset}USD` } })}
+                  />
 
                   {/* Liquidations */}
                   <div className="grid grid-cols-3 gap-2">
@@ -573,54 +954,22 @@ function OnchainDerivativesPage() {
               </div>
 
               {/* Binance Futures Table */}
-              <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-                <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                  Деривативы Binance Futures — OI, OI Δ 24h, Funding 8h &amp; Annualized (%)
-                </div>
-                <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                  <thead>
-                    <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                      <th className="px-3">Актив</th>
-                      <th className="px-2 text-right">Mark Price</th>
-                      <th className="px-2 text-right">Open Interest ($)</th>
-                      <th className="px-2 text-right">OI Δ 24h</th>
-                      <th className="px-2 text-right">Funding (8h)</th>
-                      <th className="px-2 text-right">Funding (Годовых)</th>
-                      <th className="px-3 text-right">Long / Short</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {data.derivatives.map((d) => (
-                      <tr
-                        key={d.symbol}
-                        onClick={() => void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: d.symbol } })}
-                        className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/50"
-                      >
-                        <td className="px-3">
-                          <div className="flex items-center gap-1.5">
-                            <AssetLogo symbol={d.symbol} size={16} />
-                            <span className="font-semibold text-[var(--text-primary)]">{d.symbol}</span>
-                          </div>
-                        </td>
-                        <td className="px-2 text-right text-[var(--text-secondary)]">${d.mark_price.toLocaleString("en-US")}</td>
-                        <td className="px-2 text-right font-semibold text-[var(--text-primary)]">{fmtCompact(d.open_interest_usd)}</td>
-                        <td className="px-2 text-right font-semibold" style={{ color: d.oi_change_24h_pct === null ? "var(--text-muted)" : d.oi_change_24h_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
-                          {d.oi_change_24h_pct === null ? "—" : `${d.oi_change_24h_pct >= 0 ? "+" : ""}${d.oi_change_24h_pct.toFixed(2)}%`}
-                        </td>
-                        <td className="px-2 text-right font-semibold" style={{ color: d.funding_rate_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
-                          {d.funding_rate_pct >= 0 ? "+" : ""}{d.funding_rate_pct.toFixed(4)}%
-                        </td>
-                        <td className="px-2 text-right font-semibold" style={{ color: d.annualized_funding_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
-                          {d.annualized_funding_pct >= 0 ? "+" : ""}{d.annualized_funding_pct.toFixed(1)}%
-                        </td>
-                        <td className="px-3 text-right font-semibold" style={{ color: d.long_short_ratio >= 1 ? "var(--bull)" : "var(--bear)" }}>
-                          {d.long_short_ratio.toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                tableId="onchain-binance-futures-v1"
+                columns={binanceFuturesColumns}
+                data={data.derivatives}
+                getRowId={(d) => d.symbol}
+                searchable
+                searchPlaceholder="Поиск фьючерсного контракта…"
+                enableExport
+                exportFilename="huseynovlar-binance-futures.csv"
+                toolbarLeft={
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                    Деривативы Binance Futures — OI, OI Δ 24h, Funding 8h &amp; Annualized (%)
+                  </span>
+                }
+                onRowClick={(d) => void navigate({ to: "/markets/$symbol", params: { symbol: d.symbol } })}
+              />
             </div>
           ) : null}
 
@@ -639,41 +988,22 @@ function OnchainDerivativesPage() {
                 <CexNetFlowChart flows={data.cex_flows} />
               </div>
 
-              <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-                <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                  Прозрачность резервов CEX (Clean Assets, Flows, Spot/Perps Vol &amp; OI)
-                </div>
-                <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                  <thead>
-                    <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                      <th className="px-3">Биржа</th>
-                      <th className="px-2 text-right">Clean Assets</th>
-                      <th className="px-2 text-right">Net Flow 24h</th>
-                      <th className="px-2 text-right">Net Flow 7d</th>
-                      <th className="px-2 text-right">Spot Vol 24h</th>
-                      <th className="px-2 text-right">Perps Vol 24h</th>
-                      <th className="px-3 text-right">Open Interest</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {data.cex_flows.map((c) => (
-                      <tr key={c.exchange} className="h-9 hover:bg-[var(--bg-elevated)]/40">
-                        <td className="px-3 font-semibold text-[var(--text-primary)]">{c.exchange}</td>
-                        <td className="px-2 text-right font-semibold text-[var(--text-primary)]">${c.clean_assets_b.toFixed(1)}B</td>
-                        <td className="px-2 text-right font-semibold" style={{ color: c.net_flow_24h_m < 0 ? "var(--bull)" : "var(--bear)" }}>
-                          {c.net_flow_24h_m >= 0 ? "+" : ""}${c.net_flow_24h_m.toFixed(1)}M
-                        </td>
-                        <td className="px-2 text-right font-semibold" style={{ color: c.net_flow_7d_m < 0 ? "var(--bull)" : "var(--bear)" }}>
-                          {c.net_flow_7d_m >= 0 ? "+" : ""}${c.net_flow_7d_m.toFixed(1)}M
-                        </td>
-                        <td className="px-2 text-right text-[var(--text-secondary)]">${c.spot_vol_24h_b.toFixed(1)}B</td>
-                        <td className="px-2 text-right text-[var(--text-secondary)]">${c.perps_vol_24h_b.toFixed(1)}B</td>
-                        <td className="px-3 text-right font-semibold text-[var(--text-primary)]">${c.open_interest_b.toFixed(1)}B</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                tableId="onchain-cex-flows-v1"
+                columns={cexColumns}
+                data={data.cex_flows}
+                getRowId={(c) => c.exchange}
+                searchable
+                searchPlaceholder="Поиск биржи…"
+                enableExport
+                exportFilename="huseynovlar-cex-flows.csv"
+                toolbarLeft={
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                    Прозрачность резервов CEX (Clean Assets, Flows, Spot/Perps Vol &amp; OI)
+                  </span>
+                }
+                onRowClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: "BTCUSD" } })}
+              />
             </div>
           ) : null}
 
@@ -681,118 +1011,83 @@ function OnchainDerivativesPage() {
           {tab === "bridges" ? (
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-7">
-                  <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                    Потоки через мосты (Cross-Chain Bridges Net Flows)
-                  </div>
-                  <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                    <thead>
-                      <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                        <th className="px-3">Сеть (Chain)</th>
-                        <th className="px-2 text-right">Net Flow 24h</th>
-                        <th className="px-2 text-right">Net Flow 7d</th>
-                        <th className="px-3 text-right">Top Bridge</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {data.bridges.map((b) => (
-                        <tr key={b.chain} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                          <td className="px-3 font-semibold text-[var(--text-primary)]">{b.chain}</td>
-                          <td className="px-2 text-right font-semibold" style={{ color: b.net_flow_24h_m >= 0 ? "var(--bull)" : "var(--bear)" }}>
-                            {b.net_flow_24h_m >= 0 ? "+" : ""}${b.net_flow_24h_m.toFixed(1)}M
-                          </td>
-                          <td className="px-2 text-right font-semibold" style={{ color: b.net_flow_7d_m >= 0 ? "var(--bull)" : "var(--bear)" }}>
-                            {b.net_flow_7d_m >= 0 ? "+" : ""}${b.net_flow_7d_m.toFixed(1)}M
-                          </td>
-                          <td className="px-3 text-right text-[var(--text-muted)]">{b.top_bridge}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="lg:col-span-7">
+                  <DataTable
+                    tableId="onchain-bridges-v1"
+                    columns={bridgesColumns}
+                    data={data.bridges}
+                    getRowId={(b) => b.chain}
+                    searchable
+                    searchPlaceholder="Поиск сети или моста…"
+                    toolbarLeft={
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                        Потоки через мосты (Cross-Chain Bridges Net Flows)
+                      </span>
+                    }
+                    onRowClick={(b) => void navigate({ to: "/markets/$symbol", params: { symbol: b.chain.toUpperCase() } })}
+                  />
                 </div>
 
-                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-5">
-                  <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                    <AlertTriangle className="size-3.5 text-[var(--bear)]" />
-                    Лента взломов и инцидентов (DefiLlama Hacks)
-                  </div>
-                  <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                    <thead>
-                      <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                        <th className="px-3">Дата</th>
-                        <th className="px-2">Протокол</th>
-                        <th className="px-2 text-right">Потери</th>
-                        <th className="px-3 text-right">Инфо</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {data.hacks.map((h) => (
-                        <tr key={h.protocol + h.date} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                          <td className="px-3 text-[var(--text-muted)]">{h.date}</td>
-                          <td className="px-2">
-                            <div className="font-semibold text-[var(--text-primary)]">{h.protocol}</div>
-                            <div className="text-[9px] text-[var(--text-muted)]">{h.chain} · {h.classification}</div>
-                          </td>
-                          <td className="px-2 text-right font-semibold text-[var(--bear)]">{fmtCompact(h.amount_usd)}</td>
-                          <td className="px-3 text-right">
-                            <a href={h.source_url} target="_blank" rel="noopener noreferrer" className="text-[var(--accent-blue)] hover:underline">
-                              <ExternalLink className="inline size-3" />
-                            </a>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="lg:col-span-5">
+                  <DataTable
+                    tableId="onchain-hacks-v1"
+                    columns={hacksColumns}
+                    data={data.hacks}
+                    getRowId={(h) => h.protocol + h.date}
+                    searchable
+                    searchPlaceholder="Поиск инцидента…"
+                    toolbarLeft={
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                        <AlertTriangle className="size-3.5 text-[var(--bear)]" />
+                        Лента взломов и инцидентов (DefiLlama Hacks)
+                      </span>
+                    }
+                    onRowClick={(h) => {
+                      if (h.source_url) window.open(h.source_url, "_blank", "noopener,noreferrer");
+                    }}
+                  />
                 </div>
               </div>
 
-              <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-                <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                  Топ-{data.top_protocols.length} DeFi протоколов по TVL (DefiLlama)
-                </div>
-                <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                  <thead>
-                    <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                      <th className="px-3">Протокол</th>
-                      <th className="px-2">Категория</th>
-                      <th className="px-2">Сеть</th>
-                      <th className="px-2 text-right">TVL ($)</th>
-                      <th className="px-2 text-right">Δ 24h</th>
-                      <th className="px-2 text-right">Δ 7d</th>
-                      <th className="px-2 text-right">Fees 24h</th>
-                      <th className="px-3 text-right">Revenue 24h</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {data.top_protocols.map((p) => (
-                      <tr key={p.name} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                        <td className="px-3 font-semibold text-[var(--text-primary)]">{p.name}</td>
-                        <td className="px-2 text-[var(--text-muted)]">{p.category}</td>
-                        <td className="px-2 text-[var(--text-secondary)]">{p.chain}</td>
-                        <td className="px-2 text-right font-semibold text-[var(--text-primary)]">{fmtCompact(p.tvl_usd)}</td>
-                        <td className="px-2 text-right font-semibold" style={{ color: p.change_1d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
-                          {p.change_1d_pct >= 0 ? "+" : ""}{p.change_1d_pct.toFixed(2)}%
-                        </td>
-                        <td className="px-2 text-right font-semibold" style={{ color: p.change_7d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
-                          {p.change_7d_pct >= 0 ? "+" : ""}{p.change_7d_pct.toFixed(2)}%
-                        </td>
-                        <td className="px-2 text-right text-[var(--text-secondary)]">{fmtCompact(p.fees_24h_usd)}</td>
-                        <td className="px-3 text-right text-[var(--bull)]">{fmtCompact(p.revenue_24h_usd)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                tableId="onchain-top-protocols-v1"
+                columns={protocolsColumns}
+                data={data.top_protocols}
+                getRowId={(p) => p.name}
+                searchable
+                searchPlaceholder="Поиск DeFi-протокола, категории или сети…"
+                enableExport
+                exportFilename="huseynovlar-defi-protocols.csv"
+                enableColumnManager
+                maxHeight={460}
+                toolbarLeft={
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                    Топ-{data.top_protocols.length} DeFi протоколов по TVL (DefiLlama)
+                  </span>
+                }
+                onRowClick={(p) => void navigate({ to: "/markets/$symbol", params: { symbol: p.chain.toUpperCase() } })}
+              />
             </div>
           ) : null}
 
           {/* TAB 4: Whale Tracker */}
           {tab === "whales" ? (
-            <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
+            <DataTable
+              tableId="onchain-whales-v1"
+              columns={whalesColumns}
+              data={data.whales}
+              getRowId={(w) => w.id}
+              searchable
+              searchPlaceholder="Поиск актива, сети, биржи или хэша…"
+              enableExport
+              exportFilename="huseynovlar-whale-tracker.csv"
+              maxHeight={480}
+              toolbarLeft={
                 <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                   Киты и крупные ончейн-переводы (Whale Tracker · BTC ≥ $500k / USDT / ETH)
                 </span>
+              }
+              toolbarRight={
                 <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
                   <input
                     type="checkbox"
@@ -803,75 +1098,15 @@ function OnchainDerivativesPage() {
                     }}
                   />
                   <Bell className="size-3.5 text-[var(--accent-amber)]" />
-                  Звуковой сигнал SoundEngine при заводе на биржу
+                  <span>Звук при заводе на биржу</span>
                 </label>
-              </div>
-              <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                <thead>
-                  <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                    <th className="px-3">Время (UTC)</th>
-                    <th className="px-2">Сеть</th>
-                    <th className="px-2 text-right">Сумма</th>
-                    <th className="px-2">Отправитель → Получатель</th>
-                    <th className="px-2">Метка потока</th>
-                    <th className="px-3 text-right">Tx Hash ↗</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {data.whales.map((w) => {
-                    const isDeposit = w.flow_type === "Exchange Deposit";
-                    const isWithdrawal = w.flow_type === "Exchange Withdrawal";
-                    return (
-                      <tr key={w.id} className="h-9 hover:bg-[var(--bg-elevated)]/40">
-                        <td className="px-3 text-[var(--text-secondary)]">
-                          {formatTerminalDateTime(w.timestamp_utc, { timezone: "UTC" })}
-                        </td>
-                        <td className="px-2 font-semibold text-[var(--text-primary)]">{w.network}</td>
-                        <td className="px-2 text-right">
-                          <div className="font-semibold text-[var(--text-primary)]">
-                            {w.amount.toLocaleString("en-US")} {w.asset}
-                          </div>
-                          <div className="text-[10px] text-[var(--text-muted)]">{fmtCompact(w.usd_value)}</div>
-                        </td>
-                        <td className="px-2 text-[var(--text-secondary)]">
-                          {w.from_label} <span className="text-[var(--text-muted)]">→</span> {w.to_label}
-                        </td>
-                        <td className="px-2">
-                          <span
-                            className="rounded-[3px] px-1.5 py-0.5 text-[9px] font-bold"
-                            style={{
-                              backgroundColor: isWithdrawal
-                                ? "color-mix(in srgb, var(--bull) 16%, transparent)"
-                                : isDeposit
-                                  ? "color-mix(in srgb, var(--bear) 16%, transparent)"
-                                  : "var(--bg-elevated)",
-                              color: isWithdrawal ? "var(--bull)" : isDeposit ? "var(--bear)" : "var(--text-muted)",
-                            }}
-                          >
-                            {w.flow_type}
-                          </span>
-                        </td>
-                        <td className="px-3 text-right">
-                          <a
-                            href={w.explorer_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-mono text-[var(--accent-blue)] hover:underline"
-                          >
-                            {w.tx_hash}
-                            <ExternalLink className="size-3" />
-                          </a>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+              }
+              onRowClick={(w) => void navigate({ to: "/markets/$symbol", params: { symbol: `${w.asset}USD` } })}
+            />
           ) : null}
           {tab === "sentiment" ? (
             <div className="w-full">
-              <OnchainSentimentDexPanel />
+              <OnchainSentimentDexPanel period={period} />
             </div>
           ) : null}
         </div>
