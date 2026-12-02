@@ -171,9 +171,22 @@ function CalendarsHubPage() {
     dir: "desc",
   });
 
-  const tab = (["macro", "earnings", "unlocks", "holidays"].includes(params.tab ?? "macro")
+  const tab = (["macro", "earnings", "unlocks", "holidays", "cleveland", "fda"].includes(params.tab ?? "macro")
     ? params.tab
     : "macro") as CalTab;
+  const [selectedEvent, setSelectedEvent] = useState<{
+    title: string;
+    date: string;
+    currency?: string;
+    impact?: string;
+    actual?: string;
+    forecast?: string;
+    previous?: string;
+    source?: string;
+    sourceUrl?: string;
+    symbol?: string;
+    description?: string;
+  } | null>(null);
   const preset = (PERIOD_PRESETS.some((p) => p.id === params.period) ? params.period : "this_week") as PeriodPreset;
   const sortField = params.sort ?? (tab === "macro" ? "event_time" : "date");
   const sortDir = params.dir === "asc" ? "asc" : "desc";
@@ -507,12 +520,14 @@ function CalendarsHubPage() {
           ) : null}
         </div>
 
-        {/* Table Content */}
-        <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+        {/* Table Content + Right Split-View */}
+        {tab === "cleveland" || tab === "fda" ? (
+          <CalendarFdaNowcastStrip />
+        ) : (
+        <div className={selectedEvent ? "grid grid-cols-1 gap-3 lg:grid-cols-12" : "w-full"}>
+        <div className={`overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${selectedEvent ? "lg:col-span-8" : "w-full"}`}>
           {loading ? (
-            <div className="p-3">
-              <TableSkeleton rows={10} columns={6} />
-            </div>
+            <TableSkeleton rows={10} columns={6} borderless showFilterBar={false} />
           ) : tab === "macro" ? (
             <table className="w-full border-collapse text-left text-[11px]">
               <thead>
@@ -543,7 +558,22 @@ function CalendarsHubPage() {
                   </tr>
                 ) : (
                   macroEvents.map((ev) => (
-                    <tr key={ev.id} className="h-9 hover:bg-[var(--bg-elevated)]/40">
+                    <tr
+                      key={ev.id}
+                      onClick={() =>
+                        setSelectedEvent({
+                          title: ev.title,
+                          date: formatTerminalDateTime(ev.event_time, { timezone: "UTC" }),
+                          currency: ev.currency,
+                          impact: ev.impact,
+                          actual: ev.actual,
+                          forecast: ev.forecast,
+                          previous: ev.previous,
+                          source: "Экономический календарь",
+                        })
+                      }
+                      className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                    >
                       <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">
                         {formatTerminalDateTime(ev.event_time, { timezone: "UTC" })}
                       </td>
@@ -552,9 +582,7 @@ function CalendarsHubPage() {
                         <ImpactBars impact={ev.impact} />
                       </td>
                       <td className="px-2 font-medium text-[var(--text-primary)]">
-                        <Link to="/dashboard/calendar/$eventId" params={{ eventId: ev.id }} className="hover:text-[var(--accent-blue)] hover:underline">
-                          {ev.title}
-                        </Link>
+                        {ev.title}
                       </td>
                       <td
                         className="px-2 text-right font-mono font-semibold tabular-nums"
@@ -789,7 +817,79 @@ function CalendarsHubPage() {
             </table>
           )}
         </div>
-        {(tab === "cleveland" || tab === "fda") ? <CalendarFdaNowcastStrip /> : null}
+
+        {selectedEvent ? (
+          <aside className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 lg:col-span-4">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+              <div className="min-w-0">
+                <div className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
+                  {selectedEvent.date} {selectedEvent.currency ? `· ${selectedEvent.currency}` : ""}
+                </div>
+                <h3 className="mt-0.5 text-[13px] font-semibold leading-snug text-[var(--text-primary)]">
+                  {selectedEvent.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedEvent(null)}
+                className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                ×
+              </button>
+            </div>
+
+            {selectedEvent.impact ? (
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--text-muted)]">Важность</span>
+                <ImpactBars impact={selectedEvent.impact} />
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                <div className="font-sans text-[10px] text-[var(--text-muted)]">Факт</div>
+                <div className="text-[12px] font-semibold text-[var(--text-primary)]">{selectedEvent.actual || "—"}</div>
+              </div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                <div className="font-sans text-[10px] text-[var(--text-muted)]">Прогноз</div>
+                <div className="text-[12px] font-semibold text-[var(--text-secondary)]">{selectedEvent.forecast || "—"}</div>
+              </div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                <div className="font-sans text-[10px] text-[var(--text-muted)]">Пред.</div>
+                <div className="text-[12px] font-semibold text-[var(--text-muted)]">{selectedEvent.previous || "—"}</div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Связанные активы
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(selectedEvent.symbol
+                  ? [selectedEvent.symbol]
+                  : selectedEvent.currency === "EUR"
+                    ? ["EURUSD", "DXY", "XAUUSD"]
+                    : selectedEvent.currency === "GBP"
+                      ? ["GBPUSD", "EURGBP", "DXY"]
+                      : selectedEvent.currency === "JPY"
+                        ? ["USDJPY", "XAUUSD", "DXY"]
+                        : ["DXY", "XAUUSD", "USTEC", "EURUSD"]
+                ).map((sym) => (
+                  <Link
+                    key={sym}
+                    to="/dashboard/tickers/$symbol"
+                    params={{ symbol: sym }}
+                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                  >
+                    {sym} →
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </aside>
+        ) : null}
+        </div>
+        )}
       </div>
     </TerminalPageShell>
   );

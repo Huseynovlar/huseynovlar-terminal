@@ -28,7 +28,7 @@ import {
   formatDynamicVolume,
   MicrostructurePanel,
 } from "@/components/terminal/MicrostructurePanel";
-import { TerminalModal } from "@/components/core";
+import { DataTable, type DataTableColumn, TerminalModal, TerminalSkeleton } from "@/components/core";
 import { DividendDetailCard } from "@/components/pro/DividendDetailCard";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { notify } from "@/components/ui/toast";
@@ -1393,67 +1393,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           feedLatencyMs={feedLatencyMs}
         />
       }
-      strip={
-        effectiveMode === "portfolio" ? (
-          <div className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 font-mono text-[11px] tabular-nums">
-            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              MT5 EA ({robots.length})
-            </span>
-            <div className="h-3.5 w-px shrink-0 bg-[var(--border-subtle)]" />
-            {robots.length === 0 ? (
-              <span className="text-[11px] text-[var(--text-muted)]">
-                Активных роботов по {displayCode} не обнаружено (автоподключение через /ws/account)
-              </span>
-            ) : (
-              robots.map((r) => {
-                const isSelected = activeRobot?.id === r.id;
-                const rsi = extractTelemetryNum(r.live_state_json, "rsi_m5");
-                const er = extractTelemetryNum(r.live_state_json, "er_h1");
-                const dayPnl = extractTelemetryNum(r.live_state_json, "day_pnl");
-                const statusUpper = (r.live_status || "RUNNING").toUpperCase();
-                const isRunning = statusUpper.includes("RUN") || statusUpper.includes("ACTIVE");
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedRobotId(r.id);
-                      setDockTab("robots");
-                      setDockCollapsed(false);
-                    }}
-                    className={`inline-flex h-6 shrink-0 items-center gap-2 rounded-[3px] border px-2 transition-colors duration-75 ${
-                      isSelected
-                        ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <span
-                      className={`inline-block size-1.5 rounded-full ${
-                        isRunning ? "bg-[var(--bull)]" : "bg-[var(--accent-amber)]"
-                      }`}
-                    />
-                    <span className="font-semibold text-[var(--text-primary)]">
-                      {r.name.includes(String(r.magic_number)) ? r.name : `${r.name} #${r.magic_number}`}
-                    </span>
-                    <span className="text-[var(--text-muted)]">
-                      ({r.symbol || displayCode}
-                      {r.account_login ? ` · MT5 ${r.account_login}` : ""} · {statusUpper}
-                      {r.seq ? ` · seq #${r.seq}` : ""} · {formatRelativeAge(r.updated_at_utc || r.last_heartbeat_at)})
-                    </span>
-                    {rsi !== null ? <span className="text-[var(--text-secondary)]">RSI {rsi.toFixed(1)}</span> : null}
-                    {er !== null ? <span className="text-[var(--text-secondary)]">ER {er.toFixed(2)}</span> : null}
-                    {dayPnl !== null ? (
-                      <span className={dayPnl >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
-                        {formatSignedUsd(dayPnl, privacyMode)}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        ) : null
-      }
+      strip={null}
       bottomDock={
         <>
           {/* Dock Tab Bar (36px) */}
@@ -1490,7 +1430,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
         {/* Dock Content */}
         {!dockCollapsed ? (
-          <div className="pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)]">
+          <div className="pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
             {dockTab === "robots" && mode === "portfolio" ? (
               <div className="flex flex-col">
                 {activeRobot ? (() => {
@@ -1510,7 +1450,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         ? { label: `Задержка (${ageSec}с)`, color: "var(--accent-amber)" }
                         : { label: "Подключён", color: "var(--bull)" };
                   return (
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-[10px] tabular-nums">
+                    <div className="mb-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-[10px] tabular-nums">
                       <span className="font-semibold text-[var(--text-primary)]">
                         HUD · {activeRobot.name}
                       </span>
@@ -1543,342 +1483,523 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     </div>
                   );
                 })() : null}
-              <table className="w-full border-collapse text-[11px]">
-                <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)]">
-                  <tr className="h-7">
-                    <th className="px-3 text-left font-medium">Робот MT5 / Статус</th>
-                    <th className="px-3 text-left font-medium">Режим / Тренд</th>
-                    <th className="px-3 text-left font-medium">Условие входа</th>
-                    <th className="px-3 text-right font-medium">RSI / ER</th>
-                    <th className="px-3 text-right font-medium">Спред / Лот</th>
-                    <th className="px-3 text-right font-medium">Сделки / DD%</th>
-                    <th className="px-3 text-right font-medium">Work / Bank</th>
-                    <th className="px-3 text-right font-medium">Day PnL</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]/60">
-                  {robots.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="px-3 py-4 text-center text-[var(--text-muted)]">
-                        Нет подключённых роботов для {displayCode}
-                      </td>
-                    </tr>
-                  ) : (
-                    robots.map((r) => {
-                      const rawSt = (r.live_state_json ?? {}) as Record<string, unknown>;
-                      const nestedTel =
-                        rawSt.telemetry && typeof rawSt.telemetry === "object"
-                          ? (rawSt.telemetry as Record<string, unknown>)
-                          : {};
-                      const st = { ...rawSt, ...nestedTel };
-                      const rsi = extractTelemetryNum(st, "rsi_m5");
-                      const er = extractTelemetryNum(st, "er_h1");
-                      const spread = extractTelemetryNum(st, "spread");
-                      const nextLot = extractTelemetryNum(st, "next_lot");
-                      const ddPct = extractTelemetryNum(st, "dd_pct");
-                      const dayTrades = extractTelemetryNum(st, "day_trades");
-                      const dayWins = extractTelemetryNum(st, "day_wins");
-                      const workBal = extractTelemetryNum(st, "work_balance");
-                      const bankBal = extractTelemetryNum(st, "bank_balance");
-                      const dayPnl = extractTelemetryNum(st, "day_pnl");
-                      const regime = String(st.regime ?? r.live_status ?? "Ожидание");
-                      const bias = String(st.signal_bias ?? "");
-                      const waitReason = String(st.wait_reason ?? st.day_reason ?? "—");
-                      const riskMode = String(st.risk_mode ?? "");
-                      const label = r.name.includes(String(r.magic_number))
-                        ? r.name
-                        : `${r.name} #${r.magic_number}`;
-                      const hbTs = Date.parse(r.updated_at_utc || r.last_heartbeat_at || "");
-                      const ageSec = Number.isNaN(hbTs) ? 99999 : Math.max(0, Math.floor((Date.now() - hbTs) / 1000));
-                      const stUp = String(r.live_status || "").toUpperCase();
-                      const isOff = !r.is_active || ageSec > 60 || stUp.includes("OFF");
-                      const isPaused = !isOff && (stUp.includes("PAUSE") || stUp.includes("STOP"));
-                      const isStale = !isOff && !isPaused && ageSec > 15;
-                      const stBadge = isOff
-                        ? { text: "Отключён", color: "var(--bear)" }
-                        : isPaused
-                          ? { text: "На паузе", color: "var(--accent-amber)" }
-                          : isStale
-                            ? { text: "Задержка", color: "var(--accent-amber)" }
-                            : { text: "Подключён", color: "var(--bull)" };
-
-                      return (
-                        <tr
-                          key={r.id}
-                          onClick={() => setSelectedRobotId(r.id)}
-                          className={`h-9 cursor-pointer transition-colors duration-75 hover:bg-[var(--bg-elevated)] ${
-                            activeRobot?.id === r.id ? "bg-[var(--bg-elevated)]/70" : ""
-                          }`}
-                        >
-                          <td className="px-3 text-left font-medium text-[var(--text-primary)]">
+                <DataTable
+                  tableId="asset-robots-v1"
+                  data={robots}
+                  getRowId={(r) => r.id}
+                  selectable={false}
+                  enableColumnManager={false}
+                  enableExport={false}
+                  emptyText={`Нет подключённых роботов для ${displayCode}`}
+                  onRowClick={(r) => setSelectedRobotId(r.id)}
+                  columns={[
+                    {
+                      id: "name",
+                      header: "Робот MT5 / Статус",
+                      sortable: true,
+                      accessor: (r) => r.name,
+                      render: (r) => {
+                        const label = r.name.includes(String(r.magic_number)) ? r.name : `${r.name} #${r.magic_number}`;
+                        const hbTs = Date.parse(r.updated_at_utc || r.last_heartbeat_at || "");
+                        const ageSec = Number.isNaN(hbTs) ? 99999 : Math.max(0, Math.floor((Date.now() - hbTs) / 1000));
+                        const stUp = String(r.live_status || "").toUpperCase();
+                        const isOff = !r.is_active || ageSec > 60 || stUp.includes("OFF");
+                        const isPaused = !isOff && (stUp.includes("PAUSE") || stUp.includes("STOP"));
+                        const isStale = !isOff && !isPaused && ageSec > 15;
+                        const stBadge = isOff
+                          ? { text: "Отключён", color: "var(--bear)" }
+                          : isPaused
+                            ? { text: "На паузе", color: "var(--accent-amber)" }
+                            : isStale
+                              ? { text: "Задержка", color: "var(--accent-amber)" }
+                              : { text: "Подключён", color: "var(--bull)" };
+                        return (
+                          <div>
                             <div className="flex items-center gap-1.5">
-                              <span>{label}</span>
+                              <span className="font-medium text-[var(--text-primary)]">{label}</span>
                               <span
-                                className="rounded-[3px] border px-1 py-0.2 text-[9px] font-semibold"
+                                className="rounded-[2px] border px-1 text-[9px] font-semibold"
                                 style={{ borderColor: stBadge.color, color: stBadge.color }}
                               >
                                 {stBadge.text}
                               </span>
                             </div>
-                            <div className="text-[10px] tabular-nums text-[var(--text-muted)]">
+                            <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
                               {r.symbol}
                               {r.account_login ? ` · MT5 ${r.account_login}` : ""}
-                              {r.seq ? ` · seq #${r.seq}` : ""} ·{" "}
-                              {formatRelativeAge(r.updated_at_utc || r.last_heartbeat_at)}
+                              {r.seq ? ` · seq #${r.seq}` : ""} · {formatRelativeAge(r.updated_at_utc || r.last_heartbeat_at)}
                             </div>
-                          </td>
-                          <td className="px-3 text-left">
-                            <div style={{ color: isOff ? "var(--bear)" : isPaused ? "var(--accent-amber)" : "var(--bull)" }}>
-                              {isOff ? "OFF" : regime}
-                            </div>
-                            <div className="text-[10px] text-[var(--text-secondary)]">
-                              {bias || "—"}
-                              {riskMode ? ` · ${riskMode}` : ""}
-                            </div>
-                          </td>
-                          <td
-                            className="max-w-[220px] truncate px-3 text-left text-[10px] text-[var(--text-secondary)]"
-                            title={waitReason}
-                          >
-                            {waitReason}
-                          </td>
-                          <td className="px-3 text-right font-mono tabular-nums text-[var(--text-primary)]">
-                            {rsi !== null ? rsi.toFixed(1) : "—"} / {er !== null ? er.toFixed(2) : "—"}
-                          </td>
-                          <td className="px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                            {spread !== null ? spread.toFixed(2) : "—"} ·{" "}
-                            {nextLot !== null ? `${nextLot.toFixed(2)}L` : "—"}
-                          </td>
-                          <td className="px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                            {dayTrades !== null ? `${Math.round(dayTrades)} (${Math.round(dayWins ?? 0)}W)` : "—"} ·{" "}
-                            {ddPct !== null ? `${ddPct.toFixed(1)}%` : "0.0%"}
-                          </td>
-                          <td className="px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                            {workBal !== null ? workBal.toFixed(0) : "—"} /{" "}
-                            {bankBal !== null ? bankBal.toFixed(0) : "0"}
-                          </td>
-                          <td
-                            className={`px-3 text-right font-mono font-semibold tabular-nums ${
-                              (dayPnl ?? 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                            }`}
-                          >
+                          </div>
+                        );
+                      },
+                    },
+                    {
+                      id: "regime",
+                      header: "Режим / Тренд",
+                      sortable: true,
+                      accessor: (r) => String((r.live_state_json as Record<string, unknown> | undefined)?.regime ?? r.live_status ?? ""),
+                      render: (r) => {
+                        const st = (r.live_state_json ?? {}) as Record<string, unknown>;
+                        const regime = String(st.regime ?? r.live_status ?? "Ожидание");
+                        const bias = String(st.signal_bias ?? "");
+                        return (
+                          <div>
+                            <div className="text-[var(--bull)]">{regime}</div>
+                            <div className="text-[10px] text-[var(--text-muted)]">{bias || "—"}</div>
+                          </div>
+                        );
+                      },
+                    },
+                    {
+                      id: "wait_reason",
+                      header: "Условие входа",
+                      accessor: (r) => String((r.live_state_json as Record<string, unknown> | undefined)?.wait_reason ?? "—"),
+                      render: (r) => {
+                        const st = (r.live_state_json ?? {}) as Record<string, unknown>;
+                        const reason = String(st.wait_reason ?? st.day_reason ?? "—");
+                        return <span className="block max-w-[220px] truncate text-[10.5px] text-[var(--text-secondary)]" title={reason}>{reason}</span>;
+                      },
+                    },
+                    {
+                      id: "rsi_er",
+                      header: "RSI / ER",
+                      numeric: true,
+                      align: "right",
+                      sortable: true,
+                      accessor: (r) => extractTelemetryNum(r.live_state_json, "rsi_m5") ?? 0,
+                      render: (r) => {
+                        const rsi = extractTelemetryNum(r.live_state_json, "rsi_m5");
+                        const er = extractTelemetryNum(r.live_state_json, "er_h1");
+                        return <span className="font-mono tabular-nums">{rsi !== null ? rsi.toFixed(1) : "—"} / {er !== null ? er.toFixed(2) : "—"}</span>;
+                      },
+                    },
+                    {
+                      id: "day_pnl",
+                      header: "Day PnL",
+                      numeric: true,
+                      align: "right",
+                      sortable: true,
+                      accessor: (r) => extractTelemetryNum(r.live_state_json, "day_pnl") ?? 0,
+                      render: (r) => {
+                        const dayPnl = extractTelemetryNum(r.live_state_json, "day_pnl");
+                        return (
+                          <span className={`font-mono font-semibold tabular-nums ${(dayPnl ?? 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
                             {dayPnl !== null ? formatSignedUsd(dayPnl, privacyMode) : "—"}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                          </span>
+                        );
+                      },
+                    },
+                  ]}
+                />
               </div>
             ) : dockTab === "positions" && mode === "portfolio" ? (
-              <table className="w-full border-collapse text-[11px]">
-                <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)]">
-                  <tr className="h-7">
-                    <th className="px-3 text-left font-medium">Тикет</th>
-                    <th className="px-3 text-left font-medium">Счёт</th>
-                    <th className="px-3 text-left font-medium">Символ</th>
-                    <th className="px-3 text-left font-medium">Сторона</th>
-                    <th className="px-3 text-right font-medium">Лот</th>
-                    <th className="px-3 text-right font-medium">Вход</th>
-                    <th className="px-3 text-right font-medium">Текущая</th>
-                    <th className="px-3 text-right font-medium">SL / TP</th>
-                    <th className="px-3 text-right font-medium">PnL (USD)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]/60">
-                  {openPositions.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="px-3 py-4 text-center text-[var(--text-muted)]">
-                        Нет открытых позиций по {displayCode}
-                      </td>
-                    </tr>
-                  ) : (
-                    openPositions.map((p) => (
-                      <tr key={p.position_ticket} className="h-8 hover:bg-[var(--bg-elevated)]">
-                        <td className="px-3 text-left font-mono text-[var(--text-secondary)]">#{p.position_ticket}</td>
-                        <td className="px-3 text-left text-[var(--text-primary)]">{p.account_name}</td>
-                        <td className="px-3 text-left font-mono text-[var(--text-primary)]">{p.symbol}</td>
-                        <td
-                          className={`px-3 text-left font-mono font-semibold ${
-                            p.side.toUpperCase() === "BUY" ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                          }`}
-                        >
-                          {p.side}
-                        </td>
-                        <td className="px-3 text-right font-mono tabular-nums text-[var(--text-primary)]">
-                          {p.volume.toFixed(2)}
-                        </td>
-                        <td className="px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                          {formatQuotePrice(p.open_price)}
-                        </td>
-                        <td className="px-3 text-right font-mono tabular-nums text-[var(--text-primary)]">
-                          {formatQuotePrice(p.current_price)}
-                        </td>
-                        <td className="px-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
-                          {p.sl > 0 ? formatQuotePrice(p.sl) : "—"} / {p.tp > 0 ? formatQuotePrice(p.tp) : "—"}
-                        </td>
-                        <td
-                          className={`px-3 text-right font-mono font-semibold tabular-nums ${
-                            p.profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                          }`}
-                        >
-                          {formatSignedUsd(p.profit_usd, privacyMode)}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+              <DataTable
+                tableId="asset-positions-v1"
+                data={openPositions}
+                getRowId={(p) => String(p.position_ticket)}
+                selectable={false}
+                enableColumnManager={false}
+                enableExport={false}
+                searchable
+                searchPlaceholder="Поиск по позициям…"
+                emptyText={`Нет открытых позиций по ${displayCode}`}
+                columns={[
+                  {
+                    id: "position_ticket",
+                    header: "Тикет",
+                    sortable: true,
+                    accessor: (p) => p.position_ticket,
+                    render: (p) => <span className="font-mono text-[var(--text-secondary)]">#{p.position_ticket}</span>,
+                  },
+                  {
+                    id: "account_name",
+                    header: "Счёт",
+                    sortable: true,
+                    accessor: (p) => p.account_name,
+                  },
+                  {
+                    id: "symbol",
+                    header: "Символ",
+                    sortable: true,
+                    accessor: (p) => p.symbol,
+                    render: (p) => <span className="font-mono font-semibold text-[var(--text-primary)]">{p.symbol}</span>,
+                  },
+                  {
+                    id: "side",
+                    header: "Сторона",
+                    sortable: true,
+                    accessor: (p) => p.side,
+                    render: (p) => (
+                      <span className={`font-mono font-semibold ${p.side.toUpperCase() === "BUY" ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                        {p.side}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "volume",
+                    header: "Лот",
+                    numeric: true,
+                    align: "right",
+                    sortable: true,
+                    accessor: (p) => p.volume,
+                    render: (p) => <span className="font-mono tabular-nums">{p.volume.toFixed(2)}</span>,
+                  },
+                  {
+                    id: "open_price",
+                    header: "Вход",
+                    numeric: true,
+                    align: "right",
+                    sortable: true,
+                    accessor: (p) => p.open_price,
+                    render: (p) => <span className="font-mono tabular-nums text-[var(--text-secondary)]">{formatQuotePrice(p.open_price)}</span>,
+                  },
+                  {
+                    id: "current_price",
+                    header: "Текущая",
+                    numeric: true,
+                    align: "right",
+                    sortable: true,
+                    accessor: (p) => p.current_price,
+                    render: (p) => <span className="font-mono tabular-nums">{formatQuotePrice(p.current_price)}</span>,
+                  },
+                  {
+                    id: "sl_tp",
+                    header: "SL / TP",
+                    numeric: true,
+                    align: "right",
+                    render: (p) => (
+                      <span className="font-mono tabular-nums text-[var(--text-muted)]">
+                        {p.sl > 0 ? formatQuotePrice(p.sl) : "—"} / {p.tp > 0 ? formatQuotePrice(p.tp) : "—"}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "profit_usd",
+                    header: "PnL (USD)",
+                    numeric: true,
+                    align: "right",
+                    sortable: true,
+                    accessor: (p) => p.profit_usd,
+                    render: (p) => (
+                      <span className={`font-mono font-semibold tabular-nums ${p.profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                        {formatSignedUsd(p.profit_usd, privacyMode)}
+                      </span>
+                    ),
+                  },
+                ]}
+              />
             ) : dockTab === "deals" && mode === "portfolio" ? (
-              <table className="w-full border-collapse text-[11px]">
-                <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)]">
-                  <tr className="h-7">
-                    <th className="px-3 text-left font-medium">Время (UTC)</th>
-                    <th className="px-3 text-left font-medium">Символ</th>
-                    <th className="px-3 text-left font-medium">Сторона</th>
-                    <th className="px-3 text-right font-medium">Объём</th>
-                    <th className="px-3 text-right font-medium">Цена</th>
-                    <th className="px-3 text-right font-medium">Net PnL (USD)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]/60">
-                  {deals.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-3 py-4 text-center text-[var(--text-muted)]">
-                        История сделок по {displayCode} пуста
-                      </td>
-                    </tr>
-                  ) : (
-                    deals.map((d) => (
-                      <tr key={d.id} className="h-8 hover:bg-[var(--bg-elevated)]">
-                        <td className="px-3 text-left font-mono text-[var(--text-secondary)]">
-                          {formatTerminalDateTime(d.timestamp)}
-                        </td>
-                        <td className="px-3 text-left font-mono text-[var(--text-primary)]">{d.symbol}</td>
-                        <td
-                          className={`px-3 text-left font-mono font-semibold ${
-                            d.side.toUpperCase() === "BUY" ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                          }`}
-                        >
-                          {d.side} {d.entry ? `(${d.entry})` : ""}
-                        </td>
-                        <td className="px-3 text-right font-mono tabular-nums text-[var(--text-primary)]">
-                          {d.volume.toFixed(2)}
-                        </td>
-                        <td className="px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                          {formatQuotePrice(d.price)}
-                        </td>
-                        <td
-                          className={`px-3 text-right font-mono font-semibold tabular-nums ${
-                            d.net_profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                          }`}
-                        >
-                          {formatSignedUsd(d.net_profit_usd, privacyMode)}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+              <DataTable
+                tableId="asset-deals-v1"
+                data={deals}
+                getRowId={(d) => d.id}
+                selectable={false}
+                enableColumnManager={false}
+                enableExport={false}
+                searchable
+                searchPlaceholder="Поиск по сделкам…"
+                emptyText={`История сделок по ${displayCode} пуста`}
+                columns={[
+                  {
+                    id: "timestamp",
+                    header: "Время (UTC)",
+                    sortable: true,
+                    accessor: (d) => d.timestamp,
+                    render: (d) => <span className="font-mono text-[var(--text-secondary)]">{formatTerminalDateTime(d.timestamp)}</span>,
+                  },
+                  {
+                    id: "symbol",
+                    header: "Символ",
+                    sortable: true,
+                    accessor: (d) => d.symbol,
+                    render: (d) => <span className="font-mono font-semibold">{d.symbol}</span>,
+                  },
+                  {
+                    id: "side",
+                    header: "Сторона",
+                    sortable: true,
+                    accessor: (d) => d.side,
+                    render: (d) => (
+                      <span className={`font-mono font-semibold ${d.side.toUpperCase() === "BUY" ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                        {d.side} {d.entry ? `(${d.entry})` : ""}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "volume",
+                    header: "Объём",
+                    numeric: true,
+                    align: "right",
+                    sortable: true,
+                    accessor: (d) => d.volume,
+                    render: (d) => <span className="font-mono tabular-nums">{d.volume.toFixed(2)}</span>,
+                  },
+                  {
+                    id: "price",
+                    header: "Цена",
+                    numeric: true,
+                    align: "right",
+                    sortable: true,
+                    accessor: (d) => d.price,
+                    render: (d) => <span className="font-mono tabular-nums text-[var(--text-secondary)]">{formatQuotePrice(d.price)}</span>,
+                  },
+                  {
+                    id: "net_profit_usd",
+                    header: "Net PnL (USD)",
+                    numeric: true,
+                    align: "right",
+                    sortable: true,
+                    accessor: (d) => d.net_profit_usd,
+                    render: (d) => (
+                      <span className={`font-mono font-semibold tabular-nums ${d.net_profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                        {formatSignedUsd(d.net_profit_usd, privacyMode)}
+                      </span>
+                    ),
+                  },
+                ]}
+              />
             ) : dockTab === "news" ? (
-              <table className="w-full border-collapse text-[11px]">
-                <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)]">
-                  <tr className="h-7">
-                    <th className="px-3 text-left font-medium">Время</th>
-                    <th className="px-3 text-left font-medium">Источник</th>
-                    <th className="px-3 text-left font-medium">Заголовок</th>
-                    <th className="px-3 text-right font-medium">Тон</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]/60">
-                  {marketNews.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="px-3 py-4 text-center text-[var(--text-muted)]">
-                        Нет свежих новостей по {displayCode}
-                      </td>
-                    </tr>
-                  ) : (
-                    marketNews.map((n) => (
-                      <tr key={n.id} className="h-8 hover:bg-[var(--bg-elevated)]">
-                        <td className="whitespace-nowrap px-3 text-left font-mono text-[var(--text-muted)]">
+              <DataTable
+                tableId="asset-news-v2"
+                data={marketNews}
+                getRowId={(n) => n.id}
+                selectable={false}
+                enableColumnManager={false}
+                enableExport={false}
+                searchable
+                searchPlaceholder="Поиск по новостям…"
+                emptyText={`Нет свежих новостей по ${displayCode}`}
+                onRowClick={(n) => {
+                  if (n.url) window.open(n.url, "_blank", "noopener,noreferrer");
+                  else void navigate({ to: "/news" as never, search: { q: displayCode } as never });
+                }}
+                columns={
+                  [
+                    {
+                      id: "published_at",
+                      header: "Время",
+                      sortable: true,
+                      accessor: (n) => n.published_at,
+                      render: (n) => (
+                        <span className="whitespace-nowrap pl-1 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                           {formatTerminalDateTime(n.published_at)}
-                        </td>
-                        <td className="whitespace-nowrap px-3 text-left font-mono text-[var(--text-secondary)]">
+                        </span>
+                      ),
+                    },
+                    {
+                      id: "impact",
+                      header: "Важность",
+                      sortable: true,
+                      accessor: (n) => (n.is_breaking ? 10 : n.impact_score ?? 5),
+                      render: (n) => {
+                        const score = n.is_breaking ? 10 : (n.impact_score ?? 5);
+                        if (score >= 7) {
+                          return (
+                            <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear-bg)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-[var(--bear)]">
+                              ВАЖНО
+                            </span>
+                          );
+                        }
+                        if (score >= 4) {
+                          return (
+                            <span className="rounded-[2px] border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-[var(--accent-amber)]">
+                              СРЕДНЕ
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-[var(--text-muted)]">
+                            ОБЗОР
+                          </span>
+                        );
+                      },
+                    },
+                    {
+                      id: "source",
+                      header: "Источник",
+                      sortable: true,
+                      accessor: (n) => n.source,
+                      render: (n) => (
+                        <span className="whitespace-nowrap font-mono text-[11px] text-[var(--text-secondary)]">
                           {n.source}
-                        </td>
-                        <td className="px-3 text-left text-[var(--text-primary)]">{n.title}</td>
-                        <td
-                          className={`whitespace-nowrap px-3 text-right font-mono uppercase ${
-                            n.sentiment === "bullish"
-                              ? "text-[var(--bull)]"
-                              : n.sentiment === "bearish"
-                                ? "text-[var(--bear)]"
-                                : "text-[var(--text-muted)]"
-                          }`}
-                        >
-                          {n.sentiment}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                        </span>
+                      ),
+                    },
+                    {
+                      id: "title",
+                      header: "Заголовок",
+                      sortable: true,
+                      accessor: (n) => n.title,
+                      render: (n) => <span className="text-[11.5px] text-[var(--text-primary)]">{n.title}</span>,
+                    },
+                    {
+                      id: "sentiment",
+                      header: "Тональность",
+                      align: "right",
+                      sortable: true,
+                      accessor: (n) => n.sentiment || "neutral",
+                      render: (n) => {
+                        const s = (n.sentiment || "neutral").toLowerCase();
+                        const isBull = s.includes("bull") || s.includes("pos");
+                        const isBear = s.includes("bear") || s.includes("neg");
+                        return (
+                          <span
+                            className="inline-block rounded-[2px] border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase"
+                            style={{
+                              borderColor: isBull ? "var(--bull)" : isBear ? "var(--bear)" : "var(--border-subtle)",
+                              backgroundColor: isBull ? "var(--bull-bg)" : isBear ? "var(--bear-bg)" : "var(--bg-elevated)",
+                              color: isBull ? "var(--bull)" : isBear ? "var(--bear)" : "var(--text-muted)",
+                            }}
+                          >
+                            {isBull ? "БЫЧИЙ" : isBear ? "МЕДВЕЖИЙ" : "НЕЙТРАЛЬНЫЙ"}
+                          </span>
+                        );
+                      },
+                    },
+                  ] as DataTableColumn<typeof marketNews[number]>[]
+                }
+              />
             ) : dockTab === "calendar" ? (
-              <table className="w-full border-collapse text-[11px]">
-                <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)]">
-                  <tr className="h-7">
-                    <th className="px-3 text-left font-medium">Время</th>
-                    <th className="px-3 text-left font-medium">Валюта</th>
-                    <th className="px-3 text-left font-medium">Событие</th>
-                    <th className="px-3 text-right font-medium">Факт</th>
-                    <th className="px-3 text-right font-medium">Прогноз</th>
-                    <th className="px-3 text-right font-medium">Пред.</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]/60">
-                  {marketCalendar.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-3 py-4 text-center text-[var(--text-muted)]">
-                        Ближайших макрособытий не найдено
-                      </td>
-                    </tr>
-                  ) : (
-                    marketCalendar.map((ev) => (
-                      <tr key={ev.id} className="h-8 hover:bg-[var(--bg-elevated)]">
-                        <td className="whitespace-nowrap px-3 text-left font-mono text-[var(--text-muted)]">
+              <DataTable
+                tableId="asset-calendar-v2"
+                data={marketCalendar}
+                getRowId={(ev) => ev.id}
+                selectable={false}
+                enableColumnManager={false}
+                enableExport={false}
+                searchable
+                searchPlaceholder="Поиск по календарю…"
+                emptyText="Ближайших макрособытий не найдено"
+                onRowClick={() => void navigate({ to: "/calendars" as never })}
+                columns={
+                  [
+                    {
+                      id: "event_time",
+                      header: "Время",
+                      sortable: true,
+                      accessor: (ev) => ev.event_time,
+                      render: (ev) => (
+                        <span className="whitespace-nowrap pl-1 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                           {formatTerminalDateTime(ev.event_time)}
-                        </td>
-                        <td className="px-3 text-left font-mono font-semibold text-[var(--accent-amber)]">
+                        </span>
+                      ),
+                    },
+                    {
+                      id: "impact",
+                      header: "Важность",
+                      sortable: true,
+                      accessor: (ev) => ev.impact || "medium",
+                      render: (ev) => {
+                        const imp = String(ev.impact || "medium").toLowerCase();
+                        const isHigh = imp.includes("high") || imp === "3";
+                        const isMed = imp.includes("med") || imp === "2";
+                        return (
+                          <span
+                            className="rounded-[2px] border px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase"
+                            style={{
+                              borderColor: isHigh ? "var(--bear)" : isMed ? "var(--accent-amber)" : "var(--border-subtle)",
+                              backgroundColor: isHigh ? "var(--bear-bg)" : "var(--bg-elevated)",
+                              color: isHigh ? "var(--bear)" : isMed ? "var(--accent-amber)" : "var(--text-muted)",
+                            }}
+                          >
+                            {isHigh ? "ВЫСОКАЯ" : isMed ? "СРЕДНЯЯ" : "НИЗКАЯ"}
+                          </span>
+                        );
+                      },
+                    },
+                    {
+                      id: "currency",
+                      header: "Валюта",
+                      sortable: true,
+                      accessor: (ev) => ev.currency,
+                      render: (ev) => (
+                        <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--accent-amber)]">
                           {ev.currency}
-                        </td>
-                        <td className="px-3 text-left text-[var(--text-primary)]">{ev.title}</td>
-                        <td className="px-3 text-right font-mono tabular-nums text-[var(--text-primary)]">
-                          {ev.actual || "—"}
-                        </td>
-                        <td className="px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                          {ev.forecast || "—"}
-                        </td>
-                        <td className="px-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
-                          {ev.previous || "—"}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                        </span>
+                      ),
+                    },
+                    {
+                      id: "title",
+                      header: "Событие",
+                      sortable: true,
+                      accessor: (ev) => ev.title,
+                      render: (ev) => <span className="text-[11.5px] text-[var(--text-primary)]">{ev.title}</span>,
+                    },
+                    {
+                      id: "actual",
+                      header: "Факт",
+                      numeric: true,
+                      align: "right",
+                      sortable: true,
+                      accessor: (ev) => ev.actual || "",
+                      render: (ev) => {
+                        const aNum = Number.parseFloat(String(ev.actual || "").replace(/[^0-9.-]/g, ""));
+                        const fNum = Number.parseFloat(String(ev.forecast || "").replace(/[^0-9.-]/g, ""));
+                        const hasCompare = !Number.isNaN(aNum) && !Number.isNaN(fNum);
+                        const cls = !ev.actual
+                          ? "text-[var(--text-muted)]"
+                          : hasCompare
+                            ? aNum >= fNum
+                              ? "font-semibold text-[var(--bull)]"
+                              : "font-semibold text-[var(--bear)]"
+                            : "font-semibold text-[var(--text-primary)]";
+                        return <span className={`font-mono tabular-nums ${cls}`}>{ev.actual || "—"}</span>;
+                      },
+                    },
+                    {
+                      id: "forecast",
+                      header: "Прогноз",
+                      numeric: true,
+                      align: "right",
+                      sortable: true,
+                      accessor: (ev) => ev.forecast || "",
+                      render: (ev) => <span className="font-mono tabular-nums text-[var(--text-secondary)]">{ev.forecast || "—"}</span>,
+                    },
+                    {
+                      id: "previous",
+                      header: "Пред.",
+                      numeric: true,
+                      align: "right",
+                      sortable: true,
+                      accessor: (ev) => ev.previous || "",
+                      render: (ev) => <span className="font-mono tabular-nums text-[var(--text-muted)]">{ev.previous || "—"}</span>,
+                    },
+                  ] as DataTableColumn<typeof marketCalendar[number]>[]
+                }
+              />
             ) : dockTab === "derivatives" ? (
-              <div className="flex flex-col gap-2 px-3 py-2 font-mono text-[11px] tabular-nums">
+              <div className="flex flex-col gap-2 px-2 py-1.5 font-mono text-[11px] tabular-nums">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--border-subtle)] pb-1.5">
                   <span className="font-semibold text-[var(--text-primary)]">
                     Деривативы / Институциональные данные — {displayCode}
                   </span>
-                  <span className="max-w-full break-words text-[10px] text-[var(--text-muted)]">
-                    Источники: {derivativesData?.sources?.length ? derivativesData.sources.join(" · ") : "Загрузка..."}
-                  </span>
+                  {derivativesData ? (
+                    <span className="max-w-full break-words text-[10px] text-[var(--text-muted)]">
+                      Источники: {derivativesData.sources?.length ? derivativesData.sources.join(" · ") : "CFTC / Fiscal Data"}
+                    </span>
+                  ) : (
+                    <TerminalSkeleton className="h-3.5 w-40" />
+                  )}
                 </div>
 
-                {derivativesData?.kind === "crypto" ? (
+                {!derivativesData ? (
+                  <div className="grid grid-cols-1 gap-2 py-1.5 md:grid-cols-2">
+                    <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                      <TerminalSkeleton className="h-3.5 w-36" />
+                      <div className="grid grid-cols-3 gap-2">
+                        <TerminalSkeleton className="h-10 w-full" />
+                        <TerminalSkeleton className="h-10 w-full" />
+                        <TerminalSkeleton className="h-10 w-full" />
+                      </div>
+                    </div>
+                    <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                      <TerminalSkeleton className="h-3.5 w-44" />
+                      <TerminalSkeleton className="h-3.5 w-full" />
+                      <TerminalSkeleton className="h-3.5 w-5/6" />
+                      <TerminalSkeleton className="h-3.5 w-4/6" />
+                    </div>
+                  </div>
+                ) : derivativesData.kind === "crypto" ? (
                   <div className="grid grid-cols-2 gap-2 py-2 sm:grid-cols-5">
                     <KpiInline
                       label="Open Interest"
@@ -1916,12 +2037,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-2 py-1.5 md:grid-cols-2">
-                    <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
                       <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
                         <span>CFTC COT Positioning</span>
-                        <span>{derivativesData?.cot?.report_date || "—"}</span>
+                        <span>{derivativesData.cot?.report_date || "—"}</span>
                       </div>
-                      {derivativesData?.cot ? (
+                      {derivativesData.cot ? (
                         <div className="grid grid-cols-3 gap-2">
                           <KpiInline
                             label="Funds Net"
@@ -1943,9 +2064,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       )}
                     </div>
 
-                    <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
                       <div className="mb-1 text-[10px] text-[var(--text-muted)]">U.S. Treasury Yields (Fiscal Data)</div>
-                      {derivativesData?.treasury?.length ? (
+                      {derivativesData.treasury?.length ? (
                         <div className="space-y-0.5 text-[10px]">
                           {derivativesData.treasury.slice(0, 3).map((t) => (
                             <div key={t.security} className="flex items-center justify-between">
@@ -1955,14 +2076,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           ))}
                         </div>
                       ) : (
-                        <div className="text-[10px] text-[var(--text-muted)]">Загрузка доходностей США...</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">Нет свежих данных по доходностям США</div>
                       )}
                     </div>
                   </div>
                 )}
               </div>
             ) : dockTab === "dividends" ? (
-              <div className="p-2">
+              <div className="p-1">
                 <DividendDetailCard symbol={canonSym} compact />
               </div>
             ) : dockTab === "etf_holdings" ? (

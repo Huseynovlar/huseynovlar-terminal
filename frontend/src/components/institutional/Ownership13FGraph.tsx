@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import * as echarts from "echarts";
-import { RotateCcw } from "lucide-react";
+import { Maximize2, Minimize2, RotateCcw } from "lucide-react";
 
 import { ChartSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
@@ -114,7 +114,17 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
   const [loading, setLoading] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<CapitalGraphEdge | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFullscreen]);
 
   useEffect(() => {
     let alive = true;
@@ -301,7 +311,20 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
   }, [graphData, inspectedNode]);
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+    <div
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--bg-canvas)] p-3"
+          : "min-w-0 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+      }
+    >
+      <div
+        className={
+          isFullscreen
+            ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+            : "contents"
+        }
+      >
       {/* Header + 7 Layer Toggle Chips */}
       <div className="space-y-2 border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -341,6 +364,15 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
                 Circular
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((v) => !v)}
+              title={isFullscreen ? "Свернуть (Esc)" : "На весь экран"}
+              className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+            >
+              {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
+              <span>{isFullscreen ? "Свернуть" : "На весь экран"}</span>
+            </button>
           </div>
         </div>
 
@@ -376,9 +408,13 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
       </div>
 
       {/* Main Graph Canvas (Left 8 cols) + Node/Edge Inspector (Right 4 cols) */}
-      <div className="grid grid-cols-1 divide-y divide-[var(--border-subtle)] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+      <div
+        className={`grid grid-cols-1 divide-y divide-[var(--border-subtle)] lg:grid-cols-12 lg:divide-x lg:divide-y-0 ${
+          isFullscreen ? "min-h-0 flex-1" : ""
+        }`}
+      >
         <div className="relative min-w-0 lg:col-span-8">
-          <div ref={chartContainerRef} className="h-[400px] w-full" />
+          <div ref={chartContainerRef} className={isFullscreen ? "h-full min-h-[480px] w-full" : "h-[400px] w-full"} />
           {loading ? (
             <div className="absolute inset-0 z-10 bg-[var(--bg-panel)] p-3">
               <ChartSkeleton height={376} />
@@ -387,7 +423,11 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
         </div>
 
         {/* Right Side Inspector */}
-        <div className="flex h-[400px] min-w-0 flex-col bg-[var(--bg-canvas)] lg:col-span-4">
+        <div
+          className={`flex min-w-0 flex-col bg-[var(--bg-canvas)] lg:col-span-4 ${
+            isFullscreen ? "h-full min-h-0" : "h-[400px]"
+          }`}
+        >
           <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
             <span>Инспектор узла / связи</span>
             <span className="font-mono tabular-nums">
@@ -483,6 +523,7 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
             )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

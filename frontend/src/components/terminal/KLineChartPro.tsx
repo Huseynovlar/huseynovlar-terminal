@@ -914,7 +914,8 @@ export function KLineChartPro({
     if (!latestTick || !liveCallbackRef.current) return;
     const price = latestTick.price > 0 ? latestTick.price : latestTick.bid;
     if (!(price > 0)) return;
-    const bucketMs = Math.floor(latestTick.ts_ms / (TF_SECONDS[timeframe] * 1000)) * TF_SECONDS[timeframe] * 1000;
+    const tfMs = TF_SECONDS[timeframe] * 1000;
+    const bucketMs = Math.floor(latestTick.ts_ms / tfMs) * tfMs;
     const prev = lastBarRef.current;
 
     let nextBar: KLineData;
@@ -928,11 +929,14 @@ export function KLineChartPro({
         volume: (prev.volume ?? 0) + (latestTick.bid_size ?? 0),
       };
     } else if (!prev || bucketMs > prev.timestamp) {
+      // Never stitch open to a stale close across a >2x timeframe gap (avoids giant jumping spikes)
+      const hasLargeGap = Boolean(prev && bucketMs - prev.timestamp > 2 * tfMs);
+      const openPx = !prev || hasLargeGap ? price : prev.close;
       nextBar = {
         timestamp: bucketMs,
-        open: prev ? prev.close : price,
-        high: price,
-        low: price,
+        open: openPx,
+        high: Math.max(openPx, price),
+        low: Math.min(openPx, price),
         close: price,
         volume: latestTick.bid_size ?? 0,
       };
@@ -1630,14 +1634,6 @@ export function KLineChartPro({
                       className="animate-pulse"
                     />
                   </svg>
-
-                  {/* Centered clean loading pill */}
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="inline-flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/90 px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                      <Loader2 className="size-3.5 animate-spin text-[var(--accent-blue)]" />
-                      Загрузка графика...
-                    </div>
-                  </div>
                 </div>
 
                 {/* Bottom time axis ticks */}

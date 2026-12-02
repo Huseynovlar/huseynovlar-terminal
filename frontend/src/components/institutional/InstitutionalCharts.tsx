@@ -217,6 +217,7 @@ export function MacroDualChart({ data }: { data: MacroDualSeries }) {
             type: "line",
             yAxisIndex: 1,
             showSymbol: false,
+            connectNulls: true,
             smooth: 0.15,
             lineStyle: { color: blue, width: 1.8 },
             itemStyle: { color: blue },

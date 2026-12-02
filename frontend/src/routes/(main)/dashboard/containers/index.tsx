@@ -471,9 +471,6 @@ function ContainersListPage() {
                         >
                           {isRunning ? "RUNNING" : selectedContainer.state || "STOPPED"}
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--bull)]">
-                          ● WSS Live
-                        </span>
                       </div>
                       <div className="font-mono text-[10.5px] text-[var(--text-muted)]">
                         {cname} · {selectedContainer.host_label || "huseynovlar-main"}
@@ -762,9 +759,6 @@ function ContainersListPage() {
             backTo="/infrastructure"
             actions={
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-2 font-mono text-[10px] font-semibold text-[var(--bull)]">
-                  ● WSS Live
-                </span>
                 <input
                   type="text"
                   value={search}
@@ -785,9 +779,7 @@ function ContainersListPage() {
 
           <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
             {loading && containers.length === 0 ? (
-              <div className="p-3">
-                <TableSkeleton rows={4} columns={8} />
-              </div>
+              <TableSkeleton rows={4} columns={8} borderless showFilterBar={false} />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-xs">

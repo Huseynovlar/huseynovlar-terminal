@@ -218,6 +218,41 @@ def _decode_bi5_candles(raw_lzma: bytes, base_ts: int, point_value: float) -> li
     return bars
 
 
+def _decode_bi5_ticks(raw_lzma: bytes, hour_base_ts: int, point_value: float, bucket_sec: int) -> list[dict[str, Any]]:
+    """Decode Dukascopy hourly `{HH}h_ticks.bi5` (20 bytes/tick: >IIIff) into OHLCV bars."""
+    if not raw_lzma:
+        return []
+    try:
+        decompressed = lzma.decompress(raw_lzma)
+    except lzma.LZMAError:
+        return []
+    rec_size = 20
+    count = len(decompressed) // rec_size
+    if count <= 0:
+        return []
+    bsec = max(60, int(bucket_sec))
+    buckets: dict[int, dict[str, Any]] = {}
+    for i in range(count):
+        ms_off, _ask_raw, bid_raw, _ask_vol, bid_vol = struct.unpack_from(">IIIff", decompressed, i * rec_size)
+        px = bid_raw / point_value
+        if px <= 0:
+            continue
+        ts = hour_base_ts + int(ms_off // 1000)
+        bt = (ts // bsec) * bsec
+        vol = float(bid_vol) if bid_vol and bid_vol == bid_vol else 0.0
+        if bt not in buckets:
+            buckets[bt] = {"time": bt, "open": px, "high": px, "low": px, "close": px, "volume": vol}
+        else:
+            cur = buckets[bt]
+            if px > cur["high"]:
+                cur["high"] = px
+            if px < cur["low"]:
+                cur["low"] = px
+            cur["close"] = px
+            cur["volume"] += vol
+    return [buckets[k] for k in sorted(buckets.keys())]
+
+
 def _resample_bars(bars: list[dict[str, Any]], bucket_sec: int) -> list[dict[str, Any]]:
     if bucket_sec <= 60 or not bars:
         return bars
@@ -279,10 +314,38 @@ async def fetch_dukascopy_bars(
             raw = await _fetch_bi5(http, url)
             return _decode_bi5_candles(raw, base_ts, point_val)
 
+    async def _bounded_fetch_ticks(url: str, hour_base_ts: int, bucket_sec: int) -> list[dict[str, Any]]:
+        async with sem:
+            raw = await _fetch_bi5(http, url)
+            return _decode_bi5_ticks(raw, hour_base_ts, point_val, bucket_sec)
+
+    async def _fetch_current_day_hours(bucket_sec: int) -> list[dict[str, Any]]:
+        """Always fetch hourly tick .bi5 files for the current UTC day up to now_utc so bars never stop at 00:00."""
+        if before_ts is not None and before_ts > 0:
+            return []
+        now_utc = datetime.now(UTC)
+        if now_utc.weekday() == 5:  # Saturday closed
+            return []
+        hour_tasks = []
+        # Fetch all elapsed hours of the current UTC day (00h..now_utc.hour)
+        for hr in range(0, now_utc.hour + 1):
+            h_dt = datetime(now_utc.year, now_utc.month, now_utc.day, hr, tzinfo=UTC)
+            mm = f"{h_dt.month - 1:02d}"
+            url = f"{_DUKASCOPY_BASE}/{inst}/{h_dt.year}/{mm}/{h_dt.day:02d}/{hr:02d}h_ticks.bi5"
+            hour_tasks.append(_bounded_fetch_ticks(url, int(h_dt.timestamp()), bucket_sec))
+        if not hour_tasks:
+            return []
+        hour_chunks = await asyncio.gather(*hour_tasks)
+        out: list[dict[str, Any]] = []
+        for ch in hour_chunks:
+            out.extend(ch)
+        return out
+
     all_bars: list[dict[str, Any]] = []
 
     if timeframe in ("M1", "M5", "M15", "M30"):
         days_back = {"M1": 4, "M5": 10, "M15": 18, "M30": 26}[timeframe]
+        bucket = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800}[timeframe]
         tasks = []
         for d_off in range(days_back):
             dt = (anchor - timedelta(days=d_off)).date()
@@ -296,11 +359,15 @@ async def fetch_dukascopy_bars(
         chunks = await asyncio.gather(*tasks)
         for chunk in chunks:
             all_bars.extend(chunk)
-        bucket = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800}[timeframe]
         all_bars = _resample_bars(all_bars, bucket)
+        # Supplement with current UTC day hourly .bi5 files up to now_utc
+        today_bars = await _fetch_current_day_hours(bucket)
+        if today_bars:
+            all_bars.extend(today_bars)
 
     elif timeframe in ("H1", "H4"):
         months_back = 4 if timeframe == "H1" else 8
+        bucket = 3600 if timeframe == "H1" else 14400
         tasks = []
         y, m = anchor.year, anchor.month
         for _ in range(months_back):
@@ -314,8 +381,12 @@ async def fetch_dukascopy_bars(
         chunks = await asyncio.gather(*tasks)
         for chunk in chunks:
             all_bars.extend(chunk)
+        # Supplement with current UTC day hourly .bi5 files up to now_utc
+        today_bars = await _fetch_current_day_hours(3600)
+        if today_bars:
+            all_bars.extend(today_bars)
         if timeframe == "H4":
-            all_bars = _resample_bars(all_bars, 14400)
+            all_bars = _resample_bars(all_bars, bucket)
         else:
             all_bars.sort(key=lambda x: x["time"])
 

@@ -12,6 +12,7 @@ import {
   Pin,
   PinOff,
   RotateCcw,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
@@ -86,6 +87,9 @@ export interface DataTableProps<T> {
   sort?: DataTableSortState | null;
   onSortChange?: (next: DataTableSortState) => void;
   serverSort?: boolean;
+  /** Built-in search/filter bar across all visible columns */
+  searchable?: boolean;
+  searchPlaceholder?: string;
   /** Selection & Bulk Action Bar */
   selectable?: boolean;
   selectedIds?: string[];
@@ -198,6 +202,8 @@ export function DataTable<T>({
   sort: controlledSort,
   onSortChange,
   serverSort = false,
+  searchable = false,
+  searchPlaceholder = "Фильтр по таблице…",
   selectable = true,
   selectedIds: controlledSelectedIds,
   onSelectionChange,
@@ -218,6 +224,7 @@ export function DataTable<T>({
   className,
 }: DataTableProps<T>) {
   const [internalSort, setInternalSort] = React.useState<DataTableSortState | null>(null);
+  const [searchQuery, setSearchQuery] = React.useState("");
   const activeSort = controlledSort !== undefined ? controlledSort : internalSort;
 
   const [internalSelected, setInternalSelected] = React.useState<string[]>([]);
@@ -267,12 +274,28 @@ export function DataTable<T>({
     return [...pinned, ...unpinned];
   }, [prefs.orderIds, prefs.visibleIds, prefs.pinnedIds, colMap]);
 
+  const filteredData = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!searchable || !q) return data;
+    return data.filter((row) => {
+      for (const col of columns) {
+        const val = col.exportValue
+          ? col.exportValue(row)
+          : col.accessor
+            ? col.accessor(row)
+            : (row as Record<string, unknown>)[col.id];
+        if (val != null && String(val).toLowerCase().includes(q)) return true;
+      }
+      return false;
+    });
+  }, [data, columns, searchable, searchQuery]);
+
   const sortedRows = React.useMemo(() => {
-    if (serverSort || !activeSort) return data;
+    if (serverSort || !activeSort) return filteredData;
     const col = columns.find((c) => (c.sortField ?? c.id) === activeSort.field);
-    if (!col) return data;
+    if (!col) return filteredData;
     const mult = activeSort.dir === "asc" ? 1 : -1;
-    return [...data].sort((a, b) => {
+    return [...filteredData].sort((a, b) => {
       const av = col.accessor ? col.accessor(a) : (a as Record<string, unknown>)[col.id];
       const bv = col.accessor ? col.accessor(b) : (b as Record<string, unknown>)[col.id];
       if (av == null && bv == null) return 0;
@@ -281,7 +304,7 @@ export function DataTable<T>({
       if (typeof av === "number" && typeof bv === "number") return (av - bv) * mult;
       return String(av).localeCompare(String(bv), "ru", { numeric: true }) * mult;
     });
-  }, [data, columns, activeSort, serverSort]);
+  }, [filteredData, columns, activeSort, serverSort]);
 
   const rowIds = React.useMemo(() => sortedRows.map((row, idx) => getRowId(row, idx)), [sortedRows, getRowId]);
 
@@ -538,14 +561,38 @@ export function DataTable<T>({
       tabIndex={-1}
       onKeyDown={handleContainerKeyDown}
       className={cn(
-        "flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] outline-none",
+        "flex w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] outline-none",
         className,
       )}
     >
       {/* Top Toolbar */}
-      {(toolbarLeft || toolbarRight || enableColumnManager || enableSavedViews) && (
+      {(searchable || toolbarLeft || toolbarRight || enableColumnManager || enableSavedViews) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">{toolbarLeft}</div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {searchable ? (
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="h-7 w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-6 pl-6.5 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)] sm:w-56"
+                />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Очистить поиск"
+                    className="absolute top-1/2 right-1.5 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="size-3" />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {toolbarLeft}
+          </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {toolbarRight}
 

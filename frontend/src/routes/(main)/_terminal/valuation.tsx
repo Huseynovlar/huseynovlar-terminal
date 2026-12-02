@@ -23,6 +23,7 @@ import { buildValuationContextMenu } from "@/components/core/context-menu-builde
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
+import { useQuantStream } from "@/framework/use-quant-stream";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useAiPageContext } from "@/framework/use-ai-page-context";
 import { exportFile } from "@/lib/export-file";
@@ -182,6 +183,13 @@ function ValuationPage() {
     setFcfMarginPct(null);
   }, [search.symbol]);
 
+  const [quantTick, setQuantTick] = useState(0);
+  useQuantStream((evt) => {
+    if (evt.type === "quant_signal" && (!evt.data?.domain || evt.data.domain === "valuation" || evt.data.domain === "ownership")) {
+      setQuantTick((n) => n + 1);
+    }
+  });
+
   // Live DCF / Reverse-DCF fetch (debounced 100ms for smooth sliders)
   useEffect(() => {
     let active = true;
@@ -208,7 +216,7 @@ function ValuationPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [search.symbol, waccPct, revGrowthPct, fcfMarginPct, termMult]);
+  }, [search.symbol, waccPct, revGrowthPct, fcfMarginPct, termMult, quantTick]);
 
   // Fetch SEC EFTS radar
   useEffect(() => {

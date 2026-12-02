@@ -2,8 +2,9 @@ import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { useEffect, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, Globe, MapPin, MonitorSmartphone } from "lucide-react";
+import { Globe, MapPin, MonitorSmartphone } from "lucide-react";
 
+import { SettingsPageShell } from "@/components/core";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +13,6 @@ import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
-import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 
 export const Route = createFileRoute("/(main)/dashboard/login-history/$entryId/")({
   component: LoginHistoryDetailPage,
@@ -65,21 +65,16 @@ function LoginHistoryDetailPage() {
   if (loading) return <PageSkeleton />;
 
   return (
-    <TerminalPageShell
+    <SettingsPageShell
+      showBack
+      backTo="/dashboard/login-history"
       title={t.loginHistory.detailTitle}
-      subtitle={entry?.id || entryId}
       badge={entry?.action || "AUTH"}
       actions={
-        <>
-          <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/dashboard/sessions" />}>
-            <MonitorSmartphone className="mr-1.5 size-3.5" />
-            {t.nav.sessions}
-          </Button>
-          <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/dashboard/login-history" />}>
-            <ArrowLeft className="mr-1.5 size-3.5" />
-            {t.common.backToList}
-          </Button>
-        </>
+        <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/dashboard/sessions" />}>
+          <MonitorSmartphone className="mr-1.5 size-3.5" />
+          {t.nav.sessions}
+        </Button>
       }
     >
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -163,6 +158,6 @@ function LoginHistoryDetailPage() {
           </CardContent>
         </Card>
       </div>
-    </TerminalPageShell>
+    </SettingsPageShell>
   );
 }

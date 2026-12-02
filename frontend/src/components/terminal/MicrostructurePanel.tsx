@@ -311,15 +311,16 @@ export function MicrostructurePanel({
       const denom = Math.max(1, visible.length - 1);
       const toX = (i: number) => (visible.length === 1 ? plotW : (i / denom) * plotW);
 
-      // Dashed horizontal grid + numeric Y-axis price labels (IBM Plex Mono)
+      // Dashed horizontal grid + 6 numeric Y-axis price labels (IBM Plex Mono)
       ctx.strokeStyle = borderCol;
       ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
+      ctx.setLineDash([2, 3]);
       ctx.font = `9.5px ${monoFam}`;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       const decimals = hi >= 1000 ? 2 : hi >= 10 ? 2 : 4;
-      for (const r of [0.18, 0.5, 0.82]) {
+      const yRatios = [0.06, 0.23, 0.41, 0.59, 0.77, 0.94];
+      for (const r of yRatios) {
         const y = Math.round(PAD_T + plotH * r) + 0.5;
         ctx.beginPath();
         ctx.moveTo(0, y);
@@ -329,28 +330,38 @@ export function MicrostructurePanel({
         ctx.fillStyle = textMuted;
         ctx.fillText(priceAtY.toFixed(decimals), plotW + 4, y);
       }
-      ctx.setLineDash([]);
 
-      // X-axis HH:MM:SS time labels (start, mid, end) in IBM Plex Mono
+      // X-axis HH:MM:SS time labels (5-6 evenly spaced ticks) + vertical grid in IBM Plex Mono
       const fmtTime = (ms: number) => {
         const d = new Date(ms);
         return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")}`;
       };
-      ctx.fillStyle = textMuted;
+      const tickCount = Math.min(6, Math.max(2, Math.floor(plotW / 54)));
+      const xIndices: number[] = [];
+      if (visible.length <= tickCount) {
+        for (let i = 0; i < visible.length; i += 1) xIndices.push(i);
+      } else {
+        for (let s = 0; s < tickCount; s += 1) {
+          const idx = Math.round((s / (tickCount - 1)) * (visible.length - 1));
+          if (xIndices[xIndices.length - 1] !== idx) xIndices.push(idx);
+        }
+      }
       ctx.font = `9px ${monoFam}`;
       ctx.textBaseline = "bottom";
-      const xIndices =
-        visible.length >= 3
-          ? [0, Math.floor((visible.length - 1) / 2), visible.length - 1]
-          : visible.length === 2
-            ? [0, 1]
-            : [0];
       for (const idx of xIndices) {
         const pt = visible[idx]!;
         const x = toX(idx);
+        if (idx > 0 && idx < visible.length - 1) {
+          ctx.beginPath();
+          ctx.moveTo(Math.round(x) + 0.5, PAD_T);
+          ctx.lineTo(Math.round(x) + 0.5, PAD_T + plotH);
+          ctx.stroke();
+        }
+        ctx.fillStyle = textMuted;
         ctx.textAlign = idx === 0 ? "left" : idx === visible.length - 1 ? "right" : "center";
         ctx.fillText(fmtTime(pt.ts), Math.max(2, Math.min(plotW - 2, x)), H - 2);
       }
+      ctx.setLineDash([]);
 
       // Ask line (red)
       ctx.strokeStyle = bear;
@@ -497,19 +508,19 @@ export function MicrostructurePanel({
         </div>
 
         {topTab === "dom" ? (
-          /* Locked symmetric 50/50 split: Asks anchored bottom + Spread center + Bids anchored top */
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2 py-1 text-[11px] tabular-nums">
-            <div className="grid shrink-0 grid-cols-3 pb-1 text-[10px] text-[var(--text-muted)]">
-              <span className="text-left">Цена</span>
+          /* Dense institutional DOM: zero top gap under header, soft full-row background depth bar */
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2 py-1 font-mono text-[11px] tabular-nums">
+            <div className="grid shrink-0 grid-cols-3 border-b border-[var(--border-subtle)] pb-1 text-[10px] font-sans text-[var(--text-muted)]">
+              <span className="pl-1 text-left">Цена</span>
               <span className="text-right">Объём</span>
-              <span className="text-right">Сумм.</span>
+              <span className="pr-1 text-right">Сумм.</span>
             </div>
 
-            {/* ASKS (Top half, aligned down toward Spread) */}
-            <div className="flex min-h-0 flex-1 flex-col justify-end gap-0.5 overflow-hidden">
+            {/* ASKS (Dense rows directly below header, lowest ask closest to Spread) */}
+            <div className="pro-scroll flex min-h-0 flex-1 flex-col justify-start gap-px overflow-y-auto pt-0.5">
               {asksWithCum.length === 0 ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <div key={`ask-sk-${i}`} className="grid h-[18px] shrink-0 grid-cols-3 items-center gap-2 px-1">
+                Array.from({ length: 6 }).map((_, i) => (
+                  <div key={`ask-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
                     <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
                     <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
                     <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
@@ -519,23 +530,26 @@ export function MicrostructurePanel({
                 asksWithCum.map((row) => {
                   const pct = Math.min(100, (row.cum / maxCum) * 100);
                   return (
-                    <div key={`a-${row.price}`} className="relative grid h-[18px] shrink-0 grid-cols-3 items-center px-1">
+                    <div
+                      key={`a-${row.price}`}
+                      className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5"
+                    >
                       <div
-                        className="pointer-events-none absolute inset-y-0 right-0 bg-[var(--bear-bg)]"
+                        className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bear-bg)] opacity-70"
                         style={{ width: `${pct}%` }}
                       />
-                      <span className="relative text-left text-[var(--bear)]">{formatPrice(row.price)}</span>
-                      <span className="relative text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
-                      <span className="relative text-right text-[var(--text-muted)]">{formatDynamicVolume(row.cum)}</span>
+                      <span className="relative z-10 text-left text-[var(--bear)]">{formatPrice(row.price)}</span>
+                      <span className="relative z-10 text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
+                      <span className="relative z-10 text-right text-[var(--text-secondary)]">{formatDynamicVolume(row.cum)}</span>
                     </div>
                   );
                 })
               )}
             </div>
 
-            {/* SPREAD DIVIDER (Always centered) */}
+            {/* SPREAD DIVIDER */}
             <div className="my-1 flex shrink-0 items-center justify-between whitespace-nowrap border-y border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px]">
-              <span className="text-[var(--text-muted)]">Спред</span>
+              <span className="font-sans text-[var(--text-muted)]">Спред</span>
               <span className="font-semibold text-[var(--text-primary)]">
                 {formatSpreadUsd(spreadUsd)}{" "}
                 <span className="font-normal text-[var(--text-secondary)]">
@@ -544,11 +558,11 @@ export function MicrostructurePanel({
               </span>
             </div>
 
-            {/* BIDS (Bottom half, aligned up toward Spread) */}
-            <div className="flex min-h-0 flex-1 flex-col justify-start gap-0.5 overflow-hidden">
+            {/* BIDS (Dense rows directly below Spread) */}
+            <div className="pro-scroll flex min-h-0 flex-1 flex-col justify-start gap-px overflow-y-auto pb-0.5">
               {bidsWithCum.length === 0 ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <div key={`bid-sk-${i}`} className="grid h-[18px] shrink-0 grid-cols-3 items-center gap-2 px-1">
+                Array.from({ length: 6 }).map((_, i) => (
+                  <div key={`bid-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
                     <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
                     <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
                     <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
@@ -558,14 +572,17 @@ export function MicrostructurePanel({
                 bidsWithCum.map((row) => {
                   const pct = Math.min(100, (row.cum / maxCum) * 100);
                   return (
-                    <div key={`b-${row.price}`} className="relative grid h-[18px] shrink-0 grid-cols-3 items-center px-1">
+                    <div
+                      key={`b-${row.price}`}
+                      className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5"
+                    >
                       <div
-                        className="pointer-events-none absolute inset-y-0 right-0 bg-[var(--bull-bg)]"
+                        className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bull-bg)] opacity-70"
                         style={{ width: `${pct}%` }}
                       />
-                      <span className="relative text-left text-[var(--bull)]">{formatPrice(row.price)}</span>
-                      <span className="relative text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
-                      <span className="relative text-right text-[var(--text-muted)]">{formatDynamicVolume(row.cum)}</span>
+                      <span className="relative z-10 text-left text-[var(--bull)]">{formatPrice(row.price)}</span>
+                      <span className="relative z-10 text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
+                      <span className="relative z-10 text-right text-[var(--text-secondary)]">{formatDynamicVolume(row.cum)}</span>
                     </div>
                   );
                 })

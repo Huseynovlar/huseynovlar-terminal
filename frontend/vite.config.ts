@@ -18,7 +18,7 @@ function resolveBuildId(): { build_id: string; built_at: string; version: string
   } catch {
     // ignore outside git
   }
-  let version = "2.1.1";
+  let version = "2.1.2";
   try {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "package.json"), "utf8")) as { version?: string };
     if (pkg.version) version = pkg.version;

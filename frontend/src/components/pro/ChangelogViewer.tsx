@@ -53,7 +53,7 @@ const SECTION_LABELS: Record<
 };
 
 const FALLBACK_CHANGELOG: ChangelogPayload = {
-  current_version: "2.1.1",
+  current_version: "2.1.2",
   releases: [
     {
       version: "2.1.1",

@@ -1,24 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { History, Shield, Trash2, Users } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, History, LogOut, Shield, Trash2, Users } from "lucide-react";
 
-import { SearchSelect } from "@/components/ui/search-select";
+import { DataTable, DropSelect, UserAvatar } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
+import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 
 interface UserRow {
   id: string;
   username: string;
   email: string;
   display_name?: string;
+  avatar_url?: string | null;
+  specialization?: string;
+  timezone?: string;
   role: string;
   is_active: boolean;
+  created_at?: string;
 }
 
 interface SessionRow {
   id: string;
   user_id?: string;
   username?: string;
+  display_name?: string;
+  avatar_url?: string | null;
   ip_address?: string;
   user_agent?: string;
   created_at?: string;
@@ -29,7 +37,9 @@ interface LoginHistoryRow {
   id: string;
   user_id?: string;
   username?: string;
+  action?: string;
   ip_address?: string;
+  user_agent?: string;
   success?: boolean;
   created_at?: string;
 }
@@ -46,14 +56,18 @@ interface AuditRow {
 }
 
 export function SettingsSecurityPanels() {
-  const [subTab, setSubTab] = useState<"rbac" | "sessions" | "audit">("rbac");
+  const navigate = useNavigate();
+  const [subTab, setSubTab] = useState<"rbac" | "sessions" | "logins" | "audit">("rbac");
+  const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [loginHistory, setLoginHistory] = useState<LoginHistoryRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [userFilter, setUserFilter] = useState<string>("all");
+  const [selectedUser, setSelectedUser] = useState<UserRow | null>(null);
 
   const loadAll = useCallback(async () => {
+    setLoading(true);
     try {
       const [uRes, sRes, lRes, aRes] = await Promise.allSettled([
         apiRequest<{ items?: UserRow[] } | UserRow[]>("/users?page=1&page_size=100"),
@@ -75,12 +89,30 @@ export function SettingsSecurityPanels() {
       }
     } catch {
       // silent
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const userById = useMemo(() => {
+    const m = new Map<string, UserRow>();
+    for (const u of users) m.set(u.id, u);
+    return m;
+  }, [users]);
+
+  const resolveUser = (userId?: string, fallbackUsername?: string) => {
+    const found = userId ? userById.get(userId) : undefined;
+    return {
+      name: found?.display_name || found?.username || fallbackUsername || "Пользователь",
+      username: found?.username || fallbackUsername || "",
+      avatarUrl: found?.avatar_url ?? null,
+      email: found?.email || "",
+    };
+  };
 
   const handleRoleChange = async (userId: string, role: string) => {
     try {
@@ -89,7 +121,7 @@ export function SettingsSecurityPanels() {
         body: JSON.stringify({ role }),
       });
       setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)));
-      notify.success("Роль обновлена", `User ${userId.slice(0, 8)} → ${role}`);
+      notify.success("Роль обновлена", `Новая роль: ${role}`);
     } catch (err) {
       notify.error("Ошибка смены роли", err instanceof Error ? err.message : String(err));
     }
@@ -105,10 +137,30 @@ export function SettingsSecurityPanels() {
     }
   };
 
+  const handleRevokeOtherSessions = async () => {
+    const others = sessions.filter((s) => !s.is_current);
+    if (others.length === 0) {
+      notify.info("Нет других активных сессий");
+      return;
+    }
+    try {
+      await Promise.all(
+        others.map((s) => apiRequest(`/auth/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" })),
+      );
+      setSessions((prev) => prev.filter((s) => s.is_current));
+      notify.success("Все остальные устройства отключены");
+    } catch (err) {
+      notify.error("Ошибка", err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const userOptions = useMemo(
     () => [
       { value: "all", label: "Все пользователи" },
-      ...users.map((u) => ({ value: u.id, label: `${u.username} (${u.id.slice(0, 8)})` })),
+      ...users.map((u) => ({
+        value: u.id,
+        label: u.display_name ? `${u.display_name} (@${u.username})` : `@${u.username}`,
+      })),
     ],
     [users],
   );
@@ -127,14 +179,15 @@ export function SettingsSecurityPanels() {
   );
 
   return (
-    <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[11.5px]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+    <div className="w-full space-y-3 text-[11.5px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-1">
           {(
             [
-              { id: "rbac", label: "Пользователи (RBAC)", icon: Users },
-              { id: "sessions", label: "Активные сессии и Входы", icon: History },
-              { id: "audit", label: "Журнал аудита (Audit Log)", icon: Shield },
+              { id: "rbac", label: `Пользователи (${users.length})`, icon: Users },
+              { id: "sessions", label: `Активные сессии (${filteredSessions.length})`, icon: History },
+              { id: "logins", label: `История входов (${filteredLogins.length})`, icon: History },
+              { id: "audit", label: `Журнал аудита (${filteredAudit.length})`, icon: Shield },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -142,11 +195,14 @@ export function SettingsSecurityPanels() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setSubTab(t.id)}
-                className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                onClick={() => {
+                  setSubTab(t.id);
+                  setSelectedUser(null);
+                }}
+                className={`ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-semibold transition-colors ${
                   subTab === t.id
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--text-primary)]"
-                    : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                    : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Icon className="size-3.5" />
@@ -156,237 +212,405 @@ export function SettingsSecurityPanels() {
           })}
         </div>
 
-        <div className="w-52">
-          <SearchSelect value={userFilter} onValueChange={setUserFilter} options={userOptions} />
+        <div className="w-56">
+          <DropSelect value={userFilter} onValueChange={setUserFilter} options={userOptions} />
         </div>
       </div>
 
-      {/* RBAC Users */}
+      {/* RBAC Users + Split-View Profile */}
       {subTab === "rbac" && (
-        <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-          <table className="w-full border-collapse text-left text-[11px]">
-            <thead>
-              <tr className="h-8 border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
-                <th className="px-3">User ID</th>
-                <th className="px-2">Пользователь</th>
-                <th className="px-2">Email</th>
-                <th className="px-2">Роль (RBAC)</th>
-                <th className="px-3 text-right">Перекрёстная ссылка</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {users.map((u) => (
-                <tr key={u.id} className="h-9 hover:bg-[var(--bg-elevated)]/40">
-                  <td className="px-3 font-mono text-[10px] text-[var(--text-muted)]">{u.id.slice(0, 10)}</td>
-                  <td className="px-2 font-semibold text-[var(--text-primary)]">{u.username}</td>
-                  <td className="px-2 text-[var(--text-secondary)]">{u.email || "—"}</td>
-                  <td className="w-40 px-2">
-                    <SearchSelect
-                      value={u.role}
-                      onValueChange={(role) => void handleRoleChange(u.id, role)}
-                      options={[
-                        { value: "ADMIN", label: "Admin" },
-                        { value: "OPERATOR", label: "Trader" },
-                        { value: "VIEWER", label: "Viewer" },
-                      ]}
-                    />
-                  </td>
-                  <td className="px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserFilter(u.id);
-                        setSubTab("sessions");
+        <div className={selectedUser ? "grid grid-cols-1 gap-3 lg:grid-cols-12" : "w-full"}>
+          <div className={selectedUser ? "min-w-0 lg:col-span-8" : "w-full"}>
+            <DataTable
+              tableId="settings-users-rbac-v2"
+              data={users}
+              loading={loading}
+              getRowId={(u) => u.id}
+              selectable={false}
+              searchable
+              searchPlaceholder="Поиск по пользователям…"
+              enableColumnManager={false}
+              onRowClick={(u) => setSelectedUser(u)}
+              columns={[
+                {
+                  id: "username",
+                  header: "Пользователь",
+                  sortable: true,
+                  accessor: (u) => u.display_name || u.username,
+                  render: (u) => (
+                    <div className="flex items-center gap-2">
+                      <UserAvatar name={u.display_name} username={u.username} avatarUrl={u.avatar_url} size="sm" />
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold text-[var(--text-primary)]">
+                          {u.display_name || u.username}
+                        </div>
+                        <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">@{u.username}</div>
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: "email",
+                  header: "Email",
+                  sortable: true,
+                  accessor: (u) => u.email || "",
+                  render: (u) => <span className="font-mono text-[11px] text-[var(--text-secondary)]">{u.email || "—"}</span>,
+                },
+                {
+                  id: "role",
+                  header: "Роль (RBAC)",
+                  sortable: true,
+                  accessor: (u) => u.role,
+                  render: (u) => (
+                    <div onClick={(e) => e.stopPropagation()} className="w-36">
+                      <DropSelect
+                        value={u.role}
+                        onValueChange={(role) => void handleRoleChange(u.id, role)}
+                        options={[
+                          { value: "ADMIN", label: "Admin" },
+                          { value: "OPERATOR", label: "Trader" },
+                          { value: "VIEWER", label: "Viewer" },
+                        ]}
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: "status",
+                  header: "Статус",
+                  align: "right",
+                  sortable: true,
+                  accessor: (u) => (u.is_active ? "Активен" : "Отключён"),
+                  render: (u) => (
+                    <span
+                      className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                      style={{
+                        color: u.is_active ? "var(--bull)" : "var(--bear)",
+                        backgroundColor: u.is_active ? "var(--bull-bg)" : "var(--bear-bg)",
                       }}
-                      className="text-[10.5px] font-medium text-[var(--accent-blue)] hover:underline"
                     >
-                      Сессии и Аудит →
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      {u.is_active ? "Активен" : "Отключён"}
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          </div>
+
+          {selectedUser ? (
+            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 lg:col-span-4">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedUser(null)}
+                  className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <ArrowLeft className="size-3.5" />
+                  <span>Назад</span>
+                </button>
+                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
+                  {selectedUser.role}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <UserAvatar
+                  name={selectedUser.display_name}
+                  username={selectedUser.username}
+                  avatarUrl={selectedUser.avatar_url}
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
+                    {selectedUser.display_name || selectedUser.username}
+                  </div>
+                  <div className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+                    @{selectedUser.username}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                <div className="flex justify-between gap-2">
+                  <span className="text-[var(--text-muted)]">Email</span>
+                  <span className="font-mono text-[var(--text-primary)]">{selectedUser.email || "—"}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[var(--text-muted)]">Специализация</span>
+                  <span className="text-[var(--text-primary)]">{selectedUser.specialization || "—"}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[var(--text-muted)]">Часовой пояс</span>
+                  <span className="font-mono text-[var(--text-primary)]">{selectedUser.timezone || "UTC"}</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserFilter(selectedUser.id);
+                    setSubTab("sessions");
+                  }}
+                  className="ht-pressable h-7 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                >
+                  Сессии пользователя
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserFilter(selectedUser.id);
+                    setSubTab("audit");
+                  }}
+                  className="ht-pressable h-7 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                >
+                  Журнал аудита
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
 
-      {/* Active Sessions & Login History */}
+      {/* Active Sessions (100% width DataTable) */}
       {subTab === "sessions" && (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-            <div className="border-b border-[var(--border-subtle)] px-3 py-1.5 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-              Активные сессии ({filteredSessions.length})
-            </div>
-            <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-              <thead>
-                <tr className="h-7 border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                  <th className="px-2.5">User ID</th>
-                  <th className="px-2">IP</th>
-                  <th className="px-2">Создана (UTC)</th>
-                  <th className="px-2.5 text-right">Действие</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {filteredSessions.map((s) => (
-                  <tr key={s.id} className="h-8">
-                    <td className="px-2.5 font-mono text-[10px]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (s.user_id) {
-                            setUserFilter(s.user_id);
-                            setSubTab("audit");
-                          }
-                        }}
-                        className="text-[var(--accent-blue)] hover:underline"
-                      >
-                        {(s.user_id || s.id).slice(0, 10)}
-                      </button>
-                    </td>
-                    <td className="px-2 font-mono">{s.ip_address || "—"}</td>
-                    <td className="px-2 font-mono text-[10px] text-[var(--text-muted)]">
-                      {s.created_at ? s.created_at.slice(0, 19).replace("T", " ") : "—"}
-                    </td>
-                    <td className="px-2.5 text-right">
-                      {s.is_current ? (
-                        <span className="text-[10px] font-semibold text-[var(--bull)]">Текущая</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleRevokeSession(s.id)}
-                          className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[var(--bear)] hover:underline"
-                        >
-                          <Trash2 className="size-3" /> Завершить
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] lg:col-span-2">
-            <div className="border-b border-[var(--border-subtle)] px-3 py-1.5 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-              История входов и подтверждений ({filteredLogins.length})
-            </div>
-            <table className="w-full min-w-[680px] border-collapse text-left text-[11px] tabular-nums">
-              <thead>
-                <tr className="h-7 border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                  <th className="whitespace-nowrap px-2.5">Время UTC</th>
-                  <th className="whitespace-nowrap px-2">Пользователь</th>
-                  <th className="whitespace-nowrap px-2">Событие</th>
-                  <th className="whitespace-nowrap px-2">Метод</th>
-                  <th className="whitespace-nowrap px-2">IP / Клиент</th>
-                  <th className="whitespace-nowrap px-2.5 text-right">Статус</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {filteredLogins.slice(0, 30).map((l) => {
-                  const rowAny = l as unknown as {
-                    user_name?: string;
-                    display_name?: string;
-                    action?: string;
-                    action_label?: Record<string, string>;
-                    verification_method?: string;
-                    client_type?: string;
-                    status?: string;
-                  };
-                  const userLabel = rowAny.display_name || rowAny.user_name || l.username || (l.user_id ? l.user_id.slice(0, 10) : "—");
-                  const eventLabel = rowAny.action_label?.ru || rowAny.action || "Вход";
-                  const denied = l.success === false || rowAny.status === "Отклонено" || String(rowAny.action || "").includes("fail");
-                  return (
-                    <tr key={l.id} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                      <td className="whitespace-nowrap px-2.5 font-mono text-[10px] text-[var(--text-muted)]">
-                        {l.created_at ? l.created_at.slice(0, 19).replace("T", " ") : "—"}
-                      </td>
-                      <td className="whitespace-nowrap px-2 font-medium text-[var(--text-primary)]">
-                        {l.user_id ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setUserFilter(l.user_id!);
-                              setSubTab("audit");
-                            }}
-                            className="text-[var(--accent-blue)] hover:underline"
-                          >
-                            {userLabel}
-                          </button>
-                        ) : (
-                          userLabel
-                        )}
-                      </td>
-                      <td className="px-2 text-[var(--text-primary)]">{eventLabel}</td>
-                      <td className="whitespace-nowrap px-2 font-mono text-[10px] text-[var(--text-secondary)]">
-                        {rowAny.verification_method || "Password"}
-                      </td>
-                      <td className="whitespace-nowrap px-2 font-mono text-[10px] text-[var(--text-secondary)]">
-                        {l.ip_address || "—"} · {rowAny.client_type || "Сайт"}
-                      </td>
-                      <td className="whitespace-nowrap px-2.5 text-right">
-                        <span
-                          className="inline-block rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
-                          style={{
-                            color: denied ? "var(--bear)" : "var(--bull)",
-                            backgroundColor: denied ? "var(--bear-bg)" : "var(--bull-bg)",
-                          }}
-                        >
-                          {denied ? "Отклонено" : "Успешно"}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <DataTable
+          tableId="settings-active-sessions-v2"
+          data={filteredSessions}
+          loading={loading}
+          getRowId={(s) => s.id}
+          selectable={false}
+          searchable
+          searchPlaceholder="Поиск по IP, устройству, пользователю…"
+          enableColumnManager={false}
+          toolbarRight={
+            <button
+              type="button"
+              onClick={() => void handleRevokeOtherSessions()}
+              className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-semibold text-[var(--bear)] hover:opacity-90"
+            >
+              <LogOut className="size-3.5" />
+              Выйти со всех устройств
+            </button>
+          }
+          columns={[
+            {
+              id: "user",
+              header: "Пользователь",
+              sortable: true,
+              accessor: (s) => resolveUser(s.user_id, s.username).name,
+              render: (s) => {
+                const u = resolveUser(s.user_id, s.username);
+                return (
+                  <div className="flex items-center gap-2">
+                    <UserAvatar name={u.name} username={u.username} avatarUrl={u.avatarUrl} size="xs" />
+                    <div className="min-w-0">
+                      <span className="font-medium text-[var(--text-primary)]">{u.name}</span>
+                      {u.username ? (
+                        <span className="ml-1.5 font-mono text-[10px] text-[var(--text-muted)]">@{u.username}</span>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              },
+            },
+            {
+              id: "ip_address",
+              header: "IP-адрес",
+              sortable: true,
+              accessor: (s) => s.ip_address || "",
+              render: (s) => <span className="font-mono text-[11px]">{s.ip_address || "—"}</span>,
+            },
+            {
+              id: "user_agent",
+              header: "Устройство / Клиент",
+              sortable: true,
+              accessor: (s) => s.user_agent || "",
+              render: (s) => (
+                <span className="block max-w-[280px] truncate text-[11px] text-[var(--text-secondary)]" title={s.user_agent}>
+                  {s.user_agent || "—"}
+                </span>
+              ),
+            },
+            {
+              id: "created_at",
+              header: "Создана (UTC)",
+              sortable: true,
+              accessor: (s) => s.created_at || "",
+              render: (s) => (
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                  {s.created_at ? formatTerminalDateTime(s.created_at) : "—"}
+                </span>
+              ),
+            },
+            {
+              id: "actions",
+              header: "Статус / Действие",
+              align: "right",
+              render: (s) =>
+                s.is_current ? (
+                  <span className="rounded-[2px] bg-[var(--bull-bg)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--bull)]">
+                    Текущая
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleRevokeSession(s.id);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bear-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--bear)] hover:opacity-90"
+                  >
+                    <Trash2 className="size-3" /> Завершить
+                  </button>
+                ),
+            },
+          ]}
+        />
       )}
 
-      {/* Immutable Audit Log */}
+      {/* Login History (100% width DataTable) */}
+      {subTab === "logins" && (
+        <DataTable
+          tableId="settings-login-history-v2"
+          data={filteredLogins}
+          loading={loading}
+          getRowId={(l) => l.id}
+          selectable={false}
+          searchable
+          searchPlaceholder="Поиск по истории входов…"
+          enableColumnManager={false}
+          onRowClick={(l) => void navigate({ to: `/dashboard/login-history/${encodeURIComponent(l.id)}` as never })}
+          columns={[
+            {
+              id: "user",
+              header: "Пользователь",
+              sortable: true,
+              accessor: (l) => resolveUser(l.user_id, l.username).name,
+              render: (l) => {
+                const u = resolveUser(l.user_id, l.username);
+                return (
+                  <div className="flex items-center gap-2">
+                    <UserAvatar name={u.name} username={u.username} avatarUrl={u.avatarUrl} size="xs" />
+                    <span className="font-medium text-[var(--text-primary)]">{u.name}</span>
+                  </div>
+                );
+              },
+            },
+            {
+              id: "ip_address",
+              header: "IP-адрес",
+              sortable: true,
+              accessor: (l) => l.ip_address || "",
+              render: (l) => <span className="font-mono text-[11px]">{l.ip_address || "—"}</span>,
+            },
+            {
+              id: "action",
+              header: "Событие",
+              sortable: true,
+              accessor: (l) => l.action || (l.success === false ? "FAILED" : "LOGIN"),
+              render: (l) => <span className="font-mono text-[11px] text-[var(--text-secondary)]">{l.action || "LOGIN"}</span>,
+            },
+            {
+              id: "created_at",
+              header: "Время (UTC)",
+              sortable: true,
+              accessor: (l) => l.created_at || "",
+              render: (l) => (
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                  {l.created_at ? formatTerminalDateTime(l.created_at) : "—"}
+                </span>
+              ),
+            },
+            {
+              id: "success",
+              header: "Результат",
+              align: "right",
+              sortable: true,
+              accessor: (l) => (l.success === false ? "Ошибка" : "Успешно"),
+              render: (l) => (
+                <span
+                  className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                  style={{
+                    color: l.success === false ? "var(--bear)" : "var(--bull)",
+                    backgroundColor: l.success === false ? "var(--bear-bg)" : "var(--bull-bg)",
+                  }}
+                >
+                  {l.success === false ? "Ошибка" : "Успешно"}
+                </span>
+              ),
+            },
+          ]}
+        />
+      )}
+
+      {/* Audit Log (100% width DataTable) */}
       {subTab === "audit" && (
-        <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-          <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-            <thead>
-              <tr className="h-8 border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
-                <th className="px-3">Время UTC</th>
-                <th className="px-2">User ID</th>
-                <th className="px-2">Действие</th>
-                <th className="px-2">Объект</th>
-                <th className="px-3 text-right">IP</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {filteredAudit.map((a) => (
-                <tr key={a.id} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                  <td className="px-3 font-mono text-[10px] text-[var(--text-muted)]">
-                    {a.created_at ? a.created_at.slice(0, 19).replace("T", " ") : "—"}
-                  </td>
-                  <td className="px-2 font-mono text-[10px]">
-                    {a.user_id ? (
-                      <button
-                        type="button"
-                        onClick={() => setUserFilter(a.user_id!)}
-                        className="text-[var(--accent-blue)] hover:underline"
-                      >
-                        {a.user_id.slice(0, 10)}
-                      </button>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td className="px-2 font-mono font-semibold text-[var(--text-primary)]">{a.action}</td>
-                  <td className="px-2 font-mono text-[10px] text-[var(--text-secondary)]">
-                    {a.resource_type || "—"} {a.resource_id ? `#${a.resource_id.slice(0, 8)}` : ""}
-                  </td>
-                  <td className="px-3 text-right font-mono text-[10px] text-[var(--text-muted)]">
-                    {a.ip_address || "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          tableId="settings-audit-log-v2"
+          data={filteredAudit}
+          loading={loading}
+          getRowId={(a) => a.id}
+          selectable={false}
+          searchable
+          searchPlaceholder="Поиск по журналу аудита…"
+          enableColumnManager={false}
+          columns={[
+            {
+              id: "created_at",
+              header: "Время (UTC)",
+              sortable: true,
+              accessor: (a) => a.created_at,
+              render: (a) => (
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                  {formatTerminalDateTime(a.created_at)}
+                </span>
+              ),
+            },
+            {
+              id: "user",
+              header: "Пользователь",
+              sortable: true,
+              accessor: (a) => resolveUser(a.user_id, a.username).name,
+              render: (a) => {
+                const u = resolveUser(a.user_id, a.username);
+                return (
+                  <div className="flex items-center gap-2">
+                    <UserAvatar name={u.name} username={u.username} avatarUrl={u.avatarUrl} size="xs" />
+                    <span className="font-medium text-[var(--text-primary)]">{u.name}</span>
+                  </div>
+                );
+              },
+            },
+            {
+              id: "action",
+              header: "Действие",
+              sortable: true,
+              accessor: (a) => a.action,
+              render: (a) => <span className="font-mono text-[11px] font-semibold text-[var(--text-primary)]">{a.action}</span>,
+            },
+            {
+              id: "resource",
+              header: "Объект",
+              sortable: true,
+              accessor: (a) => `${a.resource_type || ""} ${a.resource_id || ""}`,
+              render: (a) => (
+                <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                  {a.resource_type || "—"}
+                  {a.resource_id ? ` · ${a.resource_id.slice(0, 14)}` : ""}
+                </span>
+              ),
+            },
+            {
+              id: "ip_address",
+              header: "IP-адрес",
+              align: "right",
+              sortable: true,
+              accessor: (a) => a.ip_address || "",
+              render: (a) => <span className="font-mono text-[11px] text-[var(--text-muted)]">{a.ip_address || "—"}</span>,
+            },
+          ]}
+        />
       )}
     </div>
   );

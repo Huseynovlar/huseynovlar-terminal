@@ -864,7 +864,7 @@ async def fetch_chart_with_fallback(
         if not dukascopy_feed.resolve_dukascopy_instrument(yahoo_sym):
             return None
         cursor_tag = f":b{int(before_ts) // 300}" if before_ts else ""
-        ttl = CHART_TTL_SEC if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
+        ttl = 60.0 if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
 
         async def _go() -> list[dict[str, Any]] | None:
             return await dukascopy_feed.fetch_dukascopy_bars(
@@ -890,7 +890,7 @@ async def fetch_chart_with_fallback(
         if not settings.twelvedata_api_key:
             return None
         cursor_tag = f":b{int(before_ts) // 300}" if before_ts else ""
-        ttl = CHART_TTL_SEC if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
+        ttl = 60.0 if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
 
         async def _go() -> list[dict[str, Any]] | None:
             return await dukascopy_feed.fetch_twelvedata_bars(
@@ -1030,9 +1030,10 @@ async def fetch_chart_with_fallback(
         elif is_vol:
             default_chain = [_try_cboe, _try_stooq, _try_twelvedata]
         else:
+            # Twelve Data first when TWELVEDATA_API_KEY is configured (real-time intraday commodities/FX/indices/ETFs)
             default_chain = [
-                _try_dukascopy,
                 _try_twelvedata,
+                _try_dukascopy,
                 _try_tiingo,
                 _try_alpaca,
                 _try_stooq,

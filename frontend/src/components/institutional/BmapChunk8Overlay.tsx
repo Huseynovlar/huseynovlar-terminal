@@ -287,29 +287,168 @@ export function BmapChunk8Overlay({
       }
     }
 
-    if (choroplethMetric !== "off" && countriesData) {
-      for (const c of countriesData.countries) {
-        const rawVal =
-          choroplethMetric === "copper_mt"
-            ? c.minerals.copper_mt
-            : Number((c as unknown as Record<string, unknown>)[choroplethMetric] ?? 0);
-        const sz = Math.min(26, Math.max(12, Math.round(12 + Math.log10(Math.max(1, Math.abs(rawVal))) * 4.5)));
-        addMarker(
-          c.lon,
-          c.lat,
-          "#2563EB",
-          sz,
-          `${c.name} (${c.iso3}): ${rawVal} — Нажмите для открытия Досье страны`,
-          () => setSelectedCountry(c),
-        );
-      }
-    }
-
     return () => {
       for (const m of extraMarkersRef.current) m.remove();
       extraMarkersRef.current = [];
     };
-  }, [choroplethMetric, countriesData, geoLayers, mapRef, navigate, portwatch, showFirms, showPortWatch, showQuakes, showWeather, weather]);
+  }, [geoLayers, mapRef, navigate, portwatch, showFirms, showPortWatch, showQuakes, showWeather, weather]);
+
+  // Polygonal GeoJSON Country Choropleth Heatmap (replaces primitive circles)
+  const worldGeoCacheRef = useRef<GeoJSON.FeatureCollection | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const srcId = "bmap-country-choropleth-src";
+    const fillLayerId = "bmap-country-choropleth-fill";
+    const lineLayerId = "bmap-country-choropleth-line";
+
+    const cleanupLayers = () => {
+      if (!map.getStyle()) return;
+      if (map.getLayer(lineLayerId)) map.removeLayer(lineLayerId);
+      if (map.getLayer(fillLayerId)) map.removeLayer(fillLayerId);
+      if (map.getSource(srcId)) map.removeSource(srcId);
+    };
+
+    if (choroplethMetric === "off" || !countriesData) {
+      cleanupLayers();
+      return;
+    }
+
+    let alive = true;
+    const countryByIso3 = new Map<string, CountryDossierData>();
+    const valByIso3 = new Map<string, number>();
+    let maxVal = 1;
+
+    for (const c of countriesData.countries) {
+      const iso = c.iso3.toUpperCase();
+      countryByIso3.set(iso, c);
+      let rawVal = 0;
+      if (choroplethMetric === "all") {
+        rawVal = Math.log10(Math.max(10, c.gdp_b)) * 25 + Math.min(40, c.gold_reserves_t / 100) + Math.min(30, c.oil_reserves_bb / 5);
+      } else if (choroplethMetric === "copper_mt") {
+        rawVal = c.minerals.copper_mt;
+      } else {
+        rawVal = Number((c as unknown as Record<string, unknown>)[choroplethMetric] ?? 0);
+      }
+      valByIso3.set(iso, rawVal);
+      if (rawVal > maxVal) maxVal = rawVal;
+    }
+
+    const applyPolygons = (worldGeo: GeoJSON.FeatureCollection) => {
+      if (!alive || !map.isStyleLoaded()) return;
+      const enriched: GeoJSON.FeatureCollection = {
+        type: "FeatureCollection",
+        features: worldGeo.features
+          .filter((f) => {
+            const iso = String(f.id ?? (f.properties as Record<string, unknown> | null)?.ISO_A3 ?? "").toUpperCase();
+            return countryByIso3.has(iso);
+          })
+          .map((f) => {
+            const iso = String(f.id ?? (f.properties as Record<string, unknown> | null)?.ISO_A3 ?? "").toUpperCase();
+            const v = valByIso3.get(iso) ?? 0;
+            const norm = Math.max(0.08, Math.min(1, v / maxVal));
+            return {
+              ...f,
+              properties: {
+                ...(f.properties ?? {}),
+                iso3: iso,
+                metricValue: v,
+                metricNorm: norm,
+              },
+            };
+          }),
+      };
+
+      const existing = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
+      if (existing) {
+        existing.setData(enriched);
+      } else {
+        map.addSource(srcId, { type: "geojson", data: enriched });
+        map.addLayer({
+          id: fillLayerId,
+          type: "fill",
+          source: srcId,
+          paint: {
+            "fill-color": [
+              "interpolate",
+              ["linear"],
+              ["get", "metricNorm"],
+              0.08,
+              "#1E3A8A",
+              0.35,
+              "#2563EB",
+              0.65,
+              "#0EA5E9",
+              0.85,
+              "#F59E0B",
+              1.0,
+              "#EF4444",
+            ],
+            "fill-opacity": 0.42,
+          },
+        });
+        map.addLayer({
+          id: lineLayerId,
+          type: "line",
+          source: srcId,
+          paint: {
+            "line-color": "#60A5FA",
+            "line-width": 1,
+            "line-opacity": 0.75,
+          },
+        });
+      }
+    };
+
+    const onFillClick = (e: maplibregl.MapLayerMouseEvent) => {
+      const iso = String(e.features?.[0]?.properties?.iso3 ?? "").toUpperCase();
+      const found = countryByIso3.get(iso);
+      if (found) setSelectedCountry(found);
+    };
+    const onEnter = () => {
+      map.getCanvas().style.cursor = "pointer";
+    };
+    const onLeave = () => {
+      map.getCanvas().style.cursor = "";
+    };
+
+    const run = async () => {
+      if (!worldGeoCacheRef.current) {
+        try {
+          const resp = await fetch(
+            "https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json",
+          );
+          if (resp.ok) {
+            worldGeoCacheRef.current = (await resp.json()) as GeoJSON.FeatureCollection;
+          }
+        } catch {
+          return;
+        }
+      }
+      if (!alive || !worldGeoCacheRef.current) return;
+      if (map.isStyleLoaded()) {
+        applyPolygons(worldGeoCacheRef.current);
+      } else {
+        map.once("style.load", () => {
+          if (worldGeoCacheRef.current) applyPolygons(worldGeoCacheRef.current);
+        });
+      }
+      map.on("click", fillLayerId, onFillClick);
+      map.on("mouseenter", fillLayerId, onEnter);
+      map.on("mouseleave", fillLayerId, onLeave);
+    };
+
+    void run();
+
+    return () => {
+      alive = false;
+      map.off("click", fillLayerId, onFillClick);
+      map.off("mouseenter", fillLayerId, onEnter);
+      map.off("mouseleave", fillLayerId, onLeave);
+      cleanupLayers();
+    };
+  }, [choroplethMetric, countriesData, mapRef]);
 
   return (
     <>

@@ -32,13 +32,13 @@ export function GeoLocationMap({
   sublabel,
   heightClass = "h-56",
 }: GeoLocationMapProps) {
-  const themeMode = usePreferencesStore((s) => s.values.theme_mode);
+  const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
   const [zoom, setZoom] = useState(10);
 
   if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) {
     return (
       <div
-        className={`flex ${heightClass} w-full flex-col items-center justify-center rounded-lg border border-border/60 bg-muted/30 p-4 text-center text-xs text-muted-foreground`}
+        className={`flex ${heightClass} w-full flex-col items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-center text-xs text-[var(--text-muted)]`}
       >
         <MapPin className="mb-1.5 size-5 opacity-60" />
         <div>{label || "Private / VPN Network"}</div>
@@ -47,14 +47,14 @@ export function GeoLocationMap({
     );
   }
 
-  const isDark = themeMode === "dark";
+  const isDark = resolvedThemeMode === "dark";
   const tileStyle = isDark ? "dark_all" : "light_all";
   const { x, y, tileX, tileY } = latLonToTile(lat, lon, zoom);
   const offsetX = (x - tileX) * 256;
   const offsetY = (y - tileY) * 256;
   const maxTile = 2 ** zoom;
 
-  const tiles: { key: string; dx: number; dy: number; url: string }[] = [];
+  const tiles: { key: string; dx: number; dy: number; url: string; fallbackUrl: string }[] = [];
   for (let dy = -1; dy <= 1; dy += 1) {
     for (let dx = -1; dx <= 1; dx += 1) {
       const tx = ((tileX + dx) % maxTile + maxTile) % maxTile;
@@ -64,13 +64,14 @@ export function GeoLocationMap({
         key: `${zoom}-${tx}-${ty}`,
         dx,
         dy,
-        url: `https://a.basemaps.cartocdn.com/${tileStyle}/${zoom}/${tx}/${ty}@2x.png`,
+        url: `https://basemaps.cartocdn.com/rastertiles/${tileStyle}/${zoom}/${tx}/${ty}.png`,
+        fallbackUrl: `https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`,
       });
     }
   }
 
   return (
-    <div className={`relative ${heightClass} w-full overflow-hidden rounded-lg border border-border/70 bg-muted/40`}>
+    <div className={`relative ${heightClass} w-full overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]`}>
       <div
         className="pointer-events-none absolute top-1/2 left-1/2"
         style={{
@@ -85,6 +86,14 @@ export function GeoLocationMap({
             width={256}
             height={256}
             loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (img.dataset.fb !== "1") {
+                img.dataset.fb = "1";
+                img.src = tile.fallbackUrl;
+              }
+            }}
             className="absolute max-w-none select-none"
             style={{
               left: tile.dx * 256,
@@ -99,10 +108,9 @@ export function GeoLocationMap({
       {/* Center Pin */}
       <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full">
         <div className="flex flex-col items-center">
-          <div className="bg-primary text-primary-foreground flex size-7 items-center justify-center rounded-full shadow-lg ring-2 ring-background">
+          <div className="flex size-7 items-center justify-center rounded-[4px] border border-[var(--bg-panel)] bg-[var(--accent-blue)] text-white">
             <MapPin className="size-4" />
           </div>
-          <div className="bg-primary/40 mt-0.5 h-1.5 w-3 rounded-full blur-[1px]" />
         </div>
       </div>
 
@@ -112,7 +120,7 @@ export function GeoLocationMap({
           type="button"
           size="icon-xs"
           variant="secondary"
-          className="shadow-sm"
+          className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
           onClick={() => setZoom((z) => Math.min(15, z + 1))}
           aria-label="Zoom in"
         >
@@ -122,7 +130,7 @@ export function GeoLocationMap({
           type="button"
           size="icon-xs"
           variant="secondary"
-          className="shadow-sm"
+          className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
           onClick={() => setZoom((z) => Math.max(2, z - 1))}
           aria-label="Zoom out"
         >
@@ -131,9 +139,9 @@ export function GeoLocationMap({
       </div>
 
       {/* Coordinates Badge */}
-      <div className="bg-background/85 absolute bottom-2 left-2 rounded border border-border/60 px-2 py-0.5 font-mono text-[10px] backdrop-blur-sm">
+      <div className="absolute bottom-2 left-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-primary)] tabular-nums">
         {label ? <span className="mr-1.5 font-semibold">{label}</span> : null}
-        <span className="text-muted-foreground">
+        <span className="text-[var(--text-muted)]">
           {lat.toFixed(4)}, {lon.toFixed(4)}
         </span>
       </div>

@@ -28,6 +28,7 @@ import { buildDiversificationContextMenu } from "@/components/core/context-menu-
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
+import { useQuantStream } from "@/framework/use-quant-stream";
 import { exportFile } from "@/lib/export-file";
 import { formatUsd } from "@/lib/format-currency";
 
@@ -269,10 +270,17 @@ function DiversificationPage() {
     return () => window.removeEventListener("ht:export-pdf", onPdf);
   }, [downloadPdf]);
 
+  const [quantTick, setQuantTick] = useState(0);
+  useQuantStream((evt) => {
+    if (evt.type === "quant_signal" && (!evt.data?.domain || evt.data.domain === "diversification" || evt.data.domain === "portfolio")) {
+      setQuantTick((n) => n + 1);
+    }
+  });
+
   // Load Overlap + Look-Through + Scorecard
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (quantTick === 0) setLoading(true);
     const allocs = selectedFunds.map((sym) => ({
       symbol: sym,
       weight_pct: weights[sym] ?? Math.round(100 / selectedFunds.length),
@@ -300,7 +308,7 @@ function DiversificationPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedFunds, sortBy, sortDir, capitalUsd, weights]);
+  }, [selectedFunds, sortBy, sortDir, capitalUsd, weights, quantTick]);
 
   // Load Backtest when on backtest tab
   useEffect(() => {

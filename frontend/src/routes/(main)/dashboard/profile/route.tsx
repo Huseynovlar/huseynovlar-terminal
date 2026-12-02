@@ -24,6 +24,7 @@ import { type LanguageMode, type TimezoneMode, useTerminalStore } from "@/framew
 import { useAuthImage } from "@/framework/use-auth-image";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { getInitials } from "@/lib/utils";
+import { isTauriDesktop } from "@/services/tauriBridge";
 
 export const Route = createFileRoute("/(main)/dashboard/profile")({
   component: PersonalProfilePage,
@@ -415,11 +416,15 @@ function PersonalProfilePage() {
                 </div>
               </div>
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">Touch ID / Passkeys</div>
+                <div className="text-[10px] text-[var(--text-muted)]">
+                  {isTauriDesktop() ? "Touch ID / Биометрия" : "Touch ID / Passkeys"}
+                </div>
                 <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
                   <Fingerprint className="size-3.5 text-[var(--accent-blue)]" />
                   <span>
-                    {biometricCount} био / {passkeysCount} passkey
+                    {isTauriDesktop()
+                      ? `${biometricCount} био`
+                      : `${biometricCount} био / ${passkeysCount} passkey`}
                   </span>
                 </div>
               </div>

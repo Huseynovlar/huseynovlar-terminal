@@ -1,3 +1,4 @@
+export { AssetIcon, type AssetIconProps } from "./AssetIcon";
 export { ConfirmDialog, type CoreConfirmDialogProps } from "./ConfirmDialog";
 export {
   ContextMenu,
@@ -21,6 +22,7 @@ export {
 export { DropSelect, type DropSelectOption, type DropSelectProps } from "./DropSelect";
 export { DemoBadge, EnvModeSwitcher } from "./EnvModeSwitcher";
 export { PageHeader, type PageHeaderProps } from "./PageHeader";
+export { SettingsPageShell, type SettingsPageShellProps } from "./SettingsPageShell";
 export { TerminalModal, type TerminalModalProps, type TerminalModalSize } from "./TerminalModal";
 export {
   CardHubSkeleton,
@@ -39,3 +41,4 @@ export {
   type TwoFactorResult,
   useRequire2FA,
 } from "./TwoFactorChallenge";
+export { UserAvatar, type UserAvatarProps } from "./UserAvatar";

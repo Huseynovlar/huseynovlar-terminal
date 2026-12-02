@@ -19,6 +19,7 @@ import { buildCommoditiesContextMenu } from "@/components/core/context-menu-buil
 import { EChartBox } from "@/components/pro/EChartBox";
 import { apiRequest } from "@/framework/api-client";
 import { useAiPageContext } from "@/framework/use-ai-page-context";
+import { useQuantStream } from "@/framework/use-quant-stream";
 
 export const Route = createFileRoute("/(main)/_terminal/commodities")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -98,15 +99,22 @@ function CommoditiesPage() {
     [navigate, search],
   );
 
+  const [quantTick, setQuantTick] = useState(0);
+  useQuantStream((evt) => {
+    if (evt.type === "quant_signal" && (!evt.data?.domain || evt.data.domain === "commodities" || evt.data.domain === "macro")) {
+      setQuantTick((n) => n + 1);
+    }
+  });
+
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    if (quantTick === 0) setLoading(true);
     apiRequest<CommoditiesDeskDto>("/pro-analytics/commodities/desk")
       .then((res) => {
         if (active) setData(res);
       })
       .catch(() => {
-        if (active) setData(null);
+        if (active && quantTick === 0) setData(null);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -114,7 +122,7 @@ function CommoditiesPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [quantTick]);
 
   const depositories = data?.comex?.depositories ?? [
     { name: "JPMorgan Chase Bank", gold_moz: 6.42, silver_moz: 138.4, delta_pct: -0.8 },

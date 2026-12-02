@@ -131,7 +131,7 @@ interface SettingsMenuItem {
 
 const SETTINGS_MENU: SettingsMenuItem[] = [
   { id: "my_profile", title: "Мой профиль", meta: "Аватар, имя, специализация, часовой пояс и сводка", icon: User, routeTo: "/dashboard/profile" },
-  { id: "security_2fa", title: "Безопасность и 2FA", meta: "Пароль, 2FA (TOTP), Touch ID, Passkeys, API-токены", icon: KeyRound, routeTo: "/dashboard/security" },
+  { id: "security_2fa", title: "Безопасность и 2FA", meta: typeof window !== "undefined" && "__TAURI_INTERNALS__" in window ? "Пароль, 2FA (TOTP), Touch ID, API-токены и сессии" : "Пароль, 2FA (TOTP), Touch ID, Passkeys, API-токены", icon: KeyRound, routeTo: "/dashboard/security" },
   { id: "profile", title: "Пользователи, сессии и аудит", meta: "Роли RBAC, активные сессии, история входов, журнал аудита", icon: ShieldCheck },
   { id: "hotkeys", title: "Горячие клавиши", meta: "Просмотр, переназначение и отключение сочетаний клавиш", icon: Keyboard },
   { id: "ui_sound", title: "Интерфейс и звук", meta: "Бегущая строка (Ticker Tape), SoundEngine, Haptics, уведомления ОС", icon: Sliders },
@@ -340,101 +340,74 @@ function SettingsHubPage() {
 
   const currentItem = SETTINGS_MENU.find((c) => c.id === section);
 
+  const SETTINGS_GROUPS: Array<{ label: string; ids: Array<SettingsMenuItem["id"]> }> = [
+    { label: "Аккаунт и безопасность", ids: ["my_profile", "security_2fa", "profile"] },
+    { label: "Терминал и интерфейс", ids: ["ui_sound", "hotkeys", "telegram"] },
+    { label: "Система и данные", ids: ["market_keys", "desktop", "errors", "about"] },
+  ];
+
   return (
-    <div className="space-y-3">
+    <div className="w-full space-y-3">
       <PageHeader
         showBack={section !== null}
         backLabel="Назад"
         backTo="/settings"
         title={currentItem?.title ?? "Настройки"}
+        showAiButton={false}
       />
 
       {section === null ? (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {SETTINGS_MENU.map((card) => {
-            const Icon = card.icon;
+        <div className="w-full space-y-4">
+          {SETTINGS_GROUPS.map((grp) => {
+            const grpCards = grp.ids
+              .map((id) => SETTINGS_MENU.find((m) => m.id === id))
+              .filter((m): m is SettingsMenuItem => Boolean(m));
             return (
-              <div
-                key={card.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  if (card.routeTo) void navigate({ to: card.routeTo as never });
-                  else selectSection(card.id as SettingsSection);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    if (card.routeTo) void navigate({ to: card.routeTo as never });
-                    else selectSection(card.id as SettingsSection);
-                  }
-                }}
-                className="ht-pressable group flex cursor-pointer items-start justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
-              >
-                <div className="flex min-w-0 items-start gap-2.5">
-                  <div className="flex size-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]">
-                    <Icon className="size-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-semibold text-[var(--text-primary)]">{card.title}</div>
-                    <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">{card.meta}</p>
-                  </div>
+              <div key={grp.label} className="space-y-1.5">
+                <div className="px-0.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  {grp.label}
                 </div>
-                <ChevronRight className="mt-1 size-4 shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]" />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {grpCards.map((card) => {
+                    const Icon = card.icon;
+                    return (
+                      <div
+                        key={card.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          if (card.routeTo) void navigate({ to: card.routeTo as never });
+                          else selectSection(card.id as SettingsSection);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            if (card.routeTo) void navigate({ to: card.routeTo as never });
+                            else selectSection(card.id as SettingsSection);
+                          }
+                        }}
+                        className="ht-pressable group flex cursor-pointer items-start justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+                      >
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <div className="flex size-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]">
+                            <Icon className="size-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-semibold text-[var(--text-primary)]">{card.title}</div>
+                            <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">{card.meta}</p>
+                          </div>
+                        </div>
+                        <ChevronRight className="mt-1 size-4 shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]" />
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             );
           })}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          {/* Left Navigation Menu inside active section */}
-          <aside className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 lg:col-span-3">
-            <div className="mb-1.5 px-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Разделы настроек
-            </div>
-            <nav className="space-y-0.5">
-              {SETTINGS_MENU.map((item) => {
-                const Icon = item.icon;
-                const isActive = section === item.id;
-                if (item.routeTo) {
-                  return (
-                    <Link
-                      key={item.id}
-                      to={item.routeTo as never}
-                      className="flex items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <Icon className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
-                        <span className="truncate">{item.title}</span>
-                      </span>
-                      <ChevronRight className="size-3.5 shrink-0 text-[var(--text-muted)]" />
-                    </Link>
-                  );
-                }
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => selectSection(item.id as SettingsSection)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] font-medium transition-colors ${
-                      isActive
-                        ? "bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Icon className={`size-3.5 shrink-0 ${isActive ? "text-[var(--accent-blue)]" : "text-[var(--text-muted)]"}`} />
-                      <span className="truncate">{item.title}</span>
-                    </span>
-                    <ChevronRight className="size-3.5 shrink-0 opacity-60" />
-                  </button>
-                );
-              })}
-            </nav>
-          </aside>
-
-          {/* Right Content Area */}
-          <div className="min-w-0 lg:col-span-9">
+        <div className="w-full min-w-0">
           {section === "profile" ? <SettingsSecurityPanels /> : null}
 
           {section === "hotkeys" ? (
@@ -806,7 +779,6 @@ function SettingsHubPage() {
           ) : null}
 
           {section === "desktop" ? <DesktopDownloadPanel /> : null}
-          </div>
         </div>
       )}
     </div>

@@ -199,7 +199,9 @@ function GlobalBmapPage() {
   const [selectedGdelt, setSelectedGdelt] = useState<GdeltEventItem | null>(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState<"alerts" | "vessels" | "aircraft" | "details">("vessels");
   const [alertsExpanded, setAlertsExpanded] = useState(true);
+  const [bmapLoading, setBmapLoading] = useState(true);
 
   // Layer toggles
   const [showVessels, setShowVessels] = useState(true);
@@ -213,6 +215,7 @@ function GlobalBmapPage() {
 
   // Initial snapshot load
   useEffect(() => {
+    setBmapLoading(true);
     apiRequest<BmapResponse>("/institutional/bmap?include_aircraft=true")
       .then((res) => {
         setChokepoints(res.chokepoints || []);
@@ -222,6 +225,9 @@ function GlobalBmapPage() {
       })
       .catch((err) => {
         notify.error("Ошибка загрузки BMAP", err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        setBmapLoading(false);
       });
 
     apiRequest<{ items: GdeltEventItem[] }>("/pro/bmap/gdelt")
@@ -369,32 +375,115 @@ function GlobalBmapPage() {
       if (selectedVessel?.destination_coords) {
         const start: [number, number] = [selectedVessel.lon, selectedVessel.lat];
         const end: [number, number] = selectedVessel.destination_coords;
-        // Maritime sea-lane waypoints graph so projected paths stay over water
-        const SEA_WAYPOINTS: Array<[number, number]> = [
-          [-5.6, 35.95],  // Gibraltar
-          [32.35, 31.25], // Suez North
-          [32.55, 29.95], // Suez South
-          [43.3, 12.6],   // Bab-el-Mandeb
-          [56.4, 26.2],   // Hormuz
-          [103.8, 1.2],   // Singapore / Malacca
-          [18.4, -34.4],  // Cape of Good Hope
-          [-79.9, 9.35],  // Panama Atlantic
-          [-79.5, 8.9],   // Panama Pacific
-          [-2.0, 49.8],   // English Channel
-          [29.0, 41.15],  // Bosporus
+        // Strict ocean-only maritime graph (lon, lat) avoiding India, Sri Lanka, Vietnam, and China land masses
+        const SEA_NODES: Record<string, [number, number]> = {
+          us_east: [-73.0, 39.0],
+          panama_atl: [-79.9, 9.35],
+          panama_pac: [-79.5, 8.9],
+          n_atl: [-35.0, 42.0],
+          channel: [-2.0, 49.8],
+          biscay: [-9.0, 43.0],
+          gibraltar: [-5.6, 35.95],
+          med_mid: [14.5, 35.5],
+          bosporus: [29.0, 41.15],
+          suez_n: [32.35, 31.25],
+          suez_s: [32.55, 29.95],
+          red_mid: [38.5, 21.0],
+          bab: [43.3, 12.6],
+          aden: [50.5, 12.8],
+          socotra: [57.5, 14.5],
+          oman: [60.2, 23.0],
+          hormuz: [56.4, 26.2],
+          cape: [18.4, -34.4],
+          mozambique: [41.5, -18.0],
+          india_sw: [75.5, 6.8],
+          srilanka_s: [80.5, 5.5],
+          andaman: [94.8, 6.2],
+          malacca_n: [99.8, 4.0],
+          malacca_s: [101.8, 2.2],
+          singapore: [103.85, 1.2],
+          scs_s: [106.8, 3.8],
+          vietnam_e1: [111.5, 10.5],
+          vietnam_e2: [115.5, 18.0],
+          taiwan_s: [119.5, 24.0],
+          ecs: [124.5, 30.5],
+          korea: [129.0, 34.5],
+        };
+        const SEA_EDGES: Array<[string, string]> = [
+          ["us_east", "n_atl"], ["us_east", "panama_atl"], ["panama_atl", "panama_pac"],
+          ["n_atl", "channel"], ["n_atl", "biscay"], ["channel", "biscay"],
+          ["biscay", "gibraltar"], ["biscay", "cape"],
+          ["gibraltar", "med_mid"], ["med_mid", "bosporus"], ["med_mid", "suez_n"],
+          ["suez_n", "suez_s"], ["suez_s", "red_mid"], ["red_mid", "bab"],
+          ["bab", "aden"], ["aden", "socotra"], ["socotra", "oman"], ["oman", "hormuz"],
+          ["cape", "mozambique"], ["mozambique", "socotra"], ["cape", "srilanka_s"],
+          ["socotra", "india_sw"], ["oman", "india_sw"], ["india_sw", "srilanka_s"],
+          ["srilanka_s", "andaman"], ["andaman", "malacca_n"], ["malacca_n", "malacca_s"],
+          ["malacca_s", "singapore"], ["singapore", "scs_s"], ["scs_s", "vietnam_e1"],
+          ["vietnam_e1", "vietnam_e2"], ["vietnam_e2", "taiwan_s"],
+          ["taiwan_s", "ecs"], ["ecs", "korea"],
         ];
         const dist = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
         const direct = dist(start, end);
-        if (direct <= 12) {
+        if (direct <= 8) {
           routeCoords.push(start, end);
         } else {
-          // Pick intermediate maritime waypoints that lie within the bounding corridor and progress toward end
-          const intermediates = SEA_WAYPOINTS.filter((wp) => {
-            const d1 = dist(start, wp);
-            const d2 = dist(wp, end);
-            return d1 < direct && d2 < direct && d1 + d2 < direct * 1.45;
-          }).sort((a, b) => dist(start, a) - dist(start, b));
-          routeCoords.push(start, ...intermediates.slice(0, 4), end);
+          const adj: Record<string, Array<{ to: string; w: number }>> = {};
+          for (const k of Object.keys(SEA_NODES)) adj[k] = [];
+          for (const [u, v] of SEA_EDGES) {
+            const w = dist(SEA_NODES[u], SEA_NODES[v]);
+            adj[u].push({ to: v, w });
+            adj[v].push({ to: u, w });
+          }
+          const nearest = (pt: [number, number]) => {
+            let bestKey = "singapore";
+            let bestD = Infinity;
+            for (const [k, coord] of Object.entries(SEA_NODES)) {
+              const d = dist(pt, coord);
+              if (d < bestD) {
+                bestD = d;
+                bestKey = k;
+              }
+            }
+            return bestKey;
+          };
+          const sNode = nearest(start);
+          const eNode = nearest(end);
+          const dMap: Record<string, number> = {};
+          const prev: Record<string, string | null> = {};
+          const unvisited = new Set(Object.keys(SEA_NODES));
+          for (const k of unvisited) {
+            dMap[k] = Infinity;
+            prev[k] = null;
+          }
+          dMap[sNode] = 0;
+          while (unvisited.size > 0) {
+            let cur: string | null = null;
+            let best = Infinity;
+            for (const k of unvisited) {
+              if (dMap[k] < best) {
+                best = dMap[k];
+                cur = k;
+              }
+            }
+            if (!cur || cur === eNode || best === Infinity) break;
+            unvisited.delete(cur);
+            for (const nb of adj[cur]) {
+              if (!unvisited.has(nb.to)) continue;
+              const alt = dMap[cur] + nb.w;
+              if (alt < dMap[nb.to]) {
+                dMap[nb.to] = alt;
+                prev[nb.to] = cur;
+              }
+            }
+          }
+          const pathKeys: string[] = [];
+          let step: string | null = eNode;
+          while (step) {
+            pathKeys.unshift(step);
+            step = prev[step];
+          }
+          routeCoords.push(start, ...pathKeys.map((k) => SEA_NODES[k]), end);
         }
       } else if (
         selectedAircraft &&
@@ -557,6 +646,7 @@ function GlobalBmapPage() {
           setSelectedGdelt(null);
           setSelectedAircraft(null);
           setSelectedVessel(v);
+          setInspectorTab("details");
           setSidebarOpen(true);
         };
         markersRef.current.push(new maplibregl.Marker({ element: btn }).setLngLat([v.lon, v.lat]).addTo(map));
@@ -583,6 +673,7 @@ function GlobalBmapPage() {
           setSelectedGdelt(null);
           setSelectedVessel(null);
           setSelectedAircraft(a);
+          setInspectorTab("details");
           setSidebarOpen(true);
         };
         markersRef.current.push(new maplibregl.Marker({ element: el }).setLngLat([a.lon, a.lat]).addTo(map));
@@ -604,6 +695,7 @@ function GlobalBmapPage() {
           setSelectedVessel(null);
           setSelectedAircraft(null);
           setSelectedGdelt(ev);
+          setInspectorTab("details");
           setSidebarOpen(true);
         };
         markersRef.current.push(new maplibregl.Marker({ element: pin }).setLngLat([ev.lon, ev.lat]).addTo(map));
@@ -653,7 +745,7 @@ function GlobalBmapPage() {
   return (
     <div
       data-content-padding="false"
-      className="relative flex h-[calc(100vh-52px)] w-full flex-col overflow-hidden bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)]"
+      className="relative flex h-[calc(100vh-52px)] max-h-[calc(100vh-52px)] w-full flex-col overflow-hidden bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)]"
     >
       {/* Top Bar: World Reset + Chokepoints + Layer Toggles (AIS / ADS-B / GDELT) */}
       <div className="z-20 flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
@@ -785,14 +877,62 @@ function GlobalBmapPage() {
         </div>
       </div>
 
-      {/* Main Map Canvas + Right Collapsible 340px Sidebar (zero clipped bottom alert!) */}
-      <div className="relative flex min-h-0 flex-1">
-        <div ref={mapContainerRef} className="h-full w-full flex-1" />
+      {/* Main Map Canvas + Right Collapsible 340px Tabbed Inspector */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative h-full min-h-0 flex-1 overflow-hidden">
+          <div ref={mapContainerRef} className="h-full w-full" />
+          {bmapLoading && (
+            <div className="pointer-events-none absolute inset-0 z-30 flex flex-col gap-3 bg-[var(--bg-canvas)]/80 p-4">
+              <div className="grid grid-cols-4 gap-2">
+                <TerminalSkeleton className="h-10 w-full" />
+                <TerminalSkeleton className="h-10 w-full" />
+                <TerminalSkeleton className="h-10 w-full" />
+                <TerminalSkeleton className="h-10 w-full" />
+              </div>
+              <TerminalSkeleton className="min-h-0 flex-1 w-full" />
+            </div>
+          )}
+        </div>
 
         {sidebarOpen && (
-          <aside className="z-10 flex w-[340px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-            {/* Traffic Summary */}
-            <div className="grid grid-cols-3 gap-px border-b border-[var(--border-subtle)] bg-[var(--border-subtle)] text-center font-mono tabular-nums">
+          <aside className="z-10 flex h-full min-h-0 w-[340px] shrink-0 flex-col overflow-hidden border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            {/* Inspector Header + Tab Bar */}
+            <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { id: "alerts", label: `Алерты (${alerts.length})` },
+                    { id: "vessels", label: `Суда (${filteredVessels.length})` },
+                    { id: "aircraft", label: `Борта (${filteredAircraft.length})` },
+                    { id: "details", label: "Детали" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setInspectorTab(t.id)}
+                    className={`rounded-[3px] px-1.5 py-1 text-[10px] font-semibold transition-colors ${
+                      inspectorTab === t.id
+                        ? "bg-[var(--accent-blue)] text-white"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                title="Скрыть инспектор"
+                className="rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+
+            {/* Traffic Summary Strip */}
+            <div className="grid shrink-0 grid-cols-3 gap-px border-b border-[var(--border-subtle)] bg-[var(--border-subtle)] text-center font-mono tabular-nums">
               <div className="bg-[var(--bg-panel)] p-2">
                 <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">Нефть / Газ</div>
                 <div className="text-[14px] font-semibold text-[var(--accent-amber)]">{zoneStats.tankers}</div>
@@ -809,320 +949,351 @@ function GlobalBmapPage() {
               </div>
             </div>
 
-            {/* Collapsible Maritime & Geopolitical Alerts (moved from bottom of map so never clipped) */}
-            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-              <button
-                type="button"
-                onClick={() => setAlertsExpanded((v) => !v)}
-                className="flex w-full items-center justify-between px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--accent-amber)] hover:bg-[var(--bg-elevated)]/60"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Radio className="size-3.5" />
-                  Морские и Гео-алерты ({alerts.length})
-                </span>
-                {alertsExpanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-              </button>
-              {alertsExpanded ? (
-                <div className="max-h-32 divide-y divide-[var(--border-subtle)] overflow-y-auto border-t border-[var(--border-subtle)]">
-                  {alerts.length === 0 ? (
-                    <div className="px-3 py-2 text-[10.5px] text-[var(--text-muted)]">Нет активных алертов</div>
+            {/* Tab Content Area */}
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {inspectorTab === "alerts" && (
+                <div className="bg-[var(--bg-canvas)]">
+                  <button
+                    type="button"
+                    onClick={() => setAlertsExpanded((v) => !v)}
+                    className="flex w-full items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--accent-amber)] hover:bg-[var(--bg-elevated)]/60"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Radio className="size-3.5" />
+                      Морские и Гео-алерты ({alerts.length})
+                    </span>
+                    {alertsExpanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                  </button>
+                  {alertsExpanded && (
+                    <div className="divide-y divide-[var(--border-subtle)]">
+                      {alerts.length === 0 ? (
+                        <div className="px-3 py-4 text-center text-[11px] text-[var(--text-muted)]">
+                          Нет активных алертов
+                        </div>
+                      ) : (
+                        alerts.map((al) => (
+                          <div key={al.id} className="px-3 py-2 text-[10.5px]">
+                            <div className="font-medium leading-snug text-[var(--text-primary)]">
+                              {stripHtmlSafe(al.title)}
+                            </div>
+                            <div className="mt-1 flex items-center justify-between text-[9.5px] text-[var(--text-muted)]">
+                              <span>{al.source}</span>
+                              <span className="font-mono tabular-nums">
+                                {formatTerminalDateTime(al.published_at, { timezone: "UTC" })}
+                              </span>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {inspectorTab === "vessels" && (
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  {filteredVessels.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-[11px] text-[var(--text-muted)]">
+                      Суда по фильтру не найдены
+                    </div>
                   ) : (
-                    alerts.slice(0, 6).map((al) => (
-                      <div key={al.id} className="px-3 py-1.5 text-[10.5px]">
-                        <div className="line-clamp-2 font-medium leading-snug text-[var(--text-primary)]">
-                          {stripHtmlSafe(al.title)}
+                    filteredVessels.map((v) => (
+                      <button
+                        key={v.mmsi}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAircraft(null);
+                          setSelectedGdelt(null);
+                          setSelectedVessel(v);
+                          setInspectorTab("details");
+                          mapRef.current?.flyTo({ center: [v.lon, v.lat], zoom: 8.2, duration: 700 });
+                        }}
+                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
+                          selectedVessel?.mmsi === v.mmsi ? "bg-[var(--accent-blue)]/10" : ""
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: v.sanctioned ? "#DC2626" : vesselColor(v.cargo_category, v.cargo_type) }}
+                            />
+                            <span className="truncate font-semibold text-[var(--text-primary)]">{v.name}</span>
+                            {v.sanctioned && (
+                              <span className="shrink-0 rounded bg-red-600/20 px-1 py-0.5 font-mono text-[8.5px] font-bold text-red-500">
+                                SANCTIONED
+                              </span>
+                            )}
+                          </div>
+                          <div className="truncate text-[10px] text-[var(--text-muted)]">
+                            {v.cargo_type} · {v.origin ? `${v.origin} → ` : ""}
+                            {v.destination}
+                          </div>
                         </div>
-                        <div className="mt-0.5 flex items-center justify-between text-[9.5px] text-[var(--text-muted)]">
-                          <span>{al.source}</span>
-                          <span className="font-mono tabular-nums">
-                            {formatTerminalDateTime(al.published_at, { timezone: "UTC" })}
-                          </span>
-                        </div>
-                      </div>
+                        <span className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
+                          {v.speed_knots.toFixed(1)} kn
+                        </span>
+                      </button>
                     ))
                   )}
                 </div>
-              ) : null}
-            </div>
+              )}
 
-            {/* Selected GDELT Incident Card */}
-            {selectedGdelt && (
-              <div className="border-b border-[var(--bear)]/40 bg-[var(--bear)]/10 p-2.5 text-[11px]">
-                <div className="mb-1 flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1 font-semibold uppercase text-[var(--bear)]">
-                    <ShieldAlert className="size-3.5" />
-                    GDELT · {selectedGdelt.category}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedGdelt(null)}
-                    className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    Закрыть
-                  </button>
-                </div>
-                <p className="font-medium leading-snug text-[var(--text-primary)]">{selectedGdelt.title}</p>
-                <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[var(--text-muted)]">
-                  <span>
-                    {selectedGdelt.lat.toFixed(2)}, {selectedGdelt.lon.toFixed(2)}
-                  </span>
-                  <a
-                    href={selectedGdelt.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-0.5 font-sans font-semibold text-[var(--accent-blue)] hover:underline"
-                  >
-                    Источник
-                    <ExternalLink className="size-2.5" />
-                  </a>
-                </div>
-              </div>
-            )}
-
-            {/* Selected Vessel Detail Card + Route + Linked Live Commodity Quotes */}
-            {selectedVessel && (
-              <div className="space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11px]">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <Ship
-                      className="size-3.5 shrink-0"
-                      style={{ color: vesselColor(selectedVessel.cargo_category, selectedVessel.cargo_type) }}
-                    />
-                    <span className="truncate font-semibold text-[var(--text-primary)]">{selectedVessel.name}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedVessel(null)}
-                    className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    Закрыть
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-y-1 font-mono text-[10px] tabular-nums">
-                  <span className="font-sans text-[var(--text-muted)]">Маршрут</span>
-                  <span className="text-right font-semibold text-[var(--accent-blue)]">
-                    {selectedVessel.origin || "AIS"} → {selectedVessel.destination}
-                  </span>
-                  <span className="font-sans text-[var(--text-muted)]">MMSI / IMO / Флаг</span>
-                  <span className="text-right text-[var(--text-primary)]">
-                    {selectedVessel.mmsi}
-                    {selectedVessel.imo ? ` / ${selectedVessel.imo}` : ""} · {selectedVessel.flag}
-                  </span>
-                  <span className="font-sans text-[var(--text-muted)]">Груз / Тоннаж</span>
-                  <span className="text-right text-[var(--text-primary)]">
-                    {selectedVessel.cargo_type}
-                    {selectedVessel.tonnage_dwt ? ` · ${(selectedVessel.tonnage_dwt / 1000).toFixed(0)}k DWT` : ""}
-                  </span>
-                  <span className="font-sans text-[var(--text-muted)]">Осадка / ETA</span>
-                  <span className="text-right text-[var(--text-primary)]">
-                    {selectedVessel.draught_m ? `${selectedVessel.draught_m} м` : "—"} · {selectedVessel.eta || "—"}
-                  </span>
-                  <span className="font-sans text-[var(--text-muted)]">Скорость / Курс</span>
-                  <span className="text-right text-[var(--text-primary)]">
-                    {selectedVessel.speed_knots.toFixed(1)} kn · {Math.round(selectedVessel.course)}°
-                  </span>
-                </div>
-
-                {/* Linked Commodity Market Quotes (WTI / BRENT / NG) */}
-                {linkedSymbols.length > 0 ? (
-                  <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
-                    <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
-                      Связанные рынки (клик → график)
-                    </div>
-                    <div className="grid grid-cols-2 gap-1">
-                      {linkedSymbols.map((sym) => {
-                        const q = liveQuotes[sym];
-                        return (
-                          <button
-                            key={sym}
-                            type="button"
-                            onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
-                            className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--accent-blue)]"
-                          >
-                            <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
-                            <span className="text-[var(--text-primary)]">
-                              {q ? `$${q.price.toFixed(2)}` : "—"}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            )}
-
-            {/* Selected Aircraft Detail Card (ADSBDB Origin -> Destination + Thumbnail + Markets) */}
-            {selectedAircraft && (
-              <div className="space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11px]">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <Plane className="size-3.5 shrink-0" style={{ color: aircraftColor(selectedAircraft.category) }} />
-                    <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
-                      {selectedAircraft.callsign} ({selectedAircraft.icao24.toUpperCase()})
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAircraft(null)}
-                    className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    Закрыть
-                  </button>
-                </div>
-
-                {adsbdbLoading ? (
-                  <TerminalSkeleton className="h-16 w-full" />
-                ) : (
-                  <>
-                    {adsbdbDetail?.url_photo_thumbnail ? (
-                      <img
-                        src={adsbdbDetail.url_photo_thumbnail}
-                        alt={adsbdbDetail.model}
-                        className="h-24 w-full rounded-[3px] border border-[var(--border-subtle)] object-cover"
-                      />
-                    ) : null}
-                    <div className="grid grid-cols-2 gap-y-1 font-mono text-[10px] tabular-nums">
-                      <span className="font-sans text-[var(--text-muted)]">Маршрут</span>
-                      <span
-                        className="text-right font-sans font-semibold"
-                        style={{ color: adsbdbDetail?.route_hidden ? "var(--accent-amber)" : "var(--accent-blue)" }}
+              {inspectorTab === "aircraft" && (
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  {!showAircraft && (
+                    <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[10.5px] text-[var(--text-muted)]">
+                      Слой авиации ADS-B выключен на карте.{" "}
+                      <button
+                        type="button"
+                        onClick={() => setShowAircraft(true)}
+                        className="font-semibold text-[var(--accent-blue)] hover:underline"
                       >
-                        {adsbdbDetail?.route_label || "Маршрут скрыт (Военный/Частный)"}
-                      </span>
-                      <span className="font-sans text-[var(--text-muted)]">Регистрация</span>
-                      <span className="text-right text-[var(--text-primary)]">
-                        {adsbdbDetail?.registration || selectedAircraft.registration || "—"}
-                      </span>
-                      <span className="font-sans text-[var(--text-muted)]">Модель ВС</span>
-                      <span className="truncate text-right font-sans text-[var(--text-primary)]">
-                        {adsbdbDetail?.model || selectedAircraft.model || "—"}
-                      </span>
-                      <span className="font-sans text-[var(--text-muted)]">Оператор / Страна</span>
-                      <span className="truncate text-right font-sans text-[var(--text-primary)]">
-                        {adsbdbDetail?.operator || selectedAircraft.operator || "—"} ({adsbdbDetail?.country || selectedAircraft.country || "—"})
-                      </span>
-                      <span className="font-sans text-[var(--text-muted)]">Высота / Скорость / Курс</span>
-                      <span className="text-right text-[var(--text-primary)]">
-                        {selectedAircraft.altitude_ft.toLocaleString("en-US")} ft · {selectedAircraft.speed_knots} kn ·{" "}
-                        {Math.round(selectedAircraft.course)}°
-                      </span>
+                        Включить слой →
+                      </button>
                     </div>
-                  </>
-                )}
-
-                {/* Geopolitical Linked Markets */}
-                {linkedSymbols.length > 0 ? (
-                  <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
-                    <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
-                      Геополитика и рынки (клик → график)
+                  )}
+                  {filteredAircraft.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-[11px] text-[var(--text-muted)]">
+                      Борта по фильтру не найдены
                     </div>
-                    <div className="grid grid-cols-2 gap-1">
-                      {linkedSymbols.map((sym) => {
-                        const q = liveQuotes[sym];
-                        return (
-                          <button
-                            key={sym}
-                            type="button"
-                            onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
-                            className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--accent-blue)]"
-                          >
-                            <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
-                            <span className="text-[var(--text-primary)]">
-                              {q ? `$${q.price.toFixed(2)}` : "—"}
+                  ) : (
+                    filteredAircraft.slice(0, 40).map((a) => (
+                      <button
+                        key={a.icao24}
+                        type="button"
+                        onClick={() => {
+                          setSelectedVessel(null);
+                          setSelectedGdelt(null);
+                          setSelectedAircraft(a);
+                          setShowAircraft(true);
+                          setInspectorTab("details");
+                          mapRef.current?.flyTo({ center: [a.lon, a.lat], zoom: 6.5, duration: 700 });
+                        }}
+                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
+                          selectedAircraft?.icao24 === a.icao24 ? "bg-[var(--accent-blue)]/10" : ""
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: aircraftColor(a.category) }}
+                            />
+                            <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+                              {a.callsign}
                             </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            )}
-
-            {/* Fleet / Aircraft List */}
-            <div className="flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
-              {showAircraft && filteredAircraft.length > 0 ? (
-                <>
-                  <div className="bg-[var(--bg-canvas)] px-3 py-1 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                    Авиация ADS-B ({filteredAircraft.length})
-                  </div>
-                  {filteredAircraft.slice(0, 25).map((a) => (
-                    <button
-                      key={a.icao24}
-                      type="button"
-                      onClick={() => {
-                        setSelectedVessel(null);
-                        setSelectedAircraft(a);
-                        mapRef.current?.flyTo({ center: [a.lon, a.lat], zoom: 6.5, duration: 700 });
-                      }}
-                      className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
-                        selectedAircraft?.icao24 === a.icao24 ? "bg-[var(--accent-blue)]/10" : ""
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="h-2 w-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: aircraftColor(a.category) }}
-                          />
-                          <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
-                            {a.callsign}
-                          </span>
+                          </div>
+                          <div className="truncate text-[10px] text-[var(--text-muted)]">
+                            {a.model || a.category} · {a.operator || a.country}
+                          </div>
                         </div>
-                        <div className="truncate text-[10px] text-[var(--text-muted)]">
-                          {a.model || a.category} · {a.operator || a.country}
-                        </div>
-                      </div>
-                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
-                        {a.altitude_ft.toLocaleString("en-US")} ft
-                      </span>
-                    </button>
-                  ))}
-                </>
-              ) : null}
-
-              <div className="bg-[var(--bg-canvas)] px-3 py-1 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Суда AIS ({filteredVessels.length})
-              </div>
-              {filteredVessels.map((v) => (
-                <button
-                  key={v.mmsi}
-                  type="button"
-                  onClick={() => {
-                    setSelectedAircraft(null);
-                    setSelectedVessel(v);
-                    mapRef.current?.flyTo({ center: [v.lon, v.lat], zoom: 8.2, duration: 700 });
-                  }}
-                  className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
-                    selectedVessel?.mmsi === v.mmsi ? "bg-[var(--accent-blue)]/10" : ""
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: v.sanctioned ? "#DC2626" : vesselColor(v.cargo_category, v.cargo_type) }}
-                      />
-                      <span className="truncate font-semibold text-[var(--text-primary)]">{v.name}</span>
-                      {v.sanctioned && (
-                        <span className="shrink-0 rounded bg-red-600/20 px-1 py-0.5 font-mono text-[8.5px] font-bold text-red-500">
-                          SANCTIONED / SHADOW FLEET
+                        <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
+                          {a.altitude_ft.toLocaleString("en-US")} ft
                         </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {inspectorTab === "details" && (
+                <div>
+                  {!selectedVessel && !selectedAircraft && !selectedGdelt && (
+                    <div className="px-4 py-8 text-center text-[11px] text-[var(--text-muted)]">
+                      Выберите судно, самолёт или событие GDELT на карте или в списке для просмотра досье и маршрута.
+                    </div>
+                  )}
+
+                  {selectedGdelt && (
+                    <div className="border-b border-[var(--bear)]/40 bg-[var(--bear)]/10 p-3 text-[11px]">
+                      <div className="mb-1 flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1 font-semibold uppercase text-[var(--bear)]">
+                          <ShieldAlert className="size-3.5" />
+                          GDELT · {selectedGdelt.category}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedGdelt(null)}
+                          className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          Закрыть
+                        </button>
+                      </div>
+                      <p className="font-medium leading-snug text-[var(--text-primary)]">{selectedGdelt.title}</p>
+                      <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[var(--text-muted)]">
+                        <span>
+                          {selectedGdelt.lat.toFixed(2)}, {selectedGdelt.lon.toFixed(2)}
+                        </span>
+                        <a
+                          href={selectedGdelt.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-0.5 font-sans font-semibold text-[var(--accent-blue)] hover:underline"
+                        >
+                          Источник
+                          <ExternalLink className="size-2.5" />
+                        </a>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedVessel && (
+                    <div className="space-y-2.5 p-3 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <Ship
+                            className="size-3.5 shrink-0"
+                            style={{ color: vesselColor(selectedVessel.cargo_category, selectedVessel.cargo_type) }}
+                          />
+                          <span className="truncate font-semibold text-[var(--text-primary)]">{selectedVessel.name}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedVessel(null)}
+                          className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          Сбросить
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-y-1 font-mono text-[10px] tabular-nums">
+                        <span className="font-sans text-[var(--text-muted)]">Маршрут</span>
+                        <span className="text-right font-semibold text-[var(--accent-blue)]">
+                          {selectedVessel.origin || "AIS"} → {selectedVessel.destination}
+                        </span>
+                        <span className="font-sans text-[var(--text-muted)]">MMSI / IMO / Флаг</span>
+                        <span className="text-right text-[var(--text-primary)]">
+                          {selectedVessel.mmsi}
+                          {selectedVessel.imo ? ` / ${selectedVessel.imo}` : ""} · {selectedVessel.flag}
+                        </span>
+                        <span className="font-sans text-[var(--text-muted)]">Груз / Тоннаж</span>
+                        <span className="text-right text-[var(--text-primary)]">
+                          {selectedVessel.cargo_type}
+                          {selectedVessel.tonnage_dwt ? ` · ${(selectedVessel.tonnage_dwt / 1000).toFixed(0)}k DWT` : ""}
+                        </span>
+                        <span className="font-sans text-[var(--text-muted)]">Осадка / ETA</span>
+                        <span className="text-right text-[var(--text-primary)]">
+                          {selectedVessel.draught_m ? `${selectedVessel.draught_m} м` : "—"} · {selectedVessel.eta || "—"}
+                        </span>
+                        <span className="font-sans text-[var(--text-muted)]">Скорость / Курс</span>
+                        <span className="text-right text-[var(--text-primary)]">
+                          {selectedVessel.speed_knots.toFixed(1)} kn · {Math.round(selectedVessel.course)}°
+                        </span>
+                      </div>
+
+                      {linkedSymbols.length > 0 && (
+                        <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                          <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                            Связанные рынки (клик → график)
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {linkedSymbols.map((sym) => {
+                              const q = liveQuotes[sym];
+                              return (
+                                <button
+                                  key={sym}
+                                  type="button"
+                                  onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
+                                  className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--accent-blue)]"
+                                >
+                                  <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
+                                  <span className="text-[var(--text-primary)]">{q ? `$${q.price.toFixed(2)}` : "—"}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       )}
                     </div>
-                    <div className="truncate text-[10px] text-[var(--text-muted)]">
-                      {v.cargo_type} · {v.origin ? `${v.origin} → ` : ""}
-                      {v.destination}
-                      {v.sanctioned && v.sanction_programs?.length ? ` · ${v.sanction_programs.join("/")}` : ""}
+                  )}
+
+                  {selectedAircraft && (
+                    <div className="space-y-2.5 p-3 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <Plane className="size-3.5 shrink-0" style={{ color: aircraftColor(selectedAircraft.category) }} />
+                          <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+                            {selectedAircraft.callsign} ({selectedAircraft.icao24.toUpperCase()})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedAircraft(null)}
+                          className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          Сбросить
+                        </button>
+                      </div>
+
+                      {adsbdbLoading ? (
+                        <TerminalSkeleton className="h-16 w-full" />
+                      ) : (
+                        <>
+                          {adsbdbDetail?.url_photo_thumbnail ? (
+                            <img
+                              src={adsbdbDetail.url_photo_thumbnail}
+                              alt={adsbdbDetail.model}
+                              className="h-24 w-full rounded-[3px] border border-[var(--border-subtle)] object-cover"
+                            />
+                          ) : null}
+                          <div className="grid grid-cols-2 gap-y-1 font-mono text-[10px] tabular-nums">
+                            <span className="font-sans text-[var(--text-muted)]">Маршрут</span>
+                            <span
+                              className="text-right font-sans font-semibold"
+                              style={{ color: adsbdbDetail?.route_hidden ? "var(--accent-amber)" : "var(--accent-blue)" }}
+                            >
+                              {adsbdbDetail?.route_label || "Маршрут скрыт (Военный/Частный)"}
+                            </span>
+                            <span className="font-sans text-[var(--text-muted)]">Регистрация</span>
+                            <span className="text-right text-[var(--text-primary)]">
+                              {adsbdbDetail?.registration || selectedAircraft.registration || "—"}
+                            </span>
+                            <span className="font-sans text-[var(--text-muted)]">Модель ВС</span>
+                            <span className="truncate text-right font-sans text-[var(--text-primary)]">
+                              {adsbdbDetail?.model || selectedAircraft.model || "—"}
+                            </span>
+                            <span className="font-sans text-[var(--text-muted)]">Оператор / Страна</span>
+                            <span className="truncate text-right font-sans text-[var(--text-primary)]">
+                              {adsbdbDetail?.operator || selectedAircraft.operator || "—"} (
+                              {adsbdbDetail?.country || selectedAircraft.country || "—"})
+                            </span>
+                            <span className="font-sans text-[var(--text-muted)]">Высота / Скорость / Курс</span>
+                            <span className="text-right text-[var(--text-primary)]">
+                              {selectedAircraft.altitude_ft.toLocaleString("en-US")} ft · {selectedAircraft.speed_knots} kn ·{" "}
+                              {Math.round(selectedAircraft.course)}°
+                            </span>
+                          </div>
+                        </>
+                      )}
+
+                      {linkedSymbols.length > 0 && (
+                        <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                          <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                            Геополитика и рынки (клик → график)
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {linkedSymbols.map((sym) => {
+                              const q = liveQuotes[sym];
+                              return (
+                                <button
+                                  key={sym}
+                                  type="button"
+                                  onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
+                                  className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--accent-blue)]"
+                                >
+                                  <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
+                                  <span className="text-[var(--text-primary)]">{q ? `$${q.price.toFixed(2)}` : "—"}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                  <span className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
-                    {v.speed_knots.toFixed(1)} kn
-                  </span>
-                </button>
-              ))}
+                  )}
+                </div>
+              )}
             </div>
           </aside>
         )}

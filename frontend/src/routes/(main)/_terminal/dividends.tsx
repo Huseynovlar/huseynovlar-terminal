@@ -29,6 +29,7 @@ import { DividendDetailCard } from "@/components/pro/DividendDetailCard";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
+import { useQuantStream } from "@/framework/use-quant-stream";
 import { exportFile } from "@/lib/export-file";
 import { formatUsd } from "@/lib/format-currency";
 
@@ -200,10 +201,17 @@ function DividendsPage() {
     [navigate, search],
   );
 
+  const [quantTick, setQuantTick] = useState(0);
+  useQuantStream((evt) => {
+    if (evt.type === "quant_signal" && (!evt.data?.domain || evt.data.domain === "dividends" || evt.data.domain === "portfolio")) {
+      setQuantTick((n) => n + 1);
+    }
+  });
+
   // Fetch screener with server-side filters & sort
   useEffect(() => {
     let active = true;
-    setLoadingScreener(true);
+    if (quantTick === 0) setLoadingScreener(true);
     const qs = new URLSearchParams();
     if (search.q) qs.set("q", search.q);
     if (search.preset) qs.set("preset", search.preset);
@@ -223,7 +231,7 @@ function DividendsPage() {
         if (active) setScreener(res);
       })
       .catch(() => {
-        if (active) setScreener(null);
+        if (active && quantTick === 0) setScreener(null);
       })
       .finally(() => {
         if (active) setLoadingScreener(false);
@@ -231,7 +239,7 @@ function DividendsPage() {
     return () => {
       active = false;
     };
-  }, [search.q, search.preset, search.sort, search.dir, search.env, assetType, frequency, sector, minYield, maxPayout, minStreak, portfolioOnly]);
+  }, [search.q, search.preset, search.sort, search.dir, search.env, assetType, frequency, sector, minYield, maxPayout, minStreak, portfolioOnly, quantTick]);
 
   // Auto-update CAGR when symbol changes
   useEffect(() => {

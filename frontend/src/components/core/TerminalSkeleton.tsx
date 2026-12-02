@@ -100,19 +100,22 @@ export function TableSkeleton({
   columns = 6,
   showFilterBar = true,
   showAvatar = true,
+  borderless = false,
   className,
 }: {
   rows?: number;
   columns?: number;
   showFilterBar?: boolean;
   showAvatar?: boolean;
+  borderless?: boolean;
   className?: string;
 }) {
   return (
     <div
       aria-hidden="true"
       className={cn(
-        "flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]",
+        "flex w-full flex-col overflow-hidden bg-[var(--bg-panel)]",
+        borderless ? "" : "rounded-[4px] border border-[var(--border-subtle)]",
         className,
       )}
     >

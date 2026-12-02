@@ -425,7 +425,7 @@ function MyAssetsListPage() {
             >
               {loading ? (
                 <div className="p-3">
-                  <TableSkeleton rows={6} columns={8} />
+                  <TableSkeleton rows={6} columns={8} borderless />
                 </div>
               ) : sortedHubs.length === 0 ? (
             <div className="flex h-32 items-center justify-center text-[12px] text-[var(--text-muted)]">

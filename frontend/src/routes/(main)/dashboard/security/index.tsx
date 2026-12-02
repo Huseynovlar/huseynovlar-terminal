@@ -6,13 +6,15 @@ import {
   Fingerprint,
   KeyRound,
   Laptop,
+  LogOut,
+  MonitorSmartphone,
   QrCode,
   ShieldCheck,
   ShieldOff,
   Trash2,
 } from "lucide-react";
 
-import { PageHeader, TerminalSkeleton, useRequire2FA } from "@/components/core";
+import { DataTable, PageHeader, TerminalSkeleton, useRequire2FA } from "@/components/core";
 import { PersonalApiTokensPanel } from "@/components/pro/PersonalApiTokensPanel";
 import { AsyncButton } from "@/components/ui/async-button";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +48,15 @@ interface PasskeyItem {
   last_used_at?: string | null;
 }
 
+interface SecuritySessionItem {
+  id: string;
+  ip_address?: string;
+  user_agent?: string;
+  created_at?: string;
+  last_seen_at?: string;
+  is_current?: boolean;
+}
+
 interface TotpSetupState {
   secret: string;
   provisioning_uri: string;
@@ -60,6 +71,7 @@ function SecurityPage() {
   const [loading, setLoading] = useState(true);
   const [totpEnabled, setTotpEnabled] = useState(false);
   const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
+  const [sessions, setSessions] = useState<SecuritySessionItem[]>([]);
 
   // Native Desktop Touch ID / Windows Hello (Tauri v2)
   const [bioConnected, setBioConnected] = useState(false);
@@ -88,12 +100,16 @@ function SecurityPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [me, creds] = await Promise.all([
+      const [me, creds, sessRes] = await Promise.all([
         apiRequest<{ totp_enabled?: boolean }>("/profile/me"),
-        apiRequest<PasskeyItem[]>("/auth/webauthn/credentials").catch(() => [] as PasskeyItem[]),
+        inDesktop
+          ? Promise.resolve([] as PasskeyItem[])
+          : apiRequest<PasskeyItem[]>("/auth/webauthn/credentials").catch(() => [] as PasskeyItem[]),
+        apiRequest<{ items?: SecuritySessionItem[] } | SecuritySessionItem[]>("/auth/sessions").catch(() => []),
       ]);
       setTotpEnabled(Boolean(me.totp_enabled));
       setPasskeys(Array.isArray(creds) ? creds : []);
+      setSessions(Array.isArray(sessRes) ? sessRes : sessRes?.items ?? []);
 
       if (inDesktop) {
         const [{ biometricStatus, setCachedBiometricEnrolled }, srvRes] = await Promise.all([
@@ -607,60 +623,166 @@ function SecurityPage() {
         </section>
       </div>
 
-      {/* WebAuthn / FIDO2 Passkeys */}
-      <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-        <div className="border-b border-[var(--border-subtle)] pb-2">
-          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
-            <Fingerprint className="size-4 shrink-0 text-[var(--bull)]" />
-            <span>{t.security.passkeysSection}</span>
-          </h2>
-          <p className="text-[11px] text-[var(--text-muted)]">WebAuthn / FIDO2 · Аппаратные ключи YubiKey · Браузерный Passkey</p>
-        </div>
+      {/* WebAuthn / FIDO2 Passkeys — strictly Web only (hidden in Tauri Desktop where native Touch ID is used) */}
+      {!inDesktop ? (
+        <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <div className="border-b border-[var(--border-subtle)] pb-2">
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
+              <Fingerprint className="size-4 shrink-0 text-[var(--bull)]" />
+              <span>{t.security.passkeysSection}</span>
+            </h2>
+            <p className="text-[11px] text-[var(--text-muted)]">WebAuthn / FIDO2 · Аппаратные ключи YubiKey · Браузерный Passkey</p>
+          </div>
 
-        <form onSubmit={(e) => void handleRegisterPasskey(e)} className="flex min-w-0 flex-wrap items-center gap-2">
-          <Input
-            className="min-w-0 flex-1 basis-56"
-            placeholder={t.security.deviceName}
-            value={deviceName}
-            onChange={(e) => setDeviceName(e.target.value)}
-          />
-          <AsyncButton type="submit" loading={pkBusy} loadingText={t.auth.passkeyLoading} className="shrink-0 whitespace-nowrap">
-            <Fingerprint className="mr-1.5 size-4" />
-            {t.security.registerPasskeyBtn}
-          </AsyncButton>
-        </form>
+          <form onSubmit={(e) => void handleRegisterPasskey(e)} className="flex min-w-0 flex-wrap items-center gap-2">
+            <Input
+              className="min-w-0 flex-1 basis-56"
+              placeholder={t.security.deviceName}
+              value={deviceName}
+              onChange={(e) => setDeviceName(e.target.value)}
+            />
+            <AsyncButton type="submit" loading={pkBusy} loadingText={t.auth.passkeyLoading} className="shrink-0 whitespace-nowrap">
+              <Fingerprint className="mr-1.5 size-4" />
+              {t.security.registerPasskeyBtn}
+            </AsyncButton>
+          </form>
 
-        <div className="min-w-0 divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)]">
-          {passkeys.length === 0 ? (
-            <div className="py-5 text-center text-xs text-[var(--text-muted)]">{t.common.noData}</div>
-          ) : (
-            passkeys.map((pk) => (
-              <div key={pk.id} className="flex min-w-0 items-center justify-between gap-3 px-3 py-2.5 text-xs">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="truncate font-semibold text-[var(--text-primary)]">{pk.device_name}</div>
-                  <div className="flex flex-wrap gap-3 font-mono text-[11px] text-[var(--text-muted)]">
-                    <span>
-                      {t.security.signCount}: {pk.sign_count ?? 0}
-                    </span>
-                    {pk.last_used_at ? (
+          <div className="min-w-0 divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)]">
+            {passkeys.length === 0 ? (
+              <div className="py-5 text-center text-xs text-[var(--text-muted)]">{t.common.noData}</div>
+            ) : (
+              passkeys.map((pk) => (
+                <div key={pk.id} className="flex min-w-0 items-center justify-between gap-3 px-3 py-2.5 text-xs">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="truncate font-semibold text-[var(--text-primary)]">{pk.device_name}</div>
+                    <div className="flex flex-wrap gap-3 font-mono text-[11px] text-[var(--text-muted)]">
                       <span>
-                        {t.security.lastUsed}: {formatTerminalDateTime(pk.last_used_at)}
+                        {t.security.signCount}: {pk.sign_count ?? 0}
                       </span>
-                    ) : null}
+                      {pk.last_used_at ? (
+                        <span>
+                          {t.security.lastUsed}: {formatTerminalDateTime(pk.last_used_at)}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="shrink-0 text-[var(--bear)] hover:text-[var(--bear)]"
+                    onClick={() => void handleDeletePasskey(pk)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
                 </div>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="shrink-0 text-[var(--bear)] hover:text-[var(--bear)]"
-                  onClick={() => void handleDeletePasskey(pk)}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
-            ))
-          )}
+              ))
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Active Sessions (100% width DataTable + Logout All Devices) */}
+      <section className="min-w-0 w-full space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
+            <MonitorSmartphone className="size-4 text-[var(--accent-blue)]" />
+            <span>Активные сессии ({sessions.length})</span>
+          </h2>
+          <button
+            type="button"
+            onClick={async () => {
+              const others = sessions.filter((s) => !s.is_current);
+              if (others.length === 0) {
+                notify.info("Нет других активных устройств");
+                return;
+              }
+              try {
+                await Promise.all(
+                  others.map((s) => apiRequest(`/auth/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" })),
+                );
+                setSessions((prev) => prev.filter((s) => s.is_current));
+                notify.success("Выполнен выход со всех остальных устройств");
+              } catch (err) {
+                notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
+              }
+            }}
+            className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-semibold text-[var(--bear)] hover:opacity-90"
+          >
+            <LogOut className="size-3.5" />
+            Выйти со всех устройств
+          </button>
         </div>
+
+        <DataTable
+          tableId="security-active-sessions-v1"
+          data={sessions}
+          loading={loading}
+          getRowId={(s) => s.id}
+          selectable={false}
+          searchable
+          searchPlaceholder="Поиск по IP или устройству…"
+          enableColumnManager={false}
+          enableExport={false}
+          columns={[
+            {
+              id: "ip_address",
+              header: "IP-адрес",
+              sortable: true,
+              accessor: (s) => s.ip_address || "",
+              render: (s) => <span className="font-mono text-[11px]">{s.ip_address || "—"}</span>,
+            },
+            {
+              id: "user_agent",
+              header: "Устройство / Клиент",
+              sortable: true,
+              accessor: (s) => s.user_agent || "",
+              render: (s) => (
+                <span className="block max-w-[340px] truncate text-[11px] text-[var(--text-secondary)]" title={s.user_agent}>
+                  {s.user_agent || "—"}
+                </span>
+              ),
+            },
+            {
+              id: "created_at",
+              header: "Вход (UTC)",
+              sortable: true,
+              accessor: (s) => s.created_at || "",
+              render: (s) => (
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                  {s.created_at ? formatTerminalDateTime(s.created_at) : "—"}
+                </span>
+              ),
+            },
+            {
+              id: "status",
+              header: "Статус",
+              align: "right",
+              render: (s) =>
+                s.is_current ? (
+                  <span className="rounded-[2px] bg-[var(--bull-bg)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--bull)]">
+                    Текущая сессия
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      try {
+                        await apiRequest(`/auth/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+                        setSessions((prev) => prev.filter((x) => x.id !== s.id));
+                        notify.success("Сессия завершена");
+                      } catch (err) {
+                        notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bear-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--bear)] hover:opacity-90"
+                  >
+                    <Trash2 className="size-3" /> Завершить
+                  </button>
+                ),
+            },
+          ]}
+        />
       </section>
 
       <PersonalApiTokensPanel />

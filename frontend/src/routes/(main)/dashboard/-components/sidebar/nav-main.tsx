@@ -89,10 +89,21 @@ export function NavMain({ items }: NavMainProps) {
     if (p.startsWith("/dashboard/tickers")) return "/markets";
     if (p.startsWith("/dashboard/accounts")) return "/accounts";
     if (p.startsWith("/dashboard/robots")) return "/robots";
-    if (p.startsWith("/dashboard/containers") || p.startsWith("/dashboard/wiki") || p.startsWith("/dashboard/users") || p.startsWith("/dashboard/audit")) {
+    if (p.startsWith("/dashboard/containers")) {
       return "/infrastructure";
     }
-    if (p.startsWith("/dashboard/security")) return "/settings";
+    if (
+      p.startsWith("/settings") ||
+      p.startsWith("/dashboard/profile") ||
+      p.startsWith("/dashboard/security") ||
+      p.startsWith("/dashboard/sessions") ||
+      p.startsWith("/dashboard/login-history") ||
+      p.startsWith("/dashboard/users") ||
+      p.startsWith("/dashboard/audit") ||
+      p.startsWith("/download")
+    ) {
+      return "/settings";
+    }
     return p;
   };
   const effectivePath = resolveCanonicalPrefix(normalizedPath);

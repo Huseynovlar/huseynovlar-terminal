@@ -60,7 +60,6 @@ export const TERMINAL_PAGES: TerminalPageConfig[] = [
   { id: "news-sources", group: "intelligence", titleRu: "Проверенные источники", titleEn: "Verified Sources", titleAz: "Təsdiqlənmiş mənbələr", route: "/dashboard/news/sources", icon: ShieldCheck },
   { id: "containers", group: "operations", titleRu: "Docker контейнеры MT5", titleEn: "MT5 Docker Containers", titleAz: "MT5 Docker konteynerləri", route: "/dashboard/containers", icon: Server, hotkeyActionId: "nav.containers" },
   { id: "setup", group: "operations", titleRu: "Мастер настройки и /etc", titleEn: "Setup Wizard & /etc", titleAz: "Quraşdırma və /etc", route: "/dashboard/setup", icon: Wrench, hotkeyActionId: "nav.instructions" },
-  { id: "wiki", group: "operations", titleRu: "База знаний (Wiki)", titleEn: "Knowledge Base (Wiki)", titleAz: "Bilik bazası (Wiki)", route: "/dashboard/wiki", icon: BookOpen, hotkeyActionId: "nav.wiki" },
   { id: "users", group: "system", titleRu: "Пользователи (RBAC)", titleEn: "Users (RBAC)", titleAz: "İstifadəçilər (RBAC)", route: "/dashboard/users", icon: Users },
   { id: "profile", group: "system", titleRu: "Мой профиль", titleEn: "My Profile", titleAz: "Mənim profilim", route: "/dashboard/profile", icon: UserRound },
   { id: "security", group: "system", titleRu: "Безопасность и 2FA", titleEn: "Security & 2FA", titleAz: "Təhlükəsizlik və 2FA", route: "/dashboard/security", icon: ShieldCheck },

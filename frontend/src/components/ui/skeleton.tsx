@@ -12,9 +12,9 @@ function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
 
 function CardGridSkeleton({ count = 4 }: { count?: number }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
       {Array.from({ length: count }).map((_, idx) => (
-        <div key={idx} className="space-y-2.5 rounded-xl border border-border/60 bg-card p-4">
+        <div key={idx} className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
           <Skeleton className="h-3.5 w-24" />
           <Skeleton className="h-7 w-32" />
           <Skeleton className="h-3 w-40" />
@@ -24,10 +24,18 @@ function CardGridSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
-function TableSkeleton({ rows = 6, cols = 5 }: { rows?: number; cols?: number }) {
+function TableSkeleton({ rows = 6, cols = 5, borderless = true }: { rows?: number; cols?: number; borderless?: boolean }) {
   return (
-    <div className="space-y-2 rounded-xl border border-border/60 bg-card p-3">
-      <div className="grid gap-3 border-b border-border/50 pb-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+    <div
+      className={cn(
+        "w-full space-y-2 bg-[var(--bg-panel)] p-3",
+        borderless ? "" : "rounded-[4px] border border-[var(--border-subtle)]",
+      )}
+    >
+      <div
+        className="grid gap-3 border-b border-[var(--border-subtle)] pb-2"
+        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+      >
         {Array.from({ length: cols }).map((_, c) => (
           <Skeleton key={c} className="h-3.5 w-20" />
         ))}
@@ -45,7 +53,7 @@ function TableSkeleton({ rows = 6, cols = 5 }: { rows?: number; cols?: number })
 
 function ChartSkeleton({ height = 280 }: { height?: number }) {
   return (
-    <div className="space-y-3 rounded-xl border border-border/60 bg-card p-4">
+    <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
       <div className="flex items-center justify-between">
         <Skeleton className="h-4 w-36" />
         <div className="flex gap-2">
@@ -53,7 +61,7 @@ function ChartSkeleton({ height = 280 }: { height?: number }) {
           <Skeleton className="h-6 w-14" />
         </div>
       </div>
-      <Skeleton className="w-full rounded-lg" style={{ height }} />
+      <Skeleton className="w-full rounded-[4px]" style={{ height }} />
     </div>
   );
 }
