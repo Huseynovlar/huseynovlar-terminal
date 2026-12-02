@@ -348,6 +348,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
   return (
     <SidebarProvider
         defaultOpen={defaultOpen}
+        className="h-dvh max-h-dvh overflow-hidden"
         style={
           {
             "--sidebar-width": "calc(var(--spacing) * 64)",
@@ -393,7 +394,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
             "[html[data-content-layout=centered]_&>*]:max-w-screen-2xl",
             "peer-data-[variant=inset]:border",
             "[--dashboard-header-height:50px]",
-            "min-w-0 overflow-x-clip bg-[var(--bg-canvas)]",
+            "h-dvh max-h-dvh min-h-0 min-w-0 overflow-hidden bg-[var(--bg-canvas)]",
           )}
         >
           {!focusMode ? <TerminalTickerTape /> : null}
