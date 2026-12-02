@@ -30,8 +30,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: backend/requirements-dev.txt
 
       - name: Backend lint & tests
         working-directory: backend
@@ -99,9 +97,8 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
             "$DEPLOY_USER@$DEPLOY_HOST" "$TAG" < release.tgz
 
-      - name: Cleanup Docker images, builder cache and temp files
+      - name: Cleanup Docker images and builder cache
         if: always()
         run: |
           sudo docker image prune -af --filter "until=1h" || true
           sudo docker builder prune -af --filter "until=1h" || true
-          rm -rf /root/.cache/pip /root/.cache/uv /tmp/* 2>/dev/null || true
