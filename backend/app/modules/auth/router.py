@@ -1595,6 +1595,40 @@ def _verify_ed25519_signature(public_key_b64: str, message: bytes, signature_b64
         return False
 
 
+@router.get("/biometric/devices")
+async def list_biometric_devices(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return enrolled biometric desktop devices (Touch ID / Windows Hello) for the current user."""
+    from app.db.models import DesktopDeviceKey
+
+    rows = (
+        (
+            await db.execute(
+                select(DesktopDeviceKey)
+                .where(DesktopDeviceKey.user_id == user.id)
+                .order_by(DesktopDeviceKey.created_at.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {
+        "devices": [
+            {
+                "id": r.id,
+                "device_id": r.device_id,
+                "platform": r.platform,
+                "device_name": r.device_name,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+                "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
 @router.post("/biometric/register")
 async def register_biometric_device(
     body: BiometricRegisterRequest,
