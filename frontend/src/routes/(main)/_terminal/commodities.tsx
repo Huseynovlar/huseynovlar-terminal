@@ -15,6 +15,8 @@ import {
   DataTable,
   type DataTableColumn,
   PageHeader,
+  SegmentedTabs,
+  SplitViewInspector,
   TerminalSkeleton,
   useContextMenu,
 } from "@/components/core";
@@ -157,6 +159,14 @@ function CommoditiesPage() {
       active = false;
     };
   }, [quantTick]);
+
+  const [inspectedItem, setInspectedItem] = useState<{
+    title: string;
+    subtitle?: string;
+    symbol?: string;
+    metrics: Array<{ label: string; value: string }>;
+    description?: string;
+  } | null>(null);
 
   const depositories = useMemo(
     () =>
@@ -446,41 +456,28 @@ function CommoditiesPage() {
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
-        <div className="flex flex-wrap items-center gap-1">
-          {[
-            { id: "metals" as const, label: "Драгметаллы, COMEX и USGS", icon: Gem },
-            { id: "energy" as const, label: "Энергетика (EIA / AGSI+ / OVX)", icon: Flame },
-            { id: "agri" as const, label: "Агро-сырьё (USDA FAS)", icon: Wheat },
-            { id: "logistics" as const, label: "Проливы и Ураганы (PortWatch / NHC)", icon: Anchor },
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = search.tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => updateSearch({ tab: t.id })}
-                className={`ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11.5px] font-medium ${
-                  active
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                    : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Icon className="size-3.5" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedTabs<"metals" | "energy" | "agri" | "logistics">
+          value={search.tab}
+          onChange={(tab) => {
+            setInspectedItem(null);
+            updateSearch({ tab });
+          }}
+          items={[
+            { id: "metals", label: "Драгметаллы, COMEX и USGS", icon: <Gem className="size-3.5" /> },
+            { id: "energy", label: "Энергетика (EIA / AGSI+ / OVX)", icon: <Flame className="size-3.5" /> },
+            { id: "agri", label: "Агро-сырьё (USDA FAS)", icon: <Wheat className="size-3.5" /> },
+            { id: "logistics", label: "Проливы и Ураганы (PortWatch / NHC)", icon: <Anchor className="size-3.5" /> },
+          ]}
+        />
         <div className="flex items-center gap-1.5">
-          {["XAUUSD", "XAGUSD", "USOIL", "BRENT", "NG"].map((sym) => (
+          {["XAUUSD", "XAGUSD", "USOIL", "UKOIL", "NG"].map((sym) => (
             <button
               key={sym}
               type="button"
               onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
-              className="ht-pressable inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
             >
-              <AssetIcon symbol={sym} size="xs" />
+              <AssetIcon symbol={sym} size={16} />
               <span>{sym}</span>
             </button>
           ))}
@@ -491,6 +488,8 @@ function CommoditiesPage() {
         <TerminalSkeleton className="h-96 w-full" />
       ) : null}
 
+      <div className="flex flex-col gap-3 lg:flex-row">
+      <div className="min-w-0 flex-1 space-y-2">
       {/* TAB 1: METALS & COMEX & USGS */}
       {!loading && data && search.tab === "metals" ? (
         <div className="space-y-2">
@@ -524,7 +523,19 @@ function CommoditiesPage() {
                     Депозитарии COMEX (Registered + Eligible)
                   </span>
                 }
-                onRowClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: "XAUUSD" } })}
+                onRowClick={(d) =>
+                  setInspectedItem({
+                    title: d.name,
+                    subtitle: "Депозитарий COMEX (Registered + Eligible)",
+                    symbol: "XAUUSD",
+                    metrics: [
+                      { label: "Золото (Moz)", value: `${Number(d.gold_moz ?? 0).toFixed(2)} Moz` },
+                      { label: "Серебро (Moz)", value: `${Number(d.silver_moz ?? 0).toFixed(1)} Moz` },
+                      { label: "Δ за сутки", value: `${Number(d.delta_pct ?? 0) >= 0 ? "+" : ""}${Number(d.delta_pct ?? 0).toFixed(2)}%` },
+                    ],
+                    description: "Физические запасы золота и серебра на складах COMEX. Снижение Registered-запасов усиливает риск физического дефицита.",
+                  })
+                }
               />
             </div>
 
@@ -544,7 +555,17 @@ function CommoditiesPage() {
                   </span>
                 }
                 onRowClick={(m) =>
-                  void navigate({ to: "/markets/$symbol", params: { symbol: m.symbol || "XAUUSD" } })
+                  setInspectedItem({
+                    title: m.mineral,
+                    subtitle: `USGS Mineral Commodity · Лидер: ${m.top_producer || "—"}`,
+                    symbol: m.symbol || "XAUUSD",
+                    metrics: [
+                      { label: "Тикер", value: m.symbol || "XAUUSD" },
+                      { label: "Лидер добычи", value: m.top_producer || "—" },
+                      { label: "Концентрация", value: m.concentration_pct != null ? `${Number(m.concentration_pct).toFixed(1)}%` : "—" },
+                    ],
+                    description: `Мировой баланс и географическая концентрация добычи ${m.mineral} по данным USGS.`,
+                  })
                 }
               />
             </div>
@@ -605,7 +626,18 @@ function CommoditiesPage() {
                     Европейские ПХГ и СПГ (GIE AGSI+ / ALSI)
                   </span>
                 }
-                onRowClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: "NG" } })}
+                onRowClick={(c) =>
+                  setInspectedItem({
+                    title: `ПХГ ЕС — ${c.country}`,
+                    subtitle: "GIE AGSI+ / ALSI Газовые хранилища",
+                    symbol: "NG",
+                    metrics: [
+                      { label: "Заполнение", value: `${Number(c.fill_pct ?? 0).toFixed(1)}%` },
+                      { label: "Тренд / сут", value: `${Number(c.trend_pct ?? 0) >= 0 ? "+" : ""}${Number(c.trend_pct ?? 0).toFixed(2)}%` },
+                    ],
+                    description: `Уровень заполненности подземных хранилищ газа (ПХГ) в стране ${c.country}.`,
+                  })
+                }
               />
             </div>
           </div>
@@ -628,7 +660,19 @@ function CommoditiesPage() {
               Мировые агро-балансы (USDA FAS OpenData PSD — производство, запасы, экспорт)
             </span>
           }
-          onRowClick={(a) => void navigate({ to: "/markets/$symbol", params: { symbol: resolveAgriSymbol(a.commodity) } })}
+          onRowClick={(a) =>
+            setInspectedItem({
+              title: a.commodity,
+              subtitle: "USDA FAS OpenData PSD — Мировой баланс",
+              symbol: resolveAgriSymbol(a.commodity),
+              metrics: [
+                { label: "Производство (MT)", value: String(a.production_mt ?? "—") },
+                { label: "Конечные запасы (MT)", value: String(a.ending_stocks_mt ?? "—") },
+                { label: "Экспорт (MT)", value: String(a.exports_mt ?? "—") },
+              ],
+              description: `Фундаментальный баланс спроса и предложения для культуры ${a.commodity} по отчёту USDA FAS.`,
+            })
+          }
         />
       ) : null}
 
@@ -766,6 +810,36 @@ function CommoditiesPage() {
           </div>
         </div>
       ) : null}
+
+      </div>
+
+      <SplitViewInspector
+        open={Boolean(inspectedItem)}
+        onClose={() => setInspectedItem(null)}
+        title={inspectedItem?.title ?? ""}
+        subtitle={inspectedItem?.subtitle}
+        assetSymbol={inspectedItem?.symbol}
+      >
+        {inspectedItem ? (
+          <div className="space-y-3 text-[12px]">
+            <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+              {inspectedItem.metrics.map((m) => (
+                <div
+                  key={m.label}
+                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
+                >
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                  <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
+                </div>
+              ))}
+            </div>
+            {inspectedItem.description ? (
+              <p className="leading-relaxed text-[var(--text-secondary)]">{inspectedItem.description}</p>
+            ) : null}
+          </div>
+        ) : null}
+      </SplitViewInspector>
+      </div>
 
       {contextMenuNode}
     </div>

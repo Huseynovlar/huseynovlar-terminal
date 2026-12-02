@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Eye, Globe, Search } from "lucide-react";
 
-import { PageHeader, TerminalSkeleton } from "@/components/core";
+import { DataTable, type DataTableColumn, PageHeader } from "@/components/core";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { notify } from "@/components/ui/toast";
 import { apiRequestPaged } from "@/framework/api-client";
@@ -68,115 +68,167 @@ function LoginHistoryListPage() {
     return () => window.removeEventListener("ht:entity-changed", onEntity);
   }, [loadHistory]);
 
+  const columns = useMemo<DataTableColumn<LoginHistoryEntry>[]>(
+    () => [
+      {
+        id: "id",
+        header: "ID",
+        label: "ID",
+        defaultWidth: 84,
+        render: (entry) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {String(entry.id).slice(0, 8)}
+          </span>
+        ),
+        exportValue: (entry) => entry.id,
+      },
+      {
+        id: "created_at",
+        header: "Время UTC",
+        label: "Время UTC",
+        sortable: true,
+        render: (entry) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {entry.created_at ? formatTerminalDateTime(entry.created_at) : "—"}
+          </span>
+        ),
+        exportValue: (entry) => entry.created_at || "",
+      },
+      {
+        id: "user",
+        header: "Пользователь",
+        label: "Пользователь",
+        sortable: true,
+        render: (entry) => {
+          const userName = entry.display_name || entry.user_name || entry.username || "—";
+          return (
+            <div>
+              <div className="font-medium text-[var(--text-primary)]">{userName}</div>
+              {entry.username ? (
+                <div className="font-mono text-[10px] text-[var(--text-muted)]">@{entry.username}</div>
+              ) : null}
+            </div>
+          );
+        },
+        exportValue: (entry) => entry.display_name || entry.user_name || entry.username || "",
+      },
+      {
+        id: "action",
+        header: "Событие",
+        label: "Событие",
+        sortable: true,
+        render: (entry) => (
+          <span className="text-[var(--text-primary)]">
+            {entry.action_label?.[language] || entry.action_label?.ru || entry.action}
+          </span>
+        ),
+        exportValue: (entry) => entry.action_label?.[language] || entry.action,
+      },
+      {
+        id: "verification_method",
+        header: "Метод",
+        label: "Метод",
+        sortable: true,
+        render: (entry) => (
+          <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+            {entry.verification_method || "Password"}
+          </span>
+        ),
+        exportValue: (entry) => entry.verification_method || "Password",
+      },
+      {
+        id: "ip_address",
+        header: "IP / Клиент",
+        label: "IP / Клиент",
+        sortable: true,
+        render: (entry) => (
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+            <Globe className="size-3 text-[var(--text-muted)]" />
+            {entry.ip_address || "—"}
+            <span className="text-[var(--text-muted)]">· {entry.client_type || "Сайт"}</span>
+          </span>
+        ),
+        exportValue: (entry) => `${entry.ip_address || ""} (${entry.client_type || "Сайт"})`,
+      },
+      {
+        id: "status",
+        header: "Статус",
+        label: "Статус",
+        align: "right",
+        sortable: true,
+        render: (entry) => {
+          const denied = entry.status === "Отклонено" || entry.action.includes("fail");
+          return (
+            <span
+              className="inline-block rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+              style={{
+                color: denied ? "var(--bear)" : "var(--bull)",
+                backgroundColor: denied ? "var(--bear-bg)" : "var(--bull-bg)",
+              }}
+            >
+              {denied ? "Отклонено" : "Успешно"}
+            </span>
+          );
+        },
+        exportValue: (entry) => (entry.status === "Отклонено" || entry.action.includes("fail") ? "Отклонено" : "Успешно"),
+      },
+      {
+        id: "details",
+        header: "Детали",
+        label: "Детали",
+        align: "right",
+        sortable: false,
+        render: (entry) => (
+          <Link
+            to="/dashboard/login-history/$entryId"
+            params={{ entryId: entry.id }}
+            className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+          >
+            <Eye className="size-3" />
+            <span>Открыть</span>
+          </Link>
+        ),
+      },
+    ],
+    [language],
+  );
+
   return (
     <div className="space-y-3">
       <PageHeader
         showBack
-        backTo="/settings"
-        backLabel="Настройки"
+        backTo="/dashboard/profile"
+        backLabel="Профиль"
         title="История входов и подтверждений"
         badge={`${total}`}
       />
 
-      <div className="flex max-w-md items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-[var(--text-muted)]" />
-          <input
-            type="search"
-            className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2.5 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-            placeholder="Поиск по пользователю, IP, событию, методу…"
-            value={ipFilter}
-            onChange={(e) => {
-              setIpFilter(e.target.value);
-              setPage(1);
-            }}
-          />
-        </div>
-      </div>
+      <DataTable
+        tableId="login_history_table"
+        data={entries}
+        columns={columns}
+        getRowId={(e) => e.id}
+        loading={loading}
+        selectable={false}
+        emptyText={t.common.noData}
+        toolbarLeft={
+          <div className="relative w-72 max-w-full">
+            <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-muted)]" />
+            <input
+              type="search"
+              className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2.5 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              placeholder="Поиск по пользователю, IP, событию…"
+              value={ipFilter}
+              onChange={(e) => {
+                setIpFilter(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+        }
+      />
 
-      {loading ? (
-        <div className="space-y-2">
-          <TerminalSkeleton className="h-8 w-full" />
-          <TerminalSkeleton className="h-64 w-full" />
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-          <table className="w-full min-w-[780px] border-collapse text-left text-[11.5px] tabular-nums">
-            <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
-              <tr>
-                <th className="whitespace-nowrap px-3 py-2">Время UTC</th>
-                <th className="whitespace-nowrap px-3 py-2">Пользователь</th>
-                <th className="whitespace-nowrap px-3 py-2">Событие</th>
-                <th className="whitespace-nowrap px-3 py-2">Метод</th>
-                <th className="whitespace-nowrap px-3 py-2">IP / Клиент</th>
-                <th className="whitespace-nowrap px-3 py-2 text-right">Статус</th>
-                <th className="whitespace-nowrap px-3 py-2 text-right">Детали</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {entries.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-[var(--text-muted)]">
-                    {t.common.noData}
-                  </td>
-                </tr>
-              ) : (
-                entries.map((entry) => {
-                  const eventLabel = entry.action_label?.[language] || entry.action_label?.ru || entry.action;
-                  const denied = entry.status === "Отклонено" || entry.action.includes("fail");
-                  const userName = entry.display_name || entry.user_name || entry.username || "—";
-                  return (
-                    <tr key={entry.id} className="hover:bg-[var(--bg-elevated)]/50">
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-[var(--text-muted)]">
-                        {entry.created_at ? formatTerminalDateTime(entry.created_at) : "—"}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2">
-                        <div className="font-medium text-[var(--text-primary)]">{userName}</div>
-                        {entry.username ? (
-                          <div className="font-mono text-[10px] text-[var(--text-muted)]">@{entry.username}</div>
-                        ) : null}
-                      </td>
-                      <td className="px-3 py-2 text-[var(--text-primary)]">{eventLabel}</td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]">
-                        {entry.verification_method || "Password"}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Globe className="size-3 text-[var(--text-muted)]" />
-                          {entry.ip_address || "—"}
-                          <span className="text-[var(--text-muted)]">· {entry.client_type || "Сайт"}</span>
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right">
-                        <span
-                          className="inline-block rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
-                          style={{
-                            color: denied ? "var(--bear)" : "var(--bull)",
-                            backgroundColor: denied ? "var(--bear-bg)" : "var(--bull-bg)",
-                          }}
-                        >
-                          {denied ? "Отклонено" : "Успешно"}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right">
-                        <Link
-                          to="/dashboard/login-history/$entryId"
-                          params={{ entryId: entry.id }}
-                          className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
-                        >
-                          <Eye className="size-3" />
-                          <span>Открыть</span>
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-          <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
-        </div>
-      )}
+      <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
     </div>
   );
 }

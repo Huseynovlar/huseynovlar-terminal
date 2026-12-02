@@ -820,6 +820,11 @@ function DividendsPage() {
             enableColumnManager
             enableSavedViews
             maxHeight={430}
+            rowClassName={(row) =>
+              row.symbol === search.symbol
+                ? "group cursor-pointer bg-[var(--bg-elevated)]/80 hover:bg-[var(--bg-elevated)]"
+                : "group cursor-pointer hover:bg-[var(--bg-elevated)]"
+            }
             onRowClick={(row) => {
               updateSearch({ symbol: row.symbol });
               setCalcSymbols([row.symbol]);

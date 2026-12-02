@@ -22,7 +22,7 @@ import { setWorkerUrl } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
-import { TerminalSkeleton } from "@/components/core";
+import { MapSkeleton, TerminalSkeleton } from "@/components/core";
 import { BmapChunk8Overlay } from "@/components/institutional/BmapChunk8Overlay";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
@@ -499,18 +499,111 @@ function GlobalBmapPage() {
         );
       }
 
+      const ALL_TRACKS_SRC_ID = "bmap-all-tracks-src";
+      const ALL_TRACKS_LAYER_ID = "bmap-all-tracks-layer";
+
+      // Build live route polylines for all visible AIS ships & OpenSky aircraft
+      const liveTrackFeatures: Array<{
+        type: "Feature";
+        properties: { kind: "ship" | "aircraft" };
+        geometry: { type: "LineString"; coordinates: Array<[number, number]> };
+      }> = [];
+
+      const sanitizeCoords = (pts: Array<[number, number]>): Array<[number, number]> =>
+        pts.filter(
+          (p) =>
+            Array.isArray(p) &&
+            p.length >= 2 &&
+            Number.isFinite(p[0]) &&
+            Number.isFinite(p[1]) &&
+            Math.abs(p[0]) <= 180 &&
+            Math.abs(p[1]) <= 90,
+        );
+
+      const projectVector = (lon: number, lat: number, courseDeg: number, distDeg: number): [number, number] => {
+        const rad = ((courseDeg || 0) * Math.PI) / 180;
+        const dLat = Math.cos(rad) * distDeg;
+        const dLon = (Math.sin(rad) * distDeg) / Math.max(0.25, Math.cos((lat * Math.PI) / 180));
+        return [Math.max(-180, Math.min(180, lon + dLon)), Math.max(-85, Math.min(85, lat + dLat))];
+      };
+
+      if (showVessels) {
+        for (const v of filteredVessels) {
+          const pts = v.track && v.track.length >= 2 ? sanitizeCoords(v.track) : [];
+          if (pts.length >= 2) {
+            liveTrackFeatures.push({
+              type: "Feature",
+              properties: { kind: "ship" },
+              geometry: { type: "LineString", coordinates: pts },
+            });
+          } else if (Number.isFinite(v.lon) && Number.isFinite(v.lat)) {
+            const tail = projectVector(v.lon, v.lat, (v.course ?? 0) + 180, 0.9);
+            const head = projectVector(v.lon, v.lat, v.course ?? 0, 1.4);
+            liveTrackFeatures.push({
+              type: "Feature",
+              properties: { kind: "ship" },
+              geometry: { type: "LineString", coordinates: [tail, [v.lon, v.lat], head] },
+            });
+          }
+        }
+      }
+
+      if (showAircraft) {
+        for (const a of filteredAircraft) {
+          const pts = a.track && a.track.length >= 2 ? sanitizeCoords(a.track) : [];
+          if (pts.length >= 2) {
+            liveTrackFeatures.push({
+              type: "Feature",
+              properties: { kind: "aircraft" },
+              geometry: { type: "LineString", coordinates: pts },
+            });
+          } else if (Number.isFinite(a.lon) && Number.isFinite(a.lat)) {
+            const tail = projectVector(a.lon, a.lat, (a.course ?? 0) + 180, 1.6);
+            const head = projectVector(a.lon, a.lat, a.course ?? 0, 2.2);
+            liveTrackFeatures.push({
+              type: "Feature",
+              properties: { kind: "aircraft" },
+              geometry: { type: "LineString", coordinates: [tail, [a.lon, a.lat], head] },
+            });
+          }
+        }
+      }
+
+      const allTracksGeo = {
+        type: "FeatureCollection" as const,
+        features: liveTrackFeatures,
+      };
+
+      const existingAllSrc = map.getSource(ALL_TRACKS_SRC_ID) as maplibregl.GeoJSONSource | undefined;
+      if (existingAllSrc) {
+        existingAllSrc.setData(allTracksGeo);
+      } else {
+        map.addSource(ALL_TRACKS_SRC_ID, { type: "geojson", data: allTracksGeo });
+        map.addLayer({
+          id: ALL_TRACKS_LAYER_ID,
+          type: "line",
+          source: ALL_TRACKS_SRC_ID,
+          paint: {
+            "line-color": ["match", ["get", "kind"], "aircraft", "#A855F7", "#F59E0B"],
+            "line-width": 1.6,
+            "line-opacity": 0.55,
+            "line-dasharray": [2, 2],
+          },
+        });
+      }
+
       const trackGeo = {
         type: "FeatureCollection" as const,
         features:
           trackCoords.length >= 2
-            ? [{ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: trackCoords } }]
+            ? [{ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: sanitizeCoords(trackCoords) } }]
             : [],
       };
       const routeGeo = {
         type: "FeatureCollection" as const,
         features:
           routeCoords.length >= 2
-            ? [{ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: routeCoords } }]
+            ? [{ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: sanitizeCoords(routeCoords) } }]
             : [],
       };
 
@@ -549,8 +642,10 @@ function GlobalBmapPage() {
         });
       }
     },
-    [selectedVessel, selectedAircraft, adsbdbDetail],
+    [selectedVessel, selectedAircraft, adsbdbDetail, showVessels, showAircraft, filteredVessels, filteredAircraft],
   );
+
+  const prevIsDarkRef = useRef(isDark);
 
   // Initialize MapLibre GL JS canvas
   useEffect(() => {
@@ -582,6 +677,8 @@ function GlobalBmapPage() {
 
   // Switch OpenFreeMap dark <-> positron seamlessly on theme toggle & re-attach track/route layers
   useEffect(() => {
+    if (prevIsDarkRef.current === isDark) return;
+    prevIsDarkRef.current = isDark;
     const map = mapRef.current;
     if (!map) return;
     map.setStyle(isDark ? DARK_STYLE : LIGHT_STYLE);
@@ -592,7 +689,7 @@ function GlobalBmapPage() {
     };
   }, [isDark, syncTrackAndRouteLayers]);
 
-  // Update GeoJSON track & route whenever selection changes
+  // Update GeoJSON track & route whenever data or selection changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -745,7 +842,7 @@ function GlobalBmapPage() {
   return (
     <div
       data-content-padding="false"
-      className="relative flex h-[calc(100vh-52px)] max-h-[calc(100vh-52px)] w-full flex-col overflow-hidden bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)]"
+      className="relative flex h-[calc(100dvh-84px)] max-h-[calc(100dvh-84px)] w-full flex-col overflow-hidden bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)]"
     >
       {/* Top Bar: World Reset + Chokepoints + Layer Toggles (AIS / ADS-B / GDELT) */}
       <div className="z-20 flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
@@ -882,14 +979,8 @@ function GlobalBmapPage() {
         <div className="relative h-full min-h-0 flex-1 overflow-hidden">
           <div ref={mapContainerRef} className="h-full w-full" />
           {bmapLoading && (
-            <div className="pointer-events-none absolute inset-0 z-30 flex flex-col gap-3 bg-[var(--bg-canvas)]/80 p-4">
-              <div className="grid grid-cols-4 gap-2">
-                <TerminalSkeleton className="h-10 w-full" />
-                <TerminalSkeleton className="h-10 w-full" />
-                <TerminalSkeleton className="h-10 w-full" />
-                <TerminalSkeleton className="h-10 w-full" />
-              </div>
-              <TerminalSkeleton className="min-h-0 flex-1 w-full" />
+            <div className="pointer-events-none absolute inset-0 z-30">
+              <MapSkeleton />
             </div>
           )}
         </div>

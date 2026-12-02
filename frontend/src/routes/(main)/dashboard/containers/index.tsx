@@ -1,4 +1,4 @@
-import { type DragEvent, useCallback, useEffect, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -19,6 +19,8 @@ import {
 
 import {
   ConfirmDialog,
+  DataTable,
+  type DataTableColumn,
   PageHeader,
   TableSkeleton,
   TerminalModal,
@@ -777,209 +779,274 @@ function ContainersListPage() {
             }
           />
 
-          <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-            {loading && containers.length === 0 ? (
-              <TableSkeleton rows={4} columns={8} borderless showFilterBar={false} />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-xs">
-                  <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10.5px] uppercase text-[var(--text-muted)]">
-                    <tr className="h-8">
-                      <th className="px-3 text-left font-medium">Имя</th>
-                      <th className="px-2 text-left font-medium">Статус</th>
-                      <th className="px-2 text-right font-medium">CPU %</th>
-                      <th className="px-2 text-right font-medium">RAM (MB / %)</th>
-                      <th className="px-2 text-right font-medium">Net I/O</th>
-                      <th className="px-2 text-right font-medium">Uptime</th>
-                      <th className="px-2 text-center font-medium">Auto-Heal</th>
-                      <th className="px-2 text-left font-medium">Docker Drop</th>
-                      <th className="px-3 text-right font-medium">Действия</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {containers.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="py-8 text-center text-xs text-[var(--text-muted)]">
-                          Контейнеры MT5 не зарегистрированы
-                        </td>
-                      </tr>
-                    ) : (
-                      containers.map((c) => {
-                        const cname = c.container_name || c.name;
-                        const isRunning =
-                          (c.state || "").toLowerCase() === "running" ||
-                          (c.status || "").toLowerCase().startsWith("up");
-                        return (
-                          <tr
-                            key={c.id || cname}
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              setDragOverId(c.id || cname);
-                            }}
-                            onDragLeave={() => setDragOverId(null)}
-                            onDrop={(e) => handleRowDrop(e, c)}
-                            className={`h-10 transition-colors hover:bg-[var(--bg-elevated)]/60 ${
-                              dragOverId === (c.id || cname) ? "bg-[var(--accent-blue)]/15" : ""
-                            }`}
-                          >
-                            <td className="px-3 text-left">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedName(cname)}
-                                className="group text-left"
-                              >
-                                <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-blue)]">
-                                  <Server className="size-3.5 text-[var(--accent-blue)]" />
-                                  <span>{c.display_name || cname}</span>
-                                </div>
-                                <div className="font-mono text-[10px] text-[var(--text-muted)]">
-                                  {cname} · {c.host_label || "vps-main"}
-                                </div>
-                              </button>
-                            </td>
-                        <td className="px-2 text-left">
-                          <span
-                            className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
-                            style={{
-                              backgroundColor: isRunning ? "var(--bull-bg)" : "var(--bg-elevated)",
-                              color: isRunning ? "var(--bull)" : "var(--text-muted)",
-                            }}
-                          >
-                            {isRunning ? "RUNNING" : c.state || "STOPPED"}
-                          </span>
-                        </td>
-                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-primary)]">
-                          {c.cpu_pct != null ? `${c.cpu_pct.toFixed(1)}%` : "0.0%"}
-                        </td>
-                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-primary)]">
-                          {c.mem_mb != null
-                            ? `${Math.round(c.mem_mb)} MB (${(c.mem_pct ?? 0).toFixed(1)}%)`
-                            : "0 MB (0.0%)"}
-                        </td>
-                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                          {c.net_io_label || "0.0 MB / 0.0 MB"}
-                        </td>
-                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                          {c.uptime_label || "—"}
-                        </td>
-                        <td className="px-2 text-center">
-                          <button
-                            type="button"
-                            onClick={() => void toggleAutoHeal(c)}
-                            className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                              c.auto_heal_enabled
-                                ? "border-[var(--bull)]/50 bg-[var(--bull-bg)] text-[var(--bull)]"
-                                : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
-                            }`}
-                          >
-                            <Shield className="size-2.5" />
-                            {c.auto_heal_enabled ? "ВКЛ" : "ВЫКЛ"}
-                          </button>
-                        </td>
-                        <td className="px-2 text-left">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold"
-                              style={{ color: c.drop_connected ? "var(--bull)" : "var(--text-muted)" }}
-                            >
-                              ● {c.drop_connected ? "Drop: Подключён" : "Офлайн"}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleRevealDropToken(c, false)}
-                              title="Показать / перевыпустить Drop Token"
-                              className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                            >
-                              <KeyRound className="size-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const cmd =
-                                  c.drop_install_cmd ||
-                                  `curl -fsSL ${window.location.origin}/downloads/tools/install-docker-drop.sh | bash`;
-                                void navigator.clipboard?.writeText(cmd);
-                                notify.success("Docker Drop", "Команда установки скопирована");
-                              }}
-                              title="Копировать команду установки Docker Drop"
-                              className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                            >
-                              <Copy className="size-3" />
-                            </button>
-                          </div>
-                        </td>
-                        <td className="px-3 text-right">
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDropTarget(c);
-                                setDropTab("system");
-                              }}
-                              className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
-                            >
-                              <Send className="size-3" />
-                              Передать
-                            </button>
-                            {/* Section 2.2: Hide 'Запустить' for running containers */}
-                            {!isRunning ? (
-                              <button
-                                type="button"
-                                disabled={busyKey === `${cname}:start`}
-                                onClick={() => void runAction(cname, "start")}
-                                className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] px-2 text-[10.5px] font-medium text-[var(--bull)]"
-                              >
-                                <Play className="size-3" />
-                                Запустить
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              disabled={busyKey === `${cname}:restart`}
-                              onClick={() => void runAction(cname, "restart")}
-                              className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
-                            >
-                              <RotateCcw className="size-3" />
-                              Перезапустить
-                            </button>
-                            {isRunning ? (
-                              <button
-                                type="button"
-                                disabled={busyKey === `${cname}:stop`}
-                                onClick={() => void runAction(cname, "stop")}
-                                className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--bear)] hover:border-[var(--bear)]"
-                              >
-                                <Square className="size-2.5" />
-                                Стоп
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              onClick={() => void openLogs(cname)}
-                              className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                            >
-                              <Terminal className="size-3" />
-                              Логи
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(c)}
-                              className="rounded-[3px] p-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
-                              title="Удалить из реестра"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+          <DataTable<ContainerItem>
+            tableId="docker_containers_management"
+            data={containers}
+            loading={loading && containers.length === 0}
+            skeletonRows={5}
+            selectable={false}
+            enableColumnManager
+            enableExport
+            emptyText="Контейнеры MT5 не зарегистрированы"
+            getRowId={(c) => c.id || c.container_name || c.name}
+            onRowClick={(c) => setSelectedName(c.container_name || c.name)}
+            columns={[
+              {
+                id: "id",
+                header: "ID",
+                label: "ID",
+                defaultWidth: 80,
+                render: (c) => (
+                  <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                    {String(c.docker_id || c.id || "").slice(0, 8) || "—"}
+                  </span>
+                ),
+                exportValue: (c) => c.docker_id || c.id || "",
+              },
+              {
+                id: "name",
+                header: "Имя",
+                label: "Имя",
+                sortable: true,
+                render: (c) => {
+                  const cname = c.container_name || c.name;
+                  return (
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverId(c.id || cname);
+                      }}
+                      onDragLeave={() => setDragOverId(null)}
+                      onDrop={(e) => handleRowDrop(e, c)}
+                      className={dragOverId === (c.id || cname) ? "rounded-[2px] bg-[var(--accent-blue)]/15 px-1" : ""}
+                    >
+                      <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                        <Server className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
+                        <span>{c.display_name || cname}</span>
+                      </div>
+                      <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                        {cname} · {c.host_label || "vps-main"}
+                      </div>
+                    </div>
+                  );
+                },
+                exportValue: (c) => c.display_name || c.container_name || c.name,
+              },
+              {
+                id: "status",
+                header: "Статус",
+                label: "Статус",
+                sortable: true,
+                render: (c) => {
+                  const isRunning =
+                    (c.state || "").toLowerCase() === "running" ||
+                    (c.status || "").toLowerCase().startsWith("up");
+                  return (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
+                      style={{
+                        backgroundColor: isRunning ? "var(--bull-bg)" : "var(--bg-elevated)",
+                        color: isRunning ? "var(--bull)" : "var(--text-muted)",
+                      }}
+                    >
+                      {isRunning ? "RUNNING" : c.state || "STOPPED"}
+                    </span>
+                  );
+                },
+                exportValue: (c) => c.state || c.status || "STOPPED",
+              },
+              {
+                id: "cpu_pct",
+                header: "CPU %",
+                label: "CPU %",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                render: (c) => (
+                  <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                    {c.cpu_pct != null ? `${c.cpu_pct.toFixed(1)}%` : "0.0%"}
+                  </span>
+                ),
+                exportValue: (c) => c.cpu_pct ?? 0,
+              },
+              {
+                id: "mem_mb",
+                header: "RAM (MB / %)",
+                label: "RAM (MB / %)",
+                align: "right",
+                numeric: true,
+                sortable: true,
+                render: (c) => (
+                  <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                    {c.mem_mb != null
+                      ? `${Math.round(c.mem_mb)} MB (${(c.mem_pct ?? 0).toFixed(1)}%)`
+                      : "0 MB (0.0%)"}
+                  </span>
+                ),
+                exportValue: (c) => c.mem_mb ?? 0,
+              },
+              {
+                id: "net_io",
+                header: "Net I/O",
+                label: "Net I/O",
+                align: "right",
+                render: (c) => (
+                  <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+                    {c.net_io_label || "0.0 MB / 0.0 MB"}
+                  </span>
+                ),
+                exportValue: (c) => c.net_io_label || "",
+              },
+              {
+                id: "uptime",
+                header: "Uptime",
+                label: "Uptime",
+                align: "right",
+                render: (c) => (
+                  <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+                    {c.uptime_label || "—"}
+                  </span>
+                ),
+                exportValue: (c) => c.uptime_label || "",
+              },
+              {
+                id: "auto_heal",
+                header: "Auto-Heal",
+                label: "Auto-Heal",
+                align: "center",
+                render: (c) => (
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => void toggleAutoHeal(c)}
+                      className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                        c.auto_heal_enabled
+                          ? "border-[var(--bull)]/50 bg-[var(--bull-bg)] text-[var(--bull)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      <Shield className="size-2.5" />
+                      {c.auto_heal_enabled ? "ВКЛ" : "ВЫКЛ"}
+                    </button>
+                  </div>
+                ),
+                exportValue: (c) => (c.auto_heal_enabled ? "ON" : "OFF"),
+              },
+              {
+                id: "docker_drop",
+                header: "Docker Drop",
+                label: "Docker Drop",
+                render: (c) => (
+                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    <span
+                      className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold"
+                      style={{ color: c.drop_connected ? "var(--bull)" : "var(--text-muted)" }}
+                    >
+                      ● {c.drop_connected ? "Drop: Подключён" : "Офлайн"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRevealDropToken(c, false)}
+                      title="Показать / перевыпустить Drop Token"
+                      className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      <KeyRound className="size-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cmd =
+                          c.drop_install_cmd ||
+                          `curl -fsSL ${window.location.origin}/downloads/tools/install-docker-drop.sh | bash`;
+                        void navigator.clipboard?.writeText(cmd);
+                        notify.success("Docker Drop", "Команда установки скопирована");
+                      }}
+                      title="Копировать команду установки Docker Drop"
+                      className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      <Copy className="size-3" />
+                    </button>
+                  </div>
+                ),
+                exportValue: (c) => (c.drop_connected ? "Connected" : "Offline"),
+              },
+              {
+                id: "actions",
+                header: "Действия",
+                label: "Действия",
+                align: "right",
+                sortable: false,
+                render: (c) => {
+                  const cname = c.container_name || c.name;
+                  const isRunning =
+                    (c.state || "").toLowerCase() === "running" ||
+                    (c.status || "").toLowerCase().startsWith("up");
+                  return (
+                    <div className="inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDropTarget(c);
+                          setDropTab("system");
+                        }}
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                      >
+                        <Send className="size-3" />
+                        Передать
+                      </button>
+                      {!isRunning ? (
+                        <button
+                          type="button"
+                          disabled={busyKey === `${cname}:start`}
+                          onClick={() => void runAction(cname, "start")}
+                          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] px-2 text-[10.5px] font-medium text-[var(--bull)]"
+                        >
+                          <Play className="size-3" />
+                          Запустить
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={busyKey === `${cname}:restart`}
+                        onClick={() => void runAction(cname, "restart")}
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                      >
+                        <RotateCcw className="size-3" />
+                        Перезапустить
+                      </button>
+                      {isRunning ? (
+                        <button
+                          type="button"
+                          disabled={busyKey === `${cname}:stop`}
+                          onClick={() => void runAction(cname, "stop")}
+                          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--bear)] hover:border-[var(--bear)]"
+                        >
+                          <Square className="size-2.5" />
+                          Стоп
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void openLogs(cname)}
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <Terminal className="size-3" />
+                        Логи
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(c)}
+                        className="rounded-[3px] p-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                        title="Удалить из реестра"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  );
+                },
+              },
+            ] as DataTableColumn<ContainerItem>[]}
+          />
         </>
       )}
 

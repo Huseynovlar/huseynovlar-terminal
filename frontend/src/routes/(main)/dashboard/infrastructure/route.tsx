@@ -3,9 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Activity, Copy, Cpu, Database, Pause, Play, Radio, Server, ShieldCheck, Terminal } from "lucide-react";
 
-import { useRequire2FA } from "@/components/core";
+import {
+  DataTable,
+  type DataTableColumn,
+  KpiGridSkeleton,
+  SegmentedTabs,
+  TableSkeleton,
+  useRequire2FA,
+} from "@/components/core";
 import { EChartBox } from "@/components/pro/EChartBox";
-import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { soundEngine } from "@/framework/sound-engine";
@@ -266,7 +272,10 @@ function InfrastructureHubPage() {
         </button>
       </div>
       {loading && !data ? (
-        <PageSkeleton />
+        <div className="space-y-3">
+          <KpiGridSkeleton count={4} />
+          <TableSkeleton rows={6} columns={5} borderless showFilterBar={false} />
+        </div>
       ) : data ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
           {/* CPU & RAM ECharts Gauges + 1h Trend Mini-Chart Strip */}
@@ -455,116 +464,146 @@ function InfrastructureHubPage() {
               </div>
             </div>
 
-            <div className="max-h-[240px] overflow-y-auto">
-              <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                <thead>
-                  <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                    <th className="px-3">Робот / График MT5 (ep_ipc)</th>
-                    <th className="px-2">Тикер</th>
-                    <th className="px-2 text-right">Magic</th>
-                    <th className="px-3 text-right">Статус</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {data.bridge.ipc_streams.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="py-6 text-center text-xs text-[var(--text-muted)]">
-                        Ожидание телеметрии chart_discovery / ep_ipc...
-                      </td>
-                    </tr>
-                  ) : (
-                    data.bridge.ipc_streams.map((s) => (
-                      <tr key={s.id} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                        <td className="px-3 font-medium text-[var(--text-primary)]">{s.name}</td>
-                        <td className="px-2 font-semibold text-[var(--accent-blue)]">{s.symbol}</td>
-                        <td className="px-2 text-right text-[var(--text-muted)]">{s.magic}</td>
-                        <td className="px-3 text-right font-semibold" style={{ color: statusBadgeColor(s.status) }}>
-                          {s.status}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+            <div className="p-2">
+              <DataTable
+                tableId="infra_mt5_ipc_streams"
+                data={data.bridge.ipc_streams}
+                getRowId={(s) => s.id}
+                selectable={false}
+                enableExport={false}
+                enableColumnManager={false}
+                maxHeight={240}
+                emptyText="Ожидание телеметрии chart_discovery / ep_ipc..."
+                columns={[
+                  {
+                    id: "name",
+                    header: "Робот / График MT5 (ep_ipc)",
+                    label: "Робот / График",
+                    sortable: true,
+                    render: (s) => <span className="font-medium text-[var(--text-primary)]">{s.name}</span>,
+                  },
+                  {
+                    id: "symbol",
+                    header: "Тикер",
+                    label: "Тикер",
+                    sortable: true,
+                    render: (s) => <span className="font-mono font-semibold text-[var(--accent-blue)]">{s.symbol}</span>,
+                  },
+                  {
+                    id: "magic",
+                    header: "Magic",
+                    label: "Magic",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    render: (s) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{s.magic}</span>,
+                  },
+                  {
+                    id: "status",
+                    header: "Статус",
+                    label: "Статус",
+                    align: "right",
+                    sortable: true,
+                    render: (s) => (
+                      <span className="font-mono font-semibold" style={{ color: statusBadgeColor(s.status) }}>
+                        {s.status}
+                      </span>
+                    ),
+                  },
+                ]}
+              />
             </div>
           </div>
 
           {/* TILE 2: MT5 Containers (Default) & System Containers Tabs */}
           <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-6">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <Server className="size-3.5 text-[var(--accent-amber)]" />
-                <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setContainerTab("mt5")}
-                    className={`rounded-[3px] px-2 py-0.5 text-[10.5px] font-semibold ${
-                      containerTab === "mt5" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    MT5-контейнеры ({mt5Containers.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setContainerTab("system")}
-                    className={`rounded-[3px] px-2 py-0.5 text-[10.5px] font-semibold ${
-                      containerTab === "system" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    Системные контейнеры ({systemContainers.length})
-                  </button>
-                </div>
+                <SegmentedTabs<"mt5" | "system">
+                  size="xs"
+                  value={containerTab}
+                  onChange={setContainerTab}
+                  items={[
+                    { id: "mt5", label: "MT5-контейнеры", badge: mt5Containers.length },
+                    { id: "system", label: "Системные", badge: systemContainers.length },
+                  ]}
+                />
               </div>
               <span className="text-[10px] text-[var(--text-muted)]">
                 {data.docker_proxy_connected ? "Docker Socket" : "Healthcheck Mesh"}
               </span>
             </div>
 
-            <div className="max-h-[300px] overflow-x-auto overflow-y-auto">
-              <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-                <thead>
-                  <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                    <th className="px-3">Сервис</th>
-                    <th className="px-2">Статус</th>
-                    <th className="px-2">Uptime</th>
-                    <th className="px-2 text-right">CPU %</th>
-                    <th className="px-3 text-right">RAM (MB)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {visibleContainers.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-6 text-center text-xs text-[var(--text-muted)]">
-                        {containerTab === "mt5" ? "MT5-контейнеры не обнаружены." : "Системные контейнеры не обнаружены."}
-                      </td>
-                    </tr>
-                  ) : (
-                    visibleContainers.map((c) => (
-                      <tr key={c.service} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                        <td className="px-3 font-semibold text-[var(--text-primary)]">{c.service}</td>
-                        <td className="px-2">
-                          <span
-                            className="rounded-[3px] px-1.5 py-0.5 text-[10px] font-bold"
-                            style={{
-                              backgroundColor: `color-mix(in srgb, ${statusBadgeColor(c.status)} 16%, transparent)`,
-                              color: statusBadgeColor(c.status),
-                            }}
-                          >
-                            {c.status}
-                          </span>
-                        </td>
-                        <td className="px-2 text-[var(--text-secondary)]">{c.uptime}</td>
-                        <td className="px-2 text-right text-[var(--text-secondary)]">
-                          {c.cpu_pct !== null ? `${c.cpu_pct.toFixed(1)}%` : "—"}
-                        </td>
-                        <td className="px-3 text-right text-[var(--text-primary)]">
-                          {c.ram_mb !== null ? `${c.ram_mb.toFixed(1)}` : "—"}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+            <div className="p-2">
+              <DataTable
+                tableId={`infra_containers_${containerTab}`}
+                data={visibleContainers}
+                getRowId={(c) => c.service}
+                selectable={false}
+                enableExport={false}
+                enableColumnManager={false}
+                maxHeight={280}
+                emptyText={containerTab === "mt5" ? "MT5-контейнеры не обнаружены." : "Системные контейнеры не обнаружены."}
+                columns={[
+                  {
+                    id: "service",
+                    header: "Сервис",
+                    label: "Сервис",
+                    sortable: true,
+                    render: (c) => <span className="font-semibold text-[var(--text-primary)]">{c.service}</span>,
+                  },
+                  {
+                    id: "status",
+                    header: "Статус",
+                    label: "Статус",
+                    sortable: true,
+                    render: (c) => (
+                      <span
+                        className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                        style={{
+                          backgroundColor: `color-mix(in srgb, ${statusBadgeColor(c.status)} 16%, transparent)`,
+                          color: statusBadgeColor(c.status),
+                        }}
+                      >
+                        {c.status}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "uptime",
+                    header: "Uptime",
+                    label: "Uptime",
+                    render: (c) => <span className="font-mono text-[var(--text-secondary)]">{c.uptime}</span>,
+                  },
+                  {
+                    id: "cpu_pct",
+                    header: "CPU %",
+                    label: "CPU %",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    render: (c) => (
+                      <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                        {c.cpu_pct !== null ? `${c.cpu_pct.toFixed(1)}%` : "—"}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "ram_mb",
+                    header: "RAM (MB)",
+                    label: "RAM (MB)",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    render: (c) => (
+                      <span className="font-mono text-[var(--text-primary)] tabular-nums">
+                        {c.ram_mb !== null ? c.ram_mb.toFixed(1) : "—"}
+                      </span>
+                    ),
+                  },
+                ] as DataTableColumn<InfraOverviewResponse["containers"][number]>[]}
+              />
             </div>
           </div>
 
@@ -577,30 +616,59 @@ function InfrastructureHubPage() {
               </div>
               <span className="text-[10px] text-[var(--text-muted)]">{data.gateways.length} каналов</span>
             </div>
-            <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-              <thead>
-                <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
-                  <th className="px-3">Шлюз</th>
-                  <th className="px-2">Статус</th>
-                  <th className="px-2 text-right">Подписки</th>
-                  <th className="px-3 text-right">msg/sec</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {data.gateways.map((g) => (
-                  <tr key={g.name} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                    <td className="px-3 font-medium text-[var(--text-primary)]">{g.name}</td>
-                    <td className="px-2 font-semibold" style={{ color: statusBadgeColor(g.status) }}>
-                      ● {g.status}
-                    </td>
-                    <td className="px-2 text-right text-[var(--text-secondary)]">{g.clients}</td>
-                    <td className="px-3 text-right font-semibold text-[var(--text-primary)]">
-                      {g.msg_per_sec.toFixed(1)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="p-2">
+              <DataTable
+                tableId="infra_ws_gateways"
+                data={data.gateways}
+                getRowId={(g) => g.name}
+                selectable={false}
+                enableExport={false}
+                enableColumnManager={false}
+                emptyText="Нет активных шлюзов"
+                columns={[
+                  {
+                    id: "name",
+                    header: "Шлюз",
+                    label: "Шлюз",
+                    sortable: true,
+                    render: (g) => <span className="font-medium text-[var(--text-primary)]">{g.name}</span>,
+                  },
+                  {
+                    id: "status",
+                    header: "Статус",
+                    label: "Статус",
+                    sortable: true,
+                    render: (g) => (
+                      <span className="font-mono font-semibold" style={{ color: statusBadgeColor(g.status) }}>
+                        ● {g.status}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "clients",
+                    header: "Подписки",
+                    label: "Подписки",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    render: (g) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{g.clients}</span>,
+                  },
+                  {
+                    id: "msg_per_sec",
+                    header: "msg/sec",
+                    label: "msg/sec",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    render: (g) => (
+                      <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                        {g.msg_per_sec.toFixed(1)}
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+            </div>
           </div>
 
           {/* TILE 4: System Logs */}

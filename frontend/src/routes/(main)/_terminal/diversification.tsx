@@ -21,6 +21,8 @@ import {
   DataTable,
   type DataTableColumn,
   PageHeader,
+  SegmentedTabs,
+  SplitViewInspector,
   TerminalModal,
   TerminalSkeleton,
   useContextMenu,
@@ -233,9 +235,18 @@ function DiversificationPage() {
   const [csvName, setCsvName] = useState("Vanguard FTSE All-World UCITS");
   const [csvText, setCsvText] = useState("ticker,name,weight,sector,country\nAAPL,Apple Inc.,4.1,Technology,US\nMSFT,Microsoft Corp.,3.7,Technology,US\nNVDA,NVIDIA Corp.,3.4,Technology,US\n");
 
+  const [inspectedItem, setInspectedItem] = useState<{
+    title: string;
+    subtitle?: string;
+    symbol?: string;
+    metrics: Array<{ label: string; value: string }>;
+    description?: string;
+  } | null>(null);
+
   const { openMenu, contextMenuNode } = useContextMenu();
 
   const setTab = (tab: DivTab) => {
+    setInspectedItem(null);
     void navigate({ to: "/diversification", search: { ...search, tab }, replace: true });
   };
 
@@ -663,27 +674,14 @@ function DiversificationPage() {
       </div>
 
       {/* Section Tabs */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
-        {tabs.map((t) => {
+      <SegmentedTabs<DivTab>
+        value={activeTab}
+        onChange={setTab}
+        items={tabs.map((t) => {
           const Icon = t.icon;
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
-                active
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Icon className="size-3.5" />
-              {t.label}
-            </button>
-          );
+          return { id: t.id, label: t.label, icon: <Icon className="size-3.5" /> };
         })}
-      </div>
+      />
 
       {loading && !overlap ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
@@ -781,7 +779,20 @@ function DiversificationPage() {
                     Сравнение фондов бок-о-бок (SEC N-PORT)
                   </span>
                 }
-                onRowClick={(fc) => void navigate({ to: "/markets/$symbol", params: { symbol: fc.symbol } })}
+                onRowClick={(fc) =>
+                  setInspectedItem({
+                    title: `${fc.symbol} · ${fc.fund_name}`,
+                    subtitle: "Сравнение ETF (SEC N-PORT)",
+                    symbol: fc.symbol,
+                    metrics: [
+                      { label: "TER (Расходы)", value: `${fc.expense_ratio_pct.toFixed(2)}%` },
+                      { label: "Позиций", value: String(fc.holdings_count) },
+                      { label: "Топ-10 концентрация", value: `${fc.top10_pct.toFixed(1)}%` },
+                      { label: "Див. доходность", value: `${fc.dividend_yield_pct.toFixed(2)}%` },
+                    ],
+                    description: `Фонд ${fc.symbol} (${fc.fund_name}). Позиции загружены из отчётности SEC EDGAR N-PORT.`,
+                  })
+                }
               />
             </div>
           </div>
@@ -802,7 +813,20 @@ function DiversificationPage() {
               }
             }}
             exportFilename={`etf-overlap-${selectedFunds.join("-")}`}
-            onRowClick={(r) => void navigate({ to: "/markets/$symbol", params: { symbol: r.ticker } })}
+            onRowClick={(r) =>
+              setInspectedItem({
+                title: `${r.ticker} · ${r.name}`,
+                subtitle: `${r.sector} · ${r.country}`,
+                symbol: r.ticker,
+                metrics: [
+                  { label: "Сектор", value: r.sector },
+                  { label: "Страна", value: r.country },
+                  { label: "Фондов с активом", value: String(r.present_in) },
+                  { label: "Пересечение (Overlap)", value: `${r.overlap_weight.toFixed(2)}%` },
+                ],
+                description: `Бумага ${r.ticker} (${r.name}) встречается в ${r.present_in} выбранных фондах. Перекрывающийся вес: ${r.overlap_weight.toFixed(2)}%.`,
+              })
+            }
           />
         </div>
       ) : null}
@@ -1331,6 +1355,35 @@ function DiversificationPage() {
           </button>
         </form>
       </TerminalModal>
+
+      {inspectedItem ? (
+        <div className="fixed right-3 bottom-3 z-40 max-h-[75vh] w-[400px] max-w-[calc(100vw-1.5rem)]">
+          <SplitViewInspector
+            open={Boolean(inspectedItem)}
+            onClose={() => setInspectedItem(null)}
+            title={inspectedItem.title}
+            subtitle={inspectedItem.subtitle}
+            assetSymbol={inspectedItem.symbol}
+          >
+            <div className="space-y-3 text-[12px]">
+              <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+                {inspectedItem.metrics.map((m) => (
+                  <div
+                    key={m.label}
+                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
+                  >
+                    <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                    <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
+                  </div>
+                ))}
+              </div>
+              {inspectedItem.description ? (
+                <p className="leading-relaxed text-[var(--text-secondary)]">{inspectedItem.description}</p>
+              ) : null}
+            </div>
+          </SplitViewInspector>
+        </div>
+      ) : null}
 
       {contextMenuNode}
     </div>

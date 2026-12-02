@@ -16,7 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 
-import { AssetIcon, TerminalSkeleton } from "@/components/core";
+import { AssetIcon, LivePriceCell, TerminalSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 import type { LiveRowQuote } from "@/framework/use-market-list-stream";
 import { formatAccountWithBroker } from "@/lib/account-label";
@@ -150,7 +150,7 @@ export function MiniConsoleWidget({ customTitle }: { customTitle?: string }) {
         title?: string;
         rows?: Array<Record<string, unknown>>;
         blocks?: Array<{ summary?: string; title?: string; rows?: Array<Record<string, unknown>> }>;
-      }>("/console/execute", {
+      }>("/pro-analytics/console/execute", {
         method: "POST",
         body: JSON.stringify({ command: clean }),
       });
@@ -243,8 +243,13 @@ export function MiniConsoleWidget({ customTitle }: { customTitle?: string }) {
   );
 }
 
+const NON_EQUITY_DCF_SYMBOLS = new Set([
+  "XAUUSD", "XAGUSD", "BTCUSD", "ETHUSD", "SOLUSD", "EURUSD", "GBPUSD", "USDJPY", "USOIL", "UKOIL", "NG", "DXY",
+]);
+
 /** 3. SEC Valuation & Risk Widget (`sec_valuation_risk`) */
-export function SecValuationRiskWidget({ customTitle, symbol = "NVDA" }: { customTitle?: string; symbol?: string }) {
+export function SecValuationRiskWidget({ customTitle, symbol = "AAPL" }: { customTitle?: string; symbol?: string }) {
+  const equitySymbol = !symbol || NON_EQUITY_DCF_SYMBOLS.has(symbol.trim().toUpperCase()) ? "AAPL" : symbol.trim().toUpperCase();
   const [loading, setLoading] = useState(true);
   const [efts, setEfts] = useState<Array<{ form?: string; entity?: string; filed_at?: string; ticker?: string }>>([]);
   const [dcf, setDcf] = useState<{ ticker?: string; fair_value?: number; price?: number; upside_pct?: number; ftd_usd_m?: number; squeeze_score?: number } | null>(null);
@@ -261,7 +266,7 @@ export function SecValuationRiskWidget({ customTitle, symbol = "NVDA" }: { custo
         current_price_usd?: number;
         upside_pct?: number;
         short_squeeze?: { squeeze_score?: number; ftd_usd_m?: number };
-      }>(`/valuation/dcf/${encodeURIComponent(symbol)}`),
+      }>(`/pro-analytics/valuation/dcf/${encodeURIComponent(equitySymbol)}`),
     ]).then(([eftsRes, dcfRes]) => {
       if (!active) return;
       if (eftsRes.status === "fulfilled" && Array.isArray(eftsRes.value.hits)) {
@@ -269,7 +274,7 @@ export function SecValuationRiskWidget({ customTitle, symbol = "NVDA" }: { custo
       }
       if (dcfRes.status === "fulfilled") {
         setDcf({
-          ticker: dcfRes.value.ticker || symbol,
+          ticker: dcfRes.value.ticker || equitySymbol,
           fair_value: dcfRes.value.fair_value_usd,
           price: dcfRes.value.current_price_usd,
           upside_pct: dcfRes.value.upside_pct,
@@ -282,7 +287,7 @@ export function SecValuationRiskWidget({ customTitle, symbol = "NVDA" }: { custo
     return () => {
       active = false;
     };
-  }, [symbol]);
+  }, [equitySymbol]);
 
   return (
     <div className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
@@ -374,7 +379,7 @@ export function CommoditiesPulseWidget({
 
   useEffect(() => {
     let active = true;
-    void apiRequest<typeof desk>("/commodities/desk")
+    void apiRequest<typeof desk>("/pro-analytics/commodities/desk")
       .then((res) => {
         if (active) setDesk(res);
       })
@@ -410,10 +415,15 @@ export function CommoditiesPulseWidget({
               className="flex items-center justify-between px-2 py-1 font-mono text-[11px] hover:bg-[var(--bg-elevated)]"
             >
               <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                <AssetIcon symbol={sym} size={14} />
+                <AssetIcon symbol={sym} size={16} />
                 {sym}
               </span>
-              <span className="tabular-nums text-[var(--text-secondary)]">{formatQuotePrice(sym, q?.price)}</span>
+              <LivePriceCell
+                symbol={sym}
+                price={q?.price}
+                formatted={formatQuotePrice(sym, q?.price)}
+                className="text-[var(--text-secondary)]"
+              />
               <span className={`tabular-nums ${pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
                 {pct >= 0 ? "+" : ""}
                 {pct.toFixed(2)}%
@@ -457,10 +467,10 @@ export function DividendIncomeWidget({ customTitle }: { customTitle?: string }) 
       apiRequest<{
         total_annual_usd?: number;
         avg_monthly_usd?: number;
-      }>("/dividends/calendar"),
+      }>("/pro-analytics/dividends/calendar"),
       apiRequest<{
         items?: Array<{ ticker: string; ex_date?: string; yield_pct?: number }>;
-      }>("/dividends/screener?sort=yield_pct&dir=desc&limit=5"),
+      }>("/pro-analytics/dividends/screener?sort=yield_pct&dir=desc&limit=5"),
     ]).then(([calRes, scrRes]) => {
       if (!active) return;
       const annualUsd = calRes.status === "fulfilled" ? Number(calRes.value.total_annual_usd ?? 0) : 0;
@@ -850,7 +860,7 @@ export function Mt5HealthWidget({ customTitle }: { customTitle?: string }) {
     let active = true;
     Promise.allSettled([
       apiRequest<{ bridge_connected?: boolean; active_robots_count?: number }>("/accounts/summary?env=all"),
-      apiRequest<Array<{ status?: string; state?: string; cpu_percent?: number; memory_percent?: number }>>("/containers"),
+      apiRequest<Array<{ status?: string; state?: string; cpu_percent?: number; memory_percent?: number }>>("/ops/containers"),
     ]).then(([accRes, cRes]) => {
       if (!active) return;
       const containers = cRes.status === "fulfilled" && Array.isArray(cRes.value) ? cRes.value : [];

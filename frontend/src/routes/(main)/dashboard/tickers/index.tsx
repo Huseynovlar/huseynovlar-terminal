@@ -3,7 +3,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Plus, Search, Star, X } from "lucide-react";
 
-import { AssetIcon, DataTable, type DataTableColumn } from "@/components/core";
+import {
+  AssetIcon,
+  DataTable,
+  type DataTableColumn,
+  LivePriceCell,
+  SegmentedTabs,
+  SparklineSkeleton,
+} from "@/components/core";
 import { MarketScannerPanel } from "@/components/pro/MarketScannerPanel";
 import { formatDynamicVolume } from "@/components/terminal/MicrostructurePanel";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
@@ -143,6 +150,28 @@ function MarketTickersPage() {
   useEffect(() => {
     void loadPortfolio();
   }, [loadPortfolio]);
+
+  // Automatic background catalog synchronization (throttled every 15m per session)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncKey = "ht_markets_catalog_last_sync_v1";
+    const lastTs = Number(window.sessionStorage.getItem(syncKey) || "0");
+    if (Date.now() - lastTs < 15 * 60_000) return;
+    window.sessionStorage.setItem(syncKey, String(Date.now()));
+    void apiRequest<{ added?: number; total?: number; sources_synced?: string[] }>("/assets/tickers/sync", {
+      method: "POST",
+    })
+      .then((res) => {
+        const added = Number(res?.added ?? 0);
+        if (added > 0) {
+          notify.success("Каталог рынков обновлён", `Обнаружено и добавлено новых рынков: ${added}`);
+          void load();
+        }
+      })
+      .catch(() => {
+        // silent background sync
+      });
+  }, [load]);
 
   const visibleSymbols = useMemo(() => items.map((i) => i.symbol), [items]);
   const liveQuotes = useMarketListStream(visibleSymbols);
@@ -338,17 +367,16 @@ function MarketTickersPage() {
           const displayPrice = q?.price ?? tk.price ?? null;
           return displayPrice ? (
             <div className="flex flex-col items-end leading-tight font-mono tabular-nums">
-              <span
-                className={`rounded-[2px] px-1 font-semibold text-[var(--text-primary)] ${
-                  q?.flash === "bull" ? "ht-flash-bull" : q?.flash === "bear" ? "ht-flash-bear" : ""
-                }`}
-              >
-                {formatPrice(displayPrice)}
-              </span>
+              <LivePriceCell
+                symbol={tk.symbol}
+                price={displayPrice}
+                formatted={formatPrice(displayPrice)}
+                className="font-semibold text-[var(--text-primary)]"
+              />
               <span className="text-[9px] text-[var(--text-muted)]">{q?.source || tk.ws_source || tk.exchange}</span>
             </div>
           ) : (
-            <span className="text-[var(--text-muted)]">—</span>
+            <SparklineSkeleton width={64} height={14} />
           );
         },
       },
@@ -363,17 +391,18 @@ function MarketTickersPage() {
         render: (tk) => {
           const q = liveQuotes[canonicalMarketSymbol(tk.symbol)];
           const displayChange = q?.changePct ?? tk.change_pct_24h ?? null;
+          const hasSpark = Boolean(q?.spark && q.spark.length >= 2);
           return (
             <div className="inline-flex items-center justify-end gap-2 font-mono tabular-nums">
-              {displayChange !== null ? (
+              {displayChange !== null && Number.isFinite(displayChange) ? (
                 <span className={displayChange >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
                   {displayChange >= 0 ? "+" : ""}
                   {displayChange.toFixed(2)}%
                 </span>
               ) : (
-                <span className="text-[var(--text-muted)]">—</span>
+                <SparklineSkeleton width={46} height={14} />
               )}
-              {q?.spark && q.spark.length >= 2 ? (
+              {hasSpark ? (
                 <svg width="56" height="18" viewBox="0 0 56 18" className="shrink-0 overflow-visible">
                   <polyline
                     fill="none"
@@ -382,7 +411,7 @@ function MarketTickersPage() {
                     strokeLinejoin="round"
                     strokeLinecap="round"
                     points={(() => {
-                      const pts = q.spark;
+                      const pts = q!.spark;
                       const min = Math.min(...pts);
                       const max = Math.max(...pts);
                       const span = max - min || 1;
@@ -396,7 +425,9 @@ function MarketTickersPage() {
                     })()}
                   />
                 </svg>
-              ) : null}
+              ) : (
+                <SparklineSkeleton width={56} height={18} />
+              )}
             </div>
           );
         },
@@ -517,43 +548,23 @@ function MarketTickersPage() {
       }
     >
       {/* Top View Tabs: Directory vs Market Anomaly Scanner */}
-      <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("directory");
+      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+        <SegmentedTabs<"directory" | "scanner">
+          value={activeTab}
+          onChange={(nextTab) => {
+            setActiveTab(nextTab);
             if (typeof window !== "undefined") {
               const u = new URL(window.location.href);
-              u.searchParams.delete("tab");
+              if (nextTab === "scanner") u.searchParams.set("tab", "scanner");
+              else u.searchParams.delete("tab");
               window.history.replaceState(null, "", u.toString());
             }
           }}
-          className={`rounded-[4px] border px-3 py-1 text-[11px] font-semibold transition-colors ${
-            activeTab === "directory"
-              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--text-primary)]"
-              : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          Справочник рынков ({total})
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("scanner");
-            if (typeof window !== "undefined") {
-              const u = new URL(window.location.href);
-              u.searchParams.set("tab", "scanner");
-              window.history.replaceState(null, "", u.toString());
-            }
-          }}
-          className={`rounded-[4px] border px-3 py-1 text-[11px] font-semibold transition-colors ${
-            activeTab === "scanner"
-              ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 text-[var(--text-primary)]"
-              : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          Скринер аномалий (RVOL / ATR / Funding)
-        </button>
+          items={[
+            { id: "directory", label: "Справочник рынков", badge: total },
+            { id: "scanner", label: "Скринер аномалий (RVOL / ATR / Funding)" },
+          ]}
+        />
       </div>
 
       {activeTab === "scanner" ? (

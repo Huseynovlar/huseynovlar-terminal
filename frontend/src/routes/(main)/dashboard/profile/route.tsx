@@ -445,13 +445,27 @@ function PersonalProfilePage() {
               </div>
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+            <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
               <Link
                 to="/dashboard/security"
                 className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
               >
                 <KeyRound className="size-3.5 text-[var(--accent-blue)]" />
                 <span>Безопасность и 2FA</span>
+              </Link>
+              <Link
+                to="/dashboard/sessions"
+                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              >
+                <ShieldCheck className="size-3.5 text-[var(--accent-blue)]" />
+                <span>Активные устройства</span>
+              </Link>
+              <Link
+                to="/dashboard/audit"
+                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              >
+                <Activity className="size-3.5 text-[var(--accent-blue)]" />
+                <span>Все логи</span>
               </Link>
               <Link
                 to="/dashboard/login-history"

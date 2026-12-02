@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Bell, BellRing, Check, History, Plus, Trash2, Volume2, X } from "lucide-react";
 
-import { DropSelect } from "@/components/core";
+import { AssetIcon, DropSelect, LivePriceCell } from "@/components/core";
 import { Button } from "@/components/ui/button";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
@@ -403,10 +403,7 @@ export function WatchlistAlertsDock({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span
-                        className="inline-block size-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: online ? "var(--bull)" : "var(--text-muted)" }}
-                      />
+                      <AssetIcon symbol={sym} size={16} />
                       <span className="truncate font-mono text-[11px] font-semibold text-[var(--text-primary)]">
                         {sym}
                       </span>
@@ -420,7 +417,11 @@ export function WatchlistAlertsDock({
                   </div>
                   <MicroSparkline points={sparkMapRef.current[canon] ?? []} positive={pct >= 0} />
                   <div className="text-right font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
-                    {online ? `$${fmtCompactPrice(q?.price)}` : "—"}
+                    {online ? (
+                      <LivePriceCell symbol={sym} price={q?.price} formatted={`$${fmtCompactPrice(q?.price)}`} />
+                    ) : (
+                      "—"
+                    )}
                   </div>
                 </div>
               );

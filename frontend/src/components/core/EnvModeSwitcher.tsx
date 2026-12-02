@@ -2,6 +2,8 @@ import { useEffect } from "react";
 
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
 
+import { SegmentedTabs } from "./SegmentedTabs";
+
 export function DemoBadge({ className = "" }: { className?: string }) {
   return (
     <span
@@ -20,7 +22,7 @@ interface EnvModeSwitcherProps {
 
 /**
  * Institutional LIVE | DEMO | ALL environment switcher (Section 10.3).
- * Syncs with URL `?env=live|demo|all` and global store so virtual demo money never mixes with real capital.
+ * Uses unified `<SegmentedTabs />` tokens (zero ad-hoc orange active tab) and syncs with URL `?env=live|demo|all`.
  */
 export function EnvModeSwitcher({ value, onChange, className = "" }: EnvModeSwitcherProps) {
   const storeEnv = useTerminalStore((s) => s.envMode);
@@ -35,6 +37,7 @@ export function EnvModeSwitcher({ value, onChange, className = "" }: EnvModeSwit
       setStoreEnv(urlEnv);
       onChange?.(urlEnv);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSelect = (mode: EnvMode) => {
@@ -48,36 +51,17 @@ export function EnvModeSwitcher({ value, onChange, className = "" }: EnvModeSwit
   };
 
   return (
-    <div
-      className={`inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 ${className}`}
-      role="group"
+    <SegmentedTabs<EnvMode>
+      size="xs"
+      value={current}
+      onChange={handleSelect}
       aria-label="Среда счетов"
-    >
-      {(
-        [
-          { id: "live", label: "Реальные" },
-          { id: "demo", label: "Демо" },
-          { id: "all", label: "Все" },
-        ] as const
-      ).map((opt) => {
-        const active = current === opt.id;
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => handleSelect(opt.id)}
-            className={`rounded-[2px] px-2 py-0.5 font-sans text-[11px] font-medium transition-colors ${
-              active
-                ? opt.id === "demo"
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)] ring-1 ring-[var(--accent-amber)]/50"
-                  : "bg-[var(--bg-panel)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
-    </div>
+      className={className}
+      items={[
+        { id: "live", label: "Реальные" },
+        { id: "demo", label: "Демо" },
+        { id: "all", label: "Все" },
+      ]}
+    />
   );
 }

@@ -140,12 +140,66 @@ export function AiInspectorDrawer() {
     }
   }, []);
 
+  const collectActiveWorkspaceSnapshot = useCallback((): Record<string, unknown> => {
+    if (typeof document === "undefined") return {};
+    const mainEl = document.querySelector<HTMLElement>("main") ?? document.querySelector<HTMLElement>("[data-slot='sidebar-inset']");
+    if (!mainEl) return {};
+
+    const snapshot: Record<string, unknown> = {};
+    const heading = mainEl.querySelector<HTMLElement>("h1, h2")?.innerText?.trim();
+    if (heading) snapshot.page_title = heading.slice(0, 120);
+
+    const activeTabs = Array.from(mainEl.querySelectorAll<HTMLElement>('[role="tab"][aria-selected="true"]'))
+      .map((el) => el.innerText.trim())
+      .filter(Boolean)
+      .slice(0, 4);
+    if (activeTabs.length > 0) snapshot.active_tabs = activeTabs;
+
+    // Extract visible tables inside <main> (headers + up to 12 rows)
+    const tables: Array<{ headers: string[]; rows: string[][] }> = [];
+    for (const tbl of Array.from(mainEl.querySelectorAll<HTMLTableElement>("table")).slice(0, 3)) {
+      const headers = Array.from(tbl.querySelectorAll("thead th"))
+        .map((th) => th.textContent?.trim() || "")
+        .filter(Boolean)
+        .slice(0, 10);
+      const rows = Array.from(tbl.querySelectorAll("tbody tr"))
+        .slice(0, 12)
+        .map((tr) =>
+          Array.from(tr.querySelectorAll("td"))
+            .map((td) => td.textContent?.replace(/\s+/g, " ").trim().slice(0, 64) || "")
+            .filter(Boolean)
+            .slice(0, 10),
+        )
+        .filter((r) => r.length > 0);
+      if (rows.length > 0) tables.push({ headers, rows });
+    }
+    if (tables.length > 0) snapshot.visible_tables = tables;
+
+    // Extract selected SplitViewInspector content if open inside <main>
+    const inspectorAside = mainEl.querySelector<HTMLElement>("aside");
+    if (inspectorAside) {
+      const txt = inspectorAside.innerText.replace(/\s+/g, " ").trim();
+      if (txt) snapshot.selected_inspector = txt.slice(0, 600);
+    }
+
+    // Extract compact workspace text excluding navigation/headers/buttons
+    const clone = mainEl.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("nav, header, script, style, svg, table").forEach((n) => n.remove());
+    const cleanText = clone.innerText?.replace(/\s+/g, " ").trim();
+    if (cleanText) snapshot.workspace_summary_text = cleanText.slice(0, 1200);
+
+    return snapshot;
+  }, []);
+
   const buildRequestPayload = useCallback(
     (promptText: string, forceForecast?: boolean): Record<string, unknown> => {
       const reg = getActiveAiPageContext();
+      const workspaceSnapshot = collectActiveWorkspaceSnapshot();
       const mergedPageCtx: Record<string, unknown> = {
+        ...workspaceSnapshot,
         ...(reg?.payload ?? {}),
         ...(context?.pageContext ?? {}),
+        ui_locale: language,
       };
       const sym = context?.symbol || reg?.symbol || "";
       const isAssetPage = Boolean(sym) && (pageRoute.includes("/markets/") || pageRoute.includes("/portfolio/") || pageRoute.includes("/hubs/"));
@@ -156,12 +210,13 @@ export function AiInspectorDrawer() {
         symbol: sym,
         prompt: promptText,
         language,
+        locale: language,
         env: envMode,
         page_context: Object.keys(mergedPageCtx).length > 0 ? mergedPageCtx : undefined,
         include_price_forecast: Boolean(forceForecast || context?.includePriceForecast || isAssetPage),
       };
     },
-    [context, entityLabel, envMode, language, pageRoute],
+    [collectActiveWorkspaceSnapshot, context, entityLabel, envMode, language, pageRoute],
   );
 
   const sendOverWs = useCallback((payload: Record<string, unknown>) => {

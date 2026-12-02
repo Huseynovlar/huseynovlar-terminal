@@ -16,7 +16,16 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-import { AssetIcon, DataTable, type DataTableColumn, PageHeader, TerminalSkeleton, useContextMenu } from "@/components/core";
+import {
+  AssetIcon,
+  DataTable,
+  type DataTableColumn,
+  PageHeader,
+  SegmentedTabs,
+  SplitViewInspector,
+  TerminalSkeleton,
+  useContextMenu,
+} from "@/components/core";
 import { buildAnalyticsWidgetContextMenu, buildAssetContextMenu } from "@/components/core/context-menu-builders";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
@@ -90,6 +99,13 @@ function ProQuantHubPage() {
     multiEa?: Record<string, any> | null;
     portRisk?: Record<string, any> | null;
   }>({});
+  const [inspectedQuant, setInspectedQuant] = useState<{
+    title: string;
+    subtitle?: string;
+    symbol?: string;
+    metrics: Array<{ label: string; value: string }>;
+    description?: string;
+  } | null>(null);
 
   // Local input states (NEVER unmounted during loading!) + debounced applied states
   const [symbolInput, setSymbolInput] = useState(search.symbol);
@@ -588,27 +604,14 @@ function ProQuantHubPage() {
       />
 
       {/* Module Tabs */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
-        {TABS.map((t) => {
+      <SegmentedTabs<QuantTab>
+        value={tab}
+        onChange={setTab}
+        items={TABS.map((t) => {
           const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`inline-flex h-7 items-center gap-1 rounded-[4px] border px-2 text-[11px] font-medium transition-colors ${
-                active
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Icon className="size-3" />
-              {t.label}
-            </button>
-          );
+          return { id: t.id, label: t.label, icon: <Icon className="size-3" /> };
         })}
-      </div>
+      />
 
       {/* Persistent Control Bar OUTSIDE loading state so <input> NEVER unmounts or loses focus */}
       {(tab === "seasonality" || tab === "farv" || tab === "levels") ? (
@@ -791,23 +794,137 @@ function ProQuantHubPage() {
             onRowClick={() => openMarket(appliedSymbol)}
           />
           {Array.isArray(d?.session_edge) && d.session_edge.length > 0 ? (
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">Session Edge (24ч UTC)</div>
-              <EChartBox
-                height={220}
-                option={{
-                  xAxis: { type: "category", data: (d.session_edge as Array<{ hour?: number }>).map((h) => `${h?.hour ?? 0}:00`) },
-                  yAxis: { type: "value", name: "Avg Return %" },
-                  series: [
-                    {
-                      type: "bar",
-                      data: (d.session_edge as Array<{ avg_return_pct?: number }>).map((h) => {
-                        const v = safeNum(h?.avg_return_pct);
-                        return { value: v, itemStyle: { color: v >= 0 ? "#10B981" : "#F43F5E" } };
-                      }),
+            <div className="space-y-3">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                  Session Edge (24ч UTC · Средняя доходность в bps)
+                </div>
+                <EChartBox
+                  height={220}
+                  option={{
+                    tooltip: { trigger: "axis" as const },
+                    xAxis: {
+                      type: "category",
+                      data: (d.session_edge as Array<{ label?: string; hour_utc?: number; hour?: number }>).map(
+                        (h) => h?.label ?? `${String(h?.hour_utc ?? h?.hour ?? 0).padStart(2, "0")}:00`,
+                      ),
                     },
-                  ],
-                }}
+                    yAxis: { type: "value", name: "Avg Return (bps)" },
+                    series: [
+                      {
+                        name: "Avg Return (bps)",
+                        type: "bar",
+                        data: (d.session_edge as Array<{ avg_return_bps?: number; avg_return_pct?: number }>).map((h) => {
+                          const v =
+                            h?.avg_return_bps != null
+                              ? safeNum(h.avg_return_bps)
+                              : Number((safeNum(h?.avg_return_pct) * 100).toFixed(2));
+                          return { value: v, itemStyle: { color: v >= 0 ? "#10B981" : "#F43F5E" } };
+                        }),
+                      },
+                    ],
+                  }}
+                />
+              </div>
+
+              <DataTable<Record<string, any>>
+                tableId="quant-session-edge-24h-v1"
+                data={d.session_edge as Array<Record<string, any>>}
+                getRowId={(h, idx) => String(h?.hour_utc ?? h?.hour ?? idx)}
+                selectable={false}
+                searchable
+                searchPlaceholder="Фильтр по часу или сессии…"
+                enableExport
+                exportFilename={`huseynovlar-session-edge-${appliedSymbol}.csv`}
+                toolbarLeft={
+                  <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                    Session Edge — Почасовая статистика 24ч UTC ({appliedSymbol})
+                  </span>
+                }
+                columns={[
+                  {
+                    id: "label",
+                    header: "Час (UTC)",
+                    label: "Час (UTC)",
+                    sortable: true,
+                    render: (h) => (
+                      <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                        {h?.label ?? `${String(h?.hour_utc ?? h?.hour ?? 0).padStart(2, "0")}:00`}
+                      </span>
+                    ),
+                    exportValue: (h) => h?.label ?? `${h?.hour_utc ?? h?.hour ?? 0}:00`,
+                  },
+                  {
+                    id: "session",
+                    header: "Торговая сессия",
+                    label: "Сессия",
+                    sortable: true,
+                    render: (h) => (
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-secondary)]">
+                        {h?.session ?? "—"}
+                      </span>
+                    ),
+                    exportValue: (h) => h?.session ?? "",
+                  },
+                  {
+                    id: "avg_return_bps",
+                    header: "Ср. доходность (bps)",
+                    label: "Доходность (bps)",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    render: (h) => {
+                      const v =
+                        h?.avg_return_bps != null
+                          ? safeNum(h.avg_return_bps)
+                          : Number((safeNum(h?.avg_return_pct) * 100).toFixed(2));
+                      return (
+                        <span
+                          className="font-mono font-semibold tabular-nums"
+                          style={{ color: v >= 0 ? "var(--bull)" : "var(--bear)" }}
+                        >
+                          {v >= 0 ? "+" : ""}
+                          {v.toFixed(2)} bps
+                        </span>
+                      );
+                    },
+                    exportValue: (h) => h?.avg_return_bps ?? 0,
+                  },
+                  {
+                    id: "winrate_pct",
+                    header: "Win Rate %",
+                    label: "Win Rate %",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    render: (h) => {
+                      const wr = safeNum(h?.winrate_pct);
+                      return (
+                        <span
+                          className="font-mono tabular-nums"
+                          style={{ color: wr >= 50 ? "var(--bull)" : "var(--bear)" }}
+                        >
+                          {wr.toFixed(1)}%
+                        </span>
+                      );
+                    },
+                    exportValue: (h) => h?.winrate_pct ?? 0,
+                  },
+                  {
+                    id: "avg_range_pct",
+                    header: "Ср. диапазон (ATR %)",
+                    label: "Диапазон %",
+                    align: "right",
+                    numeric: true,
+                    sortable: true,
+                    render: (h) => (
+                      <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                        {safeNum(h?.avg_range_pct).toFixed(2)}%
+                      </span>
+                    ),
+                    exportValue: (h) => h?.avg_range_pct ?? 0,
+                  },
+                ]}
               />
             </div>
           ) : null}
@@ -1309,42 +1426,107 @@ function ProQuantHubPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <DataTable
-              tableId="quant-playbook-setups-v1"
-              columns={playbookColumns}
-              data={(riskBundle.playbook?.setups ?? []) as Array<Record<string, any>>}
-              getRowId={(s, idx) => String(s?.tag ?? idx)}
-              searchable
-              searchPlaceholder="Поиск сетапа…"
-              emptyText="Добавьте теги сетапов в Журнале сделок для расчёта статистики Playbook."
-              toolbarLeft={
-                <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
-                  Trade Playbook Analytics (Сетапы и Аудит ошибок)
-                </span>
-              }
-              onRowClick={() => void navigate({ to: "/journal" as never })}
-            />
+          <div className="flex flex-col gap-3 lg:flex-row">
+            <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-2">
+              <DataTable
+                tableId="quant-playbook-setups-v1"
+                columns={playbookColumns}
+                data={(riskBundle.playbook?.setups ?? []) as Array<Record<string, any>>}
+                getRowId={(s, idx) => String(s?.tag ?? idx)}
+                searchable
+                searchPlaceholder="Поиск сетапа…"
+                emptyText="Добавьте теги сетапов в Журнале сделок для расчёта статистики Playbook."
+                toolbarLeft={
+                  <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                    Trade Playbook Analytics (Сетапы и Аудит ошибок)
+                  </span>
+                }
+                onRowClick={(s) =>
+                  setInspectedQuant({
+                    title: `Сетап: ${String(s?.tag ?? s?.name ?? "Без тега")}`,
+                    subtitle: "Trade Playbook Analytics — Разбор эффективности сетапа",
+                    metrics: [
+                      { label: "Сделок", value: String(s?.trades ?? s?.count ?? 0) },
+                      { label: "Win Rate", value: `${safeNum(s?.winrate_pct ?? s?.win_rate).toFixed(1)}%` },
+                      { label: "Чистый PnL", value: formatUsd(safeNum(s?.net_pnl_usd ?? s?.pnl_usd)) },
+                      { label: "Profit Factor", value: safeNum(s?.profit_factor).toFixed(2) },
+                      { label: "Avg R-Multiple", value: `${safeNum(s?.avg_r).toFixed(2)}R` },
+                      { label: "Стоимость ошибок", value: formatUsd(safeNum(s?.mistake_cost_usd)) },
+                    ],
+                    description:
+                      String(s?.notes ?? "") ||
+                      "Аналитический разбор торгового сетапа на основе закрытых сделок MT5 и тегов ошибок без перехода в журнал.",
+                  })
+                }
+              />
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
-                PORT RISK — Факторная экспозиция открытых позиций MT5
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                  PORT RISK — Факторная экспозиция открытых позиций MT5
+                </div>
+                {((riskBundle.portRisk?.factor_exposure ?? []) as Array<Record<string, any>>).length === 0 ? (
+                  <div className="py-6 text-center text-[11px] text-[var(--text-muted)]">
+                    Нет открытых позиций MT5 в выбранной среде.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[var(--border-subtle)] font-mono text-[11px] tabular-nums">
+                    {((riskBundle.portRisk?.factor_exposure ?? []) as Array<Record<string, any>>).map((f, idx) => (
+                      <button
+                        key={f?.factor ?? idx}
+                        type="button"
+                        onClick={() =>
+                          setInspectedQuant({
+                            title: `Фактор риска: ${String(f?.factor ?? "—")}`,
+                            subtitle: "PORT RISK — Факторная экспозиция открытых позиций MT5",
+                            symbol: typeof f?.primary_symbol === "string" ? f.primary_symbol : undefined,
+                            metrics: [
+                              { label: "Чистая экспозиция", value: formatUsd(safeNum(f?.net_usd)) },
+                              { label: "Доля в портфеле", value: `${safeNum(f?.share_pct).toFixed(1)}%` },
+                              { label: "Gross USD", value: formatUsd(safeNum(f?.gross_usd ?? Math.abs(safeNum(f?.net_usd)))) },
+                              { label: "Позиций", value: String(f?.positions_count ?? f?.count ?? "—") },
+                            ],
+                            description: `Суммарный факторный риск по направлению «${String(f?.factor ?? "—")}» среди всех открытых ордеров MT5.`,
+                          })
+                        }
+                        className="flex w-full items-center justify-between px-2 py-2 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+                      >
+                        <span className="font-semibold text-[var(--text-primary)]">{f?.factor ?? "—"}</span>
+                        <span className="text-[var(--text-secondary)]">
+                          {formatUsd(safeNum(f?.net_usd))} ({safeNum(f?.share_pct).toFixed(1)}%)
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              {((riskBundle.portRisk?.factor_exposure ?? []) as Array<Record<string, any>>).length === 0 ? (
-                <div className="py-6 text-center text-[11px] text-[var(--text-muted)]">
-                  Нет открытых позиций MT5 в выбранной среде.
-                </div>
-              ) : (
-                <div className="space-y-1.5 font-mono text-[11px] tabular-nums">
-                  {((riskBundle.portRisk?.factor_exposure ?? []) as Array<Record<string, any>>).map((f, idx) => (
-                    <div key={f?.factor ?? idx} className="flex justify-between">
-                      <span>{f?.factor ?? "—"}</span>
-                      <span>{formatUsd(safeNum(f?.net_usd))} ({safeNum(f?.share_pct).toFixed(1)}%)</span>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
+
+            <SplitViewInspector
+              open={Boolean(inspectedQuant)}
+              onClose={() => setInspectedQuant(null)}
+              title={inspectedQuant?.title ?? ""}
+              subtitle={inspectedQuant?.subtitle}
+              assetSymbol={inspectedQuant?.symbol}
+            >
+              {inspectedQuant ? (
+                <div className="space-y-3 text-[12px]">
+                  <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+                    {inspectedQuant.metrics.map((m) => (
+                      <div
+                        key={m.label}
+                        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
+                      >
+                        <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                        <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                  {inspectedQuant.description ? (
+                    <p className="leading-relaxed text-[var(--text-secondary)]">{inspectedQuant.description}</p>
+                  ) : null}
+                </div>
+              ) : null}
+            </SplitViewInspector>
           </div>
         </div>
       ) : null}

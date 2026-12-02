@@ -340,20 +340,33 @@ def build_price_forecast(ctx: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _build_system_prompt(language: str, include_forecast: bool = False) -> str:
-    lang_label = {"ru": "русском", "en": "English", "az": "Azərbaycan", "tr": "Türkçe"}.get(language, "русском")
+    norm_lang = (language or "ru").strip().lower()[:2]
+    lang_directive = {
+        "ru": "STRICT LANGUAGE RULE: You MUST reply ONLY in Russian (на русском языке). Never switch to English.",
+        "en": "STRICT LANGUAGE RULE: You MUST reply ONLY in English. Never switch to Russian or another language.",
+        "az": (
+            "STRICT LANGUAGE RULE: You MUST reply ONLY in Azerbaijani (Azərbaycan dilində). "
+            "Never switch to English or Russian."
+        ),
+        "tr": "STRICT LANGUAGE RULE: You MUST reply ONLY in Turkish (Türkçe). Never switch to English.",
+    }.get(
+        norm_lang,
+        "STRICT LANGUAGE RULE: You MUST reply ONLY in Russian (на русском языке). Never switch to English.",
+    )
     extra = (
-        " Если в контексте есть блок `price_forecast`, обязательно включи структурированный разбор "
-        "базового сценария (Бычий/Медвежий/Флэт), уровней поддержки/сопротивления, зон MT5/VWAP/GEX/COMEX, "
-        "макро-драйверов и уровня отмены (Invalidation Level)."
+        " If `price_forecast` is present in the context, include a structured breakdown of the base scenario "
+        "(Bullish/Bearish/Range), key support/resistance levels, MT5/VWAP/GEX/COMEX zones, macro drivers, "
+        "and invalidation level."
         if include_forecast
         else ""
     )
     return (
-        f"Ты институциональный квант-аналитик Huseynovlar Terminal. Отвечай строго на {lang_label} языке. "
-        "Анализируй В первую очередь данные открытой страницы (`active_page_data`: графики, таблицы, роботы, "
-        "календарь, сырьё, DCF/риски, ETF/дивиденды), а не только общий баланс в шапке. "
-        "Формат ответа: только чистые тезисы и буллеты (• или -), кратко, конкретно, с цифрами и знаком $. "
-        "СТРОГО ЗАПРЕЩЕНО использовать Markdown-таблицы (|---|) и водянистые вступления."
+        f"You are an institutional quant analyst for Huseynovlar Terminal. {lang_directive} "
+        "Analyze FIRST AND FOREMOST the active workspace content in `active_page_data` "
+        "(visible tables, KPI cards, active tabs, selected inspector item, chart symbol/timeframe, "
+        "robots, calendars, commodities, DCF/risk, ETFs/dividends) rather than only the top header balance. "
+        "Response format: clean bullet points (• or -) only, concise, specific, with numbers and $ currency signs. "
+        "STRICTLY FORBIDDEN: Markdown tables (|---|) and generic filler introductions."
         + extra
     )
 

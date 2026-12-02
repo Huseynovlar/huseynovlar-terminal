@@ -315,15 +315,15 @@ export const FALLBACK_DEFAULT_WIDGETS: DashboardWidgetInstance[] = [
   { instance_id: "w_open_apis", widget_type: "open_apis_strip", x: 0, y: 0, w: 12, h: 3, config: {} },
   { instance_id: "w_kpi_strip", widget_type: "kpi_strip", x: 0, y: 3, w: 12, h: 2, config: {} },
   { instance_id: "w_equity", widget_type: "equity_curve", x: 0, y: 5, w: 8, h: 7, config: { period: "30d" } },
-  { instance_id: "w_sessions", widget_type: "sessions_timeline", x: 8, y: 5, w: 4, h: 3, config: {} },
-  { instance_id: "w_macro_events", widget_type: "macro_events", x: 8, y: 8, w: 4, h: 4, config: {} },
-  { instance_id: "w_accounts", widget_type: "accounts_pulse", x: 0, y: 12, w: 4, h: 7, config: {} },
-  { instance_id: "w_treemap", widget_type: "market_treemap", x: 4, y: 12, w: 4, h: 7, config: { segment: "us" } },
-  { instance_id: "w_news", widget_type: "breaking_news", x: 8, y: 12, w: 4, h: 7, config: {} },
-  { instance_id: "w_net_worth", widget_type: "net_worth_dd", x: 0, y: 19, w: 3, h: 4, config: {} },
-  { instance_id: "w_open_risk", widget_type: "open_risk_guard", x: 3, y: 19, w: 3, h: 4, config: {} },
-  { instance_id: "w_high_impact", widget_type: "high_impact_timer", x: 6, y: 19, w: 3, h: 4, config: {} },
-  { instance_id: "w_hot_signals", widget_type: "hot_signals", x: 9, y: 19, w: 3, h: 4, config: {} },
+  { instance_id: "w_sessions", widget_type: "sessions_timeline", x: 8, y: 5, w: 4, h: 7, config: {} },
+  { instance_id: "w_macro_events", widget_type: "macro_events", x: 0, y: 12, w: 4, h: 6, config: {} },
+  { instance_id: "w_accounts", widget_type: "accounts_pulse", x: 4, y: 12, w: 4, h: 6, config: {} },
+  { instance_id: "w_news", widget_type: "breaking_news", x: 8, y: 12, w: 4, h: 6, config: {} },
+  { instance_id: "w_treemap", widget_type: "market_treemap", x: 0, y: 18, w: 6, h: 6, config: { segment: "us" } },
+  { instance_id: "w_hot_signals", widget_type: "hot_signals", x: 6, y: 18, w: 6, h: 6, config: {} },
+  { instance_id: "w_net_worth", widget_type: "net_worth_dd", x: 0, y: 24, w: 4, h: 4, config: {} },
+  { instance_id: "w_open_risk", widget_type: "open_risk_guard", x: 4, y: 24, w: 4, h: 4, config: {} },
+  { instance_id: "w_high_impact", widget_type: "high_impact_timer", x: 8, y: 24, w: 4, h: 4, config: {} },
 ];
 
 export function readCachedDashboardWidgets(): DashboardWidgetInstance[] {
@@ -524,8 +524,8 @@ export function useDashboardLayouts() {
   const currentList = editMode && draftWidgets ? draftWidgets : widgets;
 
   const addWidget = (entry: WidgetCatalogEntry) => {
-    if (currentList.length >= 20) {
-      notify.error("Лимит виджетов", "Максимум 20 виджетов на одной раскладке.");
+    if (currentList.length >= 30) {
+      notify.error("Лимит виджетов", "Максимум 30 виджетов на одной раскладке.");
       return;
     }
     const next: DashboardWidgetInstance = {
@@ -914,7 +914,7 @@ export function EditableWidgetFrame({
     if (!settingsOpen || !meta?.supportsSymbol) return;
     let active = true;
     void apiRequest<{ items?: Array<{ symbol?: string; code?: string; name?: string; asset_class?: string }> }>(
-      "/markets/catalog?limit=200",
+      "/assets/tickers?limit=200",
     )
       .then((res) => {
         if (!active || !Array.isArray(res.items) || res.items.length === 0) return;

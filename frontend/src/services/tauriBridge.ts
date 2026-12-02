@@ -633,8 +633,8 @@ export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo | null> {
       return { version: res.version, notes: res.body ?? "", pubDate: res.date };
     }
     return null;
-  } catch (err) {
-    logTauriInvokeError("plugin:updater|check", err);
+  } catch {
+    // Silently ignore background update check failures (e.g. offline or missing release JSON)
     return null;
   }
 }

@@ -1,20 +1,14 @@
-import { formatTerminalDateTime } from "@/framework/use-utc-clock";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Eye, LogOut, MonitorSmartphone, RefreshCw, Trash2 } from "lucide-react";
+import { Eye, LogOut, MonitorSmartphone, Trash2 } from "lucide-react";
 
-import { AsyncButton } from "@/components/ui/async-button";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { TableSkeleton } from "@/components/ui/skeleton";
+import { ConfirmDialog, DataTable, type DataTableColumn, PageHeader } from "@/components/core";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
-import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
+import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 
 export const Route = createFileRoute("/(main)/dashboard/sessions/")({
   component: SessionsListPage,
@@ -56,6 +50,17 @@ function SessionsListPage() {
     void loadSessions();
   }, [loadSessions]);
 
+  useEffect(() => {
+    const onEntity = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ domain?: string }>).detail;
+      if (!detail?.domain || detail.domain === "auth" || detail.domain === "sessions") {
+        void loadSessions();
+      }
+    };
+    window.addEventListener("ht:entity-changed", onEntity);
+    return () => window.removeEventListener("ht:entity-changed", onEntity);
+  }, [loadSessions]);
+
   async function handleRevokeOne() {
     if (!revokeTarget) return;
     setBusy(true);
@@ -85,91 +90,164 @@ function SessionsListPage() {
     }
   }
 
+  const columns = useMemo<DataTableColumn<SessionRecord>[]>(
+    () => [
+      {
+        id: "id",
+        header: "ID",
+        label: "ID",
+        defaultWidth: 88,
+        render: (s) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {String(s.id).slice(0, 8)}
+          </span>
+        ),
+        exportValue: (s) => s.id,
+      },
+      {
+        id: "ip_address",
+        header: "IP-адрес",
+        label: "IP-адрес",
+        sortable: true,
+        render: (s) => (
+          <div className="flex items-center gap-2 font-mono text-[11.5px] text-[var(--text-primary)] tabular-nums">
+            <MonitorSmartphone className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
+            <span>{s.ip_address || "—"}</span>
+            {s.is_current ? (
+              <span
+                className="rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold"
+                style={{ backgroundColor: "var(--bull-bg)", color: "var(--bull)" }}
+              >
+                {t.sessions.currentBadge}
+              </span>
+            ) : null}
+          </div>
+        ),
+        exportValue: (s) => s.ip_address || "",
+      },
+      {
+        id: "user_agent",
+        header: "Устройство / Клиент",
+        label: "Устройство / Клиент",
+        render: (s) => (
+          <span className="block max-w-[360px] truncate text-[11.5px] text-[var(--text-secondary)]">
+            {s.user_agent || t.common.unknown}
+          </span>
+        ),
+        exportValue: (s) => s.user_agent || "",
+      },
+      {
+        id: "created_at",
+        header: "Создана (UTC)",
+        label: "Создана (UTC)",
+        sortable: true,
+        align: "right",
+        render: (s) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {s.created_at ? formatTerminalDateTime(s.created_at) : "—"}
+          </span>
+        ),
+        exportValue: (s) => s.created_at || "",
+      },
+      {
+        id: "expires_at",
+        header: "Истекает (UTC)",
+        label: "Истекает (UTC)",
+        sortable: true,
+        align: "right",
+        render: (s) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {s.expires_at ? formatTerminalDateTime(s.expires_at) : "—"}
+          </span>
+        ),
+        exportValue: (s) => s.expires_at || "",
+      },
+      {
+        id: "actions",
+        header: "Действия",
+        label: "Действия",
+        align: "right",
+        sortable: false,
+        render: (s) => (
+          <div className="inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+            <Link
+              to="/dashboard/sessions/$sessionId"
+              params={{ sessionId: s.id }}
+              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+            >
+              <Eye className="size-3" />
+              <span>{t.common.view}</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setRevokeTarget(s)}
+              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--bear)] hover:border-[var(--bear)]"
+            >
+              <Trash2 className="size-3" />
+              <span>{t.sessions.revokeBtn}</span>
+            </button>
+          </div>
+        ),
+      },
+    ],
+    [t],
+  );
+
   return (
-    <TerminalPageShell
-      title={t.sessions.title}
-      subtitle={t.sessions.subtitle}
-      badge={`${sessions.length}`}
-      actions={
-        <>
-          <AsyncButton size="sm" variant="outline" loading={loading} onClick={() => void loadSessions()}>
-            <RefreshCw className="mr-1.5 size-3.5" />
-            {t.common.refresh}
-          </AsyncButton>
-          <Button size="sm" variant="destructive" onClick={() => setRevokeOthersOpen(true)}>
-            <LogOut className="mr-1.5 size-3.5" />
-            {t.sessions.revokeOthers}
-          </Button>
-        </>
-      }
-    >
-      {loading ? (
-        <TableSkeleton rows={5} cols={4} />
-      ) : (
-        <Card>
-          <CardContent className="divide-y divide-border/50 p-0">
-            {sessions.length === 0 ? (
-              <div className="text-muted-foreground py-8 text-center text-sm">{t.common.noData}</div>
-            ) : (
-              sessions.map((s) => (
-                <div key={s.id} className="flex flex-col justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 text-xs font-medium">
-                      <MonitorSmartphone className="size-4 shrink-0 text-primary" />
-                      <span className="font-mono">{s.ip_address || "—"}</span>
-                      {s.is_current ? <Badge className="text-[10px]">{t.sessions.currentBadge}</Badge> : null}
-                    </div>
-                    <div className="text-muted-foreground truncate text-xs">{s.user_agent || t.common.unknown}</div>
-                    <div className="text-muted-foreground font-mono text-[10px]">
-                      {s.created_at ? formatTerminalDateTime(s.created_at) : ""}
-                      {s.expires_at ? ` • ${t.sessions.expiresAt}: ${formatTerminalDateTime(s.expires_at)}` : ""}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      nativeButton={false}
-                      render={<Link to="/dashboard/sessions/$sessionId" params={{ sessionId: s.id }} />}
-                    >
-                      <Eye className="mr-1 size-3.5" />
-                      {t.common.view}
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      className="text-destructive hover:text-destructive"
-                      onClick={() => setRevokeTarget(s)}
-                    >
-                      <Trash2 className="mr-1 size-3.5" />
-                      {t.sessions.revokeBtn}
-                    </Button>
-                  </div>
-                </div>
-              ))
-            )}
-            <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
-          </CardContent>
-        </Card>
-      )}
+    <div className="space-y-3">
+      <PageHeader
+        showBack
+        backTo="/dashboard/profile"
+        backLabel="Профиль"
+        title="Активные устройства и сессии"
+        badge={`${total}`}
+        actions={
+          <button
+            type="button"
+            onClick={() => setRevokeOthersOpen(true)}
+            className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-2.5 text-[11px] font-semibold text-[var(--bear)] hover:opacity-90"
+          >
+            <LogOut className="size-3.5" />
+            <span>{t.sessions.revokeOthers}</span>
+          </button>
+        }
+      />
+
+      <DataTable
+        tableId="active_devices_sessions"
+        data={sessions}
+        columns={columns}
+        getRowId={(s) => s.id}
+        loading={loading}
+        searchable
+        searchPlaceholder="Поиск по IP, устройству, ID…"
+        selectable={false}
+        emptyText={t.common.noData}
+      />
+
+      <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
 
       <ConfirmDialog
         open={Boolean(revokeTarget)}
-        onOpenChange={(open) => !open && setRevokeTarget(null)}
+        onClose={() => setRevokeTarget(null)}
         title={t.sessions.confirmRevokeTitle}
         description={t.sessions.confirmRevokeDesc}
+        confirmLabel={t.sessions.revokeBtn}
+        destructive
         loading={busy}
         onConfirm={handleRevokeOne}
       />
 
       <ConfirmDialog
         open={revokeOthersOpen}
-        onOpenChange={setRevokeOthersOpen}
+        onClose={() => setRevokeOthersOpen(false)}
         title={t.sessions.confirmRevokeOthersTitle}
         description={t.sessions.confirmRevokeOthersDesc}
+        confirmLabel={t.sessions.revokeOthers}
+        destructive
         loading={busy}
         onConfirm={handleRevokeOthers}
       />
-    </TerminalPageShell>
+    </div>
   );
 }

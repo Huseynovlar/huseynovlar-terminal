@@ -150,9 +150,8 @@ const SOUND_CATEGORIES: Array<{ id: SoundCategory; label: string; desc: string }
   { id: "infrastructure", label: "Инфраструктура и сеть", desc: "VPN (NetBird), 6 WSS-каналов и MT5 Мосты" },
 ];
 
-function parseSectionFromUrl(): SettingsSection | null {
-  if (typeof window === "undefined") return null;
-  const params = new URLSearchParams(window.location.search);
+function parseSectionFromSearch(searchStr: string): SettingsSection | null {
+  const params = new URLSearchParams(searchStr || "");
   const s = params.get("section") || params.get("tab");
   if (s === "profile" || s === "ui_sound" || s === "hotkeys" || s === "market_keys" || s === "telegram" || s === "desktop") {
     return s;
@@ -164,21 +163,16 @@ function parseSectionFromUrl(): SettingsSection | null {
 function SettingsHubPage() {
   const navigate = useNavigate();
   const locationSearch = useRouterState({ select: (s) => s.location.searchStr });
-  const [section, setSection] = useState<SettingsSection | null>(() => parseSectionFromUrl());
-
-  useEffect(() => {
-    setSection(parseSectionFromUrl());
-  }, [locationSearch]);
+  const section = parseSectionFromSearch(locationSearch);
 
   const selectSection = (next: SettingsSection | null) => {
-    setSection(next);
     void navigate({
       to: "/settings" as never,
       search: (next ? { section: next } : {}) as never,
     });
   };
 
-  // UI, Sound, Ticker Tape, Reduced Motion & Native Notifications state
+  // UI, Sound, Ticker Tape, Reduced Motion & Native Notifications state (localStorage = instant boot cache, PostgreSQL = source of truth)
   const [soundCfg, setSoundCfg] = useState<SoundConfig>(() => soundEngine.getConfig());
   const [timezone, setTimezone] = useState<string>(() => localStorage.getItem("ht_tz") || "UTC");
   const [tickerCfg, setTickerCfg] = useState<TickerTapeConfig>(() => loadTickerTapeConfig());
@@ -195,6 +189,71 @@ function SettingsHubPage() {
     if (typeof window === "undefined") return true;
     return window.localStorage.getItem("ht_native_notifications_v1") !== "0";
   });
+
+  // Hydrate all UI/system toggles from PostgreSQL on mount
+  useEffect(() => {
+    let active = true;
+    void apiRequest<{
+      preferences?: {
+        timezone?: string;
+        reduced_motion?: boolean;
+        haptics_enabled?: boolean;
+        native_notifications?: boolean;
+        ticker_tape_config?: Partial<TickerTapeConfig>;
+      };
+    }>("/profile/preferences")
+      .then((res) => {
+        if (!active || !res?.preferences) return;
+        const p = res.preferences;
+        if (typeof p.timezone === "string" && p.timezone) {
+          setTimezone(p.timezone);
+          try {
+            window.localStorage.setItem("ht_tz", p.timezone);
+          } catch {
+            // ignore
+          }
+        }
+        if (typeof p.reduced_motion === "boolean") {
+          setReducedMotion(p.reduced_motion);
+          try {
+            window.localStorage.setItem("ht_reduced_motion", p.reduced_motion ? "1" : "0");
+          } catch {
+            // ignore
+          }
+          if (p.reduced_motion) document.documentElement.setAttribute("data-reduced-motion", "true");
+          else document.documentElement.removeAttribute("data-reduced-motion");
+        }
+        if (typeof p.haptics_enabled === "boolean") {
+          setHapticsEnabledState(p.haptics_enabled);
+          try {
+            window.localStorage.setItem("ht_macos_haptics_v1", p.haptics_enabled ? "1" : "0");
+          } catch {
+            // ignore
+          }
+        }
+        if (typeof p.native_notifications === "boolean") {
+          setNativeNotifEnabled(p.native_notifications);
+          try {
+            window.localStorage.setItem("ht_native_notifications_v1", p.native_notifications ? "1" : "0");
+          } catch {
+            // ignore
+          }
+        }
+        if (p.ticker_tape_config && typeof p.ticker_tape_config === "object") {
+          const merged: TickerTapeConfig = {
+            ...loadTickerTapeConfig(),
+            ...p.ticker_tape_config,
+          };
+          setTickerCfg(merged);
+          setCustomTickersText(merged.customSymbols.join(", "));
+          saveTickerTapeConfig(merged);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Backend Settings
   const [aiCfg, setAiCfg] = useState<AiSettingsDto>({
@@ -247,10 +306,18 @@ function SettingsHubPage() {
     }
   }, [section, loadBackendSettings]);
 
+  const persistPref = useCallback((patch: Record<string, unknown>) => {
+    void apiRequest("/profile/preferences", {
+      method: "PATCH",
+      body: JSON.stringify({ preferences: patch }),
+    }).catch(() => undefined);
+  }, []);
+
   const updateTicker = (patch: Partial<TickerTapeConfig>) => {
     const next = { ...tickerCfg, ...patch };
     setTickerCfg(next);
     saveTickerTapeConfig(next);
+    persistPref({ ticker_tape_config: next });
   };
 
   const toggleReducedMotion = (next: boolean) => {
@@ -265,6 +332,7 @@ function SettingsHubPage() {
     } else {
       document.documentElement.removeAttribute("data-reduced-motion");
     }
+    persistPref({ reduced_motion: next });
   };
 
   const toggleNativeNotifications = async (next: boolean) => {
@@ -281,10 +349,7 @@ function SettingsHubPage() {
         // ignore
       }
     }
-    void apiRequest("/profile/preferences", {
-      method: "PATCH",
-      body: JSON.stringify({ preferences: { native_notifications: next } }),
-    }).catch(() => undefined);
+    persistPref({ native_notifications: next });
     notify.info(
       "Нативные уведомления",
       next ? "Включены уведомления macOS / Системы" : "Нативные уведомления системы отключены",
@@ -511,6 +576,7 @@ function SettingsHubPage() {
                         } catch {
                           // ignore
                         }
+                        persistPref({ timezone: val });
                       }}
                       options={[
                         { value: "UTC", label: "UTC" },
@@ -573,6 +639,7 @@ function SettingsHubPage() {
                         } catch {
                           // ignore
                         }
+                        persistPref({ haptics_enabled: next });
                         void setHapticsEnabled(next);
                         if (next) void triggerHaptic("alignment");
                       }}

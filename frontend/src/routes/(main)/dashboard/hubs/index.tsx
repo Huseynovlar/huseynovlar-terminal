@@ -14,7 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { AssetIcon, DataTable, TableSkeleton } from "@/components/core";
+import { AssetIcon, DataTable, LivePriceCell, SparklineSkeleton, TableSkeleton } from "@/components/core";
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
 import { ExternalPortfoliosPanel } from "@/components/portfolio/ExternalPortfoliosPanel";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -489,17 +489,16 @@ function MyAssetsListPage() {
                       const q = liveQuotes[canonicalMarketSymbol(hub.code)];
                       return q ? (
                         <div className="flex flex-col items-end font-mono leading-tight tabular-nums">
-                          <span
-                            className={`rounded-[2px] px-1 font-semibold text-[var(--text-primary)] ${
-                              q.flash === "bull" ? "ht-flash-bull" : q.flash === "bear" ? "ht-flash-bear" : ""
-                            }`}
-                          >
-                            {formatPrice(q.price)}
-                          </span>
+                          <LivePriceCell
+                            symbol={hub.code}
+                            price={q.price}
+                            formatted={formatPrice(q.price)}
+                            className="font-semibold text-[var(--text-primary)]"
+                          />
                           <span className="text-[9px] text-[var(--text-muted)]">{q.source}</span>
                         </div>
                       ) : (
-                        <span className="font-mono text-[var(--text-muted)]">—</span>
+                        <SparklineSkeleton width={64} height={14} />
                       );
                     },
                   },
@@ -512,17 +511,22 @@ function MyAssetsListPage() {
                     sortValue: (hub) => liveQuotes[canonicalMarketSymbol(hub.code)]?.changePct ?? 0,
                     render: (hub) => {
                       const q = liveQuotes[canonicalMarketSymbol(hub.code)];
+                      const hasSpark = Boolean(q?.spark && q.spark.length >= 2);
                       return (
                         <div className="inline-flex items-center justify-end gap-2 font-mono tabular-nums">
-                          {q ? (
+                          {q && Number.isFinite(q.changePct) ? (
                             <span className={q.changePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
                               {q.changePct >= 0 ? "+" : ""}
                               {q.changePct.toFixed(2)}%
                             </span>
                           ) : (
-                            <span className="text-[var(--text-muted)]">—</span>
+                            <SparklineSkeleton width={46} height={14} />
                           )}
-                          <MiniSparkline points={q?.spark ?? []} positive={(q?.changePct ?? 0) >= 0} />
+                          {hasSpark ? (
+                            <MiniSparkline points={q?.spark ?? []} positive={(q?.changePct ?? 0) >= 0} />
+                          ) : (
+                            <SparklineSkeleton width={56} height={18} />
+                          )}
                         </div>
                       );
                     },

@@ -81,6 +81,23 @@ function AlertsCenterPage() {
   const [draft, setDraft] = useState<AlertDraft>(EMPTY_DRAFT);
   const [deleteTarget, setDeleteTarget] = useState<ProAlertItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [symbolOptions, setSymbolOptions] = useState<Array<{ value: string; label: string; group?: string }>>([
+    { value: "XAUUSD", label: "XAUUSD · Золото", group: "Металлы" },
+    { value: "XAGUSD", label: "XAGUSD · Серебро", group: "Металлы" },
+    { value: "BTCUSD", label: "BTCUSD · Bitcoin", group: "Крипто" },
+    { value: "ETHUSD", label: "ETHUSD · Ethereum", group: "Крипто" },
+    { value: "EURUSD", label: "EURUSD · Euro / USD", group: "Форекс" },
+    { value: "GBPUSD", label: "GBPUSD · Pound / USD", group: "Форекс" },
+    { value: "USOIL", label: "USOIL · WTI Crude", group: "Сырьё" },
+    { value: "AAPL", label: "AAPL · Apple Inc.", group: "Акции" },
+    { value: "MSFT", label: "MSFT · Microsoft Corp.", group: "Акции" },
+    { value: "NVDA", label: "NVDA · NVIDIA Corp.", group: "Акции" },
+    { value: "SCHD", label: "SCHD · Schwab US Dividend Equity ETF", group: "Дивиденды / ETF" },
+    { value: "O", label: "O · Realty Income Corp.", group: "Дивиденды / ETF" },
+    { value: "JNJ", label: "JNJ · Johnson & Johnson", group: "Дивиденды / ETF" },
+    { value: "KO", label: "KO · Coca-Cola Co.", group: "Дивиденды / ETF" },
+    { value: "SPY", label: "SPY · SPDR S&P 500 ETF", group: "ETF" },
+  ]);
 
   const loadData = useCallback(async () => {
     try {
@@ -96,6 +113,26 @@ function AlertsCenterPage() {
 
   useEffect(() => {
     void loadData();
+    void apiRequest<{ items?: Array<{ symbol?: string; code?: string; name?: string; asset_class?: string }> }>(
+      "/assets/tickers?limit=200",
+    )
+      .then((res) => {
+        if (!Array.isArray(res.items) || res.items.length === 0) return;
+        setSymbolOptions((prev) => {
+          const map = new Map(prev.map((o) => [o.value, o]));
+          for (const it of res.items ?? []) {
+            const sym = String(it.symbol || it.code || "").toUpperCase();
+            if (!sym || map.has(sym)) continue;
+            map.set(sym, {
+              value: sym,
+              label: it.name ? `${sym} · ${it.name}` : sym,
+              group: it.asset_class || undefined,
+            });
+          }
+          return Array.from(map.values());
+        });
+      })
+      .catch(() => undefined);
   }, [loadData]);
 
   const filteredAlerts = useMemo(() => {
@@ -621,11 +658,13 @@ function AlertsCenterPage() {
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Тикер / Инструмент
               </label>
-              <input
-                type="text"
+              <DropSelect
                 value={draft.symbol}
-                onChange={(e) => setDraft((d) => ({ ...d, symbol: e.target.value.toUpperCase() }))}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] uppercase outline-none focus:border-[var(--accent-blue)]"
+                onValueChange={(val) => setDraft((d) => ({ ...d, symbol: val.toUpperCase() }))}
+                options={symbolOptions}
+                searchable
+                placeholder="Поиск тикера / дивидендной акции…"
+                className="h-8 font-mono text-[12px]"
               />
             </div>
             <div>
@@ -647,11 +686,13 @@ function AlertsCenterPage() {
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Второй инструмент пары
               </label>
-              <input
-                type="text"
+              <DropSelect
                 value={draft.pair_symbol}
-                onChange={(e) => setDraft((d) => ({ ...d, pair_symbol: e.target.value.toUpperCase() }))}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] uppercase outline-none focus:border-[var(--accent-blue)]"
+                onValueChange={(val) => setDraft((d) => ({ ...d, pair_symbol: val.toUpperCase() }))}
+                options={symbolOptions}
+                searchable
+                placeholder="Выберите второй инструмент пары…"
+                className="h-8 font-mono text-[12px]"
               />
             </div>
           ) : null}

@@ -113,6 +113,23 @@ export function logTerminalError(input: {
 
   const sanitizedMsg = sanitizeDiagnosticText(input.message || "Unknown error");
   const sanitizedCtx = input.context ? sanitizeDiagnosticText(input.context) : undefined;
+
+  if (
+    /plugin:updater\|check/i.test(sanitizedMsg) ||
+    /plugin:updater\|check/i.test(sanitizedCtx ?? "") ||
+    /Could not fetch a valid release JSON from the remote/i.test(sanitizedMsg)
+  ) {
+    return {
+      id: `err_ignored_${Date.now()}`,
+      timestamp_utc: new Date().toISOString(),
+      category: input.category,
+      message: sanitizedMsg,
+      route: sanitizeDiagnosticText(route),
+      context: sanitizedCtx,
+      breadcrumbs: [],
+    };
+  }
+
   const dedupeKey = input.dedupeKey ?? (input.dedupeWindowMs ? `${input.category}|${sanitizedCtx ?? ""}|${sanitizedMsg}` : undefined);
   const dedupeWindow = input.dedupeWindowMs ?? (input.dedupeKey ? 30_000 : 0);
 

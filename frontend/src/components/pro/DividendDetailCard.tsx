@@ -158,7 +158,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
         : "text-[var(--bear)] border-[var(--bear)]/40 bg-[var(--bear-bg)]";
 
   return (
-    <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-[13px] font-bold text-[var(--text-primary)]">{data.symbol}</span>
@@ -224,7 +224,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
           { label: "Streak", val: `${data.streak_years} лет`, cls: "text-[var(--text-primary)]" },
           { label: "Net Debt/EBITDA", val: `${data.net_debt_ebitda.toFixed(2)}x`, cls: "text-[var(--text-primary)]" },
         ].map((kpi) => (
-          <div key={kpi.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
+          <div key={kpi.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-2 py-1.5">
             <div className="text-[10px] text-[var(--text-muted)]">{kpi.label}</div>
             <div className={`font-mono text-[12px] font-semibold tabular-nums ${kpi.cls}`}>{kpi.val}</div>
           </div>
@@ -232,7 +232,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
       </div>
 
       <div className={`grid grid-cols-1 gap-2 ${compact ? "lg:grid-cols-1" : "lg:grid-cols-2"}`}>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-2.5">
           <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
             <span>История выплат (15 лет, $/акцию)</span>
             <span className="font-mono text-[10px] text-[var(--text-muted)]">Ex-Date: {data.ex_date} · Pay: {data.pay_date}</span>
@@ -240,7 +240,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
           <EChartBox option={historyOption} height={compact ? 170 : 210} />
         </div>
         {!compact ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-2.5">
             <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
               <span>Dividend Yield vs Цена (историческая недооценка)</span>
               <span className="font-mono text-[10px] text-[var(--text-muted)]">Средний Yield: {data.avg_historical_yield_pct.toFixed(2)}%</span>

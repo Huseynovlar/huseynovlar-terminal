@@ -1,18 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
-import { Download, Search, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Download, History, Search, ShieldCheck } from "lucide-react";
 
-import { PageHeader, TableSkeleton } from "@/components/core";
+import {
+  DataTable,
+  type DataTableColumn,
+  DropSelect,
+  PageHeader,
+  SegmentedTabs,
+} from "@/components/core";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { notify } from "@/components/ui/toast";
 import { apiRequestPaged } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
+import { type ErrorLogEntry, getErrorLogEntries, subscribeErrorLog } from "@/lib/error-logger";
 import { exportFile } from "@/lib/export-file";
 
 export const Route = createFileRoute("/(main)/dashboard/audit/")({
-  component: AuditListPage,
+  component: AllLogsAndAuditPage,
 });
 
 interface AuditEntry {
@@ -32,15 +39,24 @@ interface AuditEntry {
   created_at?: string;
 }
 
-function AuditListPage() {
+type LogsTab = "audit" | "errors" | "logins";
+
+function AllLogsAndAuditPage() {
   const { language } = useI18n();
+  const [activeTab, setActiveTab] = useState<LogsTab>("audit");
   const [rows, setRows] = useState<AuditEntry[]>([]);
+  const [loginRows, setLoginRows] = useState<AuditEntry[]>([]);
+  const [errorRows, setErrorRows] = useState<ErrorLogEntry[]>(() => getErrorLogEntries());
   const [q, setQ] = useState("");
   const [verificationFilter, setVerificationFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+
+  useEffect(() => {
+    return subscribeErrorLog(() => setErrorRows(getErrorLogEntries()));
+  }, []);
 
   const loadAudit = useCallback(async () => {
     setLoading(true);
@@ -50,24 +66,49 @@ function AuditListPage() {
       if (verificationFilter) params.set("verification_method", verificationFilter);
       if (statusFilter) params.set("status", statusFilter);
       const qs = params.toString() ? `?${params.toString()}` : "";
-      const res = await apiRequestPaged<AuditEntry>(`/audit${qs}`, page, DEFAULT_PAGE_SIZE);
-      setRows(res.items);
-      setTotal(res.total);
+      if (activeTab === "audit") {
+        const res = await apiRequestPaged<AuditEntry>(`/audit${qs}`, page, DEFAULT_PAGE_SIZE);
+        setRows(res.items);
+        setTotal(res.total);
+      } else if (activeTab === "logins") {
+        const loginQs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+        const res = await apiRequestPaged<AuditEntry>(`/auth/login-history${loginQs}`, page, DEFAULT_PAGE_SIZE);
+        setLoginRows(res.items);
+        setTotal(res.total);
+      }
     } catch (err) {
-      notify.error("Ошибка загрузки аудита", err instanceof Error ? err.message : String(err));
+      notify.error("Ошибка загрузки логов", err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [q, verificationFilter, statusFilter, page]);
+  }, [activeTab, q, verificationFilter, statusFilter, page]);
 
   useEffect(() => {
-    void loadAudit();
-  }, [loadAudit]);
+    if (activeTab !== "errors") {
+      void loadAudit();
+    } else {
+      setLoading(false);
+    }
+  }, [activeTab, loadAudit]);
+
+  const filteredErrors = useMemo(() => {
+    const ql = q.trim().toLowerCase();
+    if (!ql) return errorRows;
+    return errorRows.filter(
+      (e) =>
+        e.message.toLowerCase().includes(ql) ||
+        e.category.toLowerCase().includes(ql) ||
+        e.route.toLowerCase().includes(ql) ||
+        (e.context || "").toLowerCase().includes(ql),
+    );
+  }, [errorRows, q]);
 
   const handleExportCsv = () => {
-    const header = "created_at_utc,user_name,action,target_entity,verification_method,status,client_type,ip_address";
-    const lines = rows.map((r) =>
+    const source = activeTab === "logins" ? loginRows : rows;
+    const header = "id,created_at_utc,user_name,action,target_entity,verification_method,status,client_type,ip_address";
+    const lines = source.map((r) =>
       [
+        r.id,
         r.created_at || "",
         (r.user_name || r.username || "System").replace(/,/g, " "),
         r.action,
@@ -78,21 +119,200 @@ function AuditListPage() {
         r.ip_address || "",
       ].join(","),
     );
-    void exportFile([header, ...lines].join("\n"), "huseynovlar-audit-log.csv", "text/csv;charset=utf-8");
+    void exportFile([header, ...lines].join("\n"), `huseynovlar-${activeTab}-log.csv`, "text/csv;charset=utf-8");
   };
+
+  const auditColumns = useMemo<DataTableColumn<AuditEntry>[]>(
+    () => [
+      {
+        id: "id",
+        header: "ID",
+        label: "ID",
+        defaultWidth: 84,
+        render: (r) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {String(r.id).slice(0, 8)}
+          </span>
+        ),
+        exportValue: (r) => r.id,
+      },
+      {
+        id: "created_at",
+        header: "Время (UTC)",
+        label: "Время (UTC)",
+        sortable: true,
+        render: (r) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {r.created_at ? formatTerminalDateTime(r.created_at, { timezone: "UTC" }) : "—"}
+          </span>
+        ),
+        exportValue: (r) => r.created_at || "",
+      },
+      {
+        id: "user_name",
+        header: "Пользователь",
+        label: "Пользователь",
+        sortable: true,
+        render: (r) => (
+          <span className="font-medium text-[var(--text-primary)]">{r.user_name || r.username || "Система"}</span>
+        ),
+        exportValue: (r) => r.user_name || r.username || "Система",
+      },
+      {
+        id: "action",
+        header: "Действие",
+        label: "Действие",
+        sortable: true,
+        render: (r) => (
+          <span className="text-[var(--text-primary)]">
+            {r.action_label?.[language] || r.action_label?.ru || r.action}
+          </span>
+        ),
+        exportValue: (r) => r.action_label?.[language] || r.action,
+      },
+      {
+        id: "target_entity",
+        header: "Объект",
+        label: "Объект",
+        render: (r) => (
+          <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+            {r.target_entity || (r.resource_type ? `${r.resource_type}:${r.resource_id || ""}` : "—")}
+          </span>
+        ),
+        exportValue: (r) => r.target_entity || `${r.resource_type || ""}:${r.resource_id || ""}`,
+      },
+      {
+        id: "verification_method",
+        header: "Подтверждение",
+        label: "Подтверждение",
+        sortable: true,
+        render: (r) => (
+          <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+            {r.verification_method || "Password"}
+          </span>
+        ),
+        exportValue: (r) => r.verification_method || "Password",
+      },
+      {
+        id: "ip_address",
+        header: "IP / Клиент",
+        label: "IP / Клиент",
+        render: (r) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {r.ip_address || "—"} · {r.client_type || "Сайт"}
+          </span>
+        ),
+        exportValue: (r) => `${r.ip_address || ""} ${r.client_type || ""}`,
+      },
+      {
+        id: "status",
+        header: "Статус",
+        label: "Статус",
+        align: "right",
+        sortable: true,
+        render: (r) => {
+          const denied = r.status === "Отклонено" || r.action.includes("fail");
+          return (
+            <span
+              className="inline-block rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+              style={{
+                color: denied ? "var(--bear)" : "var(--bull)",
+                backgroundColor: denied ? "var(--bear-bg)" : "var(--bull-bg)",
+              }}
+            >
+              {denied ? "Отклонено" : r.status || "Успешно"}
+            </span>
+          );
+        },
+        exportValue: (r) => r.status || "Успешно",
+      },
+    ],
+    [language],
+  );
+
+  const errorColumns = useMemo<DataTableColumn<ErrorLogEntry>[]>(
+    () => [
+      {
+        id: "id",
+        header: "ID",
+        label: "ID",
+        defaultWidth: 88,
+        render: (e) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">{e.id.slice(0, 10)}</span>
+        ),
+        exportValue: (e) => e.id,
+      },
+      {
+        id: "timestamp_utc",
+        header: "Время (UTC)",
+        label: "Время (UTC)",
+        sortable: true,
+        render: (e) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {formatTerminalDateTime(e.timestamp_utc, { timezone: "UTC" })}
+          </span>
+        ),
+        exportValue: (e) => e.timestamp_utc,
+      },
+      {
+        id: "category",
+        header: "Категория",
+        label: "Категория",
+        sortable: true,
+        render: (e) => (
+          <span
+            className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase"
+            style={{ backgroundColor: "var(--bear-bg)", color: "var(--bear)" }}
+          >
+            {e.category}
+          </span>
+        ),
+        exportValue: (e) => e.category,
+      },
+      {
+        id: "route",
+        header: "Маршрут",
+        label: "Маршрут",
+        render: (e) => <span className="font-mono text-[11px] text-[var(--text-secondary)]">{e.route}</span>,
+        exportValue: (e) => e.route,
+      },
+      {
+        id: "message",
+        header: "Сообщение",
+        label: "Сообщение",
+        render: (e) => (
+          <div className="max-w-[440px] truncate text-[11.5px] text-[var(--text-primary)]" title={e.message}>
+            {e.message}
+          </div>
+        ),
+        exportValue: (e) => e.message,
+      },
+      {
+        id: "context",
+        header: "Контекст",
+        label: "Контекст",
+        render: (e) => (
+          <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{e.context || "—"}</span>
+        ),
+        exportValue: (e) => e.context || "",
+      },
+    ],
+    [],
+  );
 
   return (
     <div className="space-y-3">
       <PageHeader
-        title="Неизменяемый Журнал аудита"
-        badge={`${total}`}
+        title="Все логи и аудит"
+        badge={`${activeTab === "errors" ? filteredErrors.length : total}`}
         showBack
-        backTo="/settings"
+        backTo="/dashboard/profile"
+        backLabel="Профиль"
         actions={
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+            className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
           >
             <Download className="size-3.5" />
             Экспорт CSV
@@ -100,124 +320,118 @@ function AuditListPage() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 text-xs">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-[var(--text-muted)]" />
-          <input
-            type="text"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Поиск по пользователю, действию, объекту, IP…"
-            className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-          />
-        </div>
-        <select
-          value={verificationFilter}
-          onChange={(e) => {
-            setVerificationFilter(e.target.value);
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SegmentedTabs<LogsTab>
+          value={activeTab}
+          onChange={(v) => {
+            setActiveTab(v);
             setPage(1);
           }}
-          className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-xs text-[var(--text-primary)]"
-        >
-          <option value="">Подтверждение: Все</option>
-          <option value="Touch ID">Touch ID</option>
-          <option value="2FA TOTP">2FA TOTP</option>
-          <option value="Password">Password</option>
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
-            setPage(1);
-          }}
-          className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-xs text-[var(--text-primary)]"
-        >
-          <option value="">Статус: Все</option>
-          <option value="Успешно">Успешно</option>
-          <option value="Отклонено">Отклонено</option>
-        </select>
-        <span className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
+          items={[
+            { id: "audit", label: "Журнал аудита", icon: <ShieldCheck className="size-3.5" /> },
+            { id: "logins", label: "История входов", icon: <History className="size-3.5" /> },
+            {
+              id: "errors",
+              label: "Ошибки и диагностика",
+              icon: <AlertTriangle className="size-3.5" />,
+              badge: errorRows.length,
+            },
+          ]}
+        />
+
+        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
           <ShieldCheck className="size-3 text-[var(--bull)]" /> APPEND-ONLY
         </span>
       </div>
 
-      <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-        {loading ? (
-          <div className="p-3">
-            <TableSkeleton rows={8} columns={8} />
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10.5px] uppercase text-[var(--text-muted)]">
-                  <tr className="h-8">
-                    <th className="px-3">Время (UTC)</th>
-                    <th className="px-3">Пользователь</th>
-                    <th className="px-3">Действие</th>
-                    <th className="px-3">Объект</th>
-                    <th className="px-3">Подтверждение</th>
-                    <th className="px-3">Статус</th>
-                    <th className="px-3">Клиент</th>
-                    <th className="px-3 text-right">IP</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {rows.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-8 text-center text-xs text-[var(--text-muted)]">
-                        Записи аудита отсутствуют
-                      </td>
-                    </tr>
-                  ) : (
-                    rows.map((r) => {
-                      const ok = (r.status || "Успешно") === "Успешно";
-                      return (
-                        <tr key={r.id} className="h-8 hover:bg-[var(--bg-elevated)]/50">
-                          <td className="px-3 font-mono tabular-nums text-[var(--text-muted)]">
-                            {r.created_at ? formatTerminalDateTime(r.created_at) : "—"}
-                          </td>
-                          <td className="px-3 font-medium text-[var(--text-primary)]">
-                            {r.user_name || r.username || "System"}
-                          </td>
-                          <td className="px-3 font-mono text-[11px]">
-                            {r.action_label?.[language] ?? r.action}
-                          </td>
-                          <td className="px-3 font-mono text-[11px] text-[var(--text-secondary)]">
-                            {r.target_entity || `${r.resource_type || "—"} ${r.resource_id ? `#${r.resource_id.slice(0, 8)}` : ""}`}
-                          </td>
-                          <td className="px-3 font-mono text-[10.5px]">{r.verification_method || "Password"}</td>
-                          <td className="px-3">
-                            <span
-                              className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold"
-                              style={{
-                                backgroundColor: ok ? "var(--bull-bg)" : "var(--bear-bg)",
-                                color: ok ? "var(--bull)" : "var(--bear)",
-                              }}
-                            >
-                              {r.status || "Успешно"}
-                            </span>
-                          </td>
-                          <td className="px-3 font-mono text-[10.5px] text-[var(--text-secondary)]">
-                            {r.client_type || "Сайт"}
-                          </td>
-                          <td className="px-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
-                            {r.ip_address || "—"}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+      {activeTab === "errors" ? (
+        <DataTable
+          tableId="all_logs_errors"
+          data={filteredErrors}
+          columns={errorColumns}
+          getRowId={(e) => e.id}
+          loading={false}
+          selectable={false}
+          emptyText="Ошибок не зафиксировано"
+          toolbarLeft={
+            <div className="relative w-72 max-w-full">
+              <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Поиск по ошибкам, маршрутам, контексту…"
+                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              />
             </div>
-            <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
-          </>
-        )}
-      </div>
+          }
+        />
+      ) : (
+        <>
+          <DataTable
+            tableId={`all_logs_${activeTab}`}
+            data={activeTab === "logins" ? loginRows : rows}
+            columns={auditColumns}
+            getRowId={(r) => r.id}
+            loading={loading}
+            selectable={false}
+            emptyText="Записи не найдены"
+            toolbarLeft={
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-64 max-w-full">
+                  <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-muted)]" />
+                  <input
+                    type="text"
+                    value={q}
+                    onChange={(e) => {
+                      setQ(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="Поиск по пользователю, действию, IP…"
+                    className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                  />
+                </div>
+                {activeTab === "audit" ? (
+                  <>
+                    <div className="w-40">
+                      <DropSelect
+                        value={verificationFilter}
+                        onValueChange={(v) => {
+                          setVerificationFilter(v);
+                          setPage(1);
+                        }}
+                        options={[
+                          { value: "", label: "Метод: Все" },
+                          { value: "Touch ID", label: "Touch ID" },
+                          { value: "2FA TOTP", label: "2FA TOTP" },
+                          { value: "Password", label: "Password" },
+                        ]}
+                        className="h-7 text-[11px]"
+                      />
+                    </div>
+                    <div className="w-36">
+                      <DropSelect
+                        value={statusFilter}
+                        onValueChange={(v) => {
+                          setStatusFilter(v);
+                          setPage(1);
+                        }}
+                        options={[
+                          { value: "", label: "Статус: Все" },
+                          { value: "Успешно", label: "Успешно" },
+                          { value: "Отклонено", label: "Отклонено" },
+                        ]}
+                        className="h-7 text-[11px]"
+                      />
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            }
+          />
+          <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+        </>
+      )}
     </div>
   );
 }

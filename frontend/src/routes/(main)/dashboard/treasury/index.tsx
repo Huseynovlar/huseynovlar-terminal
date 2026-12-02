@@ -230,6 +230,20 @@ function TreasuryListPage() {
   const opColumns = useMemo<DataTableColumn<TreasuryOp>[]>(
     () => [
       {
+        id: "id",
+        header: "ID",
+        label: "ID",
+        defaultWidth: 88,
+        sortable: true,
+        sortField: "id",
+        render: (op) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            {String(op.id).slice(0, 8)}
+          </span>
+        ),
+        exportValue: (op) => op.id,
+      },
+      {
         id: "timestamp",
         header: "Дата (UTC)",
         label: "Дата (UTC)",

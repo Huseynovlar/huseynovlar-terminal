@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, ExternalLink, Search, ShieldCheck, TrendingUp, X } from "lucide-react";
 
-import { TableSkeleton, useContextMenu } from "@/components/core";
+import { SegmentedTabs, SplitViewInspector, TableSkeleton, useContextMenu } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequestPaged } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
@@ -220,7 +220,7 @@ function NewsWirePage() {
   };
 
   const selectedArticle = useMemo(
-    () => articles.find((a) => a.id === selectedId) ?? articles[0] ?? null,
+    () => (selectedId ? (articles.find((a) => a.id === selectedId) ?? null) : null),
     [articles, selectedId],
   );
 
@@ -256,22 +256,11 @@ function NewsWirePage() {
       <div className="flex h-[calc(100vh-148px)] min-h-[560px] flex-col gap-2">
         {/* Top Filter Bar */}
         <div className="flex min-h-[42px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
-          <div className="flex flex-wrap items-center gap-1">
-            {CATEGORY_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setParams({ tab: tab.id })}
-                className={`h-7 rounded-[4px] px-2.5 text-[11px] font-medium transition-colors ${
-                  category === tab.id
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedTabs
+            value={category}
+            onChange={(nextCat) => setParams({ tab: nextCat })}
+            items={CATEGORY_TABS.map((tab) => ({ id: tab.id, label: tab.label }))}
+          />
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
@@ -339,10 +328,10 @@ function NewsWirePage() {
           </div>
         </div>
 
-        {/* Split-View Body (60% Wire / 40% Inspector) */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-12">
-          {/* Left 60% — Server-Sorted Live Wire */}
-          <div className="relative flex min-h-0 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-7">
+        {/* Split-View Body (Wire + Closable SplitViewInspector) */}
+        <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row">
+          {/* Left — Server-Sorted Live Wire */}
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
             {/* Sortable Header Row */}
             <div className="flex h-8 shrink-0 items-center gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
               <button
@@ -538,28 +527,43 @@ function NewsWirePage() {
             ) : null}
           </div>
 
-          {/* Right 40% — News Inspector */}
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-5">
-            <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              <span>Инспектор новости</span>
-              {selectedArticle ? (
-                <span className="font-mono tabular-nums">
-                  {formatTerminalDateTime(selectedArticle.published_at, { timezone: "UTC" })} UTC
-                </span>
-              ) : null}
-            </div>
-
+          {/* Right — Unified SplitViewInspector (Close button + Esc) */}
+          <SplitViewInspector
+            open={Boolean(selectedArticle)}
+            onClose={() => setSelectedId(null)}
+            title={selectedArticle?.source || "Инспектор новости"}
+            subtitle={
+              selectedArticle
+                ? `${formatTerminalDateTime(selectedArticle.published_at, { timezone: "UTC" })} UTC`
+                : undefined
+            }
+            badge={
+              selectedArticle && (selectedArticle.is_breaking || selectedArticle.impact_score >= 7)
+                ? "HIGH IMPACT"
+                : undefined
+            }
+            assetSymbol={selectedArticle?.affected_assets[0]}
+            width={430}
+            footer={
+              selectedArticle && (selectedArticle.url || selectedArticle.source_url) ? (
+                <a
+                  href={selectedArticle.source_url || selectedArticle.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                >
+                  Открыть оригинал
+                  <ExternalLink className="size-3" />
+                </a>
+              ) : undefined
+            }
+          >
             {selectedArticle ? (
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 select-text">
+              <div className="space-y-4 select-text">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-primary)]">
                     {selectedArticle.source}
                   </span>
-                  {selectedArticle.is_breaking || selectedArticle.impact_score >= 7 ? (
-                    <span className="rounded-[2px] bg-[var(--bear)]/15 px-2 py-0.5 text-[10px] font-bold uppercase text-[var(--bear)]">
-                      HIGH IMPACT
-                    </span>
-                  ) : null}
                   {selectedArticle.verified_source_count > 0 ? (
                     <span className="inline-flex items-center gap-1 rounded-[2px] bg-[var(--bull)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--bull)]">
                       <CheckCircle2 className="size-3" />
@@ -630,7 +634,7 @@ function NewsWirePage() {
                             className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-left transition-colors hover:border-[var(--accent-blue)]"
                           >
                             <div className="flex items-center gap-1.5">
-                              <AssetLogo symbol={sym} size={16} />
+                              <AssetLogo symbol={sym} size={18} />
                               <span className="font-mono text-[12px] font-semibold text-[var(--text-primary)]">
                                 {sym}
                               </span>
@@ -655,42 +659,9 @@ function NewsWirePage() {
                     </div>
                   </div>
                 ) : null}
-
-                <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
-                  {selectedArticle.url || selectedArticle.source_url ? (
-                    <a
-                      href={selectedArticle.source_url || selectedArticle.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
-                    >
-                      Открыть оригинал
-                      <ExternalLink className="size-3.5" />
-                    </a>
-                  ) : null}
-                  {selectedArticle.affected_assets[0] ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void navigate({
-                          to: "/markets/$symbol",
-                          params: { symbol: selectedArticle.affected_assets[0] },
-                        })
-                      }
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-semibold text-white hover:opacity-90"
-                    >
-                      <TrendingUp className="size-3.5" />
-                      Открыть {selectedArticle.affected_assets[0]} в терминале
-                    </button>
-                  ) : null}
-                </div>
               </div>
-            ) : (
-              <div className="flex h-full items-center justify-center p-6 text-xs text-[var(--text-muted)]">
-                Выберите новость из ленты слева для просмотра деталей
-              </div>
-            )}
-          </div>
+            ) : null}
+          </SplitViewInspector>
         </div>
       </div>
       {contextMenuNode}

@@ -122,33 +122,38 @@ export interface DataTableProps<T> {
 }
 
 function buildDefaultPrefs<T>(columns: DataTableColumn<T>[]): DataTablePreferences {
+  const safeCols = Array.isArray(columns) ? columns : [];
   const widths: Record<string, number> = {};
-  for (const col of columns) {
+  for (const col of safeCols) {
     if (col.defaultWidth) widths[col.id] = col.defaultWidth;
   }
   return {
-    visibleIds: columns.filter((c) => c.defaultVisible !== false).map((c) => c.id),
-    orderIds: columns.map((c) => c.id),
-    pinnedIds: columns.filter((c) => c.defaultPinned).map((c) => c.id),
+    visibleIds: safeCols.filter((c) => c.defaultVisible !== false).map((c) => c.id),
+    orderIds: safeCols.map((c) => c.id),
+    pinnedIds: safeCols.filter((c) => c.defaultPinned).map((c) => c.id),
     widths,
     density: "standard",
   };
 }
 
 function readStoredPrefs<T>(tableId: string, columns: DataTableColumn<T>[]): DataTablePreferences {
-  const defaults = buildDefaultPrefs(columns);
+  const safeCols = Array.isArray(columns) ? columns : [];
+  const defaults = buildDefaultPrefs(safeCols);
   if (typeof window === "undefined") return defaults;
   try {
     const raw = window.localStorage.getItem(`ht_table_prefs_${tableId}`);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<DataTablePreferences>;
-    const validIds = new Set(columns.map((c) => c.id));
+    const validIds = new Set(safeCols.map((c) => c.id));
+    const parsedOrder = Array.isArray(parsed.orderIds) ? parsed.orderIds : [];
     const orderIds = [
-      ...(parsed.orderIds ?? []).filter((id) => validIds.has(id)),
-      ...columns.map((c) => c.id).filter((id) => !(parsed.orderIds ?? []).includes(id)),
+      ...parsedOrder.filter((id) => validIds.has(id)),
+      ...safeCols.map((c) => c.id).filter((id) => !parsedOrder.includes(id)),
     ];
-    const visibleIds = (parsed.visibleIds ?? defaults.visibleIds).filter((id) => validIds.has(id));
-    const pinnedIds = (parsed.pinnedIds ?? defaults.pinnedIds).filter((id) => validIds.has(id));
+    const parsedVisible = Array.isArray(parsed.visibleIds) ? parsed.visibleIds : defaults.visibleIds;
+    const visibleIds = parsedVisible.filter((id) => validIds.has(id));
+    const parsedPinned = Array.isArray(parsed.pinnedIds) ? parsed.pinnedIds : defaults.pinnedIds;
+    const pinnedIds = parsedPinned.filter((id) => validIds.has(id));
     return {
       visibleIds: visibleIds.length > 0 ? visibleIds : defaults.visibleIds,
       orderIds,
@@ -231,6 +236,9 @@ export function DataTable<T>({
   maxHeight,
   className,
 }: DataTableProps<T>) {
+  const safeData = React.useMemo(() => (Array.isArray(data) ? data : []), [data]);
+  const safeColumns = React.useMemo(() => (Array.isArray(columns) ? columns : []), [columns]);
+
   const [internalSort, setInternalSort] = React.useState<DataTableSortState | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
   const activeSort = controlledSort !== undefined ? controlledSort : internalSort;
@@ -240,7 +248,7 @@ export function DataTable<T>({
   const selectedSet = React.useMemo(() => new Set(activeSelectedIds), [activeSelectedIds]);
   const lastClickedIndexRef = React.useRef<number | null>(null);
 
-  const [prefs, setPrefs] = React.useState<DataTablePreferences>(() => readStoredPrefs(tableId, columns));
+  const [prefs, setPrefs] = React.useState<DataTablePreferences>(() => readStoredPrefs(tableId, safeColumns));
   const [columnModalOpen, setColumnModalOpen] = React.useState(false);
 
   const [savedViews, setSavedViews] = React.useState<SavedTableView[]>(() => readSavedViews(tableId));
@@ -268,12 +276,13 @@ export function DataTable<T>({
     [tableId, onPreferencesChange],
   );
 
-  const colMap = React.useMemo(() => new Map(columns.map((c) => [c.id, c])), [columns]);
+  const colMap = React.useMemo(() => new Map(safeColumns.map((c) => [c.id, c])), [safeColumns]);
 
   const orderedVisibleColumns = React.useMemo(() => {
-    const visibleSet = new Set(prefs.visibleIds);
-    const pinnedSet = new Set(prefs.pinnedIds);
-    const ordered = prefs.orderIds
+    const visibleSet = new Set(Array.isArray(prefs.visibleIds) ? prefs.visibleIds : []);
+    const pinnedSet = new Set(Array.isArray(prefs.pinnedIds) ? prefs.pinnedIds : []);
+    const orderIds = Array.isArray(prefs.orderIds) ? prefs.orderIds : [];
+    const ordered = orderIds
       .filter((id) => visibleSet.has(id))
       .map((id) => colMap.get(id))
       .filter((c): c is DataTableColumn<T> => Boolean(c));
@@ -284,9 +293,9 @@ export function DataTable<T>({
 
   const filteredData = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!searchable || !q) return data;
-    return data.filter((row) => {
-      for (const col of columns) {
+    if (!searchable || !q) return safeData;
+    return safeData.filter((row) => {
+      for (const col of safeColumns) {
         const val = col.exportValue
           ? col.exportValue(row)
           : col.accessor
@@ -296,14 +305,15 @@ export function DataTable<T>({
       }
       return false;
     });
-  }, [data, columns, searchable, searchQuery]);
+  }, [safeData, safeColumns, searchable, searchQuery]);
 
   const sortedRows = React.useMemo(() => {
-    if (serverSort || !activeSort) return filteredData;
-    const col = columns.find((c) => (c.sortField ?? c.id) === activeSort.field);
-    if (!col) return filteredData;
+    const rows = Array.isArray(filteredData) ? filteredData : [];
+    if (serverSort || !activeSort) return rows;
+    const col = safeColumns.find((c) => (c.sortField ?? c.id) === activeSort.field);
+    if (!col) return rows;
     const mult = activeSort.dir === "asc" ? 1 : -1;
-    return [...filteredData].sort((a, b) => {
+    return [...rows].sort((a, b) => {
       const av = col.sortValue ? col.sortValue(a) : col.accessor ? col.accessor(a) : (a as Record<string, unknown>)[col.id];
       const bv = col.sortValue ? col.sortValue(b) : col.accessor ? col.accessor(b) : (b as Record<string, unknown>)[col.id];
       if (av == null && bv == null) return 0;
@@ -312,9 +322,12 @@ export function DataTable<T>({
       if (typeof av === "number" && typeof bv === "number") return (av - bv) * mult;
       return String(av).localeCompare(String(bv), "ru", { numeric: true }) * mult;
     });
-  }, [filteredData, columns, activeSort, serverSort]);
+  }, [filteredData, safeColumns, activeSort, serverSort]);
 
-  const rowIds = React.useMemo(() => sortedRows.map((row, idx) => getRowId(row, idx)), [sortedRows, getRowId]);
+  const rowIds = React.useMemo(
+    () => (Array.isArray(sortedRows) ? sortedRows : []).map((row, idx) => getRowId(row, idx)),
+    [sortedRows, getRowId],
+  );
 
   const commitSelection = React.useCallback(
     (nextIds: string[]) => {
@@ -845,7 +858,7 @@ export function DataTable<T>({
                         typeof rawSym === "string" && /^[A-Za-z0-9._/-]{2,16}$/.test(rawSym.trim())
                           ? rawSym.trim().toUpperCase()
                           : "";
-                      const tsvLine = visibleColumns
+                      const tsvLine = orderedVisibleColumns
                         .map((col) => {
                           if (col.exportValue) return String(col.exportValue(row) ?? "");
                           const v = rec?.[col.id];

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Clock, ExternalLink } from "lucide-react";
 
-import { TableSkeleton } from "@/components/core";
+import { SegmentedTabs, SplitViewInspector, TableSkeleton } from "@/components/core";
 import { CalendarFdaNowcastStrip } from "@/components/institutional/CalendarFdaNowcastStrip";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
@@ -399,35 +399,25 @@ function CalendarsHubPage() {
 
         {/* 4 Tabs + Filters */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-2">
-          <div className="inline-flex flex-wrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
-            {[
+          <SegmentedTabs<CalTab>
+            value={tab}
+            onChange={(nextTab) => {
+              setSelectedEvent(null);
+              setParams({
+                tab: nextTab,
+                sort: nextTab === "macro" ? "event_time" : "date",
+                dir: "desc",
+              });
+            }}
+            items={[
               { id: "macro", label: "Макро" },
               { id: "earnings", label: "Отчётность / IPO" },
               { id: "unlocks", label: "Крипто-разлоки" },
               { id: "holidays", label: "Праздники и Экспирации" },
               { id: "cleveland", label: "Cleveland Fed Nowcast" },
-              { id: "fda", label: "openFDA (Одобрения и отзывы)" },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() =>
-                  setParams({
-                    tab: item.id,
-                    sort: item.id === "macro" ? "event_time" : "date",
-                    dir: "desc",
-                  })
-                }
-                className={`h-7 rounded-[3px] px-3 text-[11px] font-semibold transition-colors ${
-                  tab === item.id
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+              { id: "fda", label: "openFDA" },
+            ]}
+          />
 
           {tab === "macro" ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -522,10 +512,10 @@ function CalendarsHubPage() {
 
         {/* Table Content + Right Split-View */}
         {tab === "cleveland" || tab === "fda" ? (
-          <CalendarFdaNowcastStrip />
+          <CalendarFdaNowcastStrip mode={tab} />
         ) : (
-        <div className={selectedEvent ? "grid grid-cols-1 gap-3 lg:grid-cols-12" : "w-full"}>
-        <div className={`overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${selectedEvent ? "lg:col-span-8" : "w-full"}`}>
+        <div className="flex flex-col gap-3 lg:flex-row">
+        <div className="min-w-0 flex-1 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
           {loading ? (
             <TableSkeleton rows={10} columns={6} borderless showFilterBar={false} />
           ) : tab === "macro" ? (
@@ -630,18 +620,30 @@ function CalendarsHubPage() {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {earnings.map((e) => (
-                  <tr key={e.id} className="h-9 hover:bg-[var(--bg-elevated)]/40">
+                  <tr
+                    key={e.id}
+                    onClick={() =>
+                      setSelectedEvent({
+                        title: `${e.symbol} · ${e.company_name}`,
+                        date: `${e.date} (${e.session})`,
+                        symbol: e.symbol,
+                        actual: e.eps_actual !== null ? `EPS $${e.eps_actual.toFixed(2)}` : "Ожидается",
+                        forecast: e.eps_estimate !== null ? `EPS $${e.eps_estimate.toFixed(2)}` : "—",
+                        previous: e.revenue_estimate_b !== null ? `Rev $${e.revenue_estimate_b.toFixed(2)}B` : "—",
+                        source: "Отчётность (Earnings)",
+                        sourceUrl: e.sec_url,
+                        description: `Квартальная отчётность ${e.company_name} (${e.symbol}). Сессия публикации: ${e.session}.`,
+                      })
+                    }
+                    className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                  >
                     <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">{e.date}</td>
                     <td className="px-2">
-                      <button
-                        type="button"
-                        onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: e.symbol } })}
-                        className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-blue)] hover:underline"
-                      >
-                        <AssetLogo symbol={e.symbol} size={15} />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-blue)]">
+                        <AssetLogo symbol={e.symbol} size={18} />
                         <span className="font-mono">{e.symbol}</span>
                         <span className="font-sans font-normal text-[var(--text-muted)]">{e.company_name}</span>
-                      </button>
+                      </span>
                     </td>
                     <td className="px-2">
                       <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
@@ -657,7 +659,7 @@ function CalendarsHubPage() {
                     <td className="px-2 text-right font-mono tabular-nums text-[var(--text-primary)]">
                       {e.revenue_estimate_b !== null ? `$${e.revenue_estimate_b.toFixed(2)}B` : "—"}
                     </td>
-                    <td className="px-3 text-right">
+                    <td className="px-3 text-right" onClick={(ev) => ev.stopPropagation()}>
                       <a
                         href={e.sec_url}
                         target="_blank"
@@ -692,13 +694,26 @@ function CalendarsHubPage() {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {filteredCorp.map((c) => (
-                  <tr key={c.id} className="h-9 hover:bg-[var(--bg-elevated)]/40">
+                  <tr
+                    key={c.id}
+                    onClick={() =>
+                      setSelectedEvent({
+                        title: `${c.symbol} · ${c.company}`,
+                        date: `${c.date} · ${c.exchange}`,
+                        symbol: c.symbol || undefined,
+                        source: c.kind.toUpperCase(),
+                        sourceUrl: c.url,
+                        description: c.details,
+                      })
+                    }
+                    className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                  >
                     <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">{c.date}</td>
                     <td className="px-2 font-mono font-semibold text-[var(--accent-blue)]">{c.symbol}</td>
                     <td className="px-2 font-medium text-[var(--text-primary)]">{c.company}</td>
                     <td className="px-2 font-mono text-[var(--text-muted)]">{c.exchange}</td>
                     <td className="px-2 text-[var(--text-secondary)]">{c.details}</td>
-                    <td className="px-3 text-right">
+                    <td className="px-3 text-right" onClick={(ev) => ev.stopPropagation()}>
                       <a
                         href={c.url}
                         target="_blank"
@@ -735,10 +750,30 @@ function CalendarsHubPage() {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {unlocks.map((u) => (
-                  <tr key={u.id} className="h-9 hover:bg-[var(--bg-elevated)]/40">
+                  <tr
+                    key={u.id}
+                    onClick={() =>
+                      setSelectedEvent({
+                        title: `${u.token} (${u.symbol}) — ${u.event_type}`,
+                        date: u.date,
+                        symbol: u.ticker || `${u.symbol}USD`,
+                        actual: fmtUsdCompact(u.unlock_usd),
+                        forecast: `${u.pct_circulating.toFixed(2)}% Supply`,
+                        previous: `${u.unlock_tokens.toLocaleString("en-US")} ${u.symbol}`,
+                        source: u.source,
+                        sourceUrl: u.source_url,
+                        description: `Разблокировка токенов ${u.token} (${u.symbol}): ${u.event_type}. Объём: ${fmtUsdCompact(u.unlock_usd)} (${u.pct_circulating.toFixed(2)}% от циркулирующего предложения).`,
+                      })
+                    }
+                    className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                  >
                     <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">{u.date}</td>
                     <td className="px-2 font-semibold text-[var(--text-primary)]">
-                      {u.token} <span className="font-mono text-[10px] text-[var(--accent-blue)]">({u.symbol})</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <AssetLogo symbol={u.symbol} size={18} />
+                        <span>{u.token}</span>
+                        <span className="font-mono text-[10px] text-[var(--accent-blue)]">({u.symbol})</span>
+                      </span>
                     </td>
                     <td className="px-2 text-[var(--text-secondary)]">{u.event_type}</td>
                     <td className="px-2 text-right font-mono font-semibold tabular-nums text-[var(--accent-amber)]">
@@ -747,7 +782,7 @@ function CalendarsHubPage() {
                     <td className="px-2 text-right font-mono tabular-nums text-[var(--bear)]">
                       {u.pct_circulating.toFixed(2)}%
                     </td>
-                    <td className="px-3 text-right">
+                    <td className="px-3 text-right" onClick={(ev) => ev.stopPropagation()}>
                       <a
                         href={u.source_url}
                         target="_blank"
@@ -786,7 +821,19 @@ function CalendarsHubPage() {
                 {holidays.map((h) => {
                   const isExp = h.kind === "expiration" || h.status === "EXPIRY" || h.status === "ROLLOVER";
                   return (
-                    <tr key={h.id} className="h-9 hover:bg-[var(--bg-elevated)]/40">
+                    <tr
+                      key={h.id}
+                      onClick={() =>
+                        setSelectedEvent({
+                          title: `${h.exchange} · ${h.name}`,
+                          date: h.date,
+                          impact: isExp ? "high" : "medium",
+                          source: isExp ? "Экспирация / Ролловер" : "Биржевой выходной",
+                          description: h.impact,
+                        })
+                      }
+                      className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                    >
                       <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">{h.date}</td>
                       <td className="px-2 font-semibold text-[var(--text-primary)]">{h.exchange}</td>
                       <td className="px-2 font-medium text-[var(--text-primary)]">{h.name}</td>
@@ -818,76 +865,90 @@ function CalendarsHubPage() {
           )}
         </div>
 
-        {selectedEvent ? (
-          <aside className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 lg:col-span-4">
-            <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
-              <div className="min-w-0">
-                <div className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
-                  {selectedEvent.date} {selectedEvent.currency ? `· ${selectedEvent.currency}` : ""}
-                </div>
-                <h3 className="mt-0.5 text-[13px] font-semibold leading-snug text-[var(--text-primary)]">
-                  {selectedEvent.title}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedEvent(null)}
-                className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+        <SplitViewInspector
+          open={Boolean(selectedEvent)}
+          onClose={() => setSelectedEvent(null)}
+          title={selectedEvent?.title ?? ""}
+          subtitle={
+            selectedEvent
+              ? `${selectedEvent.date}${selectedEvent.currency ? ` · ${selectedEvent.currency}` : ""}${selectedEvent.source ? ` · ${selectedEvent.source}` : ""}`
+              : undefined
+          }
+          assetSymbol={selectedEvent?.symbol}
+          footer={
+            selectedEvent?.sourceUrl ? (
+              <a
+                href={selectedEvent.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
               >
-                ×
-              </button>
-            </div>
+                <span>Источник</span>
+                <ExternalLink className="size-3" />
+              </a>
+            ) : undefined
+          }
+        >
+          {selectedEvent ? (
+            <div className="space-y-3 text-[12px]">
+              {selectedEvent.impact ? (
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--text-muted)]">Важность</span>
+                  <ImpactBars impact={selectedEvent.impact} />
+                </div>
+              ) : null}
 
-            {selectedEvent.impact ? (
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--text-muted)]">Важность</span>
-                <ImpactBars impact={selectedEvent.impact} />
-              </div>
-            ) : null}
+              {(selectedEvent.actual || selectedEvent.forecast || selectedEvent.previous) ? (
+                <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                    <div className="font-sans text-[10px] text-[var(--text-muted)]">Факт</div>
+                    <div className="text-[12px] font-semibold text-[var(--text-primary)]">{selectedEvent.actual || "—"}</div>
+                  </div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                    <div className="font-sans text-[10px] text-[var(--text-muted)]">Прогноз</div>
+                    <div className="text-[12px] font-semibold text-[var(--text-secondary)]">{selectedEvent.forecast || "—"}</div>
+                  </div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                    <div className="font-sans text-[10px] text-[var(--text-muted)]">Пред.</div>
+                    <div className="text-[12px] font-semibold text-[var(--text-muted)]">{selectedEvent.previous || "—"}</div>
+                  </div>
+                </div>
+              ) : null}
 
-            <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                <div className="font-sans text-[10px] text-[var(--text-muted)]">Факт</div>
-                <div className="text-[12px] font-semibold text-[var(--text-primary)]">{selectedEvent.actual || "—"}</div>
-              </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                <div className="font-sans text-[10px] text-[var(--text-muted)]">Прогноз</div>
-                <div className="text-[12px] font-semibold text-[var(--text-secondary)]">{selectedEvent.forecast || "—"}</div>
-              </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                <div className="font-sans text-[10px] text-[var(--text-muted)]">Пред.</div>
-                <div className="text-[12px] font-semibold text-[var(--text-muted)]">{selectedEvent.previous || "—"}</div>
+              {selectedEvent.description ? (
+                <p className="leading-relaxed text-[var(--text-secondary)]">{selectedEvent.description}</p>
+              ) : null}
+
+              <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Связанные активы
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(selectedEvent.symbol
+                    ? [selectedEvent.symbol]
+                    : selectedEvent.currency === "EUR"
+                      ? ["EURUSD", "DXY", "XAUUSD"]
+                      : selectedEvent.currency === "GBP"
+                        ? ["GBPUSD", "EURGBP", "DXY"]
+                        : selectedEvent.currency === "JPY"
+                          ? ["USDJPY", "XAUUSD", "DXY"]
+                          : ["DXY", "XAUUSD", "USTEC", "EURUSD"]
+                  ).map((sym) => (
+                    <Link
+                      key={sym}
+                      to="/markets/$symbol"
+                      params={{ symbol: sym }}
+                      className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                    >
+                      <AssetLogo symbol={sym} size={15} />
+                      <span>{sym} →</span>
+                    </Link>
+                  ))}
+                </div>
               </div>
             </div>
-
-            <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Связанные активы
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {(selectedEvent.symbol
-                  ? [selectedEvent.symbol]
-                  : selectedEvent.currency === "EUR"
-                    ? ["EURUSD", "DXY", "XAUUSD"]
-                    : selectedEvent.currency === "GBP"
-                      ? ["GBPUSD", "EURGBP", "DXY"]
-                      : selectedEvent.currency === "JPY"
-                        ? ["USDJPY", "XAUUSD", "DXY"]
-                        : ["DXY", "XAUUSD", "USTEC", "EURUSD"]
-                ).map((sym) => (
-                  <Link
-                    key={sym}
-                    to="/dashboard/tickers/$symbol"
-                    params={{ symbol: sym }}
-                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
-                  >
-                    {sym} →
-                  </Link>
-                ))}
-              </div>
-            </div>
-          </aside>
-        ) : null}
+          ) : null}
+        </SplitViewInspector>
         </div>
         )}
       </div>

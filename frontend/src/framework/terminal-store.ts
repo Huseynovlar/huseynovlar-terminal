@@ -254,8 +254,11 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         queueServerPreferenceSync({ custom_menu_links: next });
       },
 
-      toggleCurrencyMode: () =>
-        set((s) => ({ currencyMode: s.currencyMode === "USD" ? "USC" : "USD" })),
+      toggleCurrencyMode: () => {
+        const next = get().currencyMode === "USD" ? "USC" : "USD";
+        set({ currencyMode: next });
+        queueServerPreferenceSync({ currency_mode: next });
+      },
 
       togglePrivacyMode: () => {
         const next = !get().privacyMode;
@@ -382,7 +385,19 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
           density: "compact",
           serverHydrated: true,
         };
+        if (prefs.currency_mode === "USD" || prefs.currency_mode === "USC") {
+          patch.currencyMode = prefs.currency_mode;
+        }
         if (typeof prefs.privacy_mode === "boolean") patch.privacyMode = prefs.privacy_mode;
+        if (typeof prefs.reduced_motion === "boolean" && typeof document !== "undefined") {
+          try {
+            window.localStorage.setItem("ht_reduced_motion", prefs.reduced_motion ? "1" : "0");
+          } catch {
+            // ignore
+          }
+          if (prefs.reduced_motion) document.documentElement.setAttribute("data-reduced-motion", "true");
+          else document.documentElement.removeAttribute("data-reduced-motion");
+        }
         if (typeof prefs.timezone === "string" && prefs.timezone) {
           patch.timezone = (prefs.timezone === "Exness" ? "UTC" : prefs.timezone) as TimezoneMode;
         }

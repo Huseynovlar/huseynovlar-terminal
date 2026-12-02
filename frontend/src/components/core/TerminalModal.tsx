@@ -108,6 +108,19 @@ export function TerminalModal({
           submitBtn.click();
           return;
         }
+        const footerEl = panel.querySelector<HTMLElement>('[data-modal-footer="true"]');
+        if (footerEl) {
+          const enabledBtns = Array.from(footerEl.querySelectorAll<HTMLButtonElement>("button:not([disabled])")).filter(
+            (btn) => !/отмена|cancel|закрыть|close/i.test((btn.textContent || "").trim()),
+          );
+          const primaryBtn = enabledBtns[enabledBtns.length - 1];
+          if (primaryBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            primaryBtn.click();
+            return;
+          }
+        }
       }
 
       if (event.key === "Tab" && panel) {
@@ -206,7 +219,10 @@ export function TerminalModal({
         <div className={cn("pro-scroll min-h-0 flex-1 overflow-y-auto p-4", bodyClassName)}>{children}</div>
 
         {footer ? (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5">
+          <div
+            data-modal-footer="true"
+            className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5"
+          >
             {footer}
           </div>
         ) : null}

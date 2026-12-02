@@ -963,9 +963,9 @@ function RobotsAndBridgesPage() {
 
       {/* Grouped Hierarchy: Account + Bridge -> Trading Robots (EA) */}
       <div className="flex flex-col gap-2">
-        {loading && robots.length === 0 && accounts.length === 0 ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-            <TableSkeleton rows={5} columns={9} />
+        {loading ? (
+          <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <TableSkeleton rows={6} columns={9} borderless showFilterBar={false} />
           </div>
         ) : grouped.length === 0 ? (
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-8 text-center text-xs text-[var(--text-muted)]">

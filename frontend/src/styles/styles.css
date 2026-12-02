@@ -446,6 +446,75 @@ button,
   animation-duration: 3s;
 }
 
+/* Unified AssetIcon Dark Mode Inversion & Light Chip (bug-3 §2.4) */
+.dark .ht-asset-logo-invert,
+[data-theme="dark"] .ht-asset-logo-invert {
+  filter: brightness(0) invert(1);
+}
 
+.dark .ht-asset-logo-light-chip,
+[data-theme="dark"] .ht-asset-logo-light-chip {
+  background-color: #f1f5f9;
+  border-color: var(--border-subtle);
+}
 
+/* Unified SplitViewInspector Slide/Fade Animation (140ms GPU) */
+@keyframes ht-inspector-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
 
+.ht-inspector-enter {
+  animation: ht-inspector-in 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* MT5-Style Live Price Tick Flash (220ms GPU) */
+@keyframes ht-tick-flash-up {
+  0% {
+    background-color: var(--bull-bg);
+    color: var(--bull);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes ht-tick-flash-down {
+  0% {
+    background-color: var(--bear-bg);
+    color: var(--bear);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.ht-tick-up {
+  animation: ht-tick-flash-up 220ms cubic-bezier(0.2, 0, 0, 1);
+  color: var(--bull);
+}
+
+.ht-tick-down {
+  animation: ht-tick-flash-down 220ms cubic-bezier(0.2, 0, 0, 1);
+  color: var(--bear);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ht-inspector-enter,
+  .ht-tick-up,
+  .ht-tick-down {
+    animation: none !important;
+  }
+}
+
+[data-reduced-motion="true"] .ht-inspector-enter,
+[data-reduced-motion="true"] .ht-tick-up,
+[data-reduced-motion="true"] .ht-tick-down {
+  animation: none !important;
+}

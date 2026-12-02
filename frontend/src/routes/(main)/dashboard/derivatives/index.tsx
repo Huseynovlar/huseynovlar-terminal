@@ -3,7 +3,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, Bell, ExternalLink } from "lucide-react";
 
-import { AssetIcon, ChartSkeleton, DataTable, type DataTableColumn, KpiGridSkeleton, TableSkeleton } from "@/components/core";
+import {
+  AssetIcon,
+  ChartSkeleton,
+  DataTable,
+  type DataTableColumn,
+  KpiGridSkeleton,
+  SegmentedTabs,
+  SplitViewInspector,
+  TableSkeleton,
+} from "@/components/core";
 import { CexNetFlowChart, StablecoinsMcapChart } from "@/components/institutional/InstitutionalCharts";
 import { OnchainSentimentDexPanel } from "@/components/institutional/OnchainSentimentDexPanel";
 import { notify } from "@/components/ui/toast";
@@ -138,7 +147,7 @@ interface OnchainResponse {
   }>;
 }
 
-type OnchainTab = "overview" | "cex" | "bridges" | "whales" | "sentiment";
+type OnchainTab = "overview" | "cex" | "bridges" | "defi_tvl" | "whales" | "sentiment";
 const ONCHAIN_PERIODS = ["24H", "7D", "30D", "90D", "1Y"] as const;
 
 function fmtCompact(usd: number): string {
@@ -155,13 +164,20 @@ function OnchainDerivativesPage() {
   const period = ONCHAIN_PERIODS.includes((params.period ?? "90D") as (typeof ONCHAIN_PERIODS)[number])
     ? (params.period as (typeof ONCHAIN_PERIODS)[number])
     : "90D";
-  const tab = (["overview", "cex", "bridges", "whales", "sentiment"].includes(params.tab ?? "overview")
+  const tab = (["overview", "cex", "bridges", "defi_tvl", "whales", "sentiment"].includes(params.tab ?? "overview")
     ? params.tab
     : "overview") as OnchainTab;
 
   const [data, setData] = useState<OnchainResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [whaleSoundOn, setWhaleSoundOn] = useState(true);
+  const [inspectedItem, setInspectedItem] = useState<{
+    title: string;
+    subtitle?: string;
+    symbol?: string;
+    metrics: Array<{ label: string; value: string }>;
+    description?: string;
+  } | null>(null);
   const lastWsPatchRef = useRef(0);
 
   const loadData = useCallback(
@@ -696,42 +712,28 @@ function OnchainDerivativesPage() {
       badge={`DERIBIT · DEFILLAMA · ${period}`}
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[10.5px] tabular-nums">
-            {ONCHAIN_PERIODS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setParams({ period: p })}
-                className={`rounded-[3px] px-2 py-1 font-semibold transition-colors ${
-                  period === p
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
-            {[
+          <SegmentedTabs
+            size="xs"
+            value={period}
+            onChange={(p) => setParams({ period: p })}
+            items={ONCHAIN_PERIODS.map((p) => ({ id: p, label: p }))}
+          />
+          <SegmentedTabs<OnchainTab>
+            size="sm"
+            value={tab}
+            onChange={(nextTab) => {
+              setInspectedItem(null);
+              setParams({ tab: nextTab });
+            }}
+            items={[
               { id: "overview", label: "Обзор и Деривативы" },
               { id: "cex", label: "Биржевые потоки CEX" },
-              { id: "bridges", label: "Мосты и Топ-25 DeFi" },
+              { id: "bridges", label: "Мосты и Взломы" },
+              { id: "defi_tvl", label: "Топ-20 DeFi TVL" },
               { id: "whales", label: "Киты (Whales)" },
               { id: "sentiment", label: "Сентимент и DEX" },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setParams({ tab: t.id })}
-                className={`rounded-[3px] px-2.5 py-1 font-semibold transition-colors ${
-                  tab === t.id ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+            ]}
+          />
         </div>
       }
     >
@@ -1048,61 +1050,144 @@ function OnchainDerivativesPage() {
                   />
                 </div>
               </div>
-
-              <DataTable
-                tableId="onchain-top-protocols-v1"
-                columns={protocolsColumns}
-                data={data.top_protocols}
-                getRowId={(p) => p.name}
-                searchable
-                searchPlaceholder="Поиск DeFi-протокола, категории или сети…"
-                enableExport
-                exportFilename="huseynovlar-defi-protocols.csv"
-                enableColumnManager
-                maxHeight={460}
-                toolbarLeft={
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                    Топ-{data.top_protocols.length} DeFi протоколов по TVL (DefiLlama)
-                  </span>
-                }
-                onRowClick={(p) => void navigate({ to: "/markets/$symbol", params: { symbol: p.chain.toUpperCase() } })}
-              />
             </div>
           ) : null}
 
-          {/* TAB 4: Whale Tracker */}
+          {/* TAB 4: Dedicated Top-20 DeFi Protocols by TVL (DefiLlama) */}
+          {tab === "defi_tvl" ? (
+            <div className="flex flex-col gap-3 lg:flex-row">
+              <div className="min-w-0 flex-1">
+                <DataTable
+                  tableId="onchain-top-protocols-v1"
+                  columns={protocolsColumns}
+                  data={data.top_protocols}
+                  getRowId={(p) => p.name}
+                  searchable
+                  searchPlaceholder="Поиск DeFi-протокола, категории или сети…"
+                  enableExport
+                  exportFilename="huseynovlar-defi-protocols.csv"
+                  enableColumnManager
+                  maxHeight={520}
+                  toolbarLeft={
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                      Топ-{data.top_protocols.length} DeFi протоколов по TVL (DefiLlama)
+                    </span>
+                  }
+                  onRowClick={(p) =>
+                    setInspectedItem({
+                      title: p.name,
+                      subtitle: `DefiLlama TVL · Сеть: ${p.chain} · ${p.category}`,
+                      symbol: p.chain.toUpperCase() === "ETHEREUM" ? "ETHUSD" : p.chain.toUpperCase() === "SOLANA" ? "SOLUSD" : `${p.chain.toUpperCase().slice(0, 4)}USD`,
+                      metrics: [
+                        { label: "TVL ($)", value: fmtCompact(p.tvl_usd) },
+                        { label: "Δ 24ч", value: `${p.change_1d_pct >= 0 ? "+" : ""}${p.change_1d_pct.toFixed(2)}%` },
+                        { label: "Δ 7д", value: `${p.change_7d_pct >= 0 ? "+" : ""}${p.change_7d_pct.toFixed(2)}%` },
+                        { label: "Сеть", value: p.chain },
+                      ],
+                      description: `Протокол ${p.name} в категории «${p.category}» (сеть ${p.chain}). Текущий TVL: ${fmtCompact(p.tvl_usd)}.`,
+                    })
+                  }
+                />
+              </div>
+              <SplitViewInspector
+                open={Boolean(inspectedItem)}
+                onClose={() => setInspectedItem(null)}
+                title={inspectedItem?.title ?? ""}
+                subtitle={inspectedItem?.subtitle}
+                assetSymbol={inspectedItem?.symbol}
+              >
+                {inspectedItem ? (
+                  <div className="space-y-3 text-[12px]">
+                    <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+                      {inspectedItem.metrics.map((m) => (
+                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                          <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {inspectedItem.description ? (
+                      <p className="leading-relaxed text-[var(--text-secondary)]">{inspectedItem.description}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </SplitViewInspector>
+            </div>
+          ) : null}
+
+          {/* TAB 5: Whale Tracker */}
           {tab === "whales" ? (
-            <DataTable
-              tableId="onchain-whales-v1"
-              columns={whalesColumns}
-              data={data.whales}
-              getRowId={(w) => w.id}
-              searchable
-              searchPlaceholder="Поиск актива, сети, биржи или хэша…"
-              enableExport
-              exportFilename="huseynovlar-whale-tracker.csv"
-              maxHeight={480}
-              toolbarLeft={
-                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                  Киты и крупные ончейн-переводы (Whale Tracker · BTC ≥ $500k / USDT / ETH)
-                </span>
-              }
-              toolbarRight={
-                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-                  <input
-                    type="checkbox"
-                    checked={whaleSoundOn}
-                    onChange={(e) => {
-                      setWhaleSoundOn(e.target.checked);
-                      if (e.target.checked) soundEngine.play("liquidationSpike", true);
-                    }}
-                  />
-                  <Bell className="size-3.5 text-[var(--accent-amber)]" />
-                  <span>Звук при заводе на биржу</span>
-                </label>
-              }
-              onRowClick={(w) => void navigate({ to: "/markets/$symbol", params: { symbol: `${w.asset}USD` } })}
-            />
+            <div className="flex flex-col gap-3 lg:flex-row">
+              <div className="min-w-0 flex-1">
+                <DataTable
+                  tableId="onchain-whales-v1"
+                  columns={whalesColumns}
+                  data={data.whales}
+                  getRowId={(w) => w.id}
+                  searchable
+                  searchPlaceholder="Поиск актива, сети, биржи или хэша…"
+                  enableExport
+                  exportFilename="huseynovlar-whale-tracker.csv"
+                  maxHeight={480}
+                  toolbarLeft={
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                      Киты и крупные ончейн-переводы (Whale Tracker · BTC ≥ $500k / USDT / ETH)
+                    </span>
+                  }
+                  toolbarRight={
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                      <input
+                        type="checkbox"
+                        checked={whaleSoundOn}
+                        onChange={(e) => {
+                          setWhaleSoundOn(e.target.checked);
+                          if (e.target.checked) soundEngine.play("liquidationSpike", true);
+                        }}
+                      />
+                      <Bell className="size-3.5 text-[var(--accent-amber)]" />
+                      <span>Звук при заводе на биржу</span>
+                    </label>
+                  }
+                  onRowClick={(w) =>
+                    setInspectedItem({
+                      title: `${w.asset} · ${fmtCompact(w.usd_value)}`,
+                      subtitle: `Whale Tracker · ${w.network} · ${w.flow_type}`,
+                      symbol: `${w.asset}USD`,
+                      metrics: [
+                        { label: "Актив", value: w.asset },
+                        { label: "Объём ($)", value: fmtCompact(w.usd_value) },
+                        { label: "Отправитель", value: w.from_label || "—" },
+                        { label: "Получатель", value: w.to_label || "—" },
+                      ],
+                      description: `Крупный ончейн-перевод ${w.asset} в сети ${w.network} (${w.from_label || "Unknown"} → ${w.to_label || "Unknown"}).`,
+                    })
+                  }
+                />
+              </div>
+              <SplitViewInspector
+                open={Boolean(inspectedItem)}
+                onClose={() => setInspectedItem(null)}
+                title={inspectedItem?.title ?? ""}
+                subtitle={inspectedItem?.subtitle}
+                assetSymbol={inspectedItem?.symbol}
+              >
+                {inspectedItem ? (
+                  <div className="space-y-3 text-[12px]">
+                    <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+                      {inspectedItem.metrics.map((m) => (
+                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                          <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {inspectedItem.description ? (
+                      <p className="leading-relaxed text-[var(--text-secondary)]">{inspectedItem.description}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </SplitViewInspector>
+            </div>
           ) : null}
           {tab === "sentiment" ? (
             <div className="w-full">

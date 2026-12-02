@@ -149,7 +149,7 @@ function MenuBarPopoverPage() {
 
     // Hydrate searchable asset catalog for adding tickers
     void apiRequest<{ items?: Array<{ symbol?: string; code?: string; name?: string; asset_class?: string }> }>(
-      "/markets/catalog?limit=150",
+      "/assets/tickers?limit=150",
     )
       .then((res) => {
         if (!active || !Array.isArray(res.items) || res.items.length === 0) return;

@@ -163,9 +163,11 @@ def compute_seasonality(symbol: str, years: int = 10) -> dict[str, Any]:
         session_edge.append(
             {
                 "hour_utc": hr,
+                "hour": hr,
                 "label": f"{hr:02d}:00",
                 "session": session,
                 "avg_return_bps": avg_bps,
+                "avg_return_pct": round(avg_bps / 100.0, 4),
                 "winrate_pct": wr,
                 "avg_range_pct": avg_range_pct,
             }

@@ -235,3 +235,104 @@ export function TreemapSkeleton({ className }: { className?: string }) {
     </div>
   );
 }
+
+/** Borderless inline shimmer for 24h mini-sparklines and 24h % trend badges. */
+export function SparklineSkeleton({
+  width = 72,
+  height = 20,
+  className,
+}: {
+  width?: number | string;
+  height?: number | string;
+  className?: string;
+}) {
+  return (
+    <TerminalSkeleton
+      width={width}
+      height={height}
+      rounded="xs"
+      className={cn("inline-block align-middle", className)}
+    />
+  );
+}
+
+/** Map-shaped world/geo contour silhouette shimmer skeleton for BMAP (/bmap). */
+export function MapSkeleton({ className }: { className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--bg-canvas)]",
+        className,
+      )}
+    >
+      {/* Subtle lat/lon graticule */}
+      <div className="pointer-events-none absolute inset-0 grid grid-cols-6 grid-rows-4 opacity-30">
+        {Array.from({ length: 24 }).map((_, i) => (
+          <div key={i} className="border-r border-b border-[var(--border-subtle)]" />
+        ))}
+      </div>
+
+      {/* World continent silhouette shimmer */}
+      <div className="relative z-10 flex h-[78%] w-[88%] max-w-[1100px] items-center justify-center">
+        <svg viewBox="0 0 1000 460" className="h-full w-full" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <linearGradient id="ht-map-shimmer-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="var(--skeleton-base)" />
+              <stop offset="50%" stopColor="var(--skeleton-shimmer)" />
+              <stop offset="100%" stopColor="var(--skeleton-base)" />
+            </linearGradient>
+          </defs>
+          {/* North America */}
+          <path
+            d="M85,90 L185,55 L280,72 L305,125 L260,185 L220,215 L195,250 L165,245 L145,205 L105,165 Z"
+            fill="url(#ht-map-shimmer-grad)"
+            opacity="0.85"
+          />
+          {/* South America */}
+          <path
+            d="M235,260 L295,275 L335,325 L310,395 L270,435 L245,405 L235,335 Z"
+            fill="url(#ht-map-shimmer-grad)"
+            opacity="0.85"
+          />
+          {/* Europe */}
+          <path
+            d="M445,75 L535,60 L575,95 L555,145 L495,155 L455,135 Z"
+            fill="url(#ht-map-shimmer-grad)"
+            opacity="0.85"
+          />
+          {/* Africa */}
+          <path
+            d="M450,170 L535,165 L590,210 L585,295 L535,375 L490,365 L465,280 L435,220 Z"
+            fill="url(#ht-map-shimmer-grad)"
+            opacity="0.85"
+          />
+          {/* Asia */}
+          <path
+            d="M575,65 L755,55 L865,95 L885,165 L825,225 L750,245 L680,220 L610,195 L575,140 Z"
+            fill="url(#ht-map-shimmer-grad)"
+            opacity="0.85"
+          />
+          {/* Australia */}
+          <path
+            d="M775,305 L865,300 L900,350 L875,395 L795,385 L765,345 Z"
+            fill="url(#ht-map-shimmer-grad)"
+            opacity="0.85"
+          />
+        </svg>
+        <div className="pointer-events-none absolute inset-0 ht-shimmer-bar opacity-25" />
+      </div>
+
+      {/* Corner telemetry shimmer pills */}
+      <div className="absolute top-3 left-3 flex items-center gap-1.5">
+        <TerminalSkeleton className="h-6 w-28" />
+        <TerminalSkeleton className="h-6 w-20" />
+      </div>
+      <div className="absolute right-3 bottom-3 flex items-center gap-1.5">
+        <TerminalSkeleton className="h-6 w-24" />
+        <TerminalSkeleton className="h-6 w-24" />
+      </div>
+    </div>
+  );
+}
+

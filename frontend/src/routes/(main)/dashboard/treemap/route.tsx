@@ -289,30 +289,8 @@ function TreemapPage() {
           </div>
         </div>
 
-        {/* Full-Height ECharts Treemap Canvas with Mosaic TreemapSkeleton */}
-        <div className="relative min-h-0 flex-1 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-          {loading ? (
-            <TreemapSkeleton />
-          ) : data && data.sectors.length > 0 ? (
-            <EChartsTreemap
-              sectors={data.sectors}
-              liveQuotes={liveQuotes}
-              onSelectSymbol={(sym) =>
-                void navigate({
-                  to: "/dashboard/tickers/$symbol",
-                  params: { symbol: sym },
-                })
-              }
-            />
-          ) : (
-            <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
-              Нет данных по выбранному фильтру
-            </div>
-          )}
-        </div>
-
-        {/* Institutional Color Scale Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+        {/* Institutional Color Scale Legend (Top — always visible without scrolling) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
           <span className="font-sans">Клик по любой плитке открывает терминал актива</span>
           <div className="flex items-center gap-1">
             <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#BE123C" }}>
@@ -337,6 +315,28 @@ function TreemapPage() {
               ≥ +5%
             </span>
           </div>
+        </div>
+
+        {/* Full-Height ECharts Treemap Canvas with Mosaic TreemapSkeleton */}
+        <div className="relative min-h-0 flex-1 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          {loading ? (
+            <TreemapSkeleton />
+          ) : data && data.sectors.length > 0 ? (
+            <EChartsTreemap
+              sectors={data.sectors}
+              liveQuotes={liveQuotes}
+              onSelectSymbol={(sym) =>
+                void navigate({
+                  to: "/markets/$symbol",
+                  params: { symbol: sym },
+                })
+              }
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
+              Нет данных по выбранному фильтру
+            </div>
+          )}
         </div>
       </div>
     </TerminalPageShell>

@@ -10,19 +10,122 @@ export interface AssetIconProps {
   className?: string;
 }
 
-const SIZE_CLASSES: Record<"xs" | "sm" | "md", string> = {
-  xs: "size-4 text-[8.5px]",
-  sm: "size-5 text-[9.5px]",
-  md: "size-6 text-[10.5px]",
+const FX_COUNTRY_MAP: Record<string, string> = {
+  USD: "us",
+  EUR: "eu",
+  GBP: "gb",
+  JPY: "jp",
+  CHF: "ch",
+  CAD: "ca",
+  AUD: "au",
+  NZD: "nz",
+  TRY: "tr",
+  AZN: "az",
+  RUB: "ru",
+  CNY: "cn",
+  CNH: "cn",
+  HKD: "hk",
+  SGD: "sg",
+  SEK: "se",
+  NOK: "no",
+  MXN: "mx",
+  ZAR: "za",
+  PLN: "pl",
 };
 
-function resolveSizeKey(size: "xs" | "sm" | "md" | number): "xs" | "sm" | "md" {
-  if (typeof size === "number") {
-    if (size <= 16) return "xs";
-    if (size <= 21) return "sm";
-    return "md";
+/**
+ * Monochrome black-ink brand marks that disappear on dark surfaces unless inverted to crisp white.
+ * Colored brand logos (AVAX, BNB, AVGO, ADA, BTC, ETH, NVDA, MSFT, FX flags, etc.) are intentionally excluded.
+ */
+const DARK_INVERT_SYMBOLS = new Set([
+  "AAPL",
+  "AMD",
+  "UBER",
+  "SONY",
+  "NKE",
+  "JPM",
+  "BLK",
+  "X",
+  "XRP",
+  "XRPUSD",
+  "XRPUSDT",
+  "PLTR",
+  "SQ",
+  "XYZ",
+  "MS",
+  "NDAQ",
+  "SPGI",
+  "MCO",
+  "BRK",
+  "BRKB",
+  "BRKA",
+  "ADDYY",
+  "LVMUY",
+  "NYT",
+  "ARM",
+  "ASML",
+  "KLAC",
+  "LRCX",
+  "AMAT",
+  "SNPS",
+  "CDNS",
+  "DELL",
+  "HPQ",
+  "HPE",
+  "LMT",
+  "NOC",
+  "GD",
+  "AXON",
+  "FAST",
+  "GWW",
+  "UNP",
+  "NSC",
+  "CSX",
+]);
+
+/**
+ * Mixed dark-text + colored-accent logos (e.g. AMZN black letters + orange smile)
+ * that need a subtle light inner chip in Dark Mode so dark letters remain legible
+ * while preserving the colored brand accent.
+ */
+const DARK_LIGHT_CHIP_SYMBOLS = new Set([
+  "AMZN",
+  "CAT",
+  "UPS",
+  "FDX",
+  "EBAY",
+  "ETSY",
+  "BABA",
+  "JD",
+  "PDD",
+  "TMUS",
+  "VZ",
+  "T",
+  "CMCSA",
+  "CHTR",
+]);
+
+function resolvePixelSize(size: "xs" | "sm" | "md" | number): number {
+  if (typeof size === "number") return Math.max(14, size);
+  if (size === "xs") return 18;
+  if (size === "md") return 26;
+  return 22;
+}
+
+function cleanSymbol(raw: string): string {
+  return (raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .replace(/(C|M|RAW|PRO)$/, "");
+}
+
+function baseTickerForFilter(norm: string): string {
+  if (norm.endsWith("USDT") && norm.length > 4) return norm.slice(0, -4);
+  if (norm.endsWith("USD") && norm.length > 3 && !FX_COUNTRY_MAP[norm.slice(0, 3)]) {
+    return norm.slice(0, -3);
   }
-  return size;
+  return norm;
 }
 
 function cleanMonogram(symbol: string): string {
@@ -35,36 +138,115 @@ function cleanMonogram(symbol: string): string {
 }
 
 /**
- * Institutional compact asset icon with crisp 2-letter monochrome fallback (Anti-AI Pro UI).
+ * Unified institutional AssetIcon (Anti-AI Pro UI + Dark Mode Inversion):
+ * 1. Dual FX flags via bundled flags.css for 6-char FX pairs (EURUSD, GBPUSD, USDJPY, etc.).
+ * 2. Official logo proxy (`/api/v1/assets/logo/{symbol}`) with `object-contain`, centered,
+ *    clean 3px inner padding inside a `4px`-radius bordered container (zero cropping).
+ * 3. Automatic Dark Mode inversion for monochrome black logos (AAPL, AMD, UBER, SONY, NKE, JPM, BLK, X, XRP)
+ *    and subtle light chip for mixed dark+color logos (AMZN).
+ * 4. Crisp 2-letter monochrome fallback on error.
  */
 export function AssetIcon({ symbol, src, size = "sm", className }: AssetIconProps) {
   const [imgFailed, setImgFailed] = React.useState(false);
-  const monogram = cleanMonogram(symbol);
-  const sizeKey = resolveSizeKey(size);
+  const px = resolvePixelSize(size);
+  const norm = cleanSymbol(symbol || "");
+  const baseSym = baseTickerForFilter(norm);
 
-  if (src && !imgFailed) {
+  React.useEffect(() => {
+    setImgFailed(false);
+  }, [symbol, src]);
+
+  // 1. FX dual country flags
+  if (norm.length === 6) {
+    const base = norm.slice(0, 3);
+    const quote = norm.slice(3, 6);
+    const baseCc = FX_COUNTRY_MAP[base];
+    const quoteCc = FX_COUNTRY_MAP[quote];
+    if (baseCc && quoteCc) {
+      const flagSize = Math.max(10, Math.round(px * 0.62));
+      return (
+        <span
+          className={cn(
+            "relative inline-flex shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]",
+            className,
+          )}
+          style={{ width: px, height: px }}
+          title={norm}
+        >
+          <span
+            className={`fi fi-${baseCc} fis rounded-[2px]`}
+            style={{
+              width: flagSize,
+              height: flagSize,
+              position: "absolute",
+              left: 1,
+              top: 1,
+            }}
+          />
+          <span
+            className={`fi fi-${quoteCc} fis rounded-[2px]`}
+            style={{
+              width: flagSize,
+              height: flagSize,
+              position: "absolute",
+              right: 1,
+              bottom: 1,
+            }}
+          />
+        </span>
+      );
+    }
+  }
+
+  // 2. Same-origin backend logo proxy (always resolved even if src prop is omitted)
+  const resolvedSrc =
+    src && (src.startsWith("/api/v1/assets/logo/") || src.startsWith("http") || src.startsWith("data:"))
+      ? src
+      : norm.length > 0
+        ? `/api/v1/assets/logo/${encodeURIComponent(norm)}`
+        : null;
+
+  const shouldInvert = DARK_INVERT_SYMBOLS.has(norm) || DARK_INVERT_SYMBOLS.has(baseSym);
+  const needsLightChip = !shouldInvert && (DARK_LIGHT_CHIP_SYMBOLS.has(norm) || DARK_LIGHT_CHIP_SYMBOLS.has(baseSym));
+
+  if (resolvedSrc && !imgFailed) {
+    const pad = px >= 24 ? 3 : 2;
     return (
-      <img
-        src={src}
-        alt={symbol}
-        onError={() => setImgFailed(true)}
+      <span
         className={cn(
-          "shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] object-cover",
-          SIZE_CLASSES[sizeKey],
+          "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]",
+          needsLightChip && "ht-asset-logo-light-chip",
           className,
         )}
-      />
+        style={{ width: px, height: px, padding: pad }}
+        title={norm || symbol}
+      >
+        <img
+          src={resolvedSrc}
+          alt={norm || symbol}
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+          className={cn("h-full w-full object-contain", shouldInvert && "ht-asset-logo-invert")}
+        />
+      </span>
     );
   }
 
+  // 3. Crisp 2-letter monochrome fallback
+  const monogram = cleanMonogram(symbol);
   return (
     <span
       aria-hidden="true"
+      style={{
+        width: px,
+        height: px,
+        fontSize: Math.max(8, Math.round(px * 0.42)),
+      }}
       className={cn(
         "inline-flex shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono font-semibold tracking-tight text-[var(--text-secondary)] select-none",
-        SIZE_CLASSES[sizeKey],
         className,
       )}
+      title={norm || symbol}
     >
       {monogram}
     </span>

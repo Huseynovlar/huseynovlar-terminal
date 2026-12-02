@@ -155,11 +155,14 @@ export function EChartsTreemap({
         animation: false,
         tooltip: {
           confine: true,
+          enterable: false,
+          transitionDuration: 0,
+          renderMode: "html",
           backgroundColor: pal.bgPanel,
           borderColor: pal.borderStrong,
           borderWidth: 1,
           padding: [8, 10],
-          extraCssText: "border-radius: 4px; box-shadow: none;",
+          extraCssText: "border-radius: 4px; box-shadow: none; pointer-events: none;",
           textStyle: {
             color: pal.textPrimary,
             fontSize: 11,

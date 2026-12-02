@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { DropSelect, KpiGridSkeleton, TableSkeleton } from "@/components/core";
+import { DropSelect, KpiGridSkeleton, SplitViewInspector, TableSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 import { useLiveSocket } from "@/framework/use-live-socket";
 
@@ -59,6 +59,7 @@ export function ExecutionQualityPanel({ brokerId, accountId }: ExecutionQualityP
   const [brokers, setBrokers] = useState<BrokerItem[]>([]);
   const [data, setData] = useState<ExecutionQualityResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedRow, setSelectedRow] = useState<{ label: string; sub?: string; color?: string; m: ExecutionMetrics } | null>(null);
 
   useEffect(() => {
     if (brokerId !== undefined) setSelectedBroker(brokerId);
@@ -254,70 +255,147 @@ export function ExecutionQualityPanel({ brokerId, accountId }: ExecutionQualityP
         </div>
       ) : null}
 
-      {/* Breakdown Table */}
-      <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-        {loading && !data ? (
-          <div className="p-2">
-            <TableSkeleton rows={5} columns={8} />
-          </div>
-        ) : (
-          <table className="w-full border-collapse text-xs">
-            <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-              <tr className="border-b border-[var(--border-subtle)]">
-                <th className="px-3 py-2 text-left font-semibold">Разрез</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Сделки</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Slippage (пт)</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Slippage ($)</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Спред (пт / $)</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Latency (Med/p95)</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Bridge Ping</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Реквоты %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center font-sans text-xs text-[var(--text-muted)]">
-                    Нет данных по исполнению за выбранный период
-                  </td>
+      {/* Breakdown Table + Closable Drill-Down SplitViewInspector */}
+      <div className="flex flex-col gap-3 lg:flex-row">
+        <div className="min-w-0 flex-1 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          {loading && !data ? (
+            <div className="p-2">
+              <TableSkeleton rows={5} columns={8} borderless showFilterBar={false} />
+            </div>
+          ) : (
+            <table className="w-full border-collapse text-xs">
+              <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                <tr className="border-b border-[var(--border-subtle)]">
+                  <th className="px-3 py-2 text-left font-semibold">Разрез</th>
+                  <th className="px-2.5 py-2 text-right font-semibold">Сделки</th>
+                  <th className="px-2.5 py-2 text-right font-semibold">Slippage (пт)</th>
+                  <th className="px-2.5 py-2 text-right font-semibold">Slippage ($)</th>
+                  <th className="px-2.5 py-2 text-right font-semibold">Спред (пт / $)</th>
+                  <th className="px-2.5 py-2 text-right font-semibold">Latency (Med/p95)</th>
+                  <th className="px-2.5 py-2 text-right font-semibold">Bridge Ping</th>
+                  <th className="px-2.5 py-2 text-right font-semibold">Реквоты %</th>
                 </tr>
-              ) : (
-                rows.map((r) => (
-                  <tr key={r.label} className="hover:bg-[var(--bg-elevated)]">
-                    <td className="px-3 py-2 text-left font-sans font-medium text-[var(--text-primary)]">
-                      <div className="flex items-center gap-2">
-                        {r.color ? (
-                          <span className="inline-block size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: r.color }} />
-                        ) : null}
-                        <span>{r.label}</span>
-                        {r.sub ? <span className="text-[11px] text-[var(--text-muted)]">{r.sub}</span> : null}
-                      </div>
-                    </td>
-                    <td className="px-2.5 py-2 text-right text-[var(--text-secondary)]">{r.m.deals_count}</td>
-                    <td className={`px-2.5 py-2 text-right ${r.m.avg_slippage_pts < 0 ? "text-[var(--bear)]" : "text-[var(--bull)]"}`}>
-                      {r.m.avg_slippage_pts.toFixed(2)}
-                    </td>
-                    <td className={`px-2.5 py-2 text-right font-medium ${r.m.slippage_usd < 0 ? "text-[var(--bear)]" : "text-[var(--bull)]"}`}>
-                      {fmtUsd(r.m.slippage_usd)}
-                    </td>
-                    <td className="px-2.5 py-2 text-right text-[var(--text-primary)]">
-                      {r.m.avg_entry_spread_pts.toFixed(1)} / ${r.m.avg_entry_spread_usd.toFixed(2)}
-                    </td>
-                    <td className="px-2.5 py-2 text-right text-[var(--text-primary)]">
-                      {r.m.exec_latency_median_ms} / {r.m.exec_latency_p95_ms} ms
-                    </td>
-                    <td className="px-2.5 py-2 text-right text-[var(--text-secondary)]">
-                      {r.m.bridge_ping_median_ms} / {r.m.bridge_ping_p95_ms} ms
-                    </td>
-                    <td className={`px-2.5 py-2 text-right ${r.m.requote_reject_pct > 2 ? "text-[var(--bear)]" : "text-[var(--text-secondary)]"}`}>
-                      {r.m.requote_reject_pct.toFixed(2)}%
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-3 py-6 text-center font-sans text-xs text-[var(--text-muted)]">
+                      Нет данных по исполнению за выбранный период
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        )}
+                ) : (
+                  rows.map((r) => (
+                    <tr
+                      key={r.label}
+                      onClick={() => setSelectedRow(r)}
+                      className={`cursor-pointer transition-colors hover:bg-[var(--bg-elevated)] ${
+                        selectedRow?.label === r.label ? "bg-[var(--bg-elevated)]/80" : ""
+                      }`}
+                    >
+                      <td className="px-3 py-2 text-left font-sans font-medium text-[var(--text-primary)]">
+                        <div className="flex items-center gap-2">
+                          {r.color ? (
+                            <span className="inline-block size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: r.color }} />
+                          ) : null}
+                          <span>{r.label}</span>
+                          {r.sub ? <span className="text-[11px] text-[var(--text-muted)]">{r.sub}</span> : null}
+                        </div>
+                      </td>
+                      <td className="px-2.5 py-2 text-right text-[var(--text-secondary)]">{r.m.deals_count}</td>
+                      <td className={`px-2.5 py-2 text-right ${r.m.avg_slippage_pts < 0 ? "text-[var(--bear)]" : "text-[var(--bull)]"}`}>
+                        {r.m.avg_slippage_pts.toFixed(2)}
+                      </td>
+                      <td className={`px-2.5 py-2 text-right font-medium ${r.m.slippage_usd < 0 ? "text-[var(--bear)]" : "text-[var(--bull)]"}`}>
+                        {fmtUsd(r.m.slippage_usd)}
+                      </td>
+                      <td className="px-2.5 py-2 text-right text-[var(--text-primary)]">
+                        {r.m.avg_entry_spread_pts.toFixed(1)} / ${r.m.avg_entry_spread_usd.toFixed(2)}
+                      </td>
+                      <td className="px-2.5 py-2 text-right text-[var(--text-primary)]">
+                        {r.m.exec_latency_median_ms} / {r.m.exec_latency_p95_ms} ms
+                      </td>
+                      <td className="px-2.5 py-2 text-right text-[var(--text-secondary)]">
+                        {r.m.bridge_ping_median_ms} / {r.m.bridge_ping_p95_ms} ms
+                      </td>
+                      <td className={`px-2.5 py-2 text-right ${r.m.requote_reject_pct > 2 ? "text-[var(--bear)]" : "text-[var(--text-secondary)]"}`}>
+                        {r.m.requote_reject_pct.toFixed(2)}%
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <SplitViewInspector
+          open={Boolean(selectedRow)}
+          onClose={() => setSelectedRow(null)}
+          title={selectedRow?.label ?? ""}
+          subtitle={selectedRow ? `${selectedRow.sub ? `${selectedRow.sub} · ` : ""}Качество исполнения (${days} дн.)` : undefined}
+          assetSymbol={slice === "symbol" && selectedRow ? selectedRow.label : undefined}
+        >
+          {selectedRow ? (
+            <div className="space-y-3 text-[12px]">
+              <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Сделок</div>
+                  <div className="text-[13px] font-semibold text-[var(--text-primary)]">{selectedRow.m.deals_count}</div>
+                </div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Slippage ($)</div>
+                  <div
+                    className="text-[13px] font-semibold"
+                    style={{ color: selectedRow.m.slippage_usd < 0 ? "var(--bear)" : "var(--bull)" }}
+                  >
+                    {fmtUsd(selectedRow.m.slippage_usd)}
+                  </div>
+                </div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Entry / Exit (пт)</div>
+                  <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    {selectedRow.m.slippage_entry_pts.toFixed(2)} / {selectedRow.m.slippage_exit_pts.toFixed(2)}
+                  </div>
+                </div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">SL / TP Slippage (пт)</div>
+                  <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    {selectedRow.m.slippage_sl_pts.toFixed(2)} / {selectedRow.m.slippage_tp_pts.toFixed(2)}
+                  </div>
+                </div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Полож. / Отриц. проскальз.</div>
+                  <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    <span className="text-[var(--bull)]">+{selectedRow.m.positive_slippage_count}</span>
+                    {" / "}
+                    <span className="text-[var(--bear)]">-{selectedRow.m.negative_slippage_count}</span>
+                  </div>
+                </div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Latency Med / p95</div>
+                  <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    {selectedRow.m.exec_latency_median_ms} / {selectedRow.m.exec_latency_p95_ms} ms
+                  </div>
+                </div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Bridge Ping Med / p95</div>
+                  <div className="text-[12px] font-semibold text-[var(--text-secondary)]">
+                    {selectedRow.m.bridge_ping_median_ms} / {selectedRow.m.bridge_ping_p95_ms} ms
+                  </div>
+                </div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Реквоты / Отказы</div>
+                  <div
+                    className="text-[12px] font-semibold"
+                    style={{ color: selectedRow.m.requote_reject_pct > 2 ? "var(--bear)" : "var(--bull)" }}
+                  >
+                    {selectedRow.m.requote_reject_pct.toFixed(2)}%
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </SplitViewInspector>
       </div>
     </div>
   );
