@@ -182,6 +182,7 @@ function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
         render={
           <Link
             to={item.url}
+            search={{} as never}
             target={item.newTab ? "_blank" : undefined}
             rel={item.newTab ? "noreferrer" : undefined}
           />

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { notify } from "@/components/ui/toast";
-import { authApi, setAccessToken } from "@/framework/api-client";
+import { apiRequest, authApi, setAccessToken } from "@/framework/api-client";
 import { AuthShowcasePanel } from "@/framework/components/AuthShowcasePanel";
 import { useI18n } from "@/framework/i18n";
 import { soundEngine } from "@/framework/sound-engine";
@@ -66,6 +66,13 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
     .slice(0, 2)
     .toUpperCase();
 
+  const logLockEvent = (event: "unlocked" | "failed", method: string, reason?: string) => {
+    void apiRequest("/auth/lock-screen/event", {
+      method: "POST",
+      body: JSON.stringify({ event, method, details: reason ? { reason } : {} }),
+    }).catch(() => undefined);
+  };
+
   async function handlePasswordUnlock(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -77,6 +84,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
         totp_code: totpCode || undefined,
       });
       setAccessToken(res.access_token);
+      logLockEvent("unlocked", totpCode ? "2FA TOTP" : "Password");
       setPassword("");
       setTotpCode("");
       setScreenLocked(false);
@@ -88,6 +96,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       if (msg.toLowerCase().includes("totp")) {
         setNeedTotp(true);
       }
+      logLockEvent("failed", totpCode ? "2FA TOTP" : "Password", msg);
       setError(msg);
       soundEngine.play("authError");
       notify.error(t.common.errorTitle, msg);
@@ -99,11 +108,13 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   async function handleBiometricUnlock() {
     setError(null);
     setPasskeyLoading(true);
+    let attemptedMethod = "Passkey";
     try {
       // 1. Native Tauri Desktop Touch ID / Windows Hello (Ed25519 in Keychain)
       if (isTauriDesktop() && hasDesktopBio) {
         const deviceId = await biometricGetDeviceId();
         if (deviceId) {
+          attemptedMethod = "Touch ID";
           const { challenge_key, challenge } = await authApi.biometricChallenge(deviceId);
           const signature_b64 = await biometricSignChallenge(
             challenge,
@@ -115,6 +126,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
             signature_b64,
           });
           setAccessToken(res.access_token);
+          logLockEvent("unlocked", "Touch ID");
           setScreenLocked(false);
           soundEngine.play("authSuccess");
           void triggerHaptic("alignment");
@@ -134,11 +146,13 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       if (!cred) throw new Error("Аутентификация отменена");
       const res = await authApi.webauthnLoginVerify(challenge_key, serializeCredential(cred));
       setAccessToken(res.access_token);
+      logLockEvent("unlocked", "Passkey");
       setScreenLocked(false);
       soundEngine.play("authSuccess");
       notify.success(t.auth.unlockedSuccess);
     } catch (err) {
       const msg = err instanceof Error ? err.message : t.common.errorTitle;
+      logLockEvent("failed", attemptedMethod, msg);
       setError(msg);
       soundEngine.play("authError");
       notify.error(t.common.errorTitle, msg);

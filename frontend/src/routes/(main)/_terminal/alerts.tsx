@@ -379,6 +379,30 @@ function AlertsCenterPage() {
       label: "Telegram",
       accessor: (r) => (r.telegram_sent ? "Отправлено" : "—"),
     },
+    {
+      id: "actions",
+      header: "",
+      label: "Удалить",
+      align: "right",
+      render: (r) => (
+        <button
+          type="button"
+          title="Удалить запись"
+          onClick={(e) => {
+            e.stopPropagation();
+            void apiRequest(`/pro/alerts/history/${r.id}`, { method: "DELETE" })
+              .then(() => {
+                setHistory((prev) => prev.filter((h) => h.id !== r.id));
+                notify.info("Запись удалена");
+              })
+              .catch((err) => notify.error("Ошибка", err instanceof Error ? err.message : String(err)));
+          }}
+          className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[10px] text-[var(--bear)] hover:border-[var(--bear)]"
+        >
+          <Trash2 className="size-3" />
+        </button>
+      ),
+    },
   ];
 
   return (
@@ -503,6 +527,25 @@ function AlertsCenterPage() {
                 <span>История ({history.length})</span>
               </button>
             </div>
+          }
+          toolbarRight={
+            history.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void apiRequest("/pro/alerts/history", { method: "DELETE" })
+                    .then(() => {
+                      setHistory([]);
+                      notify.success("История срабатываний очищена");
+                    })
+                    .catch((err) => notify.error("Ошибка", err instanceof Error ? err.message : String(err)));
+                }}
+                className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)] hover:border-[var(--bear)]"
+              >
+                <Trash2 className="size-3" />
+                <span>Очистить историю</span>
+              </button>
+            ) : undefined
           }
         />
       )}

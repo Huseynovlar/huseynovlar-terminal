@@ -302,11 +302,15 @@ function ValuationPage() {
         numeric: true,
         align: "right",
         sortable: true,
-        render: (r) => (
-          <span className={`font-mono tabular-nums ${r.short_volume_pct >= 55 ? "font-semibold text-[var(--bear)]" : ""}`}>
-            {r.short_volume_pct.toFixed(1)}%
-          </span>
-        ),
+        render: (r) => {
+          const val = r?.short_volume_pct;
+          const num = val != null && Number.isFinite(Number(val)) ? Number(val) : null;
+          return (
+            <span className={`font-mono tabular-nums ${num != null && num >= 55 ? "font-semibold text-[var(--bear)]" : ""}`}>
+              {num != null ? `${num.toFixed(1)}%` : "—"}
+            </span>
+          );
+        },
       },
       {
         id: "ftd_value_m",
@@ -314,7 +318,11 @@ function ValuationPage() {
         numeric: true,
         align: "right",
         sortable: true,
-        render: (r) => <span className="font-mono font-semibold tabular-nums">${r.ftd_value_m.toFixed(2)}M</span>,
+        render: (r) => {
+          const val = r?.ftd_value_m;
+          const num = val != null && Number.isFinite(Number(val)) ? Number(val) : null;
+          return <span className="font-mono font-semibold tabular-nums">{num != null ? `$${num.toFixed(2)}M` : "—"}</span>;
+        },
       },
       {
         id: "days_to_cover",
@@ -322,7 +330,11 @@ function ValuationPage() {
         numeric: true,
         align: "right",
         sortable: true,
-        render: (r) => <span className="font-mono tabular-nums">{r.days_to_cover.toFixed(1)} дн.</span>,
+        render: (r) => {
+          const val = r?.days_to_cover;
+          const num = val != null && Number.isFinite(Number(val)) ? Number(val) : null;
+          return <span className="font-mono tabular-nums">{num != null ? `${num.toFixed(1)} дн.` : "—"}</span>;
+        },
       },
       {
         id: "squeeze_score",
@@ -330,19 +342,22 @@ function ValuationPage() {
         numeric: true,
         align: "right",
         sortable: true,
-        render: (r) => (
-          <span
-            className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums ${
-              r.squeeze_score >= 75
-                ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
-                : r.squeeze_score >= 55
-                  ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
-            }`}
-          >
-            {r.squeeze_score}/100
-          </span>
-        ),
+        render: (r) => {
+          const score = Number(r?.squeeze_score ?? 0);
+          return (
+            <span
+              className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums ${
+                score >= 75
+                  ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                  : score >= 55
+                    ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+              }`}
+            >
+              {r?.squeeze_score != null ? `${score}/100` : "—"}
+            </span>
+          );
+        },
       },
       {
         id: "signal",

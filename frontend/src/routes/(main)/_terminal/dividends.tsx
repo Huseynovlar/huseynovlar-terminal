@@ -759,6 +759,30 @@ function DividendsPage() {
             </div>
           </div>
 
+          {portfolioOnly && !loadingScreener && (screener?.items ?? []).length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2.5 text-[11.5px]">
+              <span className="text-[var(--text-secondary)]">
+                В вашем портфеле пока нет дивидендных акций или ETF. Подключите брокерский счёт или добавьте активы в портфель.
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void navigate({ to: "/accounts" as never })}
+                  className="ht-pressable h-7 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                >
+                  + Подключить счёт
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void navigate({ to: "/portfolio" as never })}
+                  className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                >
+                  + Добавить акции
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           <DataTable
             tableId="dividends-screener-v1"
             data={screener?.items ?? []}

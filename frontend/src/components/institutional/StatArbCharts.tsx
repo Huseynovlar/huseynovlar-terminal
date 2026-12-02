@@ -571,7 +571,8 @@ export function StatArbMatrixChart({
               show: assets.length <= 14,
               fontSize: 9,
               fontFamily: p.fontMono,
-              color: p.isLight ? "#0F172A" : "#F8FAFC",
+              fontWeight: 600,
+              color: "#FFFFFF",
               formatter: (params: unknown) => {
                 const pr = params as { value?: [number, number, number] };
                 const v = pr.value?.[2] ?? 0;

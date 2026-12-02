@@ -4,6 +4,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Activity, Copy, Cpu, Database, Pause, Play, Radio, Server, ShieldCheck, Terminal } from "lucide-react";
 
 import { useRequire2FA } from "@/components/core";
+import { EChartBox } from "@/components/pro/EChartBox";
 import { InfraEtcAndWikiPanel } from "@/components/pro/InfraEtcAndWikiPanel";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
@@ -148,17 +149,34 @@ function InfrastructureHubPage() {
     if (!logsPaused) void loadOverview(true);
   });
 
+  const [containerTab, setContainerTab] = useState<"mt5" | "system">("mt5");
+
   const filteredLogs = useMemo(() => {
     if (!data?.logs) return [];
     if (logFilter === "ALL") return data.logs;
     return data.logs.filter((l) => l.level === logFilter);
   }, [data, logFilter]);
 
+  const { mt5Containers, systemContainers, avgCpu, ramPct } = useMemo(() => {
+    const all = data?.containers ?? [];
+    const mt5 = all.filter((c) => c.service.toLowerCase().includes("mt5"));
+    const sys = all.filter((c) => !c.service.toLowerCase().includes("mt5"));
+    const cpuSum = all.reduce((acc, c) => acc + (c.cpu_pct ?? 0), 0);
+    const ramSum = all.reduce((acc, c) => acc + (c.ram_mb ?? 0), 0);
+    return {
+      mt5Containers: mt5,
+      systemContainers: sys,
+      avgCpu: Math.min(100, Math.round(cpuSum * 10) / 10),
+      ramPct: Math.min(100, Math.round((ramSum / 4096) * 1000) / 10),
+    };
+  }, [data]);
+
+  const visibleContainers = containerTab === "mt5" ? mt5Containers : systemContainers;
+
   return (
     <TerminalPageShell
       title="Инфраструктура MT5 и Сервис"
       subtitle="Телеметрия Docker-контейнеров, WebSocket-шлюзов, бэкапов и системных логов"
-      badge={data ? `МОСТ: ${data.bridge.status}` : "WSS"}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -170,12 +188,6 @@ function InfrastructureHubPage() {
             Копировать команду установки Watchdog
           </button>
           <Link
-            to="/robots"
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            Роботы и Мосты →
-          </Link>
-          <Link
             to="/dashboard/containers"
             className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
@@ -185,7 +197,7 @@ function InfrastructureHubPage() {
       }
     >
       {twoFactorModal}
-      {/* Compact Nightly Encrypted Backup Status Bar (Section 8.2) */}
+      {/* Compact Nightly Encrypted Backup Status Bar */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
           <Database className="size-3.5 text-[var(--accent-blue)]" />
@@ -222,6 +234,60 @@ function InfrastructureHubPage() {
         <PageSkeleton />
       ) : data ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+          {/* CPU & RAM ECharts Gauges Strip */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-12">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Нагрузка CPU (Docker Host)
+              </div>
+              <EChartBox
+                height={150}
+                option={{
+                  series: [
+                    {
+                      type: "gauge",
+                      min: 0,
+                      max: 100,
+                      progress: { show: true, width: 10 },
+                      axisLine: { lineStyle: { width: 10 } },
+                      axisTick: { show: false },
+                      splitLine: { length: 6 },
+                      axisLabel: { distance: 12, fontSize: 9 },
+                      pointer: { length: "60%", width: 4 },
+                      detail: { valueAnimation: true, formatter: "{value}%", fontSize: 16, offsetCenter: [0, "65%"] },
+                      data: [{ value: avgCpu, name: "CPU" }],
+                    },
+                  ],
+                }}
+              />
+            </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Потребление RAM (Контейнеры)
+              </div>
+              <EChartBox
+                height={150}
+                option={{
+                  series: [
+                    {
+                      type: "gauge",
+                      min: 0,
+                      max: 100,
+                      progress: { show: true, width: 10, itemStyle: { color: "#10B981" } },
+                      axisLine: { lineStyle: { width: 10 } },
+                      axisTick: { show: false },
+                      splitLine: { length: 6 },
+                      axisLabel: { distance: 12, fontSize: 9 },
+                      pointer: { length: "60%", width: 4 },
+                      detail: { valueAnimation: true, formatter: "{value}%", fontSize: 16, offsetCenter: [0, "65%"] },
+                      data: [{ value: ramPct, name: "RAM" }],
+                    },
+                  ],
+                }}
+              />
+            </div>
+          </div>
+
           {/* TILE 1: MT5 Bridge Telemetry */}
           <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-6">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
@@ -299,12 +365,31 @@ function InfrastructureHubPage() {
             </div>
           </div>
 
-          {/* TILE 2: Active Docker Containers & Core Workers (fixes bug #9) */}
+          {/* TILE 2: MT5 Containers (Default) & System Containers Tabs */}
           <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-6">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
+              <div className="flex items-center gap-1.5">
                 <Server className="size-3.5 text-[var(--accent-amber)]" />
-                Активные Docker-контейнеры и воркеры ({data.containers.length})
+                <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setContainerTab("mt5")}
+                    className={`rounded-[3px] px-2 py-0.5 text-[10.5px] font-semibold ${
+                      containerTab === "mt5" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    MT5-контейнеры ({mt5Containers.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setContainerTab("system")}
+                    className={`rounded-[3px] px-2 py-0.5 text-[10.5px] font-semibold ${
+                      containerTab === "system" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    Системные контейнеры ({systemContainers.length})
+                  </button>
+                </div>
               </div>
               <span className="text-[10px] text-[var(--text-muted)]">
                 {data.docker_proxy_connected ? "Docker Socket" : "Healthcheck Mesh"}
@@ -323,29 +408,37 @@ function InfrastructureHubPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {data.containers.map((c) => (
-                    <tr key={c.service} className="h-8 hover:bg-[var(--bg-elevated)]/40">
-                      <td className="px-3 font-semibold text-[var(--text-primary)]">{c.service}</td>
-                      <td className="px-2">
-                        <span
-                          className="rounded-[3px] px-1.5 py-0.5 text-[10px] font-bold"
-                          style={{
-                            backgroundColor: `color-mix(in srgb, ${statusBadgeColor(c.status)} 16%, transparent)`,
-                            color: statusBadgeColor(c.status),
-                          }}
-                        >
-                          {c.status}
-                        </span>
-                      </td>
-                      <td className="px-2 text-[var(--text-secondary)]">{c.uptime}</td>
-                      <td className="px-2 text-right text-[var(--text-secondary)]">
-                        {c.cpu_pct !== null ? `${c.cpu_pct.toFixed(1)}%` : "—"}
-                      </td>
-                      <td className="px-3 text-right text-[var(--text-primary)]">
-                        {c.ram_mb !== null ? `${c.ram_mb.toFixed(1)}` : "—"}
+                  {visibleContainers.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-xs text-[var(--text-muted)]">
+                        {containerTab === "mt5" ? "MT5-контейнеры не обнаружены." : "Системные контейнеры не обнаружены."}
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    visibleContainers.map((c) => (
+                      <tr key={c.service} className="h-8 hover:bg-[var(--bg-elevated)]/40">
+                        <td className="px-3 font-semibold text-[var(--text-primary)]">{c.service}</td>
+                        <td className="px-2">
+                          <span
+                            className="rounded-[3px] px-1.5 py-0.5 text-[10px] font-bold"
+                            style={{
+                              backgroundColor: `color-mix(in srgb, ${statusBadgeColor(c.status)} 16%, transparent)`,
+                              color: statusBadgeColor(c.status),
+                            }}
+                          >
+                            {c.status}
+                          </span>
+                        </td>
+                        <td className="px-2 text-[var(--text-secondary)]">{c.uptime}</td>
+                        <td className="px-2 text-right text-[var(--text-secondary)]">
+                          {c.cpu_pct !== null ? `${c.cpu_pct.toFixed(1)}%` : "—"}
+                        </td>
+                        <td className="px-3 text-right text-[var(--text-primary)]">
+                          {c.ram_mb !== null ? `${c.ram_mb.toFixed(1)}` : "—"}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

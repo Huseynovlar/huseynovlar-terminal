@@ -361,7 +361,7 @@ function CalculatorsPage() {
               className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
             >
               {copiedId === "header" ? <Check className="size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
-              <span>{copiedId === "header" ? "Copied ✓" : "Копировать расчёт"}</span>
+              <span>{copiedId === "header" ? "Скопировано" : "Копировать расчёт"}</span>
             </button>
             <button
               type="button"

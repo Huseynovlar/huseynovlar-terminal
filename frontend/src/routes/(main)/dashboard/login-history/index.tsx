@@ -1,20 +1,14 @@
-import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { useCallback, useEffect, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Eye, Globe, RefreshCw, Search } from "lucide-react";
+import { Eye, Globe, Search } from "lucide-react";
 
-import { AsyncButton } from "@/components/ui/async-button";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader, TerminalSkeleton } from "@/components/core";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
-import { Input } from "@/components/ui/input";
-import { TableSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
 import { apiRequestPaged } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
-import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
+import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 
 export const Route = createFileRoute("/(main)/dashboard/login-history/")({
   component: LoginHistoryListPage,
@@ -22,15 +16,23 @@ export const Route = createFileRoute("/(main)/dashboard/login-history/")({
 
 interface LoginHistoryEntry {
   id: string;
+  user_id?: string;
+  user_name?: string;
+  display_name?: string;
+  username?: string;
+  email?: string;
   action: string;
+  action_label?: Record<string, string>;
+  client_type?: string;
+  verification_method?: string;
+  status?: string;
   ip_address?: string;
-  user_agent?: string;
   created_at?: string;
   details?: Record<string, unknown>;
 }
 
 function LoginHistoryListPage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [entries, setEntries] = useState<LoginHistoryEntry[]>([]);
   const [ipFilter, setIpFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -55,24 +57,34 @@ function LoginHistoryListPage() {
     void loadHistory();
   }, [loadHistory]);
 
-  return (
-    <TerminalPageShell
-      title={t.loginHistory.title}
-      subtitle={t.loginHistory.subtitle}
-      badge="GEO-IP"
-      actions={
-        <AsyncButton size="sm" variant="outline" loading={loading} onClick={() => void loadHistory()}>
-          <RefreshCw className="mr-1.5 size-3.5" />
-          {t.common.refresh}
-        </AsyncButton>
+  useEffect(() => {
+    const onEntity = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ domain?: string }>).detail;
+      if (!detail?.domain || detail.domain === "login_history" || detail.domain === "auth") {
+        void loadHistory();
       }
-    >
+    };
+    window.addEventListener("ht:entity-changed", onEntity);
+    return () => window.removeEventListener("ht:entity-changed", onEntity);
+  }, [loadHistory]);
+
+  return (
+    <div className="space-y-3">
+      <PageHeader
+        showBack
+        backTo="/settings"
+        backLabel="Настройки"
+        title="История входов и подтверждений"
+        badge={`${total}`}
+      />
+
       <div className="flex max-w-md items-center gap-2">
         <div className="relative flex-1">
-          <Search className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4" />
-          <Input
-            className="pl-8 font-mono text-xs"
-            placeholder="Search by ID, IP, or action..."
+          <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-[var(--text-muted)]" />
+          <input
+            type="search"
+            className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2.5 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            placeholder="Поиск по пользователю, IP, событию, методу…"
             value={ipFilter}
             onChange={(e) => {
               setIpFilter(e.target.value);
@@ -80,80 +92,91 @@ function LoginHistoryListPage() {
             }}
           />
         </div>
-        <Button size="sm" variant="outline" onClick={() => void loadHistory()}>
-          {t.common.filter}
-        </Button>
       </div>
 
       {loading ? (
-        <TableSkeleton rows={6} cols={5} />
+        <div className="space-y-2">
+          <TerminalSkeleton className="h-8 w-full" />
+          <TerminalSkeleton className="h-64 w-full" />
+        </div>
       ) : (
-        <Card>
-          <CardContent className="overflow-x-auto p-0">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border/60 bg-muted/40 text-muted-foreground">
+        <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <table className="w-full min-w-[780px] border-collapse text-left text-[11.5px] tabular-nums">
+            <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+              <tr>
+                <th className="whitespace-nowrap px-3 py-2">Время UTC</th>
+                <th className="whitespace-nowrap px-3 py-2">Пользователь</th>
+                <th className="whitespace-nowrap px-3 py-2">Событие</th>
+                <th className="whitespace-nowrap px-3 py-2">Метод</th>
+                <th className="whitespace-nowrap px-3 py-2">IP / Клиент</th>
+                <th className="whitespace-nowrap px-3 py-2 text-right">Статус</th>
+                <th className="whitespace-nowrap px-3 py-2 text-right">Детали</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {entries.length === 0 ? (
                 <tr>
-                  <th className="px-3 py-2 font-medium">ID</th>
-                  <th className="px-3 py-2.5 font-medium">{t.loginHistory.action}</th>
-                  <th className="px-3 py-2.5 font-medium">{t.sessions.ipAddress}</th>
-                  <th className="px-3 py-2.5 font-medium">{t.common.createdAt}</th>
-                  <th className="px-3 py-2.5 text-right font-medium">{t.common.actions}</th>
+                  <td colSpan={7} className="py-8 text-center text-[var(--text-muted)]">
+                    {t.common.noData}
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-border/50">
-                {entries.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="text-muted-foreground py-8 text-center">
-                      {t.common.noData}
-                    </td>
-                  </tr>
-                ) : (
-                  entries.map((entry) => (
-                    <tr key={entry.id} className="hover:bg-muted/30">
-                    <td className="px-3 py-2 font-mono text-[11px]">
-                      <Link
-                        to="/dashboard/login-history/$entryId"
-                        params={{ entryId: entry.id }}
-                        title={String(entry.id)}
-                        className="text-primary hover:underline"
-                      >
-                        {String(entry.id).slice(0, 8)}
-                      </Link>
-                    </td>
-                      <td className="px-3 py-2">
-                        <Badge variant={entry.action.includes("fail") ? "destructive" : "secondary"} className="font-mono text-[10px]">
-                          {entry.action}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 font-mono">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Globe className="size-3 text-muted-foreground" />
-                          {entry.ip_address || "—"}
-                        </span>
-                      </td>
-                      <td className="text-muted-foreground px-3 py-2 font-mono">
+              ) : (
+                entries.map((entry) => {
+                  const eventLabel = entry.action_label?.[language] || entry.action_label?.ru || entry.action;
+                  const denied = entry.status === "Отклонено" || entry.action.includes("fail");
+                  const userName = entry.display_name || entry.user_name || entry.username || "—";
+                  return (
+                    <tr key={entry.id} className="hover:bg-[var(--bg-elevated)]/50">
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-[var(--text-muted)]">
                         {entry.created_at ? formatTerminalDateTime(entry.created_at) : "—"}
                       </td>
-                      <td className="px-3 py-2 text-right">
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          nativeButton={false}
-                          render={<Link to="/dashboard/login-history/$entryId" params={{ entryId: entry.id }} />}
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <div className="font-medium text-[var(--text-primary)]">{userName}</div>
+                        {entry.username ? (
+                          <div className="font-mono text-[10px] text-[var(--text-muted)]">@{entry.username}</div>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 text-[var(--text-primary)]">{eventLabel}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]">
+                        {entry.verification_method || "Password"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Globe className="size-3 text-[var(--text-muted)]" />
+                          {entry.ip_address || "—"}
+                          <span className="text-[var(--text-muted)]">· {entry.client_type || "Сайт"}</span>
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        <span
+                          className="inline-block rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                          style={{
+                            color: denied ? "var(--bear)" : "var(--bull)",
+                            backgroundColor: denied ? "var(--bear-bg)" : "var(--bull-bg)",
+                          }}
                         >
-                          <Eye className="mr-1 size-3.5" />
-                          {t.common.view}
-                        </Button>
+                          {denied ? "Отклонено" : "Успешно"}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        <Link
+                          to="/dashboard/login-history/$entryId"
+                          params={{ entryId: entry.id }}
+                          className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                        >
+                          <Eye className="size-3" />
+                          <span>Открыть</span>
+                        </Link>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-            <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
-          </CardContent>
-        </Card>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+          <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+        </div>
       )}
-    </TerminalPageShell>
+    </div>
   );
 }

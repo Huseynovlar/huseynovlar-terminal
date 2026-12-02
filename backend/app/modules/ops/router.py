@@ -1114,7 +1114,6 @@ _MARKET_DATA_KEYS: list[tuple[str, str, tuple[str, ...]]] = [
     ("fred", "FRED Macro API", ("FRED_API_KEY",)),
     ("openwaters", "Open Waters AIS (Maritime)", ("OPENWATERS_API_KEY",)),
     ("coinmarketcal", "CoinMarketCal", ("COINMARKETCAL_API_KEY",)),
-    ("exness", "Exness API", ("EXNESS_API_TOKEN",)),
 ]
 
 

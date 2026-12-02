@@ -367,7 +367,35 @@ function GlobalBmapPage() {
 
       const routeCoords: Array<[number, number]> = [];
       if (selectedVessel?.destination_coords) {
-        routeCoords.push([selectedVessel.lon, selectedVessel.lat], selectedVessel.destination_coords);
+        const start: [number, number] = [selectedVessel.lon, selectedVessel.lat];
+        const end: [number, number] = selectedVessel.destination_coords;
+        // Maritime sea-lane waypoints graph so projected paths stay over water
+        const SEA_WAYPOINTS: Array<[number, number]> = [
+          [-5.6, 35.95],  // Gibraltar
+          [32.35, 31.25], // Suez North
+          [32.55, 29.95], // Suez South
+          [43.3, 12.6],   // Bab-el-Mandeb
+          [56.4, 26.2],   // Hormuz
+          [103.8, 1.2],   // Singapore / Malacca
+          [18.4, -34.4],  // Cape of Good Hope
+          [-79.9, 9.35],  // Panama Atlantic
+          [-79.5, 8.9],   // Panama Pacific
+          [-2.0, 49.8],   // English Channel
+          [29.0, 41.15],  // Bosporus
+        ];
+        const dist = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const direct = dist(start, end);
+        if (direct <= 12) {
+          routeCoords.push(start, end);
+        } else {
+          // Pick intermediate maritime waypoints that lie within the bounding corridor and progress toward end
+          const intermediates = SEA_WAYPOINTS.filter((wp) => {
+            const d1 = dist(start, wp);
+            const d2 = dist(wp, end);
+            return d1 < direct && d2 < direct && d1 + d2 < direct * 1.45;
+          }).sort((a, b) => dist(start, a) - dist(start, b));
+          routeCoords.push(start, ...intermediates.slice(0, 4), end);
+        }
       } else if (
         selectedAircraft &&
         adsbdbDetail?.origin?.lon != null &&
@@ -512,37 +540,45 @@ function GlobalBmapPage() {
     if (showVessels) {
       for (const v of filteredVessels) {
         const isSel = selectedVessel?.mmsi === v.mmsi;
-        const dot = document.createElement("button");
-        dot.type = "button";
-        dot.title = `${v.name} (${v.cargo_type}) · ${v.speed_knots} kn`;
-        dot.style.width = isSel ? "14px" : "10px";
-        dot.style.height = isSel ? "14px" : "10px";
-        dot.style.borderRadius = "9999px";
-        dot.style.backgroundColor = vesselColor(v.cargo_category, v.cargo_type);
-        dot.style.border = isSel ? "2px solid #FFFFFF" : "1.5px solid #0B0E14";
-        dot.style.cursor = "pointer";
-        dot.onclick = () => {
+        const color = vesselColor(v.cargo_category, v.cargo_type);
+        const size = isSel ? 20 : 15;
+        const heading = Math.round(v.course || 0);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.title = `${v.name} (${v.cargo_type}) · ${v.speed_knots} kn · HDG ${heading}°`;
+        btn.style.width = `${size}px`;
+        btn.style.height = `${size}px`;
+        btn.style.background = "transparent";
+        btn.style.border = "none";
+        btn.style.padding = "0";
+        btn.style.cursor = "pointer";
+        btn.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="transform:rotate(${heading}deg);display:block;"><path d="M12 2L17 11L15.5 21H8.5L7 11L12 2Z" fill="${color}" stroke="${isSel ? "#FFFFFF" : "#0B0E14"}" stroke-width="${isSel ? "2.2" : "1.5"}" stroke-linejoin="round"/></svg>`;
+        btn.onclick = () => {
           setSelectedGdelt(null);
           setSelectedAircraft(null);
           setSelectedVessel(v);
           setSidebarOpen(true);
         };
-        markersRef.current.push(new maplibregl.Marker({ element: dot }).setLngLat([v.lon, v.lat]).addTo(map));
+        markersRef.current.push(new maplibregl.Marker({ element: btn }).setLngLat([v.lon, v.lat]).addTo(map));
       }
     }
 
     if (showAircraft) {
       for (const a of filteredAircraft) {
         const isSel = selectedAircraft?.icao24 === a.icao24;
+        const color = aircraftColor(a.category);
+        const size = isSel ? 22 : 16;
+        const track = Math.round(a.course || 0);
         const el = document.createElement("button");
         el.type = "button";
-        el.title = `[ADS-B] ${a.callsign} (${a.model || a.category}) · ${a.altitude_ft} ft`;
-        el.style.width = isSel ? "15px" : "11px";
-        el.style.height = isSel ? "15px" : "11px";
-        el.style.clipPath = "polygon(50% 0%, 100% 100%, 50% 75%, 0% 100%)";
-        el.style.backgroundColor = aircraftColor(a.category);
-        el.style.transform = `rotate(${Math.round(a.course || 0)}deg)`;
+        el.title = `[ADS-B] ${a.callsign} (${a.model || a.category}) · ${a.altitude_ft} ft · TRK ${track}°`;
+        el.style.width = `${size}px`;
+        el.style.height = `${size}px`;
+        el.style.background = "transparent";
+        el.style.border = "none";
+        el.style.padding = "0";
         el.style.cursor = "pointer";
+        el.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="transform:rotate(${track}deg);display:block;"><path d="M12 2L14 9L21 12.5V14.5L14 13L13.5 19L16.5 21V22.5L12 21.2L7.5 22.5V21L10.5 19L10 13L3 14.5V12.5L10 9L12 2Z" fill="${color}" stroke="${isSel ? "#FFFFFF" : "#0B0E14"}" stroke-width="${isSel ? "1.6" : "1"}" stroke-linejoin="round"/></svg>`;
         el.onclick = () => {
           setSelectedGdelt(null);
           setSelectedVessel(null);

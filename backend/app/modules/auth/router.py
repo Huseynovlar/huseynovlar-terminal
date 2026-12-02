@@ -141,6 +141,7 @@ DEFAULT_USER_PREFERENCES: dict[str, Any] = {
     "sidebar_order": [],
     "pinned_asset_codes": [],
     "custom_hotkeys": {},
+    "native_notifications": True,
 }
 
 
@@ -589,8 +590,34 @@ async def logout(
             resource_id=",".join(sessions_to_delete.keys())[:64],
             ip_address=extract_client_ip(request),
             details={"sessions_removed": len(sessions_to_delete)},
+            verification_method="Session",
+            status="Успешно",
+            request=request,
         )
         await db.commit()
+    else:
+        auth_hdr = request.headers.get("Authorization", "")
+        raw_tok = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else request.cookies.get("ht_access_token")
+        if raw_tok:
+            try:
+                p = decode_token(raw_tok, settings)
+                uid = p.get("sub")
+                if uid:
+                    await record_audit(
+                        db,
+                        action="auth.logout",
+                        user_id=str(uid),
+                        resource_type="user_session",
+                        resource_id="current",
+                        ip_address=extract_client_ip(request),
+                        details={"sessions_removed": 0},
+                        verification_method="Session",
+                        status="Успешно",
+                        request=request,
+                    )
+                    await db.commit()
+            except jwt.PyJWTError:
+                pass
 
     for cookie_name in ("ht_access_token", "ht_refresh_token"):
         for cookie_path in ("/", "/api/v1", "/api/v1/auth"):
@@ -621,7 +648,21 @@ async def change_password(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     if not verify_password(body.current_password, user.password_hash):
+        await record_audit(
+            db,
+            action="auth.password_changed",
+            user_id=user.id,
+            resource_type="user",
+            resource_id=user.id,
+            ip_address=extract_client_ip(request),
+            verification_method="Password",
+            status="Отклонено",
+            details={"reason": "invalid_current_password"},
+            request=request,
+        )
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+    verification_method = "Password"
     if user.totp_enabled and user.totp_secret_enc:
         if not body.totp_code:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="TOTP code required")
@@ -632,7 +673,21 @@ async def change_password(
             if valid:
                 user.totp_backup_hashes = remaining
         if not valid:
+            await record_audit(
+                db,
+                action="auth.2fa_failed",
+                user_id=user.id,
+                resource_type="user",
+                resource_id=user.id,
+                ip_address=extract_client_ip(request),
+                verification_method="2FA TOTP",
+                status="Отклонено",
+                details={"context": "change_password"},
+                request=request,
+            )
+            await db.commit()
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid TOTP or backup code")
+        verification_method = "2FA TOTP"
     if body.current_password == body.new_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -659,6 +714,9 @@ async def change_password(
         resource_id=user.id,
         ip_address=extract_client_ip(request),
         details={"revoked_other_sessions": revoked_count},
+        verification_method=verification_method,
+        status="Успешно",
+        request=request,
     )
     await db.commit()
     return {"ok": True, "revoked_sessions": revoked_count}
@@ -690,6 +748,19 @@ async def verify_and_enable_totp(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="TOTP setup not started")
     secret = decrypt_secret(user.totp_secret_enc, settings.vault_master_key)
     if not verify_totp_code(secret, body.code):
+        await record_audit(
+            db,
+            action="auth.2fa_failed",
+            user_id=user.id,
+            resource_type="user",
+            resource_id=user.id,
+            ip_address=extract_client_ip(request),
+            verification_method="2FA TOTP",
+            status="Отклонено",
+            details={"context": "enable_totp"},
+            request=request,
+        )
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid TOTP code")
 
     backup_codes, backup_hashes = generate_backup_codes(10)
@@ -702,6 +773,9 @@ async def verify_and_enable_totp(
         resource_type="user",
         resource_id=user.id,
         ip_address=extract_client_ip(request),
+        verification_method="2FA TOTP",
+        status="Успешно",
+        request=request,
     )
     await db.commit()
     return {"ok": True, "totp_enabled": True, "backup_codes": backup_codes}
@@ -718,6 +792,19 @@ async def disable_totp(
     if not user.totp_enabled or not user.totp_secret_enc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="TOTP 2FA is not enabled")
     if not verify_password(body.password, user.password_hash):
+        await record_audit(
+            db,
+            action="auth.totp_disabled",
+            user_id=user.id,
+            resource_type="user",
+            resource_id=user.id,
+            ip_address=extract_client_ip(request),
+            verification_method="Password",
+            status="Отклонено",
+            details={"reason": "invalid_password"},
+            request=request,
+        )
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid password")
 
     secret = decrypt_secret(user.totp_secret_enc, settings.vault_master_key)
@@ -726,6 +813,19 @@ async def disable_totp(
         matched, _ = consume_backup_code(body.code, list(user.totp_backup_hashes or []))
         valid = matched
     if not valid:
+        await record_audit(
+            db,
+            action="auth.2fa_failed",
+            user_id=user.id,
+            resource_type="user",
+            resource_id=user.id,
+            ip_address=extract_client_ip(request),
+            verification_method="2FA TOTP",
+            status="Отклонено",
+            details={"context": "disable_totp"},
+            request=request,
+        )
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid TOTP or backup code")
 
     user.totp_enabled = False
@@ -738,6 +838,9 @@ async def disable_totp(
         resource_type="user",
         resource_id=user.id,
         ip_address=extract_client_ip(request),
+        verification_method="2FA TOTP",
+        status="Успешно",
+        request=request,
     )
     await db.commit()
     return {"ok": True, "totp_enabled": False}
@@ -813,6 +916,9 @@ async def webauthn_register_verify(
         resource_id=cred.credential_id[:24],
         ip_address=extract_client_ip(request),
         details={"device_name": cred.device_name},
+        verification_method="Passkey",
+        status="Успешно",
+        request=request,
     )
     await db.commit()
     return {
@@ -883,6 +989,19 @@ async def webauthn_login_verify(
             credential_current_sign_count=cred.sign_count,
         )
     except Exception as exc:
+        await record_audit(
+            db,
+            action="auth.login_failed",
+            user_id=cred.user_id,
+            resource_type="webauthn_credential",
+            resource_id=cred.id,
+            ip_address=extract_client_ip(request),
+            verification_method="Passkey",
+            status="Отклонено",
+            details={"reason": str(exc)[:180]},
+            request=request,
+        )
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Passkey login failed: {exc}") from exc
 
     cred.sign_count = verified.new_sign_count
@@ -899,6 +1018,9 @@ async def webauthn_login_verify(
         resource_type="webauthn_credential",
         resource_id=cred.id,
         ip_address=extract_client_ip(request),
+        verification_method="Passkey",
+        status="Успешно",
+        request=request,
     )
     tokens = await _issue_session_tokens(
         user=user, request=request, response=response, db=db, settings=settings, mark_login=True
@@ -939,6 +1061,19 @@ async def delete_passkey(
     if user.totp_enabled and user.totp_secret_enc:
         secret = decrypt_secret(user.totp_secret_enc, settings.vault_master_key)
         if not totp_code or not verify_totp_code(secret, totp_code):
+            await record_audit(
+                db,
+                action="auth.2fa_failed",
+                user_id=user.id,
+                resource_type="webauthn_credential",
+                resource_id=cred_id,
+                ip_address=extract_client_ip(request),
+                verification_method="2FA TOTP",
+                status="Отклонено",
+                details={"context": "delete_passkey"},
+                request=request,
+            )
+            await db.commit()
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Valid 2FA TOTP code is required to remove a WebAuthn Passkey",
@@ -954,6 +1089,9 @@ async def delete_passkey(
         resource_type="webauthn_credential",
         resource_id=cred_id,
         ip_address=extract_client_ip(request),
+        verification_method="2FA TOTP" if user.totp_enabled else "Passkey",
+        status="Успешно",
+        request=request,
     )
     await db.commit()
 
@@ -1177,6 +1315,41 @@ async def revoke_session(
     await db.commit()
 
 
+class LockScreenEventRequest(BaseModel):
+    event: str = Field(pattern="^(locked|unlocked|failed)$")
+    method: str = Field(default="Password", max_length=32)
+    details: dict[str, Any] | None = None
+
+
+@router.post("/lock-screen/event")
+async def record_lock_screen_event(
+    body: LockScreenEventRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    action_map = {
+        "locked": "auth.lock_screen_locked",
+        "unlocked": "auth.lock_screen_unlocked",
+        "failed": "auth.lock_screen_failed",
+    }
+    status_val = "Отклонено" if body.event == "failed" else "Успешно"
+    await record_audit(
+        db,
+        action=action_map[body.event],
+        user_id=user.id,
+        resource_type="lock_screen",
+        resource_id=user.id,
+        ip_address=extract_client_ip(request),
+        verification_method=body.method or "Password",
+        status=status_val,
+        details=body.details or {},
+        request=request,
+    )
+    await db.commit()
+    return {"ok": True, "action": action_map[body.event]}
+
+
 @router.get("/login-history")
 async def get_login_history(
     q: str | None = Query(default=None),
@@ -1186,10 +1359,22 @@ async def get_login_history(
     db: AsyncSession = Depends(get_db),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
-    stmt = select(AuditLog).where(AuditLog.user_id == user.id, AuditLog.action.like("auth.%"))
+    action_filter = (
+        AuditLog.action.like("auth.%")
+        | AuditLog.action.like("2fa.%")
+        | AuditLog.action.like("security.%")
+        | AuditLog.action.like("kill_switch.%")
+    )
+    stmt = select(AuditLog).where(AuditLog.user_id == user.id, action_filter)
     if q and q.strip():
         pat = f"%{q.strip()}%"
-        stmt = stmt.where(AuditLog.id.ilike(pat) | AuditLog.action.ilike(pat) | AuditLog.ip_address.ilike(pat))
+        stmt = stmt.where(
+            AuditLog.id.ilike(pat)
+            | AuditLog.action.ilike(pat)
+            | AuditLog.ip_address.ilike(pat)
+            | AuditLog.verification_method.ilike(pat)
+            | AuditLog.user_name.ilike(pat)
+        )
     if action:
         stmt = stmt.where(AuditLog.action == action.strip())
     if ip:
@@ -1201,9 +1386,15 @@ async def get_login_history(
         .scalars()
         .all()
     )
+    display_name = user.display_name or user.username
     return [
         {
             "id": r.id,
+            "user_id": r.user_id or user.id,
+            "user_name": r.user_name or display_name,
+            "display_name": display_name,
+            "username": user.username,
+            "email": user.email,
             "action": r.action,
             "action_label": audit_event_label(r.action),
             "client_type": r.client_type or "Сайт",
@@ -1224,14 +1415,21 @@ async def get_login_history_detail(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     row = await db.get(AuditLog, entry_id)
-    if not row or not row.action.startswith("auth."):
+    if not row or not row.action.startswith(("auth.", "2fa.", "security.", "kill_switch.")):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Login history entry not found")
     if row.user_id != user.id and user.role != "ADMIN":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Login history entry not found")
+    target_user = await db.get(User, row.user_id) if row.user_id else user
+    display_name = (target_user.display_name or target_user.username) if target_user else (row.user_name or "—")
     return {
         "id": row.id,
-        "user_id": row.user_id,
+        "user_id": row.user_id or (target_user.id if target_user else None),
+        "user_name": row.user_name or display_name,
+        "display_name": display_name,
+        "username": target_user.username if target_user else None,
+        "email": target_user.email if target_user else None,
         "action": row.action,
+        "action_label": audit_event_label(row.action),
         "resource_type": row.resource_type,
         "resource_id": row.resource_id,
         "client_type": row.client_type or "Сайт",

@@ -65,7 +65,7 @@ export class WidgetErrorBoundary extends React.Component<WidgetErrorBoundaryProp
                 className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
               >
                 {this.state.copied ? <Check className="size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
-                <span>{this.state.copied ? "Copied ✓" : "Копировать полную ошибку"}</span>
+                <span>{this.state.copied ? "Скопировано" : "Копировать полную ошибку"}</span>
               </button>
             ) : null}
             <button

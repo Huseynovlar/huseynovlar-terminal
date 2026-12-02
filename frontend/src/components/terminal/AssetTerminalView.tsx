@@ -1841,7 +1841,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   )}
                 </tbody>
               </table>
-            ) : (
+            ) : dockTab === "derivatives" ? (
               <div className="flex flex-col gap-2 px-3 py-2 font-mono text-[11px] tabular-nums">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--border-subtle)] pb-1.5">
                   <span className="font-semibold text-[var(--text-primary)]">
@@ -1935,8 +1935,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   </div>
                 )}
               </div>
-            )}
-            {dockTab === "dividends" ? (
+            ) : dockTab === "dividends" ? (
               <div className="p-2">
                 <DividendDetailCard symbol={canonSym} compact />
               </div>

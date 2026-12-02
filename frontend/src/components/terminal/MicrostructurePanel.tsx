@@ -430,10 +430,10 @@ export function MicrostructurePanel({
     };
   }, [hasTicks]);
 
-  // Symmetric top-6 Asks & top-6 Bids around the spread so Bids are ALWAYS visible
+  // Symmetric top-10 Asks & top-10 Bids around the spread so DOM fills height cleanly when dock is collapsed
   const { asksWithCum, bidsWithCum, maxCum, spreadUsd, spreadBps } = useMemo(() => {
-    const sortedAsks = [...rawAsks].sort((a, b) => a[0] - b[0]).slice(0, 6);
-    const sortedBids = [...rawBids].sort((a, b) => b[0] - a[0]).slice(0, 6);
+    const sortedAsks = [...rawAsks].sort((a, b) => a[0] - b[0]).slice(0, 10);
+    const sortedBids = [...rawBids].sort((a, b) => b[0] - a[0]).slice(0, 10);
 
     let aCum = 0;
     const asksRows: DepthRow[] = sortedAsks.map(([p, q]) => {

@@ -391,10 +391,6 @@ function HomeCommandCenterPage() {
     };
   }, [setWsTelemetry]);
 
-  if (initialLoading && !summary) {
-    return <DynamicDashboardSkeleton />;
-  }
-
   return (
     <div className="flex min-h-[calc(100vh-52px)] flex-col gap-2 bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)]">
       {errorMsg && (
@@ -408,6 +404,7 @@ function HomeCommandCenterPage() {
         editMode={layoutCtrl.editMode}
         presets={layoutCtrl.presets}
         activePresetId={layoutCtrl.activePresetId}
+        activeWidgets={layoutCtrl.widgets}
         undoItem={layoutCtrl.undoItem}
         onEnterEdit={layoutCtrl.enterEditMode}
         onCancel={layoutCtrl.cancelEditMode}
@@ -419,11 +416,15 @@ function HomeCommandCenterPage() {
         onRestoreUndo={layoutCtrl.restoreUndo}
       />
 
-      {/* 1.5. OPEN INSTITUTIONAL APIS PULSE (Chunk 8 Section 13) */}
-      <DashboardOpenApisStrip />
+      {initialLoading && !summary ? (
+        <DynamicDashboardSkeleton />
+      ) : (
+        <>
+          {/* 1.5. OPEN INSTITUTIONAL APIS PULSE (Chunk 8 Section 13) */}
+          <DashboardOpenApisStrip />
 
-      {/* 2. KPI STRIP (56px, 6 cells separated by 1px, strictly server-computed USD) */}
-      {kpis && (
+          {/* 2. KPI STRIP (56px, 6 cells separated by 1px, strictly server-computed USD) */}
+          {kpis && (
         <section className="grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
           {/* 1. Баланс портфеля */}
           <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
@@ -1032,6 +1033,8 @@ function HomeCommandCenterPage() {
             );
           })}
       </section>
+        </>
+      )}
     </div>
   );
 }

@@ -151,7 +151,7 @@ function SettingsErrorsPage() {
                 className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
               >
                 {isCopied ? <Check className="size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
-                <span>{isCopied ? "Copied ✓" : "Копировать полную ошибку"}</span>
+                <span>{isCopied ? "Скопировано" : "Копировать полную ошибку"}</span>
               </button>
             </div>
           );
@@ -230,35 +230,63 @@ function SettingsErrorsPage() {
         </div>
       </div>
 
-      <DataTable<ErrorLogEntry>
-        tableId="settings-errors-table"
-        data={filtered}
-        columns={columns}
-        getRowId={(row) => row.id}
-        emptyText="Ошибок не зафиксировано — система работает стабильно."
-        onRowClick={(row) => setExpandedId((prev) => (prev === row.id ? null : row.id))}
-      />
-
-      {expandedEntry ? (
-        <div className="space-y-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
-            <div className="font-mono text-[11px] font-semibold text-[var(--text-primary)]">
-              Полный отчёт диагностики · {expandedEntry.id}
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleCopy(expandedEntry)}
-              className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
-            >
-              {copiedId === expandedEntry.id ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-              <span>{copiedId === expandedEntry.id ? "Copied ✓" : "Копировать полную ошибку"}</span>
-            </button>
-          </div>
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] select-text">
-            {formatFullErrorReport(expandedEntry)}
-          </pre>
+      <div className={`grid grid-cols-1 gap-3 ${expandedEntry ? "lg:grid-cols-12" : ""}`}>
+        <div className={expandedEntry ? "min-w-0 lg:col-span-7" : "min-w-0"}>
+          <DataTable<ErrorLogEntry>
+            tableId="settings-errors-table"
+            data={filtered}
+            columns={columns}
+            getRowId={(row) => row.id}
+            emptyText="Ошибок не зафиксировано — система работает стабильно."
+            onRowClick={(row) => setExpandedId((prev) => (prev === row.id ? null : row.id))}
+          />
         </div>
-      ) : null}
+
+        {expandedEntry ? (
+          <div className="flex min-w-0 flex-col gap-2.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+              <div className="min-w-0">
+                <div className="font-mono text-[11px] font-semibold text-[var(--text-primary)]">
+                  Полная диагностика · {expandedEntry.category}
+                </div>
+                <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                  {expandedEntry.timestamp_utc} · {expandedEntry.route || "—"}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopy(expandedEntry)}
+                  className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                >
+                  {copiedId === expandedEntry.id ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  <span>{copiedId === expandedEntry.id ? "Скопировано" : "Копировать полную ошибку"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpandedId(null)}
+                  className="ht-pressable inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  Закрыть
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+                <div className="text-[10px] text-[var(--text-muted)]">Маршрут / Источник</div>
+                <div className="truncate font-mono text-[var(--text-primary)]">{expandedEntry.route || "—"}</div>
+              </div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+                <div className="text-[10px] text-[var(--text-muted)]">ID события</div>
+                <div className="truncate font-mono text-[var(--text-primary)]">{expandedEntry.id}</div>
+              </div>
+            </div>
+            <pre className="max-h-[420px] flex-1 overflow-auto whitespace-pre-wrap break-words rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] select-text">
+              {formatFullErrorReport(expandedEntry)}
+            </pre>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

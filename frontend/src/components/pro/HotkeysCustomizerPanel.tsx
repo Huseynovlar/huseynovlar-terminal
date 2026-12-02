@@ -5,19 +5,22 @@ import { AlertTriangle, Keyboard, RotateCcw, Search } from "lucide-react";
 import { notify } from "@/components/ui/toast";
 import {
   DEFAULT_HOTKEY_ACTIONS,
+  DISABLED_HOTKEY,
   eventToCombo,
   findHotkeyConflict,
   formatHotkeyLabel,
   getEffectiveCombo,
   isForbiddenCombo,
+  isHotkeyDisabled,
   isMacOS,
 } from "@/framework/hotkeys";
 import { useTerminalStore } from "@/framework/terminal-store";
 
 /**
- * Interactive Hotkeys Customizer for Settings -> Горячие клавиши (Chunk 7 §2.3).
- * Supports key recording, conflict detection, macOS system key blocking (⌘Q/⌘W/⌘H/⌘M/⌘Space),
- * and Reset to Defaults persisted to user profile.
+ * Interactive Hotkeys Customizer for Settings -> Горячие клавиши.
+ * Supports key recording, per-hotkey enable/disable toggle, conflict detection,
+ * system shortcut blocking (⌘Q/W/H/M/P/C/V/X/A/Z/R/T/Space, Backspace/Delete, single letters),
+ * and Reset to Defaults persisted to user profile + localStorage.
  */
 export function HotkeysCustomizerPanel() {
   const customHotkeys = useTerminalStore((s) => s.customHotkeys);
@@ -43,7 +46,9 @@ export function HotkeysCustomizerPanel() {
       if (!combo) return;
 
       if (isForbiddenCombo(combo)) {
-        setErrorMsg(`Комбинация ${formatHotkeyLabel(combo, mac)} зарезервирована системой macOS и заблокирована.`);
+        setErrorMsg(
+          `Комбинация ${formatHotkeyLabel(combo, mac)} заблокирована (системная клавиша, Backspace/Delete или одиночная буква). Используйте сочетание с ⌥ (Alt) или ⌘⇧.`,
+        );
         return;
       }
       const conflict = findHotkeyConflict(recordingId, combo, customHotkeys);
@@ -62,19 +67,36 @@ export function HotkeysCustomizerPanel() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [recordingId, customHotkeys, mac, setHotkey]);
 
-  const filtered = useMemo(() => {
+  const filteredByGroup = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return DEFAULT_HOTKEY_ACTIONS.filter((a) => {
-      if (!q) return true;
+    const groups = new Map<string, typeof DEFAULT_HOTKEY_ACTIONS>();
+    for (const a of DEFAULT_HOTKEY_ACTIONS) {
       const eff = getEffectiveCombo(a.id, customHotkeys);
-      return (
-        a.label.toLowerCase().includes(q) ||
-        a.group.toLowerCase().includes(q) ||
-        eff.toLowerCase().includes(q) ||
-        formatHotkeyLabel(eff, mac).toLowerCase().includes(q)
-      );
-    });
+      if (q) {
+        const match =
+          a.label.toLowerCase().includes(q) ||
+          a.group.toLowerCase().includes(q) ||
+          eff.toLowerCase().includes(q) ||
+          formatHotkeyLabel(eff, mac).toLowerCase().includes(q);
+        if (!match) continue;
+      }
+      const list = groups.get(a.group) ?? [];
+      list.push(a);
+      groups.set(a.group, list);
+    }
+    return Array.from(groups.entries());
   }, [query, customHotkeys, mac]);
+
+  const toggleEnabled = (id: string, defaultCombo: string) => {
+    if (isHotkeyDisabled(id, customHotkeys)) {
+      setHotkey(id, defaultCombo);
+      notify.info("Хоткей включён", formatHotkeyLabel(defaultCombo, mac));
+    } else {
+      setHotkey(id, DISABLED_HOTKEY);
+      if (recordingId === id) setRecordingId(null);
+      notify.info("Хоткей отключён", "Комбинация больше не перехватывается");
+    }
+  };
 
   return (
     <div className="space-y-3">
@@ -82,10 +104,10 @@ export function HotkeysCustomizerPanel() {
         <div>
           <h3 className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
             <Keyboard className="size-4 text-[var(--accent-blue)]" />
-            Конструктор горячих клавиш ({mac ? "macOS ⌘/⌥/⇧" : "Windows / Linux Ctrl/Alt/Shift"})
+            Горячие клавиши ({mac ? "macOS ⌘/⌥/⇧" : "Windows / Linux Ctrl/Alt/Shift"})
           </h3>
           <p className="text-[11px] text-[var(--text-muted)]">
-            Системные комбинации macOS (⌘Q, ⌘W, ⌘H, ⌘M, ⌘Space) защищены от перехвата. Изменения сохраняются в профиле.
+            Системные сочетания (⌘Q/W/H/M/P/C/V/X/A/Z/R/T/Space), Backspace/Delete и одиночные буквы защищены. Изменения сохраняются в профиле.
           </p>
         </div>
         <button
@@ -110,7 +132,7 @@ export function HotkeysCustomizerPanel() {
           data-local-search="true"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Поиск действия или комбинации…"
+          placeholder="Поиск команды, категории или комбинации…"
           className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
         />
       </div>
@@ -122,68 +144,90 @@ export function HotkeysCustomizerPanel() {
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-        <table className="w-full border-collapse text-left text-[12px]">
-          <thead>
-            <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              <th className="px-3 py-2">Группа</th>
-              <th className="px-3 py-2">Действие</th>
-              <th className="px-3 py-2 text-right">Комбинация</th>
-              <th className="w-[120px] px-3 py-2 text-right">Настройка</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]">
-            {filtered.map((item) => {
-              const eff = getEffectiveCombo(item.id, customHotkeys);
-              const isRec = recordingId === item.id;
-              const isCustom = Boolean(customHotkeys[item.id]);
-              return (
-                <tr key={item.id} className="hover:bg-[var(--bg-elevated)]">
-                  <td className="px-3 py-2 text-[11px] text-[var(--text-muted)]">{item.group}</td>
-                  <td className="px-3 py-2 text-[var(--text-primary)]">
-                    {item.label}
-                    {isCustom ? (
-                      <span className="ml-2 rounded-[2px] border border-[var(--accent-blue)] px-1 py-0.5 font-mono text-[9px] text-[var(--accent-blue)]">
-                        ИЗМЕНЕНО
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    <kbd
-                      className={`inline-block rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
-                        isRec
-                          ? "border-[var(--accent-amber)] bg-[var(--bg-canvas)] text-[var(--accent-amber)]"
-                          : "border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                      }`}
-                    >
-                      {isRec ? "Нажмите клавиши… (Esc)" : formatHotkeyLabel(eff, mac)}
-                    </kbd>
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {item.customizable ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setErrorMsg(null);
-                          setRecordingId(isRec ? null : item.id);
-                        }}
-                        className={`h-7 rounded-[4px] border px-2 text-[11px] font-medium transition-colors ${
-                          isRec
-                            ? "border-[var(--accent-amber)] bg-[var(--accent-amber)] text-black"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
-                        }`}
-                      >
-                        {isRec ? "Отмена" : "Назначить"}
-                      </button>
-                    ) : (
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">Системный</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="space-y-3">
+        {filteredByGroup.map(([group, items]) => (
+          <div key={group} className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              {group} ({items.length})
+            </div>
+            <table className="w-full border-collapse text-left text-[12px]">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {items.map((item) => {
+                  const disabled = isHotkeyDisabled(item.id, customHotkeys);
+                  const eff = getEffectiveCombo(item.id, customHotkeys);
+                  const isRec = recordingId === item.id;
+                  const isCustom = Boolean(customHotkeys[item.id]) && !disabled && customHotkeys[item.id] !== item.defaultCombo;
+                  return (
+                    <tr key={item.id} className={`hover:bg-[var(--bg-elevated)] ${disabled ? "opacity-55" : ""}`}>
+                      <td className="px-3 py-2 text-[var(--text-primary)]">
+                        <span>{item.label}</span>
+                        {isCustom ? (
+                          <span className="ml-2 rounded-[2px] border border-[var(--accent-blue)] px-1 py-0.5 font-mono text-[9px] text-[var(--accent-blue)]">
+                            ИЗМЕНЕНО
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="w-[160px] px-3 py-2 text-right">
+                        <kbd
+                          className={`inline-block rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                            isRec
+                              ? "border-[var(--accent-amber)] bg-[var(--bg-canvas)] text-[var(--accent-amber)]"
+                              : disabled
+                                ? "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] line-through"
+                                : "border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {isRec ? "Нажмите клавиши…" : disabled ? "Отключено" : formatHotkeyLabel(eff, mac)}
+                        </kbd>
+                      </td>
+                      <td className="w-[180px] px-3 py-2 text-right">
+                        {item.customizable ? (
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={!disabled}
+                              title={disabled ? "Включить хоткей" : "Отключить хоткей"}
+                              onClick={() => toggleEnabled(item.id, item.defaultCombo)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                                !disabled
+                                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]"
+                                  : "border-[var(--border-strong)] bg-[var(--bg-input)]"
+                              }`}
+                            >
+                              <span
+                                className={`inline-block size-3.5 rounded-full bg-white transition-transform ${
+                                  !disabled ? "translate-x-4" : "translate-x-0.5"
+                                }`}
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => {
+                                setErrorMsg(null);
+                                setRecordingId(isRec ? null : item.id);
+                              }}
+                              className={`h-7 rounded-[4px] border px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                                isRec
+                                  ? "border-[var(--accent-amber)] bg-[var(--accent-amber)] text-black"
+                                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                              }`}
+                            >
+                              {isRec ? "Отмена" : "Назначить"}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="font-mono text-[10px] text-[var(--text-muted)]">Системный</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ))}
       </div>
     </div>
   );

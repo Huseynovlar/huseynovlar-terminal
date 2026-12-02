@@ -685,7 +685,7 @@ export function buildCalculatorContextMenu(opts: {
   onReset?: () => void;
 }): ContextMenuItem[] {
   return [
-    { id: "copy", label: "Копировать результат (Copied ✓)", onSelect: () => copyTextWithFeedback(opts.resultText, "Copied ✓") },
+    { id: "copy", label: "Копировать результат", onSelect: () => copyTextWithFeedback(opts.resultText, "Скопировано") },
     { id: "save", label: "Сохранить пресет расчёта", onSelect: () => opts.onSavePreset?.() },
     ...(opts.symbol ? [{ id: "chart", label: "Открыть график актива", onSelect: () => opts.navigate(`/markets/${opts.symbol}`) }] : []),
     { id: "reset", label: "Сбросить значения", separatorBefore: true, onSelect: () => opts.onReset?.() },

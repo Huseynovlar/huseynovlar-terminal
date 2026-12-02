@@ -92,7 +92,6 @@ export function EChartsTreemap({
         const vol = lq?.volume24h ?? item.volume;
         const bg = getDiscreteTileColor(pct, isLight);
         const isNeutral = Math.abs(pct) < 0.35;
-        const isSoftLight = isLight && Math.abs(pct) < 2;
 
         return {
           name: item.ticker.replace("-USD", "").replace("=X", "").replace("=F", ""),
@@ -110,7 +109,7 @@ export function EChartsTreemap({
             borderWidth: 1,
           },
           label: {
-            color: isNeutral || isSoftLight ? neutralTextColor : "#FFFFFF",
+            color: isNeutral ? neutralTextColor : "#FFFFFF",
           },
         };
       }),

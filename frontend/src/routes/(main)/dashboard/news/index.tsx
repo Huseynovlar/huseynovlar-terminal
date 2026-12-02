@@ -76,6 +76,7 @@ function NewsWirePage() {
     sort: "published_at",
     dir: "desc",
     q: "",
+    page: "1",
   });
 
   const category = params.tab ?? "all";
@@ -84,6 +85,8 @@ function NewsWirePage() {
     : "published_at") as NewsSortCol;
   const sortDir = params.dir === "asc" ? "asc" : "desc";
   const searchQuery = params.q ?? "";
+  const pageNum = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const pageSize = 50;
 
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [pendingItems, setPendingItems] = useState<NewsArticle[]>([]);
@@ -132,7 +135,7 @@ function NewsWirePage() {
         if (highImpactOnly) qs.set("high_impact", "true");
         if (portfolioOnly) qs.set("portfolio_only", "true");
         if (searchQuery.trim()) qs.set("q", searchQuery.trim());
-        const res = await apiRequestPaged<NewsArticle>(`/intelligence/news?${qs.toString()}`, 1, 100);
+        const res = await apiRequestPaged<NewsArticle>(`/intelligence/news?${qs.toString()}`, pageNum, pageSize);
         setArticles(res.items);
         setTotal(res.total);
         setPendingItems([]);
@@ -146,7 +149,7 @@ function NewsWirePage() {
         if (!silent) setLoading(false);
       }
     },
-    [category, highImpactOnly, portfolioOnly, searchQuery, sortField, sortDir],
+    [category, highImpactOnly, portfolioOnly, searchQuery, sortField, sortDir, pageNum],
   );
 
   useEffect(() => {
@@ -452,6 +455,31 @@ function NewsWirePage() {
                 })
               )}
             </div>
+            {total > pageSize ? (
+              <div className="flex shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px] tabular-nums">
+                <span className="text-[var(--text-muted)]">
+                  Стр. {pageNum} / {Math.max(1, Math.ceil(total / pageSize))} · Всего {total}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={pageNum <= 1}
+                    onClick={() => setParams({ page: String(Math.max(1, pageNum - 1)) })}
+                    className="h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
+                  >
+                    ← Пред.
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pageNum * pageSize >= total}
+                    onClick={() => setParams({ page: String(pageNum + 1) })}
+                    className="h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
+                  >
+                    След. →
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {/* Right 40% — News Inspector */}

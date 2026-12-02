@@ -199,7 +199,7 @@ function ToastErrorCopyButton({ entry }: { entry: ErrorLogEntry }) {
       className="ht-pressable mt-1 inline-flex h-6 w-fit items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
     >
       {copied ? <CheckIcon className="size-3 text-[var(--bull)]" /> : <CopyIcon className="size-3" />}
-      <span>{copied ? "Copied ✓" : "Копировать полную ошибку"}</span>
+      <span>{copied ? "Скопировано" : "Копировать полную ошибку"}</span>
     </button>
   )
 }

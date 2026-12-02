@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { Link } from "@tanstack/react-router";
 import { CheckCircle2, Download, Laptop, Monitor, RefreshCw, ShieldCheck } from "lucide-react";
 
 import { ChangelogViewer } from "@/components/pro/ChangelogViewer";
@@ -182,9 +181,6 @@ export function DesktopDownloadPanel() {
           <ShieldCheck className="size-4 shrink-0 text-[var(--bull)]" />
           <span>Прямая раздача релизов с сервера терминала (/downloads/) с подписью Ed25519.</span>
         </div>
-        <Link to="/download" className="font-semibold text-[var(--accent-blue)] hover:underline">
-          Открыть страницу /download
-        </Link>
       </div>
     </div>
   );

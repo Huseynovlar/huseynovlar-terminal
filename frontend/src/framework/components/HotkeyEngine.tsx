@@ -9,6 +9,7 @@ import { apiRequest } from "@/framework/api-client";
 import {
   formatHotkeyLabel,
   getEffectiveCombo,
+  isEditableTarget,
   isMacOS,
   isMacSystemEvent,
   matchesHotkey,
@@ -95,17 +96,15 @@ export function HotkeyEngine() {
   }, [location.pathname]);
 
   useEffect(() => {
-    let awaitingGo = false;
     let goTimer: number | undefined;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      // NEVER intercept macOS system shortcuts (⌘Q, ⌘W, ⌘H, ⌘M, ⌘Space)
+      // NEVER intercept system shortcuts (⌘Q/W/H/M/P/C/V/X/A/Z/R/T/Space)
       if (isMacSystemEvent(e)) return;
+      // NEVER trigger history.back() on Backspace/Delete
+      if (e.key === "Backspace" || e.key === "Delete") return;
 
-      const target = e.target as HTMLElement | null;
-      const inInput = Boolean(
-        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable),
-      );
+      const inInput = isEditableTarget(e);
 
       // Recent Switcher navigation when open
       if (switcherOpen) {
@@ -138,22 +137,22 @@ export function HotkeyEngine() {
         }
       }
 
-      // Ctrl+Tab -> Recent Switcher (instant toggle or list)
+      // Hard input protection: inside any editable field, block all bare keys, Shift+<letter>, and Alt+<key>
+      if (inInput) {
+        const modOnly = isMacOS() ? e.metaKey : e.ctrlKey;
+        if (!modOnly) return;
+      }
+
+      // Ctrl+Tab -> Recent Switcher
       if (e.ctrlKey && e.key === "Tab" && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (recentScreens.length >= 2) {
-          if (e.shiftKey) {
-            setSwitcherIdx(1);
-            setSwitcherOpen(true);
-          } else {
-            setSwitcherIdx(1);
-            setSwitcherOpen(true);
-          }
+          setSwitcherIdx(1);
+          setSwitcherOpen(true);
         }
         return;
       }
 
-      // Intercept browser habits: Mod+S (Save), Mod+P (PDF exportFile), Mod+F (Local search focus)
       if (matchesHotkey(e, getEffectiveCombo("form.save", customHotkeys))) {
         e.preventDefault();
         soundEngine.play("levelClick");
@@ -166,15 +165,10 @@ export function HotkeyEngine() {
         e.preventDefault();
         soundEngine.play("levelClick");
         const path = location.pathname;
-        if (path.startsWith("/diversification")) {
+        if (path.startsWith("/diversification") || path.startsWith("/briefs")) {
           window.dispatchEvent(new CustomEvent("ht:export-pdf"));
           return;
         }
-        if (path.startsWith("/briefs")) {
-          window.dispatchEvent(new CustomEvent("ht:export-pdf"));
-          return;
-        }
-        // Generic PDF / report snapshot export via exportFile
         void (async () => {
           try {
             const resp = await apiRequest<Blob>("/pro-analytics/diversification/pdf?funds=SPY,QQQ,GLD", {
@@ -205,7 +199,6 @@ export function HotkeyEngine() {
         return;
       }
 
-      // Context page actions: Mod+N, Mod+E
       if (matchesHotkey(e, getEffectiveCombo("page.new", customHotkeys))) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("ht:page-new", { detail: { path: location.pathname } }));
@@ -217,14 +210,12 @@ export function HotkeyEngine() {
         return;
       }
 
-      // Mod+, -> Settings (macOS standard)
       if (matchesHotkey(e, getEffectiveCombo("nav.settings", customHotkeys))) {
         e.preventDefault();
         void navigate({ to: "/settings" as never });
         return;
       }
 
-      // History Back / Forward: Mod+[ / Mod+] (macOS) or Alt+Left / Alt+Right (Win)
       if (matchesHotkey(e, getEffectiveCombo("nav.back", customHotkeys))) {
         e.preventDefault();
         window.history.back();
@@ -236,30 +227,32 @@ export function HotkeyEngine() {
         return;
       }
 
-      // Sidebar toggle: Mod+\ or Mod+B
       const modKey = isMacOS() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (modKey && !e.altKey && !e.shiftKey && (e.key === "\\" || e.key.toLowerCase() === "b")) {
-        e.preventDefault();
-        const trigger = document.querySelector<HTMLButtonElement>('[data-sidebar="trigger"]');
-        trigger?.click();
-        return;
+        if (getEffectiveCombo("ui.toggle_sidebar", customHotkeys)) {
+          e.preventDefault();
+          const trigger = document.querySelector<HTMLButtonElement>('[data-sidebar="trigger"]');
+          trigger?.click();
+          return;
+        }
       }
 
-      // Header Bookmarks: Mod+1..9
       if (modKey && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("ht:switch-bookmark", { detail: { index: Number(e.key) - 1 } }));
         return;
       }
 
-      // Lock Screen: Mod+Shift+L
       if (matchesHotkey(e, getEffectiveCombo("screen.lock", customHotkeys))) {
         e.preventDefault();
         setScreenLocked(true);
+        void apiRequest("/auth/lock-screen/event", {
+          method: "POST",
+          body: JSON.stringify({ event: "locked", method: "Hotkey" }),
+        }).catch(() => undefined);
         return;
       }
 
-      // Actions & Interface (Alt/Option shortcuts, safe on macOS & Win)
       if (matchesHotkey(e, getEffectiveCombo("action.new_alert", customHotkeys))) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("ht:open-alert"));
@@ -305,71 +298,20 @@ export function HotkeyEngine() {
         window.dispatchEvent(new CustomEvent("ht:toggle-awake"));
         return;
       }
-
-      // Single-key shortcuts NEVER fire inside input/textarea
-      if (inInput || e.ctrlKey || e.metaKey || e.altKey) return;
-
-      const lower = e.key.toLowerCase();
-
-      // Chart TF 1..7 and R / Z / V
-      if (/^[1-7]$/.test(e.key)) {
-        const tfMap: Record<string, string> = {
-          "1": "M1",
-          "2": "M5",
-          "3": "M15",
-          "4": "H1",
-          "5": "H4",
-          "6": "D1",
-          "7": "W1",
-        };
-        window.dispatchEvent(new CustomEvent("ht:chart-tf", { detail: { tf: tfMap[e.key] } }));
-        return;
-      }
-      if (lower === "r") {
+      if (matchesHotkey(e, getEffectiveCombo("chart.reset", customHotkeys))) {
+        e.preventDefault();
         window.dispatchEvent(new CustomEvent("ht:chart-reset"));
         return;
       }
-      if (lower === "z") {
+      if (matchesHotkey(e, getEffectiveCombo("chart.zones", customHotkeys))) {
+        e.preventDefault();
         window.dispatchEvent(new CustomEvent("ht:chart-toggle-zones"));
         return;
       }
-      if (lower === "v" && !awaitingGo) {
+      if (matchesHotkey(e, getEffectiveCombo("chart.vwap", customHotkeys))) {
+        e.preventDefault();
         window.dispatchEvent(new CustomEvent("ht:chart-toggle-vwap"));
         return;
-      }
-
-      // G-chords navigation: G -> D / P / M / N / S / B / V
-      if (lower === "g" && !awaitingGo) {
-        awaitingGo = true;
-        window.clearTimeout(goTimer);
-        goTimer = window.setTimeout(() => {
-          awaitingGo = false;
-        }, 900);
-        return;
-      }
-
-      if (awaitingGo) {
-        awaitingGo = false;
-        window.clearTimeout(goTimer);
-        const routeMap: Record<string, string> = {
-          d: "/dashboard",
-          p: "/portfolio",
-          m: "/multichart",
-          n: "/news",
-          s: "/stat-arb",
-          b: "/bmap",
-          v: "/diversification",
-          i: "/dividends",
-          u: "/valuation",
-          c: "/commodities",
-          k: "/calculators",
-          t: "/console",
-        };
-        const dest = routeMap[lower];
-        if (dest) {
-          e.preventDefault();
-          void navigate({ to: dest as never });
-        }
       }
     };
 

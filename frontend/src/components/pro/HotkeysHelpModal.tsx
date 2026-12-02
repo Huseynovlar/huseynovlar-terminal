@@ -68,7 +68,7 @@ export function HotkeysHelpModal({ open, onClose, onRunCommand }: HotkeysHelpMod
             type="button"
             onClick={() => {
               onClose();
-              void navigate({ to: "/settings" as never, search: { tab: "hotkeys" } as never });
+              void navigate({ to: "/settings" as never, search: { section: "hotkeys" } as never });
             }}
             className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
           >

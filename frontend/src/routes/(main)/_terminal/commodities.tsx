@@ -501,25 +501,25 @@ function CommoditiesPage() {
                 Слой погоды BMAP →
               </button>
             </div>
-            {(data.weather_nhc.storms ?? []).length === 0 ? (
+            {(data.weather_nhc?.storms ?? []).length === 0 ? (
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11.5px] text-[var(--text-secondary)]">
                 Активных тропических циклонов над Мексиканским заливом и нефтяными платформами не зафиксировано.
               </div>
             ) : (
               <div className="space-y-1.5">
-                {(data.weather_nhc.storms ?? []).map((st, idx) => (
+                {(data.weather_nhc?.storms ?? []).map((st, idx) => (
                   <div
-                    key={st.id ?? idx}
+                    key={st?.id ?? idx}
                     className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[12px] text-[var(--text-primary)]">{st.name}</span>
+                      <span className="font-semibold text-[12px] text-[var(--text-primary)]">{st?.name ?? "—"}</span>
                       <span className="rounded-[2px] border border-[var(--accent-amber)]/40 bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
-                        {st.category} · {st.wind_kt} kt
+                        {st?.category ?? "—"} · {st?.wind_kt ?? 0} kt
                       </span>
                     </div>
                     <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                      Бассейн: {st.basin} {st.energy_impact ? `· ${st.energy_impact}` : ""}
+                      Бассейн: {st?.basin ?? "—"} {st?.energy_impact ? `· ${st.energy_impact}` : ""}
                     </div>
                   </div>
                 ))}

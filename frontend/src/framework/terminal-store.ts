@@ -130,19 +130,10 @@ export interface TerminalPreferencesState {
 
 export const DEFAULT_HOTKEYS: Record<string, string> = {
   "command.palette": "Mod+K",
-  "privacy.toggle": "Shift+M",
-  "sound.toggle": "Shift+S",
-  "screen.lock": "Shift+L",
-  "nav.home": "G H",
-  "nav.overview": "G D",
-  "nav.assets": "G A",
-  "nav.heatmap": "G M",
-  "nav.news": "G N",
-  "nav.containers": "G C",
-  "nav.instructions": "G I",
-  "nav.wiki": "G W",
-  "nav.preferences": "G P",
-  "hotkeys.help": "?",
+  "privacy.toggle": "Alt+Shift+P",
+  "sound.toggle": "Alt+M",
+  "screen.lock": "Mod+Shift+L",
+  "hotkeys.help": "Alt+Shift+?",
 };
 
 const TZ_ORDER: TimezoneMode[] = ["UTC", "Asia/Baku", "America/New_York", "Europe/London"];

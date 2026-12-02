@@ -177,3 +177,27 @@ async def record_audit(
             diff_json=diff_json or {},
         )
     )
+
+    if action.startswith(("auth.", "2fa.", "security.", "kill_switch.")):
+        try:
+            import asyncio
+
+            from app.core.ws_hub import ws_hub
+
+            loop = asyncio.get_running_loop()
+            loop.create_task(
+                ws_hub.broadcast_entity_changed(
+                    "login_history",
+                    "created",
+                    {
+                        "action": action,
+                        "user_id": user_id,
+                        "user_name": resolved_user_name,
+                        "verification_method": verification_method,
+                        "status": status,
+                    },
+                )
+            )
+        except Exception:
+            pass
+

@@ -489,6 +489,7 @@ export function DashboardEditToolbar({
   editMode,
   presets,
   activePresetId,
+  activeWidgets = [],
   undoItem,
   onEnterEdit,
   onCancel,
@@ -502,6 +503,7 @@ export function DashboardEditToolbar({
   editMode: boolean;
   presets: DashboardLayoutPreset[];
   activePresetId: string | null;
+  activeWidgets?: DashboardWidgetInstance[];
   undoItem: { widget: DashboardWidgetInstance; index: number } | null;
   onEnterEdit: () => void;
   onCancel: () => void;
@@ -517,6 +519,14 @@ export function DashboardEditToolbar({
   const [catalogCat, setCatalogCat] = useState<"all" | WidgetCategory>("all");
   const [presetModalOpen, setPresetModalOpen] = useState(false);
   const [presetName, setPresetName] = useState("");
+
+  const widgetCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const w of activeWidgets) {
+      map[w.widget_type] = (map[w.widget_type] ?? 0) + 1;
+    }
+    return map;
+  }, [activeWidgets]);
 
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -666,30 +676,40 @@ export function DashboardEditToolbar({
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {filteredCatalog.map((item) => (
-              <div
-                key={item.type}
-                className="flex items-start justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3"
-              >
-                <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-[var(--text-primary)]">{item.title}</div>
-                  <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{item.description}</div>
-                  <div className="mt-1 font-mono text-[10px] text-[var(--text-muted)]">
-                    Ширина: {item.defaultW}/12
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAddWidget(item);
-                    setCatalogOpen(false);
-                  }}
-                  className="ht-pressable shrink-0 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-medium text-white"
+            {filteredCatalog.map((item) => {
+              const count = widgetCounts[item.type] ?? 0;
+              return (
+                <div
+                  key={item.type}
+                  className="flex items-start justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3"
                 >
-                  Добавить
-                </button>
-              </div>
-            ))}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[12px] font-semibold text-[var(--text-primary)]">{item.title}</span>
+                      {count > 0 ? (
+                        <span className="rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--bull)]">
+                          Добавлено ({count})
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{item.description}</div>
+                    <div className="mt-1 font-mono text-[10px] text-[var(--text-muted)]">
+                      Ширина: {item.defaultW}/12
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAddWidget(item);
+                      setCatalogOpen(false);
+                    }}
+                    className="ht-pressable shrink-0 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-medium text-white"
+                  >
+                    + Добавить
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       </TerminalModal>

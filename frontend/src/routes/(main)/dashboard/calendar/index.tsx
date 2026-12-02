@@ -81,7 +81,7 @@ interface CorporateEventItem {
   url: string;
 }
 
-type CalTab = "macro" | "earnings" | "unlocks" | "holidays";
+type CalTab = "macro" | "earnings" | "unlocks" | "holidays" | "cleveland" | "fda";
 type PeriodPreset = "today" | "tomorrow" | "this_week" | "next_week" | "month" | "year";
 type EarningsSubFilter = "earnings" | "ipo" | "fda";
 type HolidaySubFilter = "all" | "holiday" | "expiration";
@@ -389,9 +389,11 @@ function CalendarsHubPage() {
           <div className="inline-flex flex-wrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
             {[
               { id: "macro", label: "Макро" },
-              { id: "earnings", label: "Отчётность / IPO / FDA" },
+              { id: "earnings", label: "Отчётность / IPO" },
               { id: "unlocks", label: "Крипто-разлоки" },
               { id: "holidays", label: "Праздники и Экспирации" },
+              { id: "cleveland", label: "Cleveland Fed Nowcast" },
+              { id: "fda", label: "openFDA (Одобрения и отзывы)" },
             ].map((item) => (
               <button
                 key={item.id}
@@ -787,8 +789,8 @@ function CalendarsHubPage() {
             </table>
           )}
         </div>
+        {(tab === "cleveland" || tab === "fda") ? <CalendarFdaNowcastStrip /> : null}
       </div>
-      <CalendarFdaNowcastStrip />
     </TerminalPageShell>
   );
 }

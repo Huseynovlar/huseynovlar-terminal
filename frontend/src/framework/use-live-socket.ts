@@ -265,8 +265,10 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
                   openNews,
                 );
               });
-              // Native desktop notification (Tauri / Browser) if permission granted
-              if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+              // Native desktop notification (Tauri / Browser) if permission granted & enabled in Settings
+              const nativeEnabled =
+                typeof window === "undefined" || window.localStorage.getItem("ht_native_notifications_v1") !== "0";
+              if (nativeEnabled && typeof Notification !== "undefined" && Notification.permission === "granted") {
                 try {
                   const n = new Notification(`HIGH IMPACT · ${tickerPrefix}${sourceLabel}`, {
                     body: rawTitle,

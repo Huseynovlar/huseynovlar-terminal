@@ -207,6 +207,10 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
             <BadgeCheck className="size-3.5" />
             <span>{t.nav.profile}</span>
           </DropdownMenuItem>
+          <DropdownMenuItem render={<Link to="/dashboard/security" />}>
+            <Lock className="size-3.5" />
+            <span>Безопасность и 2FA</span>
+          </DropdownMenuItem>
           <DropdownMenuItem render={<Link to="/settings" />}>
             <Settings className="size-3.5" />
             <span>Настройки</span>

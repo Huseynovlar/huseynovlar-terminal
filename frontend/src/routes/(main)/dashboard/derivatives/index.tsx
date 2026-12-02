@@ -139,7 +139,7 @@ interface OnchainResponse {
   }>;
 }
 
-type OnchainTab = "overview" | "cex" | "bridges" | "whales";
+type OnchainTab = "overview" | "cex" | "bridges" | "whales" | "sentiment";
 const ONCHAIN_PERIODS = ["24H", "7D", "30D", "90D", "1Y"] as const;
 
 function fmtCompact(usd: number): string {
@@ -156,7 +156,7 @@ function OnchainDerivativesPage() {
   const period = ONCHAIN_PERIODS.includes((params.period ?? "90D") as (typeof ONCHAIN_PERIODS)[number])
     ? (params.period as (typeof ONCHAIN_PERIODS)[number])
     : "90D";
-  const tab = (["overview", "cex", "bridges", "whales"].includes(params.tab ?? "overview")
+  const tab = (["overview", "cex", "bridges", "whales", "sentiment"].includes(params.tab ?? "overview")
     ? params.tab
     : "overview") as OnchainTab;
 
@@ -307,6 +307,7 @@ function OnchainDerivativesPage() {
               { id: "cex", label: "Биржевые потоки CEX" },
               { id: "bridges", label: "Мосты и Топ-25 DeFi" },
               { id: "whales", label: "Киты (Whales)" },
+              { id: "sentiment", label: "Сентимент и DEX" },
             ].map((t) => (
               <button
                 key={t.id}
@@ -868,7 +869,11 @@ function OnchainDerivativesPage() {
               </table>
             </div>
           ) : null}
-          <OnchainSentimentDexPanel />
+          {tab === "sentiment" ? (
+            <div className="w-full">
+              <OnchainSentimentDexPanel />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </TerminalPageShell>

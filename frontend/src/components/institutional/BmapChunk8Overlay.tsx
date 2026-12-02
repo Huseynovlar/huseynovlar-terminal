@@ -314,23 +314,23 @@ export function BmapChunk8Overlay({
   return (
     <>
       {/* Bottom-left Chunk 8 Layers & Choropleth Control Dock */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 w-[330px] max-w-[92vw] rounded border border-border bg-card text-xs">
+      <div className="pointer-events-auto absolute bottom-12 left-3 z-20 w-[330px] max-w-[92vw] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs">
         <button
           type="button"
           onClick={() => setPanelOpen((o) => !o)}
-          className="flex w-full items-center justify-between border-b border-border px-2.5 py-1.5 text-left font-semibold text-foreground"
+          className="flex w-full items-center justify-between border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-left font-semibold text-[var(--text-primary)]"
         >
           <span className="flex items-center gap-1.5">
-            <Globe className="h-3.5 w-3.5 text-primary" />
+            <Globe className="h-3.5 w-3.5 text-[var(--accent-blue)]" />
             Слои BMAP (Спутники · FIRMS · USGS · Страны)
           </span>
-          <span className="font-mono text-[10px] text-muted-foreground">{panelOpen ? "−" : "+"}</span>
+          <span className="font-mono text-[10px] text-[var(--text-muted)]">{panelOpen ? "−" : "+"}</span>
         </button>
 
         {panelOpen && (
-          <div className="space-y-2 p-2.5 text-[11px]">
+          <div className="pro-scroll max-h-[58vh] space-y-2.5 overflow-y-auto p-2.5 pb-4 text-[11px]">
             {/* Sanctioned vessels badge */}
-            <div className="flex items-center justify-between rounded border border-red-500/30 bg-red-500/10 px-2 py-1 text-[10px] text-red-500">
+            <div className="flex items-center justify-between rounded-[4px] border border-red-500/30 bg-red-500/10 px-2 py-1 text-[10px] text-red-500">
               <span className="flex items-center gap-1 font-semibold">
                 <ShieldAlert className="h-3 w-3" />
                 OpenSanctions / Теневой флот
@@ -372,44 +372,72 @@ export function BmapChunk8Overlay({
               </label>
             </div>
 
-            {/* Satellite group switcher */}
+            {/* Satellite group switcher (supports All + multi-group) */}
             {showSatellites && (
-              <div className="space-y-1 border-t border-border pt-1.5">
-                <div className="text-[10px] text-muted-foreground">Группа CelesTrak (клик по спутнику → орбита):</div>
+              <div className="space-y-1 border-t border-[var(--border-subtle)] pt-1.5">
+                <div className="text-[10px] text-[var(--text-muted)]">Группа CelesTrak (Все или мульти-выбор):</div>
                 <div className="flex flex-wrap gap-1">
-                  {SAT_GROUPS.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => setSatGroup(g.id)}
-                      className={`rounded border px-1.5 py-0.5 text-[10px] ${
-                        satGroup === g.id ? "border-sky-400 bg-sky-500/20 text-sky-400 font-semibold" : "border-border text-muted-foreground"
-                      }`}
-                    >
-                      {g.label}
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setSatGroup("all")}
+                    className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] ${
+                      satGroup === "all"
+                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/20 font-semibold text-[var(--accent-blue)]"
+                        : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                    }`}
+                  >
+                    Все
+                  </button>
+                  {SAT_GROUPS.map((g) => {
+                    const selectedSet = new Set(satGroup === "all" ? [] : satGroup.split(","));
+                    const active = satGroup === "all" || selectedSet.has(g.id);
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => {
+                          if (satGroup === "all") {
+                            setSatGroup(g.id);
+                          } else if (selectedSet.has(g.id)) {
+                            selectedSet.delete(g.id);
+                            setSatGroup(selectedSet.size > 0 ? Array.from(selectedSet).join(",") : "all");
+                          } else {
+                            selectedSet.add(g.id);
+                            setSatGroup(Array.from(selectedSet).join(","));
+                          }
+                        }}
+                        className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] ${
+                          active
+                            ? "border-sky-400 bg-sky-500/20 font-semibold text-sky-400"
+                            : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    );
+                  })}
                 </div>
                 {selectedSat && (
-                  <div className="rounded border border-sky-500/40 bg-sky-500/10 p-1.5 font-mono text-[10px] tabular-nums">
-                    <div className="font-sans font-semibold text-foreground">{selectedSat.name} (NORAD {selectedSat.noradId})</div>
+                  <div className="rounded-[4px] border border-sky-500/40 bg-sky-500/10 p-1.5 font-mono text-[10px] tabular-nums">
+                    <div className="font-sans font-semibold text-[var(--text-primary)]">{selectedSat.name} (NORAD {selectedSat.noradId})</div>
                     <div>Высота: {selectedSat.altitudeKm} км · Скорость: {selectedSat.velocityKmS} км/с</div>
                   </div>
                 )}
               </div>
             )}
 
-            {/* Choropleth selector */}
-            <div className="border-t border-border pt-1.5">
-              <label className="block text-[10px] text-muted-foreground mb-1">
+            {/* Choropleth selector (unified DropSelect style) */}
+            <div className="border-t border-[var(--border-subtle)] pt-1.5">
+              <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
                 Тепловая карта стран (клик по стране → Досье):
               </label>
               <select
                 value={choroplethMetric}
                 onChange={(e) => setChoroplethMetric(e.target.value)}
-                className="w-full rounded border border-border bg-background px-2 py-1 text-[11px] text-foreground outline-none focus:border-primary"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
               >
                 <option value="off">Выкл</option>
+                <option value="all">Все (Индекс макро-силы)</option>
                 <option value="oil_reserves_bb">Запасы нефти (млрд барр.)</option>
                 <option value="oil_production_mbd">Добыча нефти (млн барр./д)</option>
                 <option value="gold_reserves_t">Золотой запас ЦБ (тонны)</option>

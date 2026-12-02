@@ -266,50 +266,77 @@ export function SettingsSecurityPanels() {
             </table>
           </div>
 
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] lg:col-span-2">
             <div className="border-b border-[var(--border-subtle)] px-3 py-1.5 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-              История входов ({filteredLogins.length})
+              История входов и подтверждений ({filteredLogins.length})
             </div>
-            <table className="w-full border-collapse text-left text-[11px] tabular-nums">
+            <table className="w-full min-w-[680px] border-collapse text-left text-[11px] tabular-nums">
               <thead>
                 <tr className="h-7 border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
-                  <th className="px-2.5">Время UTC</th>
-                  <th className="px-2">User ID</th>
-                  <th className="px-2">IP</th>
-                  <th className="px-2.5 text-right">Статус</th>
+                  <th className="whitespace-nowrap px-2.5">Время UTC</th>
+                  <th className="whitespace-nowrap px-2">Пользователь</th>
+                  <th className="whitespace-nowrap px-2">Событие</th>
+                  <th className="whitespace-nowrap px-2">Метод</th>
+                  <th className="whitespace-nowrap px-2">IP / Клиент</th>
+                  <th className="whitespace-nowrap px-2.5 text-right">Статус</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {filteredLogins.slice(0, 25).map((l) => (
-                  <tr key={l.id} className="h-8">
-                    <td className="px-2.5 font-mono text-[10px] text-[var(--text-muted)]">
-                      {l.created_at ? l.created_at.slice(0, 19).replace("T", " ") : "—"}
-                    </td>
-                    <td className="px-2 font-mono text-[10px]">
-                      {l.user_id ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setUserFilter(l.user_id!);
-                            setSubTab("audit");
+                {filteredLogins.slice(0, 30).map((l) => {
+                  const rowAny = l as unknown as {
+                    user_name?: string;
+                    display_name?: string;
+                    action?: string;
+                    action_label?: Record<string, string>;
+                    verification_method?: string;
+                    client_type?: string;
+                    status?: string;
+                  };
+                  const userLabel = rowAny.display_name || rowAny.user_name || l.username || (l.user_id ? l.user_id.slice(0, 10) : "—");
+                  const eventLabel = rowAny.action_label?.ru || rowAny.action || "Вход";
+                  const denied = l.success === false || rowAny.status === "Отклонено" || String(rowAny.action || "").includes("fail");
+                  return (
+                    <tr key={l.id} className="h-8 hover:bg-[var(--bg-elevated)]/40">
+                      <td className="whitespace-nowrap px-2.5 font-mono text-[10px] text-[var(--text-muted)]">
+                        {l.created_at ? l.created_at.slice(0, 19).replace("T", " ") : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-2 font-medium text-[var(--text-primary)]">
+                        {l.user_id ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserFilter(l.user_id!);
+                              setSubTab("audit");
+                            }}
+                            className="text-[var(--accent-blue)] hover:underline"
+                          >
+                            {userLabel}
+                          </button>
+                        ) : (
+                          userLabel
+                        )}
+                      </td>
+                      <td className="px-2 text-[var(--text-primary)]">{eventLabel}</td>
+                      <td className="whitespace-nowrap px-2 font-mono text-[10px] text-[var(--text-secondary)]">
+                        {rowAny.verification_method || "Password"}
+                      </td>
+                      <td className="whitespace-nowrap px-2 font-mono text-[10px] text-[var(--text-secondary)]">
+                        {l.ip_address || "—"} · {rowAny.client_type || "Сайт"}
+                      </td>
+                      <td className="whitespace-nowrap px-2.5 text-right">
+                        <span
+                          className="inline-block rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                          style={{
+                            color: denied ? "var(--bear)" : "var(--bull)",
+                            backgroundColor: denied ? "var(--bear-bg)" : "var(--bull-bg)",
                           }}
-                          className="text-[var(--accent-blue)] hover:underline"
                         >
-                          {l.user_id.slice(0, 10)}
-                        </button>
-                      ) : (
-                        l.username || "—"
-                      )}
-                    </td>
-                    <td className="px-2 font-mono">{l.ip_address || "—"}</td>
-                    <td
-                      className="px-2.5 text-right font-mono text-[10px] font-semibold"
-                      style={{ color: l.success === false ? "var(--bear)" : "var(--bull)" }}
-                    >
-                      {l.success === false ? "DENIED" : "OK"}
-                    </td>
-                  </tr>
-                ))}
+                          {denied ? "Отклонено" : "Успешно"}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

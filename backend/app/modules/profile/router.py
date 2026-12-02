@@ -74,6 +74,7 @@ async def get_my_profile(user: User = Depends(get_current_user)) -> dict[str, An
         "social_links": user.social_links,
         "totp_enabled": user.totp_enabled,
         "preferences": _effective_preferences(user.preferences),
+        "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
         "created_at": user.created_at.isoformat(),
     }
 

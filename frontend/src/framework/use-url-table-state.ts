@@ -13,11 +13,12 @@ export interface TerminalUrlParams {
   account?: string;
   robot?: string;
   tab?: string;
+  page?: string;
 }
 
 /**
  * Unified URL state hook (fix-chunk-1 §5.2):
- * Synchronizes `?sort=&dir=&q=&period=&broker=&account=&robot=&tab=` directly with browser URL
+ * Synchronizes `?sort=&dir=&q=&period=&broker=&account=&robot=&tab=&page=` directly with browser URL
  * so server sorting/filtering and browser Back button restore the exact screen state.
  */
 export function useUrlTableState(defaults: Partial<TerminalUrlParams> = {}) {
@@ -36,6 +37,7 @@ export function useUrlTableState(defaults: Partial<TerminalUrlParams> = {}) {
       account: sp.get("account") ?? defaults.account,
       robot: sp.get("robot") ?? defaults.robot,
       tab: sp.get("tab") ?? defaults.tab,
+      page: sp.get("page") ?? defaults.page,
     };
   }, [
     location.searchStr,

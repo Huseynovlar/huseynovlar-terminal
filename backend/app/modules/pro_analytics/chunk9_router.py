@@ -859,7 +859,7 @@ async def _execute_single_command(raw_cmd: str, env: str, db: AsyncSession, user
     # 6. GEX <SYMBOL>
     if head == "GEX":
         sym = arg1 or "BTC"
-        gex = compute_crypto_options_gex(sym)
+        gex = await compute_crypto_options_gex(sym)
         return {
             "command": cmd,
             "kind": "metrics",
@@ -935,7 +935,7 @@ async def _execute_single_command(raw_cmd: str, env: str, db: AsyncSession, user
 
     # 10. EXEC (Execution Quality)
     if head == "EXEC":
-        deals = (await db.execute(select(Deal).order_by(desc(Deal.closed_at)).limit(50))).scalars().all()
+        deals = (await db.execute(select(Deal).order_by(desc(Deal.time_msc)).limit(50))).scalars().all()
         avg_slip = round(sum(float(d.slippage_pts or 0.0) for d in deals) / max(len(deals), 1), 2)
         avg_lat = round(sum(int(d.exec_latency_ms or 0) for d in deals) / max(len(deals), 1), 1)
         avg_spread = round(sum(float(d.spread_pts or 0.0) for d in deals) / max(len(deals), 1), 2)
@@ -964,11 +964,15 @@ async def _execute_single_command(raw_cmd: str, env: str, db: AsyncSession, user
                 a for a in accts if (bool(getattr(a, "is_demo", False)) or "DEMO" in (a.account_type or "").upper())
             ]
         total_bal = sum(
-            (float(a.balance or 0.0) / 100.0) if (a.currency or "").upper() == "USC" else float(a.balance or 0.0)
+            (float(getattr(a, "last_balance", 0.0) or 0.0) / 100.0)
+            if (a.currency or "").upper() == "USC"
+            else float(getattr(a, "last_balance", 0.0) or 0.0)
             for a in accts
         )
         total_eq = sum(
-            (float(a.equity or 0.0) / 100.0) if (a.currency or "").upper() == "USC" else float(a.equity or 0.0)
+            (float(getattr(a, "last_equity", 0.0) or 0.0) / 100.0)
+            if (a.currency or "").upper() == "USC"
+            else float(getattr(a, "last_equity", 0.0) or 0.0)
             for a in accts
         )
         events = (

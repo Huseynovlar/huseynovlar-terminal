@@ -392,6 +392,29 @@ async def trigger_alert(
     return {"alert": target, "event": hist_entry}
 
 
+@router.delete("/alerts/history")
+async def clear_alert_history(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    await _save_cache_list(db, f"pro_alert_history:{user.id}", [])
+    return {"cleared": True}
+
+
+@router.delete("/alerts/history/{entry_id}")
+async def delete_alert_history_entry(
+    entry_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    history = await _load_cache_list(db, f"pro_alert_history:{user.id}")
+    remaining = [h for h in history if h.get("id") != entry_id]
+    if len(remaining) == len(history):
+        raise HTTPException(status_code=404, detail="History entry not found")
+    await _save_cache_list(db, f"pro_alert_history:{user.id}", remaining)
+    return {"deleted": True, "id": entry_id}
+
+
 # ---------------------------------------------------------------------------
 # Quick Notes endpoints (NOTE XAUUSD ...)
 # ---------------------------------------------------------------------------

@@ -194,7 +194,7 @@ function DiversificationPage() {
         .split(",")
         .map((s) => s.trim().toUpperCase())
         .filter(Boolean)
-        .slice(0, 6),
+        .slice(0, 12),
     [search.funds],
   );
 
@@ -241,10 +241,10 @@ function DiversificationPage() {
     const exists = selectedFunds.includes(sym);
     let next = exists ? selectedFunds.filter((f) => f !== sym) : [...selectedFunds, sym];
     if (next.length < 2) {
-      notify.info("Минимум 2 фонда", "Для расчёта Overlap выберите от 2 до 6 фондов");
+      notify.info("Минимум 2 фонда", "Для расчёта Overlap выберите от 2 до 12 фондов");
       return;
     }
-    if (next.length > 6) next = next.slice(0, 6);
+    if (next.length > 12) next = next.slice(0, 12);
     const eq = Math.round(100 / next.length);
     setWeights(Object.fromEntries(next.map((f) => [f, eq])));
     void navigate({ to: "/diversification", search: { ...search, funds: next.join(",") }, replace: true });
@@ -568,30 +568,35 @@ function DiversificationPage() {
 
           {/* Heatmap + Side-by-Side Fund Cards */}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+            <div className="min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
               <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                 Матрица попарного пересечения N×N (Σ min(w_A, w_B))
               </div>
-              <EChartBox
-                height={240}
-                option={{
-                  xAxis: { type: "category", data: overlap.funds },
-                  yAxis: { type: "category", data: overlap.funds },
-                  visualMap: {
-                    min: 0,
-                    max: 100,
-                    show: false,
-                    inRange: { color: ["#172033", "#1D4ED8", "#F59E0B", "#E11D48"] },
-                  },
-                  series: [
-                    {
-                      type: "heatmap",
-                      label: { show: true, formatter: "{@[2]}%", color: "#FFF", fontSize: 10 },
-                      data: overlap.matrix.flatMap((row, i) => row.map((v, j) => [j, i, v])),
-                    },
-                  ],
-                }}
-              />
+              <div className="w-full min-w-0 overflow-x-auto">
+                <div style={{ minWidth: Math.max(320, overlap.funds.length * 44) }}>
+                  <EChartBox
+                    height={Math.max(240, overlap.funds.length * 32)}
+                    option={{
+                      grid: { left: 56, right: 14, top: 12, bottom: 32 },
+                      xAxis: { type: "category", data: overlap.funds, axisLabel: { fontSize: 10, rotate: overlap.funds.length > 6 ? 30 : 0 } },
+                      yAxis: { type: "category", data: overlap.funds, axisLabel: { fontSize: 10 } },
+                      visualMap: {
+                        min: 0,
+                        max: 100,
+                        show: false,
+                        inRange: { color: ["#172033", "#1D4ED8", "#F59E0B", "#E11D48"] },
+                      },
+                      series: [
+                        {
+                          type: "heatmap",
+                          label: { show: true, formatter: "{@[2]}%", color: "#FFFFFF", fontSize: 9.5, fontWeight: 600 },
+                          data: overlap.matrix.flatMap((row, i) => row.map((v, j) => [j, i, v])),
+                        },
+                      ],
+                    }}
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">

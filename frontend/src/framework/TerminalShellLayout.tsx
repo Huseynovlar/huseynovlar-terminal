@@ -2,7 +2,7 @@ import { type CSSProperties, Suspense, useCallback, useEffect, useRef, useState 
 
 import { Outlet } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot, Calculator, PanelRight, Sun } from "lucide-react";
+import { Bot, PanelRight, Sun } from "lucide-react";
 
 import { KpiGridSkeleton, TableSkeleton, TerminalSkeleton } from "@/components/core";
 import { DesktopRuntimeBridge } from "@/components/desktop/DesktopRuntimeBridge";
@@ -501,20 +501,6 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                 >
                   <Bot className="size-3.5 text-[var(--accent-blue)]" />
                   <span className="hidden md:inline">AI Сводка</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 gap-1 rounded-[4px] px-2 font-mono text-[11px] font-semibold"
-                  onClick={() => {
-                    setCalcSymbol(undefined);
-                    setCalcOpen(true);
-                  }}
-                  title="Калькулятор риска и лота MT5 (CALC)"
-                >
-                  <Calculator className="size-3.5 text-[var(--accent-blue)]" />
-                  <span className="hidden sm:inline">CALC</span>
                 </Button>
                 <Button
                   type="button"

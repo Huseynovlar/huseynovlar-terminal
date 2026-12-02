@@ -282,8 +282,20 @@ function StatArbCockpitPage() {
     [liveQuotes, entryZ, exitZ, stopZ],
   );
 
-  // SoundEngine alert when a tracked pair crosses |Z| >= entryZ
+  // SoundEngine alert ONLY on live crossings after initial load (silent on page open)
+  const initialPairsLoadedRef = useRef(false);
   useEffect(() => {
+    if (!pairs.length) return;
+    if (!initialPairsLoadedRef.current) {
+      for (const p of pairs) {
+        const live = computeLiveZ(p);
+        if (Math.abs(live.z) >= entryZ) {
+          alertedPairsRef.current.add(p.pair_id);
+        }
+      }
+      initialPairsLoadedRef.current = true;
+      return;
+    }
     for (const p of pairs) {
       const live = computeLiveZ(p);
       if (Math.abs(live.z) >= entryZ && !alertedPairsRef.current.has(p.pair_id)) {
