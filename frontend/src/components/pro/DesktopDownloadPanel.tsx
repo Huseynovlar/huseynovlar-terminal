@@ -5,7 +5,15 @@ import { CheckCircle2, Download, Laptop, Monitor, RefreshCw, ShieldCheck } from 
 import { ChangelogViewer } from "@/components/pro/ChangelogViewer";
 import { notify } from "@/components/ui/toast";
 import { APP_CONFIG } from "@/config/app-config";
-import { checkDesktopUpdate, isTauriDesktop } from "@/services/tauriBridge";
+import {
+  checkDesktopUpdate,
+  getCloseToTray,
+  isTauriDesktop,
+  listenTauriEvent,
+  setCloseToTray,
+  setNativeKeepAwake,
+  type TraySyncState,
+} from "@/services/tauriBridge";
 
 interface ReleaseManifest {
   version: string;
@@ -28,8 +36,26 @@ function detectUserOs(): "macos" | "windows" | "linux" {
 export function DesktopDownloadPanel() {
   const [manifest, setManifest] = useState<ReleaseManifest>({ version: APP_CONFIG.version });
   const [checking, setChecking] = useState(false);
+  const [closeToTray, setCloseToTrayState] = useState(false);
+  const [keepAwake, setKeepAwakeState] = useState(false);
   const userOs = useMemo(() => detectUserOs(), []);
   const inDesktop = isTauriDesktop();
+
+  useEffect(() => {
+    if (!inDesktop) return;
+    void getCloseToTray().then(setCloseToTrayState);
+    let unlisten: (() => void) | undefined;
+    void listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
+      if (st && typeof st.keep_awake === "boolean") {
+        setKeepAwakeState(st.keep_awake);
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, [inDesktop]);
 
   useEffect(() => {
     fetch("/downloads/latest.json", { cache: "no-store" })
@@ -119,19 +145,66 @@ export function DesktopDownloadPanel() {
       </div>
 
       {inDesktop ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-          <div className="text-[12px] text-[var(--text-secondary)]">
-            Вы используете нативный клиент Huseynovlar Terminal v{APP_CONFIG.version}.
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+            <div className="text-[12px] text-[var(--text-secondary)]">
+              Вы используете нативный клиент Huseynovlar Terminal v{APP_CONFIG.version}.
+            </div>
+            <button
+              type="button"
+              disabled={checking}
+              onClick={() => void handleCheckUpdate()}
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-medium text-white disabled:opacity-55"
+            >
+              <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
+              <span>{checking ? "Проверка…" : "Проверить обновления"}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={checking}
-            onClick={() => void handleCheckUpdate()}
-            className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-medium text-white disabled:opacity-55"
-          >
-            <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
-            <span>{checking ? "Проверка…" : "Проверить обновления"}</span>
-          </button>
+
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[12px]">
+              <div>
+                <div className="font-medium text-[var(--text-primary)]">Сворачивать в трей при закрытии окна</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Если выключено (по умолчанию) — закрытие последнего окна по «×» полностью завершает приложение.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={closeToTray}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setCloseToTrayState(next);
+                  try {
+                    window.localStorage.setItem("ht_close_to_tray_v1", next ? "1" : "0");
+                  } catch {
+                    // ignore
+                  }
+                  void setCloseToTray(next);
+                }}
+                className="size-4 accent-[var(--accent-blue)]"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[12px]">
+              <div>
+                <div className="font-medium text-[var(--text-primary)]">Не гасить экран (Keep Awake)</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Синхронизировано с системным треем и верхним меню macOS (Alt+L).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={keepAwake}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setKeepAwakeState(next);
+                  void setNativeKeepAwake(next);
+                }}
+                className="size-4 accent-[var(--accent-blue)]"
+              />
+            </label>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">

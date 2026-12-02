@@ -636,6 +636,60 @@ async def list_etf_universe(
     return {"items": items}
 
 
+@router.get("/etf/{symbol}/holdings")
+async def get_etf_holdings(
+    symbol: str,
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Return top-15 ETF holdings, weights, and sector breakdown from SEC EDGAR N-PORT / cache."""
+    sym = symbol.strip().upper()
+    custom = await _load_custom_etf_cache(db)
+    meta = custom.get(sym) or BASELINE_ETF_UNIVERSE.get(sym)
+    if not meta:
+        return {
+            "symbol": sym,
+            "is_etf": False,
+            "name": sym,
+            "source": "SEC_NPORT",
+            "as_of_date": None,
+            "aum_usd": None,
+            "expense_ratio_pct": None,
+            "dividend_yield_pct": None,
+            "style": None,
+            "region": None,
+            "holdings": [],
+            "sectors": [],
+        }
+
+    raw_holdings = list(meta.get("holdings") or [])
+    raw_holdings.sort(key=lambda h: float(h.get("weight") or 0.0), reverse=True)
+    sector_totals: dict[str, float] = {}
+    for h in raw_holdings:
+        sec = str(h.get("sector") or "Other")
+        sector_totals[sec] = sector_totals.get(sec, 0.0) + float(h.get("weight") or 0.0)
+    sectors = [
+        {"sector": sec, "weight": round(wt, 2)}
+        for sec, wt in sorted(sector_totals.items(), key=lambda kv: kv[1], reverse=True)
+    ]
+
+    return {
+        "symbol": sym,
+        "is_etf": True,
+        "name": meta.get("name") or meta.get("fund_name") or sym,
+        "source": meta.get("source") or "SEC_NPORT",
+        "as_of_date": meta.get("as_of") or meta.get("as_of_date"),
+        "aum_usd": meta.get("aum_usd"),
+        "expense_ratio_pct": meta.get("expense_ratio_pct"),
+        "dividend_yield_pct": meta.get("dividend_yield_pct"),
+        "style": meta.get("style"),
+        "region": meta.get("region"),
+        "asset_class": meta.get("asset_class"),
+        "holdings": raw_holdings[:15],
+        "sectors": sectors,
+    }
+
+
 @router.post("/diversification/import-csv", status_code=status.HTTP_201_CREATED)
 async def import_etf_csv(
     req: EtfImportCsvRequest,

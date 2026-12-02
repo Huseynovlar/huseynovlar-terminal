@@ -27,19 +27,30 @@ export function useUrlTableState(defaults: Partial<TerminalUrlParams> = {}) {
 
   const params = useMemo<TerminalUrlParams>(() => {
     const sp = new URLSearchParams(location.searchStr ?? "");
-    const rawDir = sp.get("dir");
+    let saved: Record<string, string> = {};
+    if (typeof window !== "undefined" && Array.from(sp.keys()).length === 0) {
+      try {
+        const raw = window.sessionStorage.getItem(`route_filters:${location.pathname}`);
+        if (raw) saved = JSON.parse(raw) as Record<string, string>;
+      } catch {
+        // ignore
+      }
+    }
+    const pick = (k: string, def?: string) => sp.get(k) ?? saved[k] ?? def;
+    const rawDir = pick("dir");
     return {
-      sort: sp.get("sort") ?? defaults.sort,
+      sort: pick("sort", defaults.sort),
       dir: rawDir === "asc" || rawDir === "desc" ? rawDir : defaults.dir,
-      q: sp.get("q") ?? defaults.q,
-      period: sp.get("period") ?? defaults.period,
-      broker: sp.get("broker") ?? defaults.broker,
-      account: sp.get("account") ?? defaults.account,
-      robot: sp.get("robot") ?? defaults.robot,
-      tab: sp.get("tab") ?? defaults.tab,
-      page: sp.get("page") ?? defaults.page,
+      q: pick("q", defaults.q),
+      period: pick("period", defaults.period),
+      broker: pick("broker", defaults.broker),
+      account: pick("account", defaults.account),
+      robot: pick("robot", defaults.robot),
+      tab: pick("tab", defaults.tab),
+      page: pick("page", defaults.page),
     };
   }, [
+    location.pathname,
     location.searchStr,
     defaults.sort,
     defaults.dir,
@@ -49,6 +60,7 @@ export function useUrlTableState(defaults: Partial<TerminalUrlParams> = {}) {
     defaults.account,
     defaults.robot,
     defaults.tab,
+    defaults.page,
   ]);
 
   const setParams = useCallback(
@@ -65,10 +77,21 @@ export function useUrlTableState(defaults: Partial<TerminalUrlParams> = {}) {
       sp.forEach((value, key) => {
         nextSearch[key] = value;
       });
+      if (typeof window !== "undefined") {
+        try {
+          if (Object.keys(nextSearch).length > 0) {
+            window.sessionStorage.setItem(`route_filters:${location.pathname}`, JSON.stringify(nextSearch));
+          } else {
+            window.sessionStorage.removeItem(`route_filters:${location.pathname}`);
+          }
+        } catch {
+          // ignore
+        }
+      }
       void navigate({
         to: location.pathname as never,
         search: nextSearch as never,
-        replace: false,
+        replace: true,
       });
     },
     [location.pathname, location.searchStr, navigate],

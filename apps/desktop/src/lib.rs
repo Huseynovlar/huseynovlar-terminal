@@ -7,28 +7,61 @@ mod secure_store;
 mod vpn_check;
 
 use keep_awake::KeepAwakeState;
-use macos::{haptics::HapticsState, touchbar::TouchBarState};
+use macos::{haptics::HapticsState, touchbar::{apply_touchbar_to_windows, TouchBarPayload, TouchBarState}};
 use menu::TrayMenuHandles;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, UserAttentionType, WebviewUrl,
-    WebviewWindowBuilder, WindowEvent,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 
 static NEXT_EXTERNAL_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
-static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
+// Default false: closing the last window by X completely terminates the application.
+static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
 
 const MAX_MONITOR_WINDOWS: usize = 4;
 const DEFAULT_TERMINAL_ORIGIN: &str = "https://terminal.huseynovlar.org";
+
+fn is_terminal_window_label(label: &str) -> bool {
+    label == "main" || label.starts_with("monitor-") || label.starts_with("window-")
+}
+
+fn attach_window_close_handler(app: &AppHandle, win: &WebviewWindow) {
+    let app_handle = app.clone();
+    let win_clone = win.clone();
+    win.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            let open_terminal_windows = app_handle
+                .webview_windows()
+                .keys()
+                .filter(|k| is_terminal_window_label(k))
+                .count();
+
+            if CLOSE_TO_TRAY.load(Ordering::Relaxed) && open_terminal_windows <= 1 {
+                api.prevent_close();
+                let _ = win_clone.hide();
+                return;
+            }
+
+            if open_terminal_windows <= 1 {
+                app_handle.state::<KeepAwakeState>().release_all();
+                app_handle.exit(0);
+            }
+        }
+    });
+}
 
 fn resolve_terminal_url(app: &AppHandle, path: &str) -> WebviewUrl {
     if let Some(main) = app.get_webview_window("main") {
         if let Ok(mut current) = main.url() {
             if current.scheme() == "http" || current.scheme() == "https" {
+                if let Ok(joined) = current.join(path) {
+                    return WebviewUrl::External(joined);
+                }
                 current.set_path(path);
                 current.set_query(None);
                 return WebviewUrl::External(current);
@@ -40,6 +73,11 @@ fn resolve_terminal_url(app: &AppHandle, path: &str) -> WebviewUrl {
         return WebviewUrl::External(parsed);
     }
     WebviewUrl::App("index.html".into())
+}
+
+#[tauri::command]
+fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 #[tauri::command]
@@ -129,7 +167,7 @@ pub(crate) fn open_monitor_window_impl(app: AppHandle, route: Option<String>) ->
     let existing: Vec<String> = app
         .webview_windows()
         .keys()
-        .filter(|k| *k == "main" || k.starts_with("monitor-"))
+        .filter(|k| is_terminal_window_label(k))
         .cloned()
         .collect();
 
@@ -157,6 +195,7 @@ pub(crate) fn open_monitor_window_impl(app: AppHandle, route: Option<String>) ->
         .build()
         .map_err(|e| format!("Failed to open monitor window: {e}"))?;
 
+    attach_window_close_handler(&app, &win);
     let _ = win.show();
     let _ = win.set_focus();
     Ok(label)
@@ -164,6 +203,11 @@ pub(crate) fn open_monitor_window_impl(app: AppHandle, route: Option<String>) ->
 
 #[tauri::command]
 fn open_monitor_window(app: AppHandle, route: Option<String>) -> Result<String, String> {
+    open_monitor_window_impl(app, route)
+}
+
+#[tauri::command]
+fn open_new_terminal_window(app: AppHandle, route: Option<String>) -> Result<String, String> {
     open_monitor_window_impl(app, route)
 }
 
@@ -409,7 +453,7 @@ pub fn run() {
 
     let app = builder
         .setup(|app| {
-            // 1. Native 8-section macOS / desktop menu bar (Zero-Reload)
+            // 1. Native 8-section macOS / desktop menu bar (Zero-Reload, auth-gated until login)
             let app_menu = menu::build_app_menu(app)?;
             app.set_menu(app_menu)?;
             app.on_menu_event(|app_handle, event| {
@@ -438,20 +482,15 @@ pub fn run() {
                 }
             });
 
-            // 4. Close-to-Tray behavior on main window close button
+            // 4. Close behavior on main window: exit app on last window close unless CLOSE_TO_TRAY is enabled
             if let Some(main_win) = app.get_webview_window("main") {
-                let win_clone = main_win.clone();
-                main_win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        if CLOSE_TO_TRAY.load(Ordering::Relaxed) {
-                            api.prevent_close();
-                            let _ = win_clone.hide();
-                        }
-                    }
-                });
+                attach_window_close_handler(app.handle(), &main_win);
             }
 
-            // 5. Wake-from-Sleep monitor for 6-WSS auto-reconnect
+            // 5. Initialize macOS Touch Bar in locked/unauthenticated state until frontend reports login
+            apply_touchbar_to_windows(app.handle(), &TouchBarPayload::default());
+
+            // 6. Wake-from-Sleep monitor for 6-WSS auto-reconnect
             spawn_wake_monitor(app.handle().clone());
 
             Ok(())
@@ -463,12 +502,16 @@ pub fn run() {
             secure_store::secure_store_set,
             secure_store::secure_store_get,
             secure_store::secure_store_delete,
+            biometric::biometric_status,
             biometric::biometric_has_key,
             biometric::biometric_register_device,
             biometric::biometric_sign_challenge,
+            biometric::biometric_authenticate,
             biometric::biometric_get_device_id,
             biometric::biometric_delete_key,
+            biometric::biometric_reset,
             biometric::get_desktop_signature_headers,
+            get_app_version,
             macos::haptics::set_haptics_enabled,
             macos::haptics::get_haptics_enabled,
             macos::haptics::trigger_haptic,
@@ -484,6 +527,7 @@ pub fn run() {
             open_external_url,
             open_external_window,
             open_monitor_window,
+            open_new_terminal_window,
             gather_windows_to_primary,
             set_pip_window_visible,
             toggle_menubar_popover,

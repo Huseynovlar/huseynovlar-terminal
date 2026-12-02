@@ -309,25 +309,96 @@ function synthesizeFallback(key: SoundEventKey) {
   }
 }
 
+const decodedBuffers = new Map<string, AudioBuffer>();
+const decodingInFlight = new Map<string, Promise<AudioBuffer | null>>();
+
+function clearDesktopMediaSession() {
+  if (typeof navigator === "undefined") return;
+  try {
+    if ("mediaSession" in navigator && navigator.mediaSession) {
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = "none";
+    }
+  } catch {
+    // ignore
+  }
+}
+
+if (typeof window !== "undefined") {
+  clearDesktopMediaSession();
+}
+
+async function loadAudioBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+  const cached = decodedBuffers.get(url);
+  if (cached) return cached;
+  if (oggUnavailable.has(url)) return null;
+  const inflight = decodingInFlight.get(url);
+  if (inflight) return inflight;
+
+  const task = (async () => {
+    try {
+      const resp = await fetch(url, { cache: "force-cache" });
+      if (!resp.ok) {
+        oggUnavailable.add(url);
+        return null;
+      }
+      const arr = await resp.arrayBuffer();
+      const buf = await ctx.decodeAudioData(arr);
+      decodedBuffers.set(url, buf);
+      return buf;
+    } catch {
+      oggUnavailable.add(url);
+      return null;
+    } finally {
+      decodingInFlight.delete(url);
+    }
+  })();
+
+  decodingInFlight.set(url, task);
+  return task;
+}
+
 function playCue(key: SoundEventKey) {
   if (typeof window === "undefined") return;
-  const oggUrl = KENNEY_FILE_MAP[key];
-  if (oggUrl && !oggUnavailable.has(oggUrl) && typeof Audio !== "undefined") {
-    try {
-      const audio = new Audio(oggUrl);
-      audio.volume = Math.max(0.05, Math.min(1, currentConfig.volume / 100));
-      const promise = audio.play();
-      if (promise && typeof promise.catch === "function") {
-        promise.catch(() => {
-          oggUnavailable.add(oggUrl);
-          synthesizeFallback(key);
-        });
-      }
-      return;
-    } catch {
-      oggUnavailable.add(oggUrl);
-    }
+  clearDesktopMediaSession();
+  const ctx = getContext();
+  if (!ctx) {
+    synthesizeFallback(key);
+    return;
   }
+
+  const oggUrl = KENNEY_FILE_MAP[key];
+  if (oggUrl && !oggUnavailable.has(oggUrl)) {
+    const playBuf = (buf: AudioBuffer) => {
+      try {
+        const src = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        src.buffer = buf;
+        gain.gain.setValueAtTime(Math.max(0.05, Math.min(1, currentConfig.volume / 100)), ctx.currentTime);
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        src.start(0);
+      } catch {
+        synthesizeFallback(key);
+      }
+    };
+
+    const cached = decodedBuffers.get(oggUrl);
+    if (cached) {
+      playBuf(cached);
+      return;
+    }
+
+    void loadAudioBuffer(ctx, oggUrl).then((buf) => {
+      if (buf) {
+        playBuf(buf);
+      } else {
+        synthesizeFallback(key);
+      }
+    });
+    return;
+  }
+
   synthesizeFallback(key);
 }
 

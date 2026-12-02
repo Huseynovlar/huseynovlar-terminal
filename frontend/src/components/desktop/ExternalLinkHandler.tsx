@@ -1,17 +1,18 @@
 import { useEffect } from "react";
 
-import { isTauriDesktop, openExternalWindow } from "@/services/tauriBridge";
+import { isTauriDesktop, openExternalWindow, openNewTerminalWindow } from "@/services/tauriBridge";
 
 /**
- * Routes external new-window requests to native macOS windows.
- * This covers both anchor target="_blank" clicks and legacy window.open calls.
+ * Global desktop link & window.open interceptor (Post-Fix 3 §4):
+ * - External http(s) links -> system browser via native opener (or open_external_window fallback)
+ * - Internal terminal routes with target="_blank" or Cmd/Ctrl+Click -> new native terminal window
  */
 export function ExternalLinkHandler() {
   useEffect(() => {
     if (!isTauriDesktop()) return;
 
     const handleClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      if (event.defaultPrevented || event.button !== 0 || event.altKey) {
         return;
       }
 
@@ -31,11 +32,23 @@ export function ExternalLinkHandler() {
       }
 
       if (destination.protocol !== "https:" && destination.protocol !== "http:") return;
-      if (destination.origin === window.location.origin) return;
 
-      event.preventDefault();
-      event.stopPropagation();
-      void openExternalWindow(destination.href);
+      const isExternal = destination.origin !== window.location.origin;
+      const wantsNewWindow = anchor.target === "_blank" || event.metaKey || event.ctrlKey;
+
+      if (isExternal) {
+        event.preventDefault();
+        event.stopPropagation();
+        void openExternalWindow(destination.href);
+        return;
+      }
+
+      if (wantsNewWindow) {
+        event.preventDefault();
+        event.stopPropagation();
+        const routePath = `${destination.pathname}${destination.search}${destination.hash}`;
+        void openNewTerminalWindow(routePath);
+      }
     };
 
     document.addEventListener("click", handleClick, true);
@@ -50,13 +63,16 @@ export function ExternalLinkHandler() {
         return originalOpen(url, target, features);
       }
 
-      if (
-        (destination.protocol === "https:" || destination.protocol === "http:") &&
-        destination.origin !== window.location.origin &&
-        (!target || target === "_blank")
-      ) {
-        void openExternalWindow(destination.href);
-        return null;
+      if (destination.protocol === "https:" || destination.protocol === "http:") {
+        if (destination.origin !== window.location.origin) {
+          void openExternalWindow(destination.href);
+          return null;
+        }
+        if (!target || target === "_blank") {
+          const routePath = `${destination.pathname}${destination.search}${destination.hash}`;
+          void openNewTerminalWindow(routePath);
+          return null;
+        }
       }
       return originalOpen(url, target, features);
     }) as typeof window.open;

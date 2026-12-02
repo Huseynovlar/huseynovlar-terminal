@@ -27,7 +27,20 @@ export interface DesktopSignatureHeaders {
   x_app_signature: string;
 }
 
+export interface BiometricStatus {
+  available: boolean;
+  enrolled: boolean;
+  device_id: string | null;
+  platform: string;
+}
+
+export interface SaveExportResult {
+  path: string | null;
+  cancelled: boolean;
+}
+
 export interface TraySyncState {
+  is_authenticated?: boolean;
   keep_awake: boolean;
   sound_enabled: boolean;
   privacy_mode: boolean;
@@ -43,6 +56,9 @@ export interface TouchBarPayload {
   timeframe: string;
   muted: boolean;
   locked: boolean;
+  is_authenticated?: boolean;
+  equity_text?: string;
+  wss_connected?: boolean;
 }
 
 export type HapticPattern = "alignment" | "level_change" | "generic";
@@ -266,6 +282,19 @@ export async function secureStoreDelete(key: string): Promise<void> {
   await invokeLogged("secure_store_delete", { key });
 }
 
+export async function biometricStatus(): Promise<BiometricStatus> {
+  const invoke = getTauriInvoke();
+  if (!invoke) {
+    return { available: false, enrolled: false, device_id: null, platform: "web" };
+  }
+  try {
+    return await invoke<BiometricStatus>("biometric_status");
+  } catch {
+    const hasKey = await biometricHasKey();
+    return { available: hasKey, enrolled: hasKey, device_id: null, platform: "desktop" };
+  }
+}
+
 export async function biometricHasKey(): Promise<boolean> {
   const invoke = getTauriInvoke();
   if (!invoke) return false;
@@ -289,6 +318,13 @@ export async function biometricSignChallenge(challenge: string, reason?: string)
   });
 }
 
+export async function biometricAuthenticate(challenge?: string, reason?: string): Promise<string> {
+  return await invokeLogged<string>("biometric_authenticate", {
+    challenge: challenge ?? null,
+    reason: reason ?? null,
+  });
+}
+
 export async function biometricGetDeviceId(): Promise<string | null> {
   const invoke = getTauriInvoke();
   if (!invoke) return null;
@@ -302,6 +338,11 @@ export async function biometricGetDeviceId(): Promise<string | null> {
 export async function biometricDeleteKey(): Promise<void> {
   if (!isTauriDesktop()) return;
   await invokeLogged("biometric_delete_key");
+}
+
+export async function biometricReset(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  await invokeLogged("biometric_reset");
 }
 
 // --- Desktop Signature Headers (Section 2) ---
@@ -491,13 +532,55 @@ export async function openExternalWindow(url: string): Promise<boolean> {
   }
 }
 
-export async function saveExportedFileNative(filename: string, bytes: Uint8Array): Promise<string | null> {
+export async function openNewTerminalWindow(route?: string): Promise<string | null> {
+  if (!isTauriDesktop()) return null;
+  return await invokeLogged<string>("open_new_terminal_window", { route: route ?? null });
+}
+
+export async function setCloseToTray(enabled: boolean): Promise<boolean> {
   const invoke = getTauriInvoke();
-  if (!invoke) return null;
-  return await invokeLogged<string>("save_exported_file", {
-    filename,
-    bytes: Array.from(bytes),
-  });
+  if (!invoke) return false;
+  try {
+    return await invoke<boolean>("set_close_to_tray", { enabled });
+  } catch {
+    return enabled;
+  }
+}
+
+export async function getCloseToTray(): Promise<boolean> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return false;
+  try {
+    return await invoke<boolean>("get_close_to_tray");
+  } catch {
+    return false;
+  }
+}
+
+export async function saveExportedFileNative(filename: string, bytes: Uint8Array): Promise<SaveExportResult> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return { path: null, cancelled: false };
+  try {
+    const raw = await invoke<SaveExportResult | string>("save_exported_file", {
+      filename,
+      bytes: Array.from(bytes),
+    });
+    if (typeof raw === "string") {
+      return { path: raw, cancelled: false };
+    }
+    return {
+      path: raw?.path ?? null,
+      cancelled: Boolean(raw?.cancelled),
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/cancel/i.test(msg)) {
+      // User cancelled native save dialog: never log as a Tauri Rust error.
+      return { path: null, cancelled: true };
+    }
+    logTauriInvokeError("save_exported_file", err);
+    throw err;
+  }
 }
 
 export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo | null> {

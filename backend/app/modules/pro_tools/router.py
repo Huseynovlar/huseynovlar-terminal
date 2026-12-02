@@ -1498,19 +1498,20 @@ async def get_desktop_latest_release() -> dict[str, Any]:
                 return parsed
 
     return {
-        "version": "2.1.0",
+        "version": "2.1.1",
         "notes": (
-            "Huseynovlar Terminal v2.1.0 — Touch ID / Windows Hello (Ed25519), Apple Touch Bar, "
-            "Force Touch Haptics, Menu Bar Popover, Always-on-Top PiP, 4-monitor workspaces, "
-            "Instant Cold Boot, Error & Diagnostics Logger."
+            "Huseynovlar Terminal v2.1.1 — Tauri v2 ACL fixes, native macOS Touch ID (LAContext), "
+            "native Apple Touch Bar & Web Audio UI sounds, auth-gated Tray/Menu & Keep Awake, "
+            "UTF-8 HTML EULA 4-screen macOS .pkg wizard, Dukascopy Public Datafeed charts, ETF Holdings, "
+            "dynamic price precision, persisted route filters & PostgreSQL calculator presets."
         ),
         "pub_date": datetime.now(UTC).isoformat(),
         "downloads": {
-            "macos_pkg": "/downloads/Huseynovlar.Terminal_2.1.0_aarch64.pkg",
-            "macos_dmg": "/downloads/Huseynovlar.Terminal_2.1.0_aarch64.dmg",
-            "windows_nsis": "/downloads/Huseynovlar.Terminal_2.1.0_x64-setup.exe",
-            "linux_appimage": "/downloads/Huseynovlar.Terminal_2.1.0_amd64.AppImage",
-            "linux_deb": "/downloads/Huseynovlar.Terminal_2.1.0_amd64.deb",
+            "macos_pkg": "/downloads/Huseynovlar.Terminal_2.1.1_aarch64.pkg",
+            "macos_dmg": "/downloads/Huseynovlar.Terminal_2.1.1_aarch64.dmg",
+            "windows_nsis": "/downloads/Huseynovlar.Terminal_2.1.1_x64-setup.exe",
+            "linux_appimage": "/downloads/Huseynovlar.Terminal_2.1.1_amd64.AppImage",
+            "linux_deb": "/downloads/Huseynovlar.Terminal_2.1.1_amd64.deb",
         },
         "platforms": {},
     }
@@ -1526,5 +1527,126 @@ async def get_desktop_changelog() -> dict[str, Any]:
             data = json.loads(changelog_path.read_text(encoding="utf-8"))
             if isinstance(data, dict) and data.get("releases"):
                 return data
-    return {"current_version": "2.1.0", "releases": []}
+    return {"current_version": "2.1.1", "releases": []}
+
+
+# ---------------------------------------------------------------------------
+# 6. Server-Persisted Calculator Presets CRUD (/api/v1/calculators/presets)
+# ---------------------------------------------------------------------------
+
+calculators_presets_router = APIRouter(prefix="/calculators", tags=["calculators"])
+
+
+class CalculatorPresetCreate(BaseModel):
+    calculator_id: str = Field(..., min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=120)
+    params_json: dict[str, Any] = Field(default_factory=dict)
+
+
+class CalculatorPresetUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    params_json: dict[str, Any] | None = None
+
+
+def _serialize_calc_preset(row: Any) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "user_id": row.user_id,
+        "calculator_id": row.calculator_id,
+        "name": row.name,
+        "params_json": row.params_json or {},
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+@calculators_presets_router.get("/presets")
+async def list_calculator_presets(
+    calculator_id: str | None = Query(default=None, max_length=64),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    from app.db.models import CalculatorPreset
+
+    stmt = select(CalculatorPreset).where(CalculatorPreset.user_id == user.id)
+    if calculator_id and calculator_id.strip():
+        stmt = stmt.where(CalculatorPreset.calculator_id == calculator_id.strip())
+    stmt = stmt.order_by(CalculatorPreset.updated_at.desc(), CalculatorPreset.created_at.desc())
+    rows = (await db.execute(stmt)).scalars().all()
+    return [_serialize_calc_preset(r) for r in rows]
+
+
+@calculators_presets_router.post("/presets", status_code=status.HTTP_201_CREATED)
+async def create_calculator_preset(
+    body: CalculatorPresetCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.db.models import CalculatorPreset
+
+    now = datetime.now(UTC)
+    row = CalculatorPreset(
+        user_id=user.id,
+        calculator_id=body.calculator_id.strip(),
+        name=body.name.strip(),
+        params_json=body.params_json or {},
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _serialize_calc_preset(row)
+
+
+@calculators_presets_router.put("/presets/{preset_id}")
+async def update_calculator_preset(
+    preset_id: str,
+    body: CalculatorPresetUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.db.models import CalculatorPreset
+
+    row = (
+        await db.execute(
+            select(CalculatorPreset).where(
+                CalculatorPreset.id == preset_id,
+                CalculatorPreset.user_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preset not found")
+    if body.name is not None:
+        row.name = body.name.strip()
+    if body.params_json is not None:
+        row.params_json = body.params_json
+    row.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(row)
+    return _serialize_calc_preset(row)
+
+
+@calculators_presets_router.delete("/presets/{preset_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_calculator_preset(
+    preset_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    from app.db.models import CalculatorPreset
+
+    row = (
+        await db.execute(
+            select(CalculatorPreset).where(
+                CalculatorPreset.id == preset_id,
+                CalculatorPreset.user_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preset not found")
+    await db.delete(row)
+    await db.commit()
+
 

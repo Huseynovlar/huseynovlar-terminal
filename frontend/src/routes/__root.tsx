@@ -4,6 +4,7 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 
 import { Toaster } from "@/components/ui/toast";
 import { ExternalLinkHandler } from "@/components/desktop/ExternalLinkHandler";
+import { FrontendUpdateBanner } from "@/components/desktop/FrontendUpdateBanner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { APP_CONFIG } from "@/config/app-config";
 import { fontRegistry } from "@/lib/fonts/registry";
@@ -136,6 +137,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
               {children}
               <Toaster />
               <ExternalLinkHandler />
+              <FrontendUpdateBanner />
             </LiveSocketProvider>
           </PreferencesStoreProvider>
         </TooltipProvider>

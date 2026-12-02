@@ -17,6 +17,15 @@ import { type LanguageMode, useTerminalStore } from "@/framework/terminal-store"
 import { formatTerminalClock, useUtcClock } from "@/framework/use-utc-clock";
 import { prepareRequestOptions, serializeCredential } from "@/framework/webauthn";
 import { applyThemeMode, subscribeToSystemTheme } from "@/lib/preferences/theme-utils";
+import {
+  biometricGetDeviceId,
+  biometricSignChallenge,
+  biometricStatus,
+  isTauriDesktop,
+  syncTrayState,
+  triggerHaptic,
+  updateTouchBar,
+} from "@/services/tauriBridge";
 
 export const Route = createFileRoute("/(main)/auth/v2/login")({
   component: LoginV2,
@@ -52,11 +61,16 @@ function LoginV2() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [desktopBioEnrolled, setDesktopBioEnrolled] = useState(false);
 
-  // Section 3.3: Auto-detect OS system theme before login unless user explicitly set a manual theme cookie
+  const inDesktop = isTauriDesktop();
+
+  // Auto-detect OS system theme before login unless user explicitly set a manual theme cookie
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const hasManualTheme = document.cookie.split("; ").some((c) => c.startsWith("theme_mode=dark") || c.startsWith("theme_mode=light"));
+    const hasManualTheme = document.cookie
+      .split("; ")
+      .some((c) => c.startsWith("theme_mode=dark") || c.startsWith("theme_mode=light"));
     if (!hasManualTheme) {
       applyThemeMode("system");
       return subscribeToSystemTheme(() => {
@@ -66,7 +80,7 @@ function LoginV2() {
     return undefined;
   }, []);
 
-  // Section 3.3: Auto-detect navigator.language if no saved preference
+  // Auto-detect navigator.language if no saved preference
   useEffect(() => {
     if (typeof window === "undefined") return;
     const manualLang = window.localStorage.getItem("ht_login_lang_manual");
@@ -74,6 +88,33 @@ function LoginV2() {
       setLanguage(detectBrowserLanguage());
     }
   }, [setLanguage]);
+
+  // Check native Touch ID enrollment & auth-gate Tray/Menu/Touch Bar on /login
+  useEffect(() => {
+    if (!inDesktop) return;
+    void biometricStatus()
+      .then((st) => setDesktopBioEnrolled(Boolean(st.enrolled)))
+      .catch(() => setDesktopBioEnrolled(false));
+
+    void updateTouchBar({
+      symbol: "",
+      price: "",
+      change_pct: 0,
+      timeframe: "H1",
+      muted: false,
+      locked: true,
+      is_authenticated: false,
+    });
+    void syncTrayState({
+      is_authenticated: false,
+      keep_awake: false,
+      sound_enabled: !soundEngine.getConfig().muted,
+      privacy_mode: false,
+      theme_mode: "system",
+      env_mode: "real",
+      pip_open: false,
+    });
+  }, [inDesktop]);
 
   useEffect(() => {
     authApi
@@ -91,7 +132,6 @@ function LoginV2() {
     try {
       let res: { access_token?: string; status?: string; challenge_token?: string };
       if (initialized && needTotp && challengeToken) {
-        // Section 6: Unified 2FA completion step
         res = await apiRequest<{ access_token: string }>("/auth/2fa/complete", {
           method: "POST",
           body: JSON.stringify({ challenge_token: challengeToken, totp_code: totpCode.trim() }),
@@ -130,21 +170,42 @@ function LoginV2() {
     }
   }
 
-  async function handlePasskeyLogin() {
+  async function handleBiometricOrPasskeyLogin() {
     setError(null);
-    if (!window.PublicKeyCredential) {
-      const msg = "WebAuthn / FIDO2 is not supported in this browser";
-      soundEngine.play("authError");
-      setError(msg);
-      notify.error(t.common.errorTitle, msg);
-      return;
-    }
     setPasskeyLoading(true);
     try {
+      // Strictly native macOS LAContext inside Tauri Desktop — NEVER call navigator.credentials in WebView!
+      if (inDesktop) {
+        if (!desktopBioEnrolled) {
+          throw new Error("Touch ID не подключён на этом устройстве.");
+        }
+        const deviceId = await biometricGetDeviceId();
+        if (!deviceId) {
+          throw new Error("Ключ устройства не найден в Keychain.");
+        }
+        const { challenge_key, challenge } = await authApi.biometricChallenge(deviceId);
+        const signature_b64 = await biometricSignChallenge(challenge, "Вход в Huseynovlar Terminal");
+        const res = await authApi.biometricVerify({
+          device_id: deviceId,
+          challenge_key,
+          signature_b64,
+        });
+        setAccessToken(res.access_token);
+        soundEngine.play("authSuccess");
+        void triggerHaptic("alignment");
+        notify.success(t.auth.loginSuccess);
+        await navigate({ to: "/dashboard" });
+        return;
+      }
+
+      // Standard web browser Passkey (WebAuthn)
+      if (!window.PublicKeyCredential) {
+        throw new Error("WebAuthn / FIDO2 не поддерживается в этом браузере");
+      }
       const { challenge_key, options } = await authApi.webauthnLoginOptions(username || undefined);
       const publicKey = prepareRequestOptions(options);
       const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
-      if (!cred) throw new Error("Passkey authentication cancelled");
+      if (!cred) throw new Error("Аутентификация отменена");
       const res = await authApi.webauthnLoginVerify(challenge_key, serializeCredential(cred));
       setAccessToken(res.access_token);
       soundEngine.play("authSuccess");
@@ -160,10 +221,14 @@ function LoginV2() {
     }
   }
 
+  const showBiometricLogin =
+    initialized &&
+    !needTotp &&
+    (inDesktop ? desktopBioEnrolled : typeof window !== "undefined" && Boolean(window.PublicKeyCredential));
+
   return (
     <>
-      <div className="relative mx-auto flex w-full max-w-[380px] flex-col justify-center space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6">
-        {/* Compact language switcher in card corner (Section 3.3) */}
+      <div className="relative mx-auto flex w-full max-w-[400px] flex-col justify-center space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6">
         <Button
           type="button"
           variant="outline"
@@ -183,46 +248,47 @@ function LoginV2() {
         </Button>
 
         <div className="flex flex-col items-center space-y-2 pt-2 text-center">
-          <AppLogo className="size-16" />
+          <AppLogo className="size-14" />
           <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
-            {initialized ? t.auth.loginTitle : t.auth.bootstrapTitle}
+            {initialized ? "Вход в терминал" : t.auth.bootstrapTitle}
           </h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            {initialized ? t.auth.loginSubtitle : t.auth.bootstrapSubtitle}
-          </p>
         </div>
 
         <div className="space-y-4">
-          {initialized && !needTotp ? (
+          {showBiometricLogin ? (
             <>
               <AsyncButton
                 type="button"
                 variant="outline"
                 className="w-full gap-2 rounded-[4px]"
-                onClick={() => void handlePasskeyLogin()}
+                onClick={() => void handleBiometricOrPasskeyLogin()}
                 loading={passkeyLoading}
                 loadingText={t.auth.passkeyLoading}
                 disabled={loading}
               >
                 <Fingerprint className="size-4 text-[var(--bull)]" />
-                {t.auth.signInPasskey}
+                {inDesktop ? "Войти через Touch ID" : t.auth.signInPasskey}
               </AsyncButton>
-              <div className="after:border-border relative text-center text-xs after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t">
-                <span className="relative z-10 bg-[var(--bg-panel)] px-2 text-[var(--text-muted)]">•</span>
+              <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="h-px flex-1 bg-[var(--border-subtle)]" />
+                <span>или пароль</span>
+                <div className="h-px flex-1 bg-[var(--border-subtle)]" />
               </div>
             </>
           ) : null}
 
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5" method="post">
             {!needTotp ? (
               <>
                 <div className="space-y-1.5">
                   <Label htmlFor="username">{t.auth.username}</Label>
                   <Input
                     id="username"
+                    name="username"
+                    type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    autoComplete="username"
+                    autoComplete="username webauthn"
                     required
                   />
                 </div>
@@ -233,8 +299,10 @@ function LoginV2() {
                       <Label htmlFor="displayName">{t.auth.displayName}</Label>
                       <Input
                         id="displayName"
+                        name="name"
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
+                        autoComplete="name"
                         required
                       />
                     </div>
@@ -242,9 +310,11 @@ function LoginV2() {
                       <Label htmlFor="email">{t.auth.email}</Label>
                       <Input
                         id="email"
+                        name="email"
                         type="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
+                        autoComplete="email"
                         required
                       />
                     </div>
@@ -255,6 +325,7 @@ function LoginV2() {
                   <Label htmlFor="password">{t.auth.password}</Label>
                   <Input
                     id="password"
+                    name="password"
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -267,16 +338,19 @@ function LoginV2() {
               <div className="space-y-2 rounded-[4px] border border-[var(--accent-blue)]/40 bg-[var(--bg-canvas)] p-3">
                 <div className="text-xs font-semibold text-[var(--text-primary)]">Двухфакторная проверка (2FA TOTP)</div>
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  Введите 6-значный код из приложения-аутентификатора или резервный код.
+                  Введите 6-значный код из приложения-аутентификатора или Apple Passwords.
                 </div>
                 <Input
                   id="totp"
+                  name="otp"
+                  type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={12}
                   placeholder="000000"
                   value={totpCode}
                   onChange={(e) => setTotpCode(e.target.value)}
-                  className="font-mono tracking-widest"
+                  className="font-mono tracking-widest tabular-nums"
                   autoFocus
                   required
                 />

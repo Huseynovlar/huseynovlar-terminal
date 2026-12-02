@@ -178,6 +178,9 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
             if (handleWsRpcResponse(raw as Record<string, unknown>)) {
               return;
             }
+            if (raw.type === "app.frontend_updated" || (raw as { event?: string }).event === "app.frontend_updated") {
+              window.dispatchEvent(new CustomEvent("ht:frontend-updated", { detail: raw }));
+            }
             const evt: LiveWsEvent = {
               ...raw,
               data: raw.data ?? (raw.portfolio ? raw.portfolio : {}),

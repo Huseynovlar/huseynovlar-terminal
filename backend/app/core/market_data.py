@@ -61,7 +61,7 @@ _STOOQ_SPECIAL: dict[str, str] = {
     "PL=F": "pl.f",
     "PA=F": "pa.f",
     "CL=F": "cl.f",
-    "BZ=F": "lb.f",
+    "BZ=F": "cb.f",
     "NG=F": "ng.f",
     "HG=F": "hg.f",
     "DX-Y.NYB": "dx.f",
@@ -190,7 +190,7 @@ def change_from_series(series: list[tuple[int, float]], period: str, live_price:
         if period == "YTD" and not before:
             base = pts[0][1]
     chg = round((price - base) / base * 100.0, 2) if base else None
-    return {"price": round(price, 4), "change_pct": chg}
+    return {"price": price, "change_pct": chg}
 
 
 # ---------------------------------------------------------------------------
@@ -840,10 +840,76 @@ async def fetch_chart_with_fallback(
     before_ts: int | None = None,
     http: httpx.AsyncClient | None = None,
 ) -> dict[str, Any] | None:
-    """Return {"bars","price","prev_close","name","currency","source","timeframe"} or None if all providers fail."""
+    """Return {"bars","price","prev_close","name","currency","source","timeframe"} or None if all providers fail.
+
+    Cascade (NO MT5 Bridge, NO Yahoo v8, NO Alpaca IEX ETF proxies for indices/commodities):
+      1. Dukascopy Bank SA Public Datafeed (100% free, intraday M1..H4 + D1/W1 for commodities, real indices, FX, ETFs)
+      2. Binance Vision (crypto spot & PAXG)
+      3. Twelve Data REST API (optional TWELVEDATA_API_KEY backup for stocks/ETFs/commodities/FX)
+      4. Tiingo FX (optional TIINGO_API_KEY for metals/FX)
+      5. Alpaca Market Data v2 (ONLY for genuine US stocks & ETFs, NEVER index/commodity proxies like UUP/USO)
+      6. Cboe Volatility History (VIX / GVZ / OVX)
+      7. Stooq (D1/W1 reserve for futures, indices, US stocks & ETFs)
+      8. Frankfurter (FX D1 reserve)
+    """
+    from app.core import dukascopy_feed
+    from app.core.config import get_settings
+
     owns = http is None
     client = http or new_client()
     pref = (provider or "auto").strip().lower()
+    _ = (interval, rng)  # retained in signature for backwards compatibility
+
+    async def _try_dukascopy() -> dict[str, Any] | None:
+        if not dukascopy_feed.resolve_dukascopy_instrument(yahoo_sym):
+            return None
+        cursor_tag = f":b{int(before_ts) // 300}" if before_ts else ""
+        ttl = CHART_TTL_SEC if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
+
+        async def _go() -> list[dict[str, Any]] | None:
+            return await dukascopy_feed.fetch_dukascopy_bars(
+                client, yahoo_sym, timeframe, limit=1000, before_ts=before_ts
+            )
+
+        d_bars = await cached_call(f"duka:bars:{yahoo_sym.upper()}:{timeframe}{cursor_tag}", ttl, _go)
+        if not d_bars:
+            return None
+        prev = d_bars[-2]["close"] if len(d_bars) >= 2 else None
+        return {
+            "bars": d_bars[-1000:],
+            "price": d_bars[-1]["close"],
+            "prev_close": prev,
+            "name": None,
+            "currency": "USD",
+            "source": "dukascopy",
+            "timeframe": timeframe,
+        }
+
+    async def _try_twelvedata() -> dict[str, Any] | None:
+        settings = get_settings()
+        if not settings.twelvedata_api_key:
+            return None
+        cursor_tag = f":b{int(before_ts) // 300}" if before_ts else ""
+        ttl = CHART_TTL_SEC if timeframe not in ("D1", "W1") else QUOTE_TTL_SEC
+
+        async def _go() -> list[dict[str, Any]] | None:
+            return await dukascopy_feed.fetch_twelvedata_bars(
+                client, yahoo_sym, timeframe, settings.twelvedata_api_key, limit=500, before_ts=before_ts
+            )
+
+        td_bars = await cached_call(f"td:bars:{yahoo_sym.upper()}:{timeframe}{cursor_tag}", ttl, _go)
+        if not td_bars:
+            return None
+        prev = td_bars[-2]["close"] if len(td_bars) >= 2 else None
+        return {
+            "bars": td_bars[-1000:],
+            "price": td_bars[-1]["close"],
+            "prev_close": prev,
+            "name": None,
+            "currency": "USD",
+            "source": "twelvedata",
+            "timeframe": timeframe,
+        }
 
     async def _try_binance() -> dict[str, Any] | None:
         sym = "PAXG-USD" if yahoo_sym.upper() == "GC=F" else yahoo_sym
@@ -879,29 +945,10 @@ async def fetch_chart_with_fallback(
         }
 
     async def _try_alpaca() -> dict[str, Any] | None:
+        # STRICT: Only fetch genuine US stocks/ETFs directly — NEVER substitute indices/commodities with UUP/USO/UNG.
         a_bars = await alpaca_stock_bars(client, yahoo_sym, timeframe, limit=1000, before_ts=before_ts)
-        src = "alpaca_iex"
-        scale = 1.0
-        if not a_bars:
-            proxy_etf = _INDEX_ETF_PROXY.get(yahoo_sym.upper())
-            if proxy_etf:
-                a_bars = await alpaca_stock_bars(client, proxy_etf, timeframe, limit=1000, before_ts=before_ts)
-                src = f"alpaca_{proxy_etf.lower()}"
-                scale = _INDEX_ETF_SCALE.get(yahoo_sym.upper(), 1.0)
         if not a_bars:
             return None
-        if scale != 1.0:
-            a_bars = [
-                {
-                    "time": b["time"],
-                    "open": round(b["open"] * scale, 2),
-                    "high": round(b["high"] * scale, 2),
-                    "low": round(b["low"] * scale, 2),
-                    "close": round(b["close"] * scale, 2),
-                    "volume": b["volume"],
-                }
-                for b in a_bars
-            ]
         prev = a_bars[-2]["close"] if len(a_bars) >= 2 else None
         return {
             "bars": a_bars[-1000:],
@@ -909,89 +956,32 @@ async def fetch_chart_with_fallback(
             "prev_close": prev,
             "name": None,
             "currency": "USD",
-            "source": src,
+            "source": "alpaca_iex",
             "timeframe": timeframe,
         }
 
-    async def _try_yahoo() -> dict[str, Any] | None:
-        if yahoo_in_cooldown():
-            return None
-        attempts: list[tuple[str, str]] = [(interval, rng)]
-        # For commodity futures (CL=F, BZ=F, NG=F, GC=F, SI=F), add fallback intervals/ranges if primary fails
-        if yahoo_sym.upper().endswith("=F") and before_ts is None:
-            for fb_pair in (("5m", "5d"), ("15m", "1mo"), ("60m", "3mo"), ("1d", "2y")):
-                if fb_pair not in attempts:
-                    attempts.append(fb_pair)
-
-        parsed: dict[str, Any] | None = None
-        used_interval = interval
-        for att_int, att_rng in attempts:
-            cand = await yahoo_chart(client, yahoo_sym, att_int, att_rng, before_ts=before_ts)
-            if cand and cand.get("timestamps"):
-                parsed = cand
-                used_interval = att_int
-                break
-        if not parsed:
-            return None
-        bars: list[dict[str, Any]] = []
-        for idx, ts in enumerate(parsed["timestamps"]):
-            if before_ts is not None and int(ts) >= int(before_ts):
-                continue
-            try:
-                o, h, lo, c = (parsed[k][idx] for k in ("open", "high", "low", "close"))
-            except IndexError:
-                continue
-            if None in (o, h, lo, c):
-                continue
-            vols = parsed["volume"]
-            bars.append(
-                {
-                    "time": int(ts),
-                    "open": float(o),
-                    "high": float(h),
-                    "low": float(lo),
-                    "close": float(c),
-                    "volume": float(vols[idx] or 0) if idx < len(vols) else 0.0,
-                }
-            )
-        if not bars:
-            return None
-        meta = parsed["meta"]
-        eff_tf = timeframe if used_interval == interval else (
-            {"1m": "M1", "5m": "M5", "15m": "M15", "30m": "M30", "60m": "H1", "1d": "D1", "1wk": "W1"}.get(
-                used_interval, timeframe
-            )
+    async def _try_cboe() -> dict[str, Any] | None:
+        c_bars = await cached_call(
+            f"cboe:bars:{yahoo_sym.upper()}",
+            QUOTE_TTL_SEC * 5,
+            lambda: dukascopy_feed.fetch_cboe_volatility_bars(client, yahoo_sym, before_ts=before_ts),
         )
+        if not c_bars:
+            return None
+        prev = c_bars[-2]["close"] if len(c_bars) >= 2 else None
         return {
-            "bars": bars[-1000:],
-            "price": float(meta.get("regularMarketPrice") or bars[-1]["close"]),
-            "prev_close": float(meta.get("chartPreviousClose") or meta.get("previousClose") or 0) or None,
-            "name": meta.get("longName") or meta.get("shortName"),
-            "currency": meta.get("currency"),
-            "source": "yahoo",
-            "timeframe": eff_tf,
+            "bars": c_bars[-1000:],
+            "price": c_bars[-1]["close"],
+            "prev_close": prev,
+            "name": None,
+            "currency": "USD",
+            "source": "cboe",
+            "timeframe": "D1",
         }
 
     async def _try_stooq() -> dict[str, Any] | None:
         stooq_sym = _STOOQ_INDEX_MAP.get(yahoo_sym.upper(), yahoo_sym)
         bars_fb = await stooq_daily_bars(client, stooq_sym, days=650)
-        if not bars_fb:
-            proxy_etf = _INDEX_ETF_PROXY.get(yahoo_sym.upper())
-            if proxy_etf:
-                bars_fb = await stooq_daily_bars(client, proxy_etf, days=650)
-                scale = _INDEX_ETF_SCALE.get(yahoo_sym.upper(), 1.0)
-                if bars_fb and scale != 1.0:
-                    bars_fb = [
-                        {
-                            "time": b["time"],
-                            "open": round(b["open"] * scale, 2),
-                            "high": round(b["high"] * scale, 2),
-                            "low": round(b["low"] * scale, 2),
-                            "close": round(b["close"] * scale, 2),
-                            "volume": b["volume"],
-                        }
-                        for b in bars_fb
-                    ]
         if not bars_fb:
             return None
         if before_ts is not None:
@@ -1032,18 +1022,26 @@ async def fetch_chart_with_fallback(
         }
 
     try:
-        # For indices (^NDX, ^GSPC, ^DJI, ^GDAXI, etc.) and energy/commodity futures (CL=F, BZ=F, NG=F, HG=F)
-        # prefer real futures/index prices (Yahoo -> Stooq) and NEVER substitute USO ETF for USOIL.
         sym_up = yahoo_sym.upper()
-        is_index = sym_up.startswith("^") or sym_up == "DX-Y.NYB"
-        is_energy_future = sym_up in ("CL=F", "BZ=F", "NG=F", "HG=F", "PL=F", "PA=F")
-        if is_energy_future:
-            default_chain = [_try_yahoo, _try_stooq]
-        elif is_index:
-            default_chain = [_try_yahoo, _try_alpaca, _try_stooq, _try_binance, _try_tiingo, _try_frankfurter]
+        is_crypto = to_binance_symbol(sym_up) is not None
+        is_vol = sym_up in ("VIX", "^VIX", "GVZ", "OVX")
+        if is_crypto:
+            default_chain = [_try_binance, _try_twelvedata, _try_dukascopy]
+        elif is_vol:
+            default_chain = [_try_cboe, _try_stooq, _try_twelvedata]
         else:
-            default_chain = [_try_binance, _try_tiingo, _try_alpaca, _try_yahoo, _try_stooq, _try_frankfurter]
+            default_chain = [
+                _try_dukascopy,
+                _try_twelvedata,
+                _try_tiingo,
+                _try_alpaca,
+                _try_stooq,
+                _try_frankfurter,
+                _try_binance,
+            ]
         preferred_map = {
+            "dukascopy": _try_dukascopy,
+            "twelvedata": _try_twelvedata,
             "binance": _try_binance,
             "binance_ws": _try_binance,
             "binance_vision": _try_binance,
@@ -1051,7 +1049,7 @@ async def fetch_chart_with_fallback(
             "tiingo_fx": _try_tiingo,
             "alpaca": _try_alpaca,
             "alpaca_iex": _try_alpaca,
-            "yahoo": _try_yahoo,
+            "cboe": _try_cboe,
             "stooq": _try_stooq,
             "frankfurter": _try_frankfurter,
         }

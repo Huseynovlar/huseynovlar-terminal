@@ -14,6 +14,7 @@ import { useI18n } from "@/framework/i18n";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalDataPanel, TerminalPageShell } from "@/framework/templates";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
+import { usePersistedRouteFilters } from "@/hooks/usePersistedRouteFilters";
 import { localizeMarketStatus } from "@/lib/status-labels";
 
 export const Route = createFileRoute("/(main)/dashboard/tickers/")({
@@ -47,6 +48,7 @@ const CLASSES = [
   { id: "metals", label: "Металлы" },
   { id: "indices", label: "Индексы" },
   { id: "equities", label: "Акции США" },
+  { id: "etf", label: "ETF" },
   { id: "commodities", label: "Сырьё" },
 ] as const;
 
@@ -57,30 +59,48 @@ function formatPrice(val: number | null | undefined): string {
   if (val == null || !Number.isFinite(val) || val <= 0) return "—";
   if (val >= 1000) return val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (val >= 10) return val.toFixed(2);
-  return val.toFixed(5);
+  if (val >= 1) return val.toFixed(4);
+  if (val >= 0.01) return val.toFixed(5);
+  return val.toFixed(7);
 }
 
 function MarketTickersPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
 
+  const { filters, setFilter, patchFilters } = usePersistedRouteFilters({
+    tab: "directory",
+    q: "",
+    category: "all",
+    preset: "none",
+    sort: "id",
+    dir: "asc",
+    page: "1",
+  });
+
+  const activeTab = (filters.tab === "scanner" ? "scanner" : "directory") as "directory" | "scanner";
+  const search = filters.q;
+  const assetClass = filters.category;
+  const preset = filters.preset as PresetId;
+  const sortKey = filters.sort as SortKey;
+  const sortDir = (filters.dir === "desc" ? "desc" : "asc") as "asc" | "desc";
+  const page = Math.max(1, Number.parseInt(filters.page, 10) || 1);
+
+  const setActiveTab = (v: "directory" | "scanner") => setFilter("tab", v);
+  const setSearch = (v: string) => patchFilters({ q: v, page: "1" });
+  const setAssetClass = (v: string) => patchFilters({ category: v, page: "1" });
+  const setPreset = (v: PresetId) => setFilter("preset", v);
+  const setSortKey = (v: SortKey) => setFilter("sort", v);
+  const setSortDir = (v: "asc" | "desc" | ((prev: "asc" | "desc") => "asc" | "desc")) => {
+    const next = typeof v === "function" ? v(sortDir) : v;
+    setFilter("dir", next);
+  };
+  const setPage = (v: number) => setFilter("page", String(Math.max(1, v)));
+
   const [items, setItems] = useState<MarketTickerItem[]>([]);
   const [portfolioSet, setPortfolioSet] = useState<Set<string>>(new Set());
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"directory" | "scanner">(() => {
-    if (typeof window === "undefined") return "directory";
-    return new URLSearchParams(window.location.search).get("tab") === "scanner" ? "scanner" : "directory";
-  });
-  const [search, setSearch] = useState(() => {
-    if (typeof window === "undefined") return "";
-    return new URLSearchParams(window.location.search).get("q") || "";
-  });
-  const [assetClass, setAssetClass] = useState<string>("all");
-  const [preset, setPreset] = useState<PresetId>("none");
-  const [sortKey, setSortKey] = useState<SortKey>("id");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
 
   // Manual ticker add inline modal state
   const [manualOpen, setManualOpen] = useState(false);

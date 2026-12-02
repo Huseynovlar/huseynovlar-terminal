@@ -6,11 +6,13 @@ import { Upload } from "lucide-react";
 import { notify } from "@/components/ui/toast";
 import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
+import { useLiveSocket } from "@/framework/use-live-socket";
 import { installGlobalErrorHandlers, recordSystemBreadcrumb } from "@/lib/error-logger";
 import {
   isTauriDesktop,
   listenTauriEvent,
   openMonitorWindow,
+  setCloseToTray,
   setPipWindowVisible,
   syncNativeWindowTheme,
   syncTrayState,
@@ -71,15 +73,28 @@ export function DesktopRuntimeBridge({
 
   const themeMode = usePreferencesStore((s) => s.values.theme_mode);
   const setThemeMode = usePreferencesStore((s) => s.setPreference);
+  const { connected: wsConnected, lastEvent } = useLiveSocket();
+  const totalEquityUsd =
+    typeof (lastEvent?.data as { total_equity_usd?: number } | undefined)?.total_equity_usd === "number"
+      ? (lastEvent?.data as { total_equity_usd?: number }).total_equity_usd
+      : undefined;
 
   const [dragOverlay, setDragOverlay] = useState(false);
   const [pipOpen, setPipOpen] = useState(false);
   const zoomRef = useRef<number>(100);
 
-  // 1. Install global JS error handlers + record route breadcrumb
+  // 1. Install global JS error handlers + record route breadcrumb + sync close-to-tray (default false)
   useEffect(() => {
     installGlobalErrorHandlers();
     recordSystemBreadcrumb(`Mounted terminal runtime (${isTauriDesktop() ? "Tauri" : "Web"})`);
+    if (isTauriDesktop()) {
+      try {
+        const savedCloseToTray = window.localStorage.getItem("ht_close_to_tray_v1") === "1";
+        void setCloseToTray(savedCloseToTray);
+      } catch {
+        void setCloseToTray(false);
+      }
+    }
   }, []);
 
   // 2. Cold launch Lock Screen rule (Section 1.3):
@@ -245,6 +260,7 @@ export function DesktopRuntimeBridge({
   useEffect(() => {
     if (!isTauriDesktop()) return;
     void syncTrayState({
+      is_authenticated: !screenLocked,
       keep_awake: keepAwake,
       sound_enabled: soundEnabled,
       privacy_mode: privacyMode,
@@ -252,7 +268,7 @@ export function DesktopRuntimeBridge({
       env_mode: envMode === "demo" || envMode === "all" ? envMode : "real",
       pip_open: pipOpen,
     });
-  }, [keepAwake, soundEnabled, privacyMode, themeMode, envMode, pipOpen]);
+  }, [screenLocked, keepAwake, soundEnabled, privacyMode, themeMode, envMode, pipOpen]);
 
   useEffect(() => {
     if (!isTauriDesktop()) return;
@@ -261,6 +277,10 @@ export function DesktopRuntimeBridge({
 
   useEffect(() => {
     if (!isTauriDesktop()) return;
+    const eqText =
+      typeof totalEquityUsd === "number" && Number.isFinite(totalEquityUsd)
+        ? `Eq $${Math.round(totalEquityUsd).toLocaleString("en-US")}`
+        : "Huseynovlar Terminal";
     void updateTouchBar({
       symbol: "XAUUSD",
       price: "—",
@@ -268,8 +288,11 @@ export function DesktopRuntimeBridge({
       timeframe: "H1",
       muted: !soundEnabled,
       locked: screenLocked,
+      is_authenticated: !screenLocked,
+      equity_text: eqText,
+      wss_connected: wsConnected,
     });
-  }, [screenLocked, soundEnabled]);
+  }, [screenLocked, soundEnabled, totalEquityUsd, wsConnected]);
 
   // 8. Subscribe to Tauri Backend Events (Tray sync, Native macOS Menu, Wake-from-Sleep, Deep Links, Touch Bar)
   useEffect(() => {

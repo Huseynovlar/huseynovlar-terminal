@@ -28,6 +28,7 @@ from app.modules.ops.docker_drop import router as docker_drop_router
 from app.modules.ops.router import router as ops_router
 from app.modules.ops.router import serve_tool_download
 from app.modules.pro_analytics.router import router as pro_analytics_router
+from app.modules.pro_tools.router import calculators_presets_router
 from app.modules.pro_tools.router import router as pro_tools_router
 from app.modules.profile.router import router as profile_router
 from app.modules.search.router import router as search_router
@@ -53,6 +54,10 @@ async def _lifespan(_app: FastAPI):
         finally:
             await engine.dispose()
         await ws_hub.start_redis_bridge(settings.redis_url)
+        await ws_hub.broadcast(
+            "app.frontend_updated",
+            {"version": settings.app_version, "ts": __import__("time").time()},
+        )
         await market_ws_hub.start(settings)
         await equity_ws_bridge.start(settings)
         await mt5_watchdog.start(settings)
@@ -112,6 +117,7 @@ def create_app() -> FastAPI:
             ModuleSpec("ops", ops_router),
             ModuleSpec("docker-drop", docker_drop_router),
             ModuleSpec("pro-tools", pro_tools_router),
+            ModuleSpec("calculators-presets", calculators_presets_router),
             ModuleSpec("pro-analytics", pro_analytics_router),
             ModuleSpec("search", search_router),
             ModuleSpec("wiki", wiki_router),
@@ -126,6 +132,8 @@ def create_app() -> FastAPI:
             exempt_prefixes = (
                 "/downloads/",
                 "/healthz",
+                "/version.json",
+                "/.well-known/",
                 "/api/v1/pro/releases/",
                 "/api/v1/ingest/",
             )
@@ -165,6 +173,51 @@ def create_app() -> FastAPI:
                         },
                     )
         return await call_next(request)
+
+    @app.get("/.well-known/apple-app-site-association", tags=["system"])
+    async def apple_app_site_association():
+        """Apple Associated Domains manifest for Apple Passwords & 2FA AutoFill (Post-Fix 3 §5.2)."""
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(
+            content={
+                "webcredentials": {
+                    "apps": ["com.huseynovlar.terminal"],
+                }
+            },
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    import os as _os
+    from datetime import UTC as _UTC
+    from datetime import datetime as _dt
+
+    _boot_build_id = _os.getenv("FRONTEND_BUILD_ID", "").strip() or f"{settings.app_version}-{int(_dt.now(_UTC).timestamp())}"
+    _boot_built_at = _dt.now(_UTC).isoformat()
+
+    @app.get("/version.json", tags=["system"])
+    async def frontend_version_manifest():
+        """Uncached frontend build_id manifest for automatic UI update banner (Post-Fix 3 §6)."""
+        import json as _json
+        from pathlib import Path
+
+        from fastapi.responses import JSONResponse
+
+        for candidate in (Path("/app/frontend/dist/version.json"), Path("/usr/share/nginx/html/version.json")):
+            if candidate.is_file():
+                try:
+                    data = _json.loads(candidate.read_text(encoding="utf-8"))
+                    if isinstance(data, dict) and data.get("build_id"):
+                        return JSONResponse(
+                            content=data,
+                            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+                        )
+                except Exception:
+                    pass
+        return JSONResponse(
+            content={"build_id": _boot_build_id, "built_at": _boot_built_at, "version": settings.app_version},
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+        )
 
     @app.get("/downloads/tools/{filename}", tags=["tools"])
     async def public_tools_download(filename: str):

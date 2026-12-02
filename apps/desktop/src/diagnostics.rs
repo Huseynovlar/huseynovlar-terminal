@@ -17,6 +17,12 @@ pub struct ErrorLogEntry {
     pub context: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveExportResult {
+    pub path: Option<String>,
+    pub cancelled: bool,
+}
+
 fn error_log_path(app: &AppHandle) -> Result<PathBuf, String> {
     let log_dir = app
         .path()
@@ -88,12 +94,13 @@ pub fn clear_error_log(app: AppHandle) -> Result<(), String> {
 
 /// Saves an exported file (PDF, CSV, Excel, UTF-16LE `.set`, JSON/TXT logs)
 /// into the user's Downloads directory or chosen path via native save dialog.
+/// Returns `{ path: None, cancelled: true }` when cancelled instead of an error.
 #[tauri::command]
 pub async fn save_exported_file(
     app: AppHandle,
     filename: String,
     bytes: Vec<u8>,
-) -> Result<String, String> {
+) -> Result<SaveExportResult, String> {
     use tauri_plugin_dialog::DialogExt;
 
     let safe_name = PathBuf::from(&filename)
@@ -110,14 +117,29 @@ pub async fn save_exported_file(
             let _ = tx.send(file_path);
         });
 
-    let chosen = rx.await.map_err(|_| "Save dialog cancelled".to_string())?;
+    let chosen = match rx.await {
+        Ok(c) => c,
+        Err(_) => {
+            return Ok(SaveExportResult {
+                path: None,
+                cancelled: true,
+            });
+        }
+    };
+
     let Some(file_path) = chosen else {
-        return Err("Save cancelled by user".to_string());
+        return Ok(SaveExportResult {
+            path: None,
+            cancelled: true,
+        });
     };
 
     let target = file_path
         .into_path()
         .map_err(|e| format!("Unsupported save path: {e}"))?;
     fs::write(&target, &bytes).map_err(|e| format!("Failed to write file: {e}"))?;
-    Ok(target.to_string_lossy().to_string())
+    Ok(SaveExportResult {
+        path: Some(target.to_string_lossy().to_string()),
+        cancelled: false,
+    })
 }

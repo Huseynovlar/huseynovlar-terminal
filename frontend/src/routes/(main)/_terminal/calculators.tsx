@@ -10,8 +10,11 @@ import {
   ExternalLink,
   Landmark,
   Layers,
+  Pencil,
   Percent,
+  Save,
   ShieldAlert,
+  Trash2,
   TrendingUp,
 } from "lucide-react";
 
@@ -45,7 +48,13 @@ interface AccountOpt {
   currency: string;
 }
 
-const PRESET_STORAGE_KEY = "ht_calc_presets_v1";
+interface ServerCalculatorPreset {
+  id: string;
+  calculator_id: string;
+  name: string;
+  params_json: Record<string, unknown>;
+  updated_at?: string | null;
+}
 
 const TABS = [
   { id: "mt5" as const, label: "1. Позиция MT5 (USC/USD)", icon: Calculator },
@@ -129,17 +138,26 @@ function CalculatorsPage() {
     window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1200);
   }, []);
 
-  const savePreset = useCallback((name: string, payload: unknown) => {
+  const [presets, setPresets] = useState<ServerCalculatorPreset[]>([]);
+  const [presetNameInput, setPresetNameInput] = useState("");
+  const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
+  const [editingPresetName, setEditingPresetName] = useState("");
+  const [presetBusy, setPresetBusy] = useState(false);
+
+  const loadPresets = useCallback(async (calcId: string) => {
     try {
-      const existing = JSON.parse(window.localStorage.getItem(PRESET_STORAGE_KEY) || "{}");
-      existing[name] = { savedAt: new Date().toISOString(), payload };
-      window.localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(existing));
-      soundEngine.play("levelClick");
-      notify.success("Пресет сохранён", name);
+      const rows = await apiRequest<ServerCalculatorPreset[]>(
+        `/calculators/presets?calculator_id=${encodeURIComponent(calcId)}`,
+      );
+      setPresets(Array.isArray(rows) ? rows : []);
     } catch {
-      notify.error("Ошибка сохранения пресета");
+      setPresets([]);
     }
   }, []);
+
+  useEffect(() => {
+    void loadPresets(search.tab);
+  }, [search.tab, loadPresets]);
 
   // --- 1. MT5 Position Size & Risk ---
   const [mt5AccountId, setMt5AccountId] = useState("manual");
@@ -334,6 +352,179 @@ function CalculatorsPage() {
     }
   }, [search.tab, mt5Symbol, mt5Calc, divYears, divCalc, compYears, compCalc, dnCalc, kellyCalc, crSide, crLev, crCalc, fxAmount, fxFrom, fxRates, bondCalc]);
 
+  const getActiveParams = useCallback((): Record<string, unknown> => {
+    switch (search.tab) {
+      case "mt5":
+        return { mt5AccountId, mt5Currency, mt5Balance, mt5Symbol, mt5Entry, mt5Sl, mt5Tp, mt5RiskPct, mt5Leverage };
+      case "dividend":
+        return { divCap, divYield, divTax, divYears, divGrowth };
+      case "compound":
+        return { compStart, compMonthly, compRate, compYears };
+      case "neutral":
+        return { dnCapital, dnPriceA, dnPriceB, dnBeta, dnVolA, dnVolB };
+      case "kelly":
+        return { kWinRate, kAvgWin, kAvgLoss, kRiskPerTrade };
+      case "crypto":
+        return { crSide, crEntry, crExit, crQty, crLev, crMaintPct };
+      case "fx":
+        return { fxAmount, fxFrom };
+      case "bonds":
+        return { bondFace, bondPrice, bondCouponPct, bondYears, ladderCap };
+    }
+  }, [
+    search.tab, mt5AccountId, mt5Currency, mt5Balance, mt5Symbol, mt5Entry, mt5Sl, mt5Tp, mt5RiskPct, mt5Leverage,
+    divCap, divYield, divTax, divYears, divGrowth,
+    compStart, compMonthly, compRate, compYears,
+    dnCapital, dnPriceA, dnPriceB, dnBeta, dnVolA, dnVolB,
+    kWinRate, kAvgWin, kAvgLoss, kRiskPerTrade,
+    crSide, crEntry, crExit, crQty, crLev, crMaintPct,
+    fxAmount, fxFrom,
+    bondFace, bondPrice, bondCouponPct, bondYears, ladderCap,
+  ]);
+
+  const applyPresetParams = useCallback(
+    (preset: ServerCalculatorPreset) => {
+      const p = preset.params_json || {};
+      const num = (k: string, fb: number) => (typeof p[k] === "number" && Number.isFinite(p[k] as number) ? (p[k] as number) : fb);
+      const str = (k: string, fb: string) => (typeof p[k] === "string" ? (p[k] as string) : fb);
+      switch (preset.calculator_id) {
+        case "mt5":
+          setMt5AccountId(str("mt5AccountId", mt5AccountId));
+          setMt5Currency(p.mt5Currency === "USC" ? "USC" : "USD");
+          setMt5Balance(num("mt5Balance", mt5Balance));
+          setMt5Symbol(str("mt5Symbol", mt5Symbol));
+          setMt5Entry(num("mt5Entry", mt5Entry));
+          setMt5Sl(num("mt5Sl", mt5Sl));
+          setMt5Tp(num("mt5Tp", mt5Tp));
+          setMt5RiskPct(num("mt5RiskPct", mt5RiskPct));
+          setMt5Leverage(num("mt5Leverage", mt5Leverage));
+          break;
+        case "dividend":
+          setDivCap(num("divCap", divCap));
+          setDivYield(num("divYield", divYield));
+          setDivTax(num("divTax", divTax));
+          setDivYears(num("divYears", divYears));
+          setDivGrowth(num("divGrowth", divGrowth));
+          break;
+        case "compound":
+          setCompStart(num("compStart", compStart));
+          setCompMonthly(num("compMonthly", compMonthly));
+          setCompRate(num("compRate", compRate));
+          setCompYears(num("compYears", compYears));
+          break;
+        case "neutral":
+          setDnCapital(num("dnCapital", dnCapital));
+          setDnPriceA(num("dnPriceA", dnPriceA));
+          setDnPriceB(num("dnPriceB", dnPriceB));
+          setDnBeta(num("dnBeta", dnBeta));
+          setDnVolA(num("dnVolA", dnVolA));
+          setDnVolB(num("dnVolB", dnVolB));
+          break;
+        case "kelly":
+          setKWinRate(num("kWinRate", kWinRate));
+          setKAvgWin(num("kAvgWin", kAvgWin));
+          setKAvgLoss(num("kAvgLoss", kAvgLoss));
+          setKRiskPerTrade(num("kRiskPerTrade", kRiskPerTrade));
+          break;
+        case "crypto":
+          setCrSide(p.crSide === "SHORT" ? "SHORT" : "LONG");
+          setCrEntry(num("crEntry", crEntry));
+          setCrExit(num("crExit", crExit));
+          setCrQty(num("crQty", crQty));
+          setCrLev(num("crLev", crLev));
+          setCrMaintPct(num("crMaintPct", crMaintPct));
+          break;
+        case "fx":
+          setFxAmount(num("fxAmount", fxAmount));
+          setFxFrom(str("fxFrom", fxFrom));
+          break;
+        case "bonds":
+          setBondFace(num("bondFace", bondFace));
+          setBondPrice(num("bondPrice", bondPrice));
+          setBondCouponPct(num("bondCouponPct", bondCouponPct));
+          setBondYears(num("bondYears", bondYears));
+          setLadderCap(num("ladderCap", ladderCap));
+          break;
+      }
+      soundEngine.play("levelClick");
+      notify.success("Пресет применён", preset.name);
+    },
+    [
+      mt5AccountId, mt5Balance, mt5Symbol, mt5Entry, mt5Sl, mt5Tp, mt5RiskPct, mt5Leverage,
+      divCap, divYield, divTax, divYears, divGrowth,
+      compStart, compMonthly, compRate, compYears,
+      dnCapital, dnPriceA, dnPriceB, dnBeta, dnVolA, dnVolB,
+      kWinRate, kAvgWin, kAvgLoss, kRiskPerTrade,
+      crEntry, crExit, crQty, crLev, crMaintPct,
+      fxAmount, fxFrom,
+      bondFace, bondPrice, bondCouponPct, bondYears, ladderCap,
+    ],
+  );
+
+  const savePreset = useCallback(
+    async (customName?: string) => {
+      const title = (customName ?? presetNameInput).trim() || `Пресет ${search.tab.toUpperCase()} (${new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })})`;
+      setPresetBusy(true);
+      try {
+        const created = await apiRequest<ServerCalculatorPreset>("/calculators/presets", {
+          method: "POST",
+          body: JSON.stringify({
+            calculator_id: search.tab,
+            name: title,
+            params_json: getActiveParams(),
+          }),
+        });
+        setPresets((prev) => [created, ...prev]);
+        setPresetNameInput("");
+        soundEngine.play("settingsSaved");
+        notify.success("Пресет сохранён на сервере", created.name);
+      } catch (err) {
+        notify.error("Ошибка сохранения пресета", err instanceof Error ? err.message : String(err));
+      } finally {
+        setPresetBusy(false);
+      }
+    },
+    [presetNameInput, search.tab, getActiveParams],
+  );
+
+  const updatePreset = useCallback(
+    async (id: string, nextName: string, overwriteParams: boolean) => {
+      setPresetBusy(true);
+      try {
+        const updated = await apiRequest<ServerCalculatorPreset>(`/calculators/presets/${encodeURIComponent(id)}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            name: nextName.trim() || undefined,
+            params_json: overwriteParams ? getActiveParams() : undefined,
+          }),
+        });
+        setPresets((prev) => prev.map((p) => (p.id === id ? updated : p)));
+        setEditingPresetId(null);
+        soundEngine.play("settingsSaved");
+        notify.success("Пресет обновлён", updated.name);
+      } catch (err) {
+        notify.error("Ошибка обновления пресета", err instanceof Error ? err.message : String(err));
+      } finally {
+        setPresetBusy(false);
+      }
+    },
+    [getActiveParams],
+  );
+
+  const deletePreset = useCallback(async (id: string, name: string) => {
+    setPresetBusy(true);
+    try {
+      await apiRequest(`/calculators/presets/${encodeURIComponent(id)}`, { method: "DELETE" });
+      setPresets((prev) => prev.filter((p) => p.id !== id));
+      soundEngine.play("entityDeleted");
+      notify.info("Пресет удалён", name);
+    } catch (err) {
+      notify.error("Ошибка удаления пресета", err instanceof Error ? err.message : String(err));
+    } finally {
+      setPresetBusy(false);
+    }
+  }, []);
+
   return (
     <div
       className="space-y-2 p-2"
@@ -344,7 +535,7 @@ function CalculatorsPage() {
             resultText: activeSummaryText,
             symbol: search.tab === "mt5" ? mt5Symbol : undefined,
             navigate: (to) => void navigate({ to: to as never }),
-            onSavePreset: () => savePreset(`calc_${search.tab}`, activeSummaryText),
+            onSavePreset: () => void savePreset(),
           }),
         )
       }
@@ -365,8 +556,9 @@ function CalculatorsPage() {
             </button>
             <button
               type="button"
-              onClick={() => savePreset(`calc_${search.tab}`, activeSummaryText)}
-              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              disabled={presetBusy}
+              onClick={() => void savePreset()}
+              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-50"
             >
               <Bookmark className="size-3.5 text-[var(--accent-blue)]" />
               <span>Сохранить пресет</span>
@@ -396,6 +588,100 @@ function CalculatorsPage() {
             </button>
           );
         })}
+      </div>
+
+      {/* Server-persisted «Мои пресеты» panel (PostgreSQL calculator_presets) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Мои пресеты ({presets.length}):
+          </span>
+          {presets.length === 0 ? (
+            <span className="text-[11px] text-[var(--text-muted)]">Нет сохранённых пресетов для этого калькулятора</span>
+          ) : (
+            presets.map((p) => (
+              <div
+                key={p.id}
+                className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px]"
+              >
+                {editingPresetId === p.id ? (
+                  <>
+                    <input
+                      type="text"
+                      value={editingPresetName}
+                      onChange={(e) => setEditingPresetName(e.target.value)}
+                      className="h-5 w-28 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-1 text-[11px] text-[var(--text-primary)] outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={presetBusy}
+                      onClick={() => void updatePreset(p.id, editingPresetName, true)}
+                      className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--bull)] hover:underline"
+                      title="Сохранить имя и текущие значения полей"
+                    >
+                      <Save className="size-3" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => applyPresetParams(p)}
+                      className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-blue)]"
+                      title="Применить пресет"
+                    >
+                      {p.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPresetId(p.id);
+                        setEditingPresetName(p.name);
+                      }}
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      title="Переименовать / перезаписать текущими полями"
+                    >
+                      <Pencil className="size-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={presetBusy}
+                      onClick={() => void deletePreset(p.id, p.name)}
+                      className="text-[var(--text-muted)] hover:text-[var(--bear)]"
+                      title="Удалить пресет"
+                    >
+                      <Trash2 className="size-3" />
+                    </button>
+                  </>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void savePreset();
+          }}
+          className="flex items-center gap-1.5"
+        >
+          <input
+            type="text"
+            value={presetNameInput}
+            onChange={(e) => setPresetNameInput(e.target.value)}
+            placeholder="Название пресета…"
+            className="h-6 w-40 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+          />
+          <button
+            type="submit"
+            disabled={presetBusy}
+            className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 text-[11px] font-medium text-white disabled:opacity-50"
+          >
+            <Bookmark className="size-3" />
+            <span>Сохранить</span>
+          </button>
+        </form>
       </div>
 
       {/* 1. MT5 Position Size & Risk */}

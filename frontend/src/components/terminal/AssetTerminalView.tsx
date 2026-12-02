@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { EtfHoldingsPanel } from "@/components/terminal/EtfHoldingsPanel";
+import { readSavedRouteFilters } from "@/hooks/usePersistedRouteFilters";
 import {
   ArrowLeft,
   ChevronDown,
@@ -165,7 +167,7 @@ interface MarketTickerMeta {
   news_keywords?: string[];
 }
 
-type DockTab = "robots" | "positions" | "deals" | "news" | "calendar" | "derivatives" | "dividends";
+type DockTab = "robots" | "positions" | "deals" | "news" | "calendar" | "derivatives" | "dividends" | "etf_holdings";
 
 const LS_RIGHT_W = "ht:asset-terminal:right-width";
 const LS_DOCK_H = "ht:asset-terminal:dock-height";
@@ -756,6 +758,13 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const displayPrice = livePrice ?? marketStats?.price ?? null;
   const changePct = marketStats?.change_pct ?? 0;
 
+  const KNOWN_ETFS = new Set([
+    "SPY", "QQQ", "VOO", "VTI", "IWM", "DIA", "SCHD", "VYM", "JEPI", "JEPQ",
+    "TLT", "IEF", "HYG", "GLD", "SLV", "USO", "XLF", "XLK", "XLE", "XLV", "SMH", "VNQ", "EEM",
+  ]);
+  const isEtfAsset =
+    displayClass.toLowerCase() === "etf" || KNOWN_ETFS.has(canonSym.toUpperCase());
+
   const dockTabs: Array<{ id: DockTab; label: string }> =
     mode === "portfolio"
       ? [
@@ -766,15 +775,31 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
           { id: "dividends", label: "Дивиденды" },
+          ...(isEtfAsset ? [{ id: "etf_holdings" as const, label: "Состав ETF (Holdings)" }] : []),
         ]
       : [
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
           { id: "dividends", label: "Дивиденды" },
+          ...(isEtfAsset ? [{ id: "etf_holdings" as const, label: "Состав ETF (Holdings)" }] : []),
         ];
 
   const marketSession = getMarketSessionStatus(displayClass, displayCode);
+  const router = useRouter();
+
+  const handleBackNavigation = () => {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.history.back();
+      return;
+    }
+    const fallback = mode === "portfolio" ? "/portfolio" : "/markets";
+    const saved = readSavedRouteFilters(fallback);
+    void navigate({
+      to: fallback as never,
+      search: (Object.keys(saved).length > 0 ? saved : undefined) as never,
+    });
+  };
 
   return (
     <TerminalWorkspaceShell
@@ -786,13 +811,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       topBar={
         <>
           <div className="flex min-w-0 items-center gap-2">
-            <Link
-              to={mode === "portfolio" ? "/dashboard/hubs" : "/dashboard/tickers"}
+            <button
+              type="button"
+              onClick={handleBackNavigation}
               className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors duration-75 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-              title={mode === "portfolio" ? "К разделу «Мой портфель»" : "К «Справочнику рынков»"}
+              title="Назад (с сохранением фильтров)"
             >
               <ArrowLeft className="size-3.5" />
-            </Link>
+            </button>
 
             {/* Clickable Quick Ticker Switcher [Icon BTCUSD v] (Portal-based) */}
             <TerminalDropdown
@@ -1939,6 +1965,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               <div className="p-2">
                 <DividendDetailCard symbol={canonSym} compact />
               </div>
+            ) : dockTab === "etf_holdings" ? (
+              <EtfHoldingsPanel symbol={canonSym} />
             ) : null}
           </div>
         ) : null}

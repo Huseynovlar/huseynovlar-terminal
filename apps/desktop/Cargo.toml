@@ -1,6 +1,6 @@
 [package]
 name = "huseynovlar-terminal-desktop"
-version = "2.1.0"
+version = "2.1.1"
 description = "Huseynovlar Terminal — Institutional Tauri v2 Desktop Client"
 authors = ["Huseynovlar"]
 edition = "2021"
@@ -11,6 +11,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[target."cfg(target_os = \"macos\")".build-dependencies]
+cc = "1"
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }

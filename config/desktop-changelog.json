@@ -1,6 +1,87 @@
 {
-  "current_version": "2.1.0",
+  "current_version": "2.1.1",
   "releases": [
+    {
+      "version": "2.1.1",
+      "build": 211,
+      "date": "2026-12-02",
+      "locales": {
+        "ru": {
+          "features": [
+            "Нативный macOS Touch ID строго через системный LAContext.evaluatePolicy с обязательным сканированием пальца при подключении и скрытием кнопки, если Touch ID не настроен.",
+            "100% бесплатный Dukascopy Bank SA Public Datafeed для интрадей и дневных графиков сырья (USOIL, UKOIL, NGAS, XAUUSD), реальных индексов (DXY, US500, USTEC, US30), форекса и ETF + резерв Twelve Data / Stooq / Cboe.",
+            "Полная поддержка ETF: отдельная категория ETF в Обозревателе рынков и вкладка «Состав ETF (Holdings)» из SEC EDGAR N-PORT внутри карточки актива.",
+            "Глобальное сохранение фильтров, поиска и сортировки при возврате кнопкой «← Назад» на всех страницах (usePersistedRouteFilters).",
+            "Серверное хранение пресетов калькуляторов в PostgreSQL (calculator_presets) с панелью «Мои пресеты».",
+            "Автоматическое обнаружение веб-обновлений интерфейса (version.json + плашка «Применить сейчас» + перехват vite:preloadError)."
+          ],
+          "improvements": [
+            "Короткие звуки интерфейса переведены на Web Audio API — macOS больше не перехватывает Touch Bar под медиа-панель.",
+            "Живой нативный Apple Touch Bar (Equity/PnL, WSS, Дашборд, Рынок, BMAP, Консоль, Поиск ⌘K) с блокировкой до входа.",
+            "Единый минималистичный /login и Lock Screen с поддержкой Apple Passwords и 2FA AutoFill.",
+            "Динамическая точность цены (4–8 знаков для дешёвых активов < $1 и Forex, 3 знака для USOIL/NGAS/DXY/JPY)."
+          ],
+          "fixes": [
+            "Исправлены Tauri v2 ACL/Capabilities для удалённого домена и всех нативных команд (0 ошибок Tauri Rust).",
+            "Скрыты рабочие пункты верхнего меню и трея до входа; починен Keep Awake; закрытие последнего окна по X завершает приложение.",
+            "Исправлена кодировка EULA (UTF-8 HTML для RU/EN/AZ) в 4-экранном мастере установки macOS .pkg.",
+            "Отмена диалога сохранения файла больше не логируется как ошибка; авто-резолв тикеров в GET /assets/{symbol} (убран 404 на EURUSD)."
+          ],
+          "security": [
+            "Apple Associated Domains (/.well-known/apple-app-site-association) для безопасного автозаполнения паролей и 2FA."
+          ]
+        },
+        "en": {
+          "features": [
+            "Native macOS Touch ID strictly via LAContext.evaluatePolicy with mandatory fingerprint prompt during enrollment and automatic hiding when not enrolled.",
+            "100% free Dukascopy Bank SA Public Datafeed for intraday and daily commodities (USOIL, UKOIL, NGAS, XAUUSD), real indices (DXY, US500, USTEC, US30), Forex & ETFs + Twelve Data / Stooq / Cboe fallback.",
+            "Full ETF support: dedicated ETF category in Markets Explorer and SEC EDGAR N-PORT Holdings tab inside AssetTerminalView.",
+            "Global route filter/search/sort persistence across all pages with Back button restoration (usePersistedRouteFilters).",
+            "Server-persisted calculator presets in PostgreSQL (calculator_presets) with My Presets panel.",
+            "Automatic web UI update detection (version.json + Apply Now banner + vite:preloadError recovery)."
+          ],
+          "improvements": [
+            "Short UI sounds migrated to Web Audio API so macOS no longer hijacks Touch Bar with Now Playing.",
+            "Native Apple Touch Bar (Equity/PnL, WSS, Dashboard, Markets, BMAP, Console, Search ⌘K) with auth-gating.",
+            "Unified minimalist /login & Lock Screen with Apple Passwords & 2FA AutoFill attributes.",
+            "Dynamic price precision (4–8 decimals for < $1 assets & Forex, 3 for USOIL/NGAS/DXY/JPY)."
+          ],
+          "fixes": [
+            "Fixed Tauri v2 ACL/Capabilities for remote domain and all native commands (0 Tauri Rust errors).",
+            "Auth-gated macOS top menu and system tray before login; fixed Keep Awake; closing last window via X exits the app.",
+            "Converted macOS installer EULA to UTF-8 HTML (RU/EN/AZ) for clean Cyrillic & Azerbaijani rendering.",
+            "Save dialog cancellation no longer logs errors; auto-resolve tickers in GET /assets/{symbol} (no 404 on EURUSD)."
+          ],
+          "security": [
+            "Apple Associated Domains (/.well-known/apple-app-site-association) for secure password & 2FA AutoFill."
+          ]
+        },
+        "az": {
+          "features": [
+            "Nativ macOS Touch ID yalnız LAContext.evaluatePolicy vasitəsilə (qoşulma zamanı məcburi barmaq izi və qoşulmadıqda gizlətmə).",
+            "100% pulsuz Dukascopy Bank SA Public Datafeed — xammal (USOIL, UKOIL, NGAS, XAUUSD), real indekslər (DXY, US500, USTEC, US30), Foreks və ETF qrafikləri.",
+            "Tam ETF dəstəyi: Bazarlarda ETF kateqoriyası və aktiv kartında SEC EDGAR N-PORT «ETF Tərkibi» bölməsi.",
+            "«← Geri» düyməsi ilə bütün filtrlərin, axtarışın və sıralamanın qorunması (usePersistedRouteFilters).",
+            "Kalkulyator presetlərinin PostgreSQL-də serverdə saxlanması (calculator_presets).",
+            "Veb interfeys yeniləmələrinin avtomatik aşkarlanması (version.json + «İndi tətbiq et»)."
+          ],
+          "improvements": [
+            "Qısa UI səsləri Web Audio API-yə keçirildi — macOS Touch Bar media paneli ilə əvəz olunmur.",
+            "Nativ Apple Touch Bar (Equity/PnL, WSS, sürətli düymələr) və girişə qədər bloklama.",
+            "Vahid minimal /login və Lock Screen + Apple Passwords / 2FA AutoFill.",
+            "Dinamik qiymət dəqiqliyi (< $1 aktivlər və Foreks üçün 4–8 rəqəm)."
+          ],
+          "fixes": [
+            "Tauri v2 ACL/Capabilities xətaları tam aradan qaldırıldı (0 Tauri Rust xətası).",
+            "Girişdən əvvəl menyu/trey bəndləri bloklandı; Keep Awake düzəldildi; son pəncərə bağlandıqda tətbiq tam bağlanır.",
+            "macOS .pkg quraşdırıcısında EULA UTF-8 HTML formatına keçirildi (kiril və Azərbaycan hərfləri düzgün görünür)."
+          ],
+          "security": [
+            "Apple Associated Domains (/.well-known/apple-app-site-association) dəstəyi."
+          ]
+        }
+      }
+    },
     {
       "version": "2.1.0",
       "build": 210,

@@ -47,10 +47,11 @@ export function TwoFactorChallenge({
   const [digits, setDigits] = React.useState<string[]>(["", "", "", "", "", ""]);
   const [localError, setLocalError] = React.useState<string | null>(null);
   const [biometricPending, setBiometricPending] = React.useState(false);
+  const [biometricEnrolled, setBiometricEnrolled] = React.useState(false);
   const inputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
   const submittedCodeRef = React.useRef<string | null>(null);
 
-  const isDesktop = isTauriDesktop() && allowBiometric;
+  const isDesktop = isTauriDesktop() && allowBiometric && biometricEnrolled;
   const code = digits.join("");
   const displayError = error ?? localError;
   const busy = loading || biometricPending;
@@ -61,11 +62,19 @@ export function TwoFactorChallenge({
       setLocalError(null);
       setBiometricPending(false);
       submittedCodeRef.current = null;
+      if (isTauriDesktop() && allowBiometric) {
+        void import("@/services/tauriBridge")
+          .then((m) => m.biometricStatus())
+          .then((st) => setBiometricEnrolled(Boolean(st.enrolled)))
+          .catch(() => setBiometricEnrolled(false));
+      } else {
+        setBiometricEnrolled(false);
+      }
       requestAnimationFrame(() => {
         inputRefs.current[0]?.focus();
       });
     }
-  }, [open]);
+  }, [open, allowBiometric]);
 
   const submitTotp = React.useCallback(
     async (sixDigits: string) => {

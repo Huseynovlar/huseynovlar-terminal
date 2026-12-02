@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { ArrowLeft, Bot } from "lucide-react";
 
 import { useTerminalStore } from "@/framework/terminal-store";
+import { readSavedRouteFilters } from "@/hooks/usePersistedRouteFilters";
 
 export interface PageHeaderProps {
   title: React.ReactNode;
@@ -46,15 +47,16 @@ export function PageHeader({
       onBack();
       return;
     }
-    if (backTo) {
-      void router.navigate({ to: backTo });
-      return;
-    }
     if (typeof window !== "undefined" && window.history.length > 1) {
       router.history.back();
-    } else {
-      void router.navigate({ to: "/dashboard" });
+      return;
     }
+    const target = backTo || "/dashboard";
+    const saved = readSavedRouteFilters(target);
+    void router.navigate({
+      to: target as never,
+      search: (Object.keys(saved).length > 0 ? saved : undefined) as never,
+    });
   };
 
   return (

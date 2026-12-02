@@ -53,8 +53,63 @@ const SECTION_LABELS: Record<
 };
 
 const FALLBACK_CHANGELOG: ChangelogPayload = {
-  current_version: "2.1.0",
+  current_version: "2.1.1",
   releases: [
+    {
+      version: "2.1.1",
+      build: 211,
+      date: "2026-12-02",
+      locales: {
+        ru: {
+          features: [
+            "Нативный Touch ID (LAContext), живой Apple Touch Bar, Web Audio UI-звуки.",
+            "Dukascopy Public Datafeed для сырья/индексов/FX/ETF, вкладка «Состав ETF (Holdings)», динамическая точность цены.",
+            "Глобальное сохранение фильтров по кнопке «Назад» и серверные пресеты калькуляторов (PostgreSQL).",
+          ],
+          improvements: [
+            "Единый минималистичный /login и Lock Screen + Apple Passwords / 2FA AutoFill.",
+            "Автоматическое обнаружение веб-обновлений интерфейса (version.json + плашка «Применить сейчас»).",
+          ],
+          fixes: [
+            "Исправлены Tauri v2 ACL/Capabilities (0 ошибок Tauri Rust) и кодировка EULA (UTF-8 HTML).",
+            "Скрытие рабочих пунктов трея/меню до входа, Keep Awake и завершение по X для последнего окна.",
+          ],
+          security: ["Apple Associated Domains (/.well-known/apple-app-site-association)."],
+        },
+        en: {
+          features: [
+            "Native Touch ID (LAContext), native Apple Touch Bar, Web Audio UI sounds.",
+            "Dukascopy Public Datafeed for commodities/indices/FX/ETFs, ETF Holdings tab, dynamic price precision.",
+            "Persisted route filters on Back navigation and PostgreSQL calculator presets.",
+          ],
+          improvements: [
+            "Unified minimalist /login & Lock Screen with Apple Passwords / 2FA AutoFill.",
+            "Automatic web UI update detection (version.json + Apply Now banner).",
+          ],
+          fixes: [
+            "Fixed Tauri v2 ACL/Capabilities (0 Tauri Rust errors) and UTF-8 HTML EULA encoding.",
+            "Auth-gated tray/menu items before login, Keep Awake sync, exit on last window close.",
+          ],
+          security: ["Apple Associated Domains (/.well-known/apple-app-site-association)."],
+        },
+        az: {
+          features: [
+            "Nativ Touch ID (LAContext), Apple Touch Bar, Web Audio UI səsləri.",
+            "Dukascopy Public Datafeed, ETF Tərkibi bölməsi, dinamik qiymət dəqiqliyi.",
+            "«Geri» düyməsi ilə filtrlərin qorunması və PostgreSQL kalkulyator presetləri.",
+          ],
+          improvements: [
+            "Vahid minimal /login və Lock Screen + Apple Passwords / 2FA AutoFill.",
+            "Avtomatik UI yeniləmə aşkarlanması (version.json + «İndi tətbiq et»).",
+          ],
+          fixes: [
+            "Tauri v2 ACL/Capabilities və UTF-8 HTML EULA kodlaşdırması düzəldildi.",
+            "Girişə qədər menyu/trey bloklanması, Keep Awake və son pəncərə bağlandıqda çıxış.",
+          ],
+          security: ["Apple Associated Domains (/.well-known/apple-app-site-association)."],
+        },
+      },
+    },
     {
       version: "2.1.0",
       build: 210,

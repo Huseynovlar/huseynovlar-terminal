@@ -708,14 +708,46 @@ def build_ticker_broker_symbols(symbol: str, asset_class: str = "") -> list[str]
     return [sym]
 
 
+_CORE_ETF_TICKERS: list[tuple[str, str, str, str]] = [
+    ("SPY", "SPDR S&P 500 ETF Trust", "etf", "NYSE ARCA"),
+    ("QQQ", "Invesco QQQ Trust (Nasdaq-100)", "etf", "NASDAQ"),
+    ("VOO", "Vanguard S&P 500 ETF", "etf", "NYSE ARCA"),
+    ("VTI", "Vanguard Total Stock Market ETF", "etf", "NYSE ARCA"),
+    ("IWM", "iShares Russell 2000 ETF", "etf", "NYSE ARCA"),
+    ("DIA", "SPDR Dow Jones Industrial Average ETF", "etf", "NYSE ARCA"),
+    ("SCHD", "Schwab U.S. Dividend Equity ETF", "etf", "NYSE ARCA"),
+    ("VYM", "Vanguard High Dividend Yield ETF", "etf", "NYSE ARCA"),
+    ("JEPI", "JPMorgan Equity Premium Income ETF", "etf", "NYSE ARCA"),
+    ("JEPQ", "JPMorgan Nasdaq Equity Premium Income ETF", "etf", "NASDAQ"),
+    ("TLT", "iShares 20+ Year Treasury Bond ETF", "etf", "NASDAQ"),
+    ("IEF", "iShares 7-10 Year Treasury Bond ETF", "etf", "NASDAQ"),
+    ("HYG", "iShares iBoxx $ High Yield Corporate Bond ETF", "etf", "NYSE ARCA"),
+    ("GLD", "SPDR Gold Shares ETF", "etf", "NYSE ARCA"),
+    ("SLV", "iShares Silver Trust ETF", "etf", "NYSE ARCA"),
+    ("USO", "United States Oil Fund LP", "etf", "NYSE ARCA"),
+    ("XLF", "Financial Select Sector SPDR Fund", "etf", "NYSE ARCA"),
+    ("XLK", "Technology Select Sector SPDR Fund", "etf", "NYSE ARCA"),
+    ("XLE", "Energy Select Sector SPDR Fund", "etf", "NYSE ARCA"),
+    ("XLV", "Health Care Select Sector SPDR Fund", "etf", "NYSE ARCA"),
+    ("SMH", "VanEck Semiconductor ETF", "etf", "NASDAQ"),
+    ("VNQ", "Vanguard Real Estate Index Fund ETF", "etf", "NYSE ARCA"),
+    ("EEM", "iShares MSCI Emerging Markets ETF", "etf", "NYSE ARCA"),
+]
+
+
 async def _ensure_core_tickers(db: AsyncSession) -> None:
-    existing = set((await db.execute(select(MarketTicker.symbol))).scalars().all())
-    missing = [item for item in _CORE_MARKET_TICKERS if item[0] not in existing]
-    if not missing:
-        return
-    for sym, name, cls, exch in missing:
-        db.add(MarketTicker(symbol=sym, name=name, asset_class=cls, exchange=exch, source="core"))
-    await db.commit()
+    existing_rows = (await db.execute(select(MarketTicker))).scalars().all()
+    existing_map = {r.symbol: r for r in existing_rows}
+    changed = False
+    for sym, name, cls, exch in [*_CORE_MARKET_TICKERS, *_CORE_ETF_TICKERS]:
+        if sym not in existing_map:
+            db.add(MarketTicker(symbol=sym, name=name, asset_class=cls, exchange=exch, source="core"))
+            changed = True
+        elif cls == "etf" and existing_map[sym].asset_class != "etf":
+            existing_map[sym].asset_class = "etf"
+            changed = True
+    if changed:
+        await db.commit()
 
 
 _TICKER_24H_CACHE: dict[str, dict[str, Any]] = {}
@@ -1289,6 +1321,46 @@ def _deal_usd_normalized(d: Deal, acc_map: dict[str, TradingAccount]) -> float:
     return float(d.net_profit_usd)
 
 
+def _build_ephemeral_asset(code_raw: str) -> AssetHub | None:
+    """Create an in-memory AssetHub profile for any valid market ticker (FX, Commodity, Index, ETF, Crypto, Equity)."""
+    clean = re.sub(r"[^A-Za-z0-9^._-]", "", code_raw.strip().upper())
+    if not clean or len(clean) > 16 or clean.count("-") >= 3:
+        return None
+    canon = canonical_asset_code(clean) or clean
+    etf_map = {sym: name for sym, name, _, _ in _CORE_ETF_TICKERS}
+    fx_ccys = {"EUR", "USD", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD"}
+    if canon in etf_map:
+        name, grp, cat = etf_map[canon], "etf", "etf"
+    elif len(canon) == 6 and canon[:3] in fx_ccys and canon[3:] in fx_ccys:
+        name, grp, cat = f"{canon[:3]} / {canon[3:]}", "forex", "forex"
+    elif canon in ("USOIL", "UKOIL", "NGAS", "COPPER", "WTI", "BRENT"):
+        name, grp, cat = f"{canon} Commodity", "commodities", "commodities"
+    elif canon in ("XAUUSD", "XAGUSD", "GOLD", "SILVER"):
+        name, grp, cat = f"{canon} Metal", "metals", "metals"
+    elif canon in ("DXY", "US500", "USTEC", "US30", "DE40", "UK100", "JP225", "VIX", "SPX", "NDX"):
+        name, grp, cat = f"{canon} Index", "indices", "indices"
+    elif canon.endswith("USD") and len(canon) >= 6:
+        name, grp, cat = f"{canon[:-3]} / USD", "crypto", "crypto"
+    else:
+        name, grp, cat = canon, "equities", "equities"
+    return AssetHub(
+        id=f"ephemeral:{canon}",
+        code=canon,
+        name=name,
+        group=grp,
+        category=cat,
+        status="watchlist",
+        color="#2563EB",
+        icon="activity",
+        logo_url=f"/api/v1/assets/logo/{canon}",
+        broker_symbols=build_ticker_broker_symbols(canon, cat),
+        news_tags=[canon],
+        macro_drivers=[],
+        notes="",
+        created_at=datetime.now(UTC),
+    )
+
+
 @router.get("/{id_or_code}")
 async def get_asset_detail(
     id_or_code: str,
@@ -1297,8 +1369,12 @@ async def get_asset_detail(
 ) -> dict[str, Any]:
     """Detailed Asset Hub bundle: metadata, alias-matched accounts/robots (live HUD), stats, news & calendar."""
     asset = await _resolve_asset(db, id_or_code)
+    is_ephemeral = False
     if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        asset = _build_ephemeral_asset(id_or_code)
+        if not asset:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+        is_ephemeral = True
 
     symbols = expand_symbol_variants(asset.code, asset.broker_symbols)
     all_accounts = (await db.execute(select(TradingAccount))).scalars().all()
@@ -1310,8 +1386,8 @@ async def get_asset_detail(
     for r in all_robots:
         if _is_bridge_robot(r):
             continue
-        if r.asset_id == asset.id or symbol_matches_asset(r.symbol, asset.code, asset.broker_symbols):
-            if r.asset_id is None:
+        if (not is_ephemeral and r.asset_id == asset.id) or symbol_matches_asset(r.symbol, asset.code, asset.broker_symbols):
+            if not is_ephemeral and r.asset_id is None:
                 r.asset_id = asset.id
                 healed = True
             linked_robots.append(r)

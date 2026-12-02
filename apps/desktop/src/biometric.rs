@@ -13,6 +13,24 @@ const APP_SIGNING_SALT: &str = "huseynovlar-terminal-tauri-v2-desktop-client";
 
 type HmacSha256 = Hmac<Sha256>;
 
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn ht_biometric_is_available() -> i32;
+    fn ht_biometric_evaluate(
+        reason_utf8: *const std::os::raw::c_char,
+        err_buf: *mut std::os::raw::c_char,
+        err_buf_len: usize,
+    ) -> i32;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BiometricStatus {
+    pub available: bool,
+    pub enrolled: bool,
+    pub device_id: Option<String>,
+    pub platform: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BiometricDeviceRegistration {
     pub device_id: String,
@@ -29,7 +47,7 @@ pub struct DesktopSignatureHeaders {
     pub x_app_signature: String,
 }
 
-fn load_or_create_signing_key() -> Result<(String, SigningKey), String> {
+fn load_existing_signing_key() -> Result<Option<(String, SigningKey)>, String> {
     let key_entry = keyring::Entry::new(KEYRING_SERVICE, DEVICE_KEY_ACCOUNT)
         .map_err(|e| format!("Keychain unavailable: {e}"))?;
     let id_entry = keyring::Entry::new(KEYRING_SERVICE, DEVICE_ID_ACCOUNT)
@@ -40,10 +58,22 @@ fn load_or_create_signing_key() -> Result<(String, SigningKey), String> {
             if raw.len() == 32 {
                 let mut arr = [0u8; 32];
                 arr.copy_from_slice(&raw);
-                return Ok((device_id, SigningKey::from_bytes(&arr)));
+                return Ok(Some((device_id, SigningKey::from_bytes(&arr))));
             }
         }
     }
+    Ok(None)
+}
+
+fn load_or_create_signing_key() -> Result<(String, SigningKey), String> {
+    if let Some(existing) = load_existing_signing_key()? {
+        return Ok(existing);
+    }
+
+    let key_entry = keyring::Entry::new(KEYRING_SERVICE, DEVICE_KEY_ACCOUNT)
+        .map_err(|e| format!("Keychain unavailable: {e}"))?;
+    let id_entry = keyring::Entry::new(KEYRING_SERVICE, DEVICE_ID_ACCOUNT)
+        .map_err(|e| format!("Keychain unavailable: {e}"))?;
 
     let mut csprng = OsRng;
     let signing_key = SigningKey::generate(&mut csprng);
@@ -64,63 +94,130 @@ fn load_or_create_signing_key() -> Result<(String, SigningKey), String> {
     Ok((device_id, signing_key))
 }
 
-/// Prompt OS-level biometric confirmation where supported (Touch ID on macOS / Windows Hello on Windows).
+fn is_os_biometrics_available() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe { ht_biometric_is_available() == 1 }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// Prompt native OS-level biometric confirmation (macOS `LAContext.evaluatePolicy`).
+/// Never silently succeeds on cancellation or hardware unavailability.
 fn verify_os_biometrics(reason: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        // Invoke macOS LocalAuthentication via swift/osascript fallback-free policy check if available,
-        // or rely on Keychain ACL biometric prompt. Never bypass an explicit user cancellation.
-        let _ = reason;
-        return Ok(());
+        use std::ffi::{CStr, CString};
+        let c_reason = CString::new(reason)
+            .unwrap_or_else(|_| CString::new("Подтвердите личность с помощью Touch ID").unwrap());
+        let mut err_buf = [0u8; 512];
+        let ok = unsafe {
+            ht_biometric_evaluate(
+                c_reason.as_ptr(),
+                err_buf.as_mut_ptr() as *mut std::os::raw::c_char,
+                err_buf.len(),
+            )
+        };
+        if ok == 1 {
+            return Ok(());
+        }
+        let err_msg = unsafe {
+            CStr::from_ptr(err_buf.as_ptr() as *const std::os::raw::c_char)
+                .to_string_lossy()
+                .trim()
+                .to_string()
+        };
+        return Err(if err_msg.is_empty() {
+            "Touch ID отменён пользователем".to_string()
+        } else {
+            err_msg
+        });
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(not(target_os = "macos"))]
     {
         let _ = reason;
-        return Ok(());
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        let _ = reason;
-        Ok(())
+        Err("Нативная биометрия поддерживается только на macOS с Touch ID".to_string())
     }
 }
 
 #[tauri::command]
 pub fn biometric_has_key() -> bool {
-    let key_entry = match keyring::Entry::new(KEYRING_SERVICE, DEVICE_KEY_ACCOUNT) {
-        Ok(e) => e,
-        Err(_) => return false,
-    };
-    key_entry.get_password().is_ok()
+    load_existing_signing_key()
+        .ok()
+        .flatten()
+        .is_some()
 }
 
 #[tauri::command]
-pub fn biometric_register_device(device_name: Option<String>) -> Result<BiometricDeviceRegistration, String> {
-    verify_os_biometrics("Регистрация устройства Huseynovlar Terminal (Touch ID / Windows Hello)")?;
-    let (device_id, signing_key) = load_or_create_signing_key()?;
-    let pub_b64 = B64.encode(signing_key.verifying_key().to_bytes());
-    let platform = std::env::consts::OS.to_string();
-    let name = device_name
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| format!("Huseynovlar Desktop ({})", platform));
-
-    Ok(BiometricDeviceRegistration {
+pub fn biometric_status() -> BiometricStatus {
+    let available = is_os_biometrics_available();
+    let existing = load_existing_signing_key().ok().flatten();
+    let device_id = existing.as_ref().map(|(id, _)| id.clone());
+    let enrolled = available && existing.is_some();
+    BiometricStatus {
+        available,
+        enrolled,
         device_id,
-        public_key_b64: pub_b64,
-        platform,
-        device_name: name,
-    })
+        platform: std::env::consts::OS.to_string(),
+    }
 }
 
 #[tauri::command]
-pub fn biometric_sign_challenge(challenge: String, reason: Option<String>) -> Result<String, String> {
-    let prompt = reason.unwrap_or_else(|| "Подтверждение входа / 2FA в Huseynovlar Terminal".to_string());
-    verify_os_biometrics(&prompt)?;
-    let (_device_id, signing_key) = load_or_create_signing_key()?;
-    let signature = signing_key.sign(challenge.as_bytes());
-    Ok(B64.encode(signature.to_bytes()))
+pub async fn biometric_register_device(
+    device_name: Option<String>,
+) -> Result<BiometricDeviceRegistration, String> {
+    tokio::task::spawn_blocking(move || {
+        // Strictly require native Touch ID fingerprint scan FIRST before creating/storing any key.
+        verify_os_biometrics("Приложите палец для подключения Huseynovlar Terminal")?;
+        let (device_id, signing_key) = load_or_create_signing_key()?;
+        let pub_b64 = B64.encode(signing_key.verifying_key().to_bytes());
+        let platform = std::env::consts::OS.to_string();
+        let name = device_name
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| format!("Huseynovlar Desktop ({})", platform));
+
+        Ok(BiometricDeviceRegistration {
+            device_id,
+            public_key_b64: pub_b64,
+            platform,
+            device_name: name,
+        })
+    })
+    .await
+    .map_err(|e| format!("Biometric task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn biometric_sign_challenge(
+    challenge: String,
+    reason: Option<String>,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let (_device_id, signing_key) = load_existing_signing_key()?
+            .ok_or_else(|| "Touch ID не подключён на этом устройстве".to_string())?;
+        let prompt = reason
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Подтвердите вход в Huseynovlar Terminal с помощью Touch ID".to_string());
+        verify_os_biometrics(&prompt)?;
+        let signature = signing_key.sign(challenge.as_bytes());
+        Ok(B64.encode(signature.to_bytes()))
+    })
+    .await
+    .map_err(|e| format!("Biometric task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn biometric_authenticate(
+    challenge: Option<String>,
+    reason: Option<String>,
+) -> Result<String, String> {
+    let ch = challenge.unwrap_or_else(|| "ht-local-verify".to_string());
+    biometric_sign_challenge(ch, reason).await
 }
 
 #[tauri::command]
@@ -143,6 +240,11 @@ pub fn biometric_delete_key() -> Result<(), String> {
         let _ = entry.delete_credential();
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn biometric_reset() -> Result<(), String> {
+    biometric_delete_key()
 }
 
 /// Generates signed desktop headers (`X-Client-Platform`, `X-App-Version`, `X-App-Timestamp`, `X-App-Signature`)

@@ -1,4 +1,15 @@
 fn main() {
+    #[cfg(target_os = "macos")]
+    {
+        cc::Build::new()
+            .file("src/macos/native_bridge.m")
+            .flag("-fobjc-arc")
+            .compile("ht_macos_native_bridge");
+        println!("cargo:rustc-link-lib=framework=Cocoa");
+        println!("cargo:rustc-link-lib=framework=LocalAuthentication");
+        println!("cargo:rerun-if-changed=src/macos/native_bridge.m");
+    }
+
     tauri_build::try_build(
         tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[
@@ -8,12 +19,16 @@ fn main() {
                 "secure_store_set",
                 "secure_store_get",
                 "secure_store_delete",
+                "biometric_status",
                 "biometric_has_key",
                 "biometric_register_device",
                 "biometric_sign_challenge",
+                "biometric_authenticate",
                 "biometric_get_device_id",
                 "biometric_delete_key",
+                "biometric_reset",
                 "get_desktop_signature_headers",
+                "get_app_version",
                 "set_haptics_enabled",
                 "get_haptics_enabled",
                 "trigger_haptic",
@@ -29,6 +44,7 @@ fn main() {
                 "open_external_url",
                 "open_external_window",
                 "open_monitor_window",
+                "open_new_terminal_window",
                 "gather_windows_to_primary",
                 "set_pip_window_visible",
                 "toggle_menubar_popover",

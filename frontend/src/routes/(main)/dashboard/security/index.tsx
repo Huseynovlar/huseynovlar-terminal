@@ -117,6 +117,7 @@ function SecurityPage() {
       const challenge = await require2FA({
         title: "Подключить Touch ID / Windows Hello",
         description: "Введите 6-значный код 2FA для привязки аппаратного ключа устройства.",
+        allowBiometric: false,
       });
       if (!challenge) return;
     }
@@ -273,6 +274,10 @@ function SecurityPage() {
 
   async function handleRegisterPasskey(e: FormEvent) {
     e.preventDefault();
+    if (inDesktop) {
+      await handleEnableNativeBiometric(e);
+      return;
+    }
     if (!window.PublicKeyCredential) {
       notify.error(t.common.errorTitle, "WebAuthn / FIDO2 не поддерживается в этом окружении");
       return;

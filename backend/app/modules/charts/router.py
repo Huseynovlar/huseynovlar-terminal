@@ -168,7 +168,7 @@ async def fetch_yahoo_chart(
         "yahoo_symbol": yahoo_sym,
         "name": res.get("name") or clean,
         "currency": res.get("currency") or "USD",
-        "price": round(reg_price, 4),
+        "price": reg_price,
         "change_pct": change_pct,
         "timeframe": timeframe if timeframe == "H4" else (res.get("timeframe") or timeframe),
         "requested_timeframe": timeframe,

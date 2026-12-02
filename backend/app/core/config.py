@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "Huseynovlar Terminal"
-    app_version: str = "0.2.0"
+    app_version: str = "2.1.1"
     environment: str = Field(default="production", alias="ENVIRONMENT")
 
     terminal_domain: str = Field(default="terminal.huseynovlar.org", alias="TERMINAL_DOMAIN")
@@ -101,6 +101,7 @@ class Settings(BaseSettings):
     alpaca_api_secret: str = Field(default="", alias="ALPACA_API_SECRET")
     tiingo_api_key: str = Field(default="", alias="TIINGO_API_KEY")
     finnhub_api_key: str = Field(default="", alias="FINNHUB_API_KEY")
+    twelvedata_api_key: str = Field(default="", alias="TWELVEDATA_API_KEY")
     kraken_api_key: str = Field(default="", alias="KRAKEN_API_KEY")
     kraken_private_key: str = Field(default="", alias="KRAKEN_PRIVATE_KEY")
     exness_account_id: str = Field(default="", alias="EXNESS_ACCOUNT_ID")
@@ -199,6 +200,7 @@ class Settings(BaseSettings):
                 ("ALPACA_API_SECRET", "alpaca_api_secret"),
                 ("TIINGO_API_KEY", "tiingo_api_key"),
                 ("FINNHUB_API_KEY", "finnhub_api_key"),
+                ("TWELVEDATA_API_KEY", "twelvedata_api_key"),
                 ("KRAKEN_API_KEY", "kraken_api_key"),
                 ("KRAKEN_PRIVATE_KEY", "kraken_private_key"),
                 ("EXNESS_ACCOUNT_ID", "exness_account_id"),

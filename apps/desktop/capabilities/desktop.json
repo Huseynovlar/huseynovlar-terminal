@@ -1,10 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop-main-capability",
-  "description": "Strict least-privilege ACL for Huseynovlar Terminal Desktop across main, monitor, popover, and PiP windows.",
-  "windows": ["main", "monitor-*", "popout-*", "pip", "menubar-popover"],
+  "description": "Strict least-privilege ACL for Huseynovlar Terminal Desktop across main, monitor, child, popover, and PiP windows.",
+  "windows": ["main", "window-*", "monitor-*", "popout-*", "external-*", "pip", "menubar-popover"],
   "remote": {
-    "urls": ["https://terminal.huseynovlar.org/*"]
+    "urls": [
+      "https://terminal.huseynovlar.org/*",
+      "http://localhost:*/*",
+      "http://127.0.0.1:*/*"
+    ]
   },
   "permissions": [
     "core:default",
@@ -43,12 +47,16 @@
     "allow-secure-store-set",
     "allow-secure-store-get",
     "allow-secure-store-delete",
+    "allow-biometric-status",
     "allow-biometric-has-key",
     "allow-biometric-register-device",
     "allow-biometric-sign-challenge",
+    "allow-biometric-authenticate",
     "allow-biometric-get-device-id",
     "allow-biometric-delete-key",
+    "allow-biometric-reset",
     "allow-get-desktop-signature-headers",
+    "allow-get-app-version",
     "allow-set-haptics-enabled",
     "allow-get-haptics-enabled",
     "allow-trigger-haptic",
@@ -64,6 +72,7 @@
     "allow-open-external-url",
     "allow-open-external-window",
     "allow-open-monitor-window",
+    "allow-open-new-terminal-window",
     "allow-gather-windows-to-primary",
     "allow-set-pip-window-visible",
     "allow-toggle-menubar-popover",

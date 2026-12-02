@@ -51,7 +51,7 @@ import {
 import { exportFile } from "@/lib/export-file";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
-function getSymbolPricePrecision(sym: string): number {
+function getSymbolPricePrecision(sym: string, refPrice?: number | null): number {
   const s = sym.trim().toUpperCase();
   const jpyPairs = new Set(["USDJPY", "EURJPY", "GBPJPY", "AUDJPY", "CADJPY", "CHFJPY", "NZDJPY"]);
   if (jpyPairs.has(s)) return 3;
@@ -70,6 +70,15 @@ function getSymbolPricePrecision(sym: string): number {
     "GBPCHF",
   ]);
   if (fx5Pairs.has(s)) return 5;
+  const threeDecAssets = new Set(["USOIL", "UKOIL", "XAGUSD", "NGAS", "DXY", "COPPER", "WTI", "BRENT"]);
+  if (threeDecAssets.has(s)) return 3;
+  if (typeof refPrice === "number" && Number.isFinite(refPrice) && refPrice > 0) {
+    if (refPrice < 0.0001) return 8;
+    if (refPrice < 0.001) return 7;
+    if (refPrice < 0.01) return 6;
+    if (refPrice < 1.0) return 5;
+    if (refPrice < 10.0) return 4;
+  }
   return 2;
 }
 
@@ -807,6 +816,17 @@ export function KLineChartPro({
 
           if (!isOlderChunk) {
             lastBarRef.current = klineBars.length > 0 ? { ...klineBars[klineBars.length - 1]! } : null;
+            const refPx = lastBarRef.current?.close ?? bundle.market_stats?.price ?? null;
+            const dynPrec = getSymbolPricePrecision(symbol, refPx);
+            chart.setSymbol({
+              ticker: symbol,
+              pricePrecision: dynPrec,
+              volumePrecision: 2,
+            });
+            (chart as unknown as { setPriceVolumePrecision?: (p: number, v: number) => void }).setPriceVolumePrecision?.(
+              dynPrec,
+              2,
+            );
             setResolvedSource(bundle.market_stats?.provider || bundle.source || "market_ws");
             setBundleLatencyMs(bundle.market_stats?.latency_ms ?? null);
             setBundleDeals(Array.isArray(bundle.deals) ? bundle.deals : []);

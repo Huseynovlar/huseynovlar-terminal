@@ -864,6 +864,20 @@ class ConsoleMacro(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+class CalculatorPreset(Base):
+    """Server-persisted per-user calculator presets (Post-Fix 3 §8.5)."""
+
+    __tablename__ = "calculator_presets"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    calculator_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    params_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
 Index("ix_audit_logs_action_created", AuditLog.action, AuditLog.created_at)
 Index("ix_market_bars_lookup", MarketBar.symbol, MarketBar.timeframe, MarketBar.bar_time)
 Index("ix_dashboard_layouts_user_active", UserDashboardLayout.user_id, UserDashboardLayout.is_active)
@@ -871,3 +885,4 @@ Index("ix_ai_interactions_user_route", AiInteraction.user_id, AiInteraction.page
 Index("ix_desk_briefs_period", DeskBrief.period_type, DeskBrief.period_key, DeskBrief.env_mode)
 Index("ix_research_notes_user_symbol", ResearchNote.user_id, ResearchNote.symbol, ResearchNote.created_at)
 Index("ix_console_macros_user_alias", ConsoleMacro.user_id, ConsoleMacro.alias)
+Index("ix_calculator_presets_user_calc", CalculatorPreset.user_id, CalculatorPreset.calculator_id)

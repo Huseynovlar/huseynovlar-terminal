@@ -20,7 +20,10 @@ export async function exportFile(
   if (isTauriDesktop() && typeof window !== "undefined") {
     try {
       const buf = new Uint8Array(await blob.arrayBuffer());
-      await saveExportedFileNative(filename, buf);
+      const res = await saveExportedFileNative(filename, buf);
+      if (res.cancelled) {
+        return;
+      }
       soundEngine.play("snapshotCopy");
       void triggerHaptic("alignment");
       return;
