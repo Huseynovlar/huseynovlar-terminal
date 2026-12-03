@@ -377,7 +377,7 @@ class MT5FeedManager:
             }
             market_ws_hub.set_orderbook(canon, ob_payload)
             market_ws_hub._update_provider_telemetry(PROVIDER_ID, got_message=True, latency_ms=self._latency_ms)
-            if ws_hub.has_market_subscriber(canon):
+            if canon in self._subscribed_dom or ws_hub.has_market_subscriber(canon):
                 await ws_hub.broadcast("orderbook", ob_payload)
             return
 

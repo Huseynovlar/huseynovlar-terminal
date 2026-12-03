@@ -404,11 +404,12 @@ async def get_symbol_recent_ticks(
         live_ticks = [t for t in live_ticks if str(t.get("source") or "") != "mt5_live"]
     ob = market_ws_hub.get_latest_orderbook(canon)
 
-    if len(live_ticks) < 24:
-        with contextlib.suppress(Exception):
-            from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_ticks
+    with contextlib.suppress(Exception):
+        from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_ticks
 
-            if mt5_feed_manager.is_connected():
+        if mt5_feed_manager.is_connected():
+            await mt5_feed_manager.subscribe_dom(canon)
+            if len(live_ticks) < 24:
                 mt5_ticks = await request_mt5_ticks(canon, limit=limit, timeout=3.0)
                 if mt5_ticks:
                     cutoff_ms = live_ticks[0]["ts_ms"] if live_ticks else int(datetime.now(UTC).timestamp() * 1000) + 1

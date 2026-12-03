@@ -238,33 +238,44 @@ class MT5ReadOnlyAdapter:
             return None
         now_ms = int(time.time() * 1000)
         book = self._mt5.market_book_get(broker_symbol)
+        if not book:
+            # Ensure MarketBook subscription is active in MT5 before reading depth
+            self._mt5.market_book_add(broker_symbol)
+            book = self._mt5.market_book_get(broker_symbol)
+
         bids: list[list[float]] = []
         asks: list[list[float]] = []
         if book:
             # MT5 BOOK_TYPE_SELL=1 (ask), BOOK_TYPE_BUY=2 (bid), SELL_MARKET=3, BUY_MARKET=4
             for item in book:
                 price = float(getattr(item, "price", 0.0) or 0.0)
-                vol = float(getattr(item, "volume_real", 0.0) or getattr(item, "volume", 0.0) or 0.0)
-                btype = int(getattr(item, "type", 0) or 0)
-                if price <= 0 or vol <= 0:
+                if price <= 0:
                     continue
+                vol = float(
+                    getattr(item, "volume_dbl", 0.0)
+                    or getattr(item, "volume_real", 0.0)
+                    or getattr(item, "volume", 0.0)
+                    or 0.0
+                )
+                btype = int(getattr(item, "type", 0) or 0)
                 if btype in (2, 4):
-                    bids.append([price, vol])
+                    bids.append([price, max(0.0, vol)])
                 elif btype in (1, 3):
-                    asks.append([price, vol])
+                    asks.append([price, max(0.0, vol)])
 
-        if bids and asks:
+        if bids or asks:
             bids.sort(key=lambda x: x[0], reverse=True)
             asks.sort(key=lambda x: x[0])
-            best_bid = bids[0][0]
-            best_ask = asks[0][0]
+            best_bid = bids[0][0] if bids else 0.0
+            best_ask = asks[0][0] if asks else best_bid
+            depth_mode = "L2" if (len(bids) > 1 or len(asks) > 1) else "L1"
             return {
-                "depth_mode": "L2",
+                "depth_mode": depth_mode,
                 "bids": bids[:10],
                 "asks": asks[:10],
                 "best_bid": best_bid,
                 "best_ask": best_ask,
-                "spread": round(max(0.0, best_ask - best_bid), 6),
+                "spread": round(max(0.0, best_ask - best_bid), 6) if best_bid > 0 and best_ask >= best_bid else 0.0,
                 "ts_ms": now_ms,
             }
 
@@ -294,7 +305,7 @@ class MT5MarketFeeder:
         self.adapter = adapter
         self.symbol_map: dict[str, str] = {}
         self._last_tick_sig: dict[str, tuple[int, float, float, float]] = {}
-        self._last_dom_sig: dict[str, tuple[str, float, float, int, int]] = {}
+        self._last_dom_sig: dict[str, tuple[str, Any, Any]] = {}
         self._dom_symbols: set[str] = set()
         self._stop_event = asyncio.Event()
 
@@ -481,13 +492,9 @@ class MT5MarketFeeder:
             if canon in self._dom_symbols:
                 dom = self.adapter.get_dom_snapshot(broker_sym)
                 if dom is not None:
-                    dom_sig = (
-                        str(dom["depth_mode"]),
-                        float(dom["best_bid"]),
-                        float(dom["best_ask"]),
-                        len(dom.get("bids") or []),
-                        len(dom.get("asks") or []),
-                    )
+                    top_b = tuple((float(p), float(v)) for p, v in (dom.get("bids") or [])[:5])
+                    top_a = tuple((float(p), float(v)) for p, v in (dom.get("asks") or [])[:5])
+                    dom_sig = (str(dom["depth_mode"]), top_b, top_a)
                     if self._last_dom_sig.get(canon) != dom_sig:
                         self._last_dom_sig[canon] = dom_sig
                         await send_fn(
