@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_operator
+from app.core.http_pool import get_shared_http_client
 from app.core.symbols import canonical_asset_code
 from app.db.models import User
 
@@ -23,17 +24,26 @@ router = APIRouter(prefix="/stat-arb", tags=["stat-arb"])
 
 _HTTP_HEADERS = {"User-Agent": "HuseynovlarTerminal/2.0 (QuantEngine)"}
 _CACHE: dict[str, tuple[float, Any]] = {}
+_CACHE_MAX = 512
+_FETCH_LOCKS: dict[str, tuple[asyncio.Lock, int]] = {}
 
 
 def _cache_get(key: str) -> Any | None:
     row = _CACHE.get(key)
     if row and row[0] > time.monotonic():
         return row[1]
+    _CACHE.pop(key, None)
     return None
 
 
 def _cache_set(key: str, val: Any, ttl_sec: float = 180.0) -> Any:
-    _CACHE[key] = (time.monotonic() + ttl_sec, val)
+    now = time.monotonic()
+    for expired in [k for k, row in _CACHE.items() if row[0] <= now]:
+        _CACHE.pop(expired, None)
+    _CACHE.pop(key, None)
+    while len(_CACHE) >= _CACHE_MAX:
+        _CACHE.pop(next(iter(_CACHE)))
+    _CACHE[key] = (now + ttl_sec, val)
     return val
 
 
@@ -201,6 +211,40 @@ def _synthetic_series(symbol: str, n: int, tf_min: int) -> tuple[list[int], list
 
 
 async def _fetch_closes(
+    http: httpx.AsyncClient,
+    symbol: str,
+    tf: str,
+    lookback: int,
+) -> tuple[list[int], list[float], str]:
+    key = f"sa:bars:{canonical_asset_code(symbol)}:{tf}:{lookback}"
+    lock, users = _FETCH_LOCKS.get(key, (asyncio.Lock(), 0))
+    _FETCH_LOCKS[key] = (lock, users + 1)
+    try:
+        async with lock:
+            return await _fetch_closes_uncached(http, symbol, tf, lookback)
+    finally:
+        _, remaining = _FETCH_LOCKS[key]
+        if remaining == 1:
+            _FETCH_LOCKS.pop(key, None)
+        else:
+            _FETCH_LOCKS[key] = (lock, remaining - 1)
+
+
+async def _fetch_many(http, symbols, tf, lookback):
+    sem = asyncio.Semaphore(6)
+
+    async def fetch(symbol):
+        async with sem:
+            return await _fetch_closes(http, symbol, tf, lookback)
+
+    results = await asyncio.gather(*(fetch(symbol) for symbol in symbols), return_exceptions=True)
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
+    return results
+
+
+async def _fetch_closes_uncached(
     http: httpx.AsyncClient,
     symbol: str,
     tf: str,
@@ -620,8 +664,8 @@ async def get_stat_arb_screener(
     pairs: list[tuple[str, str]] = uni["pairs"]
     unique_syms = sorted({s for pair in pairs for s in pair})
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-        fetched = await asyncio.gather(*[_fetch_closes(http, s, tf, eff_lookback) for s in unique_syms])
+    http = get_shared_http_client()
+    fetched = await _fetch_many(http, unique_syms, tf, eff_lookback)
     bar_map = dict(zip(unique_syms, fetched, strict=True))
 
     rows: list[dict[str, Any]] = []
@@ -669,11 +713,8 @@ async def analyze_stat_arb_pair(
     if sym_a == sym_b:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Asset A и Asset B должны различаться")
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-        (ts_a, pa, src_a), (ts_b, pb, src_b) = await asyncio.gather(
-            _fetch_closes(http, sym_a, tf, eff_lookback),
-            _fetch_closes(http, sym_b, tf, eff_lookback),
-        )
+    http = get_shared_http_client()
+    (ts_a, pa, src_a), (ts_b, pb, src_b) = await _fetch_many(http, [sym_a, sym_b], tf, eff_lookback)
 
     res = _compute_pair_analytics(
         sym_a, sym_b, ts_a, pa, ts_b, pb, tf, entry_z, exit_z, stop_z, fee_pct=fee_pct, full_series=True
@@ -706,8 +747,8 @@ async def get_stat_arb_matrix(
     uni = _UNIVERSES[universe]
     assets: list[str] = uni["assets"]
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-        fetched = await asyncio.gather(*[_fetch_closes(http, s, tf, eff_lookback) for s in assets])
+    http = get_shared_http_client()
+    fetched = await _fetch_many(http, assets, tf, eff_lookback)
     bar_map = dict(zip(assets, fetched, strict=True))
 
     n = len(assets)

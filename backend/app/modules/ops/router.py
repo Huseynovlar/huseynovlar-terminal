@@ -1358,11 +1358,13 @@ async def _probe_public_provider(
                 req_headers["Digitraffic-User"] = "HuseynovlarTerminal/2.1"
             if headers:
                 req_headers.update(headers)
-            async with httpx.AsyncClient(timeout=timeout_sec, follow_redirects=True) as http:
-                resp = await http.get(url, headers=req_headers)
-                latency_ms = max(1, int((time.monotonic() - t0) * 1000))
-                ok = 200 <= resp.status_code < 400
-                reason = f"HTTP {resp.status_code}"
+            from app.core.http_pool import get_shared_http_client
+
+            http = get_shared_http_client()
+            resp = await http.get(url, headers=req_headers, timeout=timeout_sec)
+            latency_ms = max(1, int((time.monotonic() - t0) * 1000))
+            ok = 200 <= resp.status_code < 400
+            reason = f"HTTP {resp.status_code}"
     except httpx.TimeoutException:
         ok = False
         latency_ms = None
@@ -1404,15 +1406,17 @@ async def _probe_keyed_provider(
         secret = (
             os.getenv("ALPACA_API_SECRET", "")
             or os.getenv("ALPACA_SECRET_KEY", "")
+            or os.getenv("APCA_API_SECRET_KEY", "")
             or env_file.get("ALPACA_API_SECRET", "")
             or env_file.get("ALPACA_SECRET_KEY", "")
+            or env_file.get("APCA_API_SECRET_KEY", "")
             or settings.alpaca_api_secret
         )
         headers = {
             "APCA-API-KEY-ID": api_key,
             "APCA-API-SECRET-KEY": secret,
         }
-        url = "https://data.alpaca.markets/v2/stocks/SPY/quotes/latest?feed=iex"
+        url = "https://data.alpaca.markets/v2/stocks/AAPL/trades/latest"
     elif slug == "finnhub":
         url = f"https://finnhub.io/api/v1/quote?symbol=AAPL&token={api_key}"
     elif slug == "oanor":

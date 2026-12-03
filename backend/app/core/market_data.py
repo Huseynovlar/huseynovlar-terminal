@@ -19,6 +19,8 @@ from typing import Any
 
 import httpx
 
+from app.core.http_pool import get_shared_http_client
+
 _HTTPX_ASYNC_CLIENT_TYPE = httpx.AsyncClient
 
 logger = logging.getLogger(__name__)
@@ -589,64 +591,59 @@ async def fetch_quotes(
     result: dict[str, dict[str, Any]] = {}
     if not uniq:
         return result
-    owns = http is None
-    client = http or new_client()
-    try:
-        if period == "1D":
-            try:
-                from app.core.symbols import canonical_asset_code
-                from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_quotes
+    client = http or get_shared_http_client()
+    if period == "1D":
+        try:
+            from app.core.symbols import canonical_asset_code
+            from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_quotes
 
-                if mt5_feed_manager.is_connected():
-                    canon_to_orig: dict[str, list[str]] = {}
-                    for sym in uniq:
-                        c = canonical_asset_code(sym) or sym
-                        canon_to_orig.setdefault(c, []).append(sym)
-                    mt5_q = await request_mt5_quotes(list(canon_to_orig.keys()), timeout=2.5)
-                    for canon, q in mt5_q.items():
-                        for orig in canon_to_orig.get(canon, []):
-                            result[orig] = {
-                                "price": q["price"],
-                                "change_pct": 0.0,
-                                "name": canon,
-                                "live": True,
-                                "source": "mt5_exness",
-                                "provider": "mt5_exness",
-                                "instrument_type": "broker_cfd",
-                            }
-            except Exception:  # noqa: BLE001
-                pass
-            remaining_1d = [s for s in uniq if s not in result]
-            if remaining_1d:
-                result.update(await _yahoo_batch_quotes(client, remaining_1d))
+            if mt5_feed_manager.is_connected():
+                canon_to_orig: dict[str, list[str]] = {}
+                for sym in uniq:
+                    c = canonical_asset_code(sym) or sym
+                    canon_to_orig.setdefault(c, []).append(sym)
+                mt5_q = await request_mt5_quotes(list(canon_to_orig.keys()), timeout=2.5)
+                for canon, q in mt5_q.items():
+                    for orig in canon_to_orig.get(canon, []):
+                        result[orig] = {
+                            "price": q["price"],
+                            "change_pct": 0.0,
+                            "name": canon,
+                            "live": True,
+                            "source": "mt5_exness",
+                            "provider": "mt5_exness",
+                            "instrument_type": "broker_cfd",
+                        }
+        except Exception:  # noqa: BLE001
+            pass
+        remaining_1d = [s for s in uniq if s not in result]
+        if remaining_1d:
+            result.update(await _yahoo_batch_quotes(client, remaining_1d))
 
-        sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(concurrency)
 
-        async def _resolve(sym: str) -> None:
-            async with sem:
-                q = None
-                if not yahoo_in_cooldown():
-                    q = await _yahoo_quote_via_chart(client, sym, period)
-                if q is None or q.get("change_pct") is None:
-                    fb = await fallback_quote(client, sym, period)
-                    if fb:
-                        if q:
-                            fb["name"] = q.get("name") or fb["name"]
-                        q = fb
-                if q:
-                    existing = result.get(sym) or {}
-                    if existing.get("name") and q.get("name") in (None, sym):
-                        q["name"] = existing["name"]
-                    for k in ("market_cap", "volume"):
-                        if q.get(k) is None and existing.get(k) is not None:
-                            q[k] = existing[k]
-                    result[sym] = q
+    async def _resolve(sym: str) -> None:
+        async with sem:
+            q = None
+            if not yahoo_in_cooldown():
+                q = await _yahoo_quote_via_chart(client, sym, period)
+            if q is None or q.get("change_pct") is None:
+                fb = await fallback_quote(client, sym, period)
+                if fb:
+                    if q:
+                        fb["name"] = q.get("name") or fb["name"]
+                    q = fb
+            if q:
+                existing = result.get(sym) or {}
+                if existing.get("name") and q.get("name") in (None, sym):
+                    q["name"] = existing["name"]
+                for k in ("market_cap", "volume"):
+                    if q.get(k) is None and existing.get(k) is not None:
+                        q[k] = existing[k]
+                result[sym] = q
 
-        missing = [s for s in uniq if s not in result or result[s].get("change_pct") is None]
-        await asyncio.gather(*[_resolve(s) for s in missing])
-    finally:
-        if owns:
-            await client.aclose()
+    missing = [s for s in uniq if s not in result or result[s].get("change_pct") is None]
+    await asyncio.gather(*[_resolve(s) for s in missing], return_exceptions=True)
 
     for sym in uniq:
         if sym not in result and stale and stale.get(sym) and stale[sym].get("price") is not None:
@@ -1220,8 +1217,7 @@ async def fetch_chart_with_fallback(
     from app.core import dukascopy_feed
     from app.core.config import get_settings
 
-    owns = http is None
-    client = http or new_client()
+    client = http or get_shared_http_client()
     pref = (provider or "auto").strip().lower()
     _ = (interval, rng)  # retained in signature for backwards compatibility
 
@@ -1597,92 +1593,88 @@ async def fetch_chart_with_fallback(
             "timeframe": timeframe,
         }
 
-    try:
-        sym_up = yahoo_sym.upper()
-        is_crypto = to_binance_symbol(sym_up) is not None
-        is_vol = sym_up in ("VIX", "^VIX", "VIX3M", "VXV", "GVZ", "OVX", "VXN", "RVX")
-        is_fx_or_metal = sym_up in _YAHOO_TO_TIINGO_FX or to_fx_pair(sym_up) is not None
-        is_us_stock_or_etf = (
-            not is_crypto and not is_vol and not is_fx_or_metal and sym_up.isalpha() and 1 <= len(sym_up) <= 5
-        )
+    sym_up = yahoo_sym.upper()
+    is_crypto = to_binance_symbol(sym_up) is not None
+    is_vol = sym_up in ("VIX", "^VIX", "VIX3M", "VXV", "GVZ", "OVX", "VXN", "RVX")
+    is_fx_or_metal = sym_up in _YAHOO_TO_TIINGO_FX or to_fx_pair(sym_up) is not None
+    is_us_stock_or_etf = (
+        not is_crypto and not is_vol and not is_fx_or_metal and sym_up.isalpha() and 1 <= len(sym_up) <= 5
+    )
 
-        from app.core.capitalcom_feed import is_primary_symbol as _cap_primary
+    from app.core.capitalcom_feed import is_primary_symbol as _cap_primary
 
-        if _cap_primary(sym_up):
-            # Bonds, Rates & Soft/Rare Commodities: Capital.com (WSS) primary -> PostgreSQL cache (inside adapter)
-            default_chain = [_try_capital]
-        elif is_crypto:
-            default_chain = [_try_mt5_exness, _try_binance, _try_okx, _try_bybit, _try_kraken]
-        elif is_vol:
-            default_chain = [_try_mt5_exness, _try_fred_vol]
-        elif is_fx_or_metal:
-            # Metals & Forex: MT5 Exness Feed first -> Tiingo FX -> Finnhub -> Frankfurter -> Binance
-            default_chain = [
-                _try_mt5_exness,
-                _try_tiingo,
-                _try_capital,
-                _try_finnhub,
-                _try_frankfurter,
-                _try_binance,
-            ]
-        elif is_us_stock_or_etf:
-            # US Stocks & ETFs: MT5 Exness Feed first -> Alpaca IEX -> Finnhub
-            default_chain = [
-                _try_mt5_exness,
-                _try_alpaca,
-                _try_finnhub,
-                _try_capital,
-            ]
-        else:
-            # Indices & Energy: MT5 Exness Feed first -> Finnhub -> Frankfurter
-            default_chain = [
-                _try_mt5_exness,
-                _try_capital,
-                _try_finnhub,
-                _try_frankfurter,
-            ]
+    if _cap_primary(sym_up):
+        # Bonds, Rates & Soft/Rare Commodities: Capital.com (WSS) primary -> PostgreSQL cache (inside adapter)
+        default_chain = [_try_capital]
+    elif is_crypto:
+        default_chain = [_try_mt5_exness, _try_binance, _try_okx, _try_bybit, _try_kraken]
+    elif is_vol:
+        default_chain = [_try_mt5_exness, _try_fred_vol]
+    elif is_fx_or_metal:
+        # Metals & Forex: MT5 Exness Feed first -> Tiingo FX -> Finnhub -> Frankfurter -> Binance
+        default_chain = [
+            _try_mt5_exness,
+            _try_tiingo,
+            _try_capital,
+            _try_finnhub,
+            _try_frankfurter,
+            _try_binance,
+        ]
+    elif is_us_stock_or_etf:
+        # US Stocks & ETFs: MT5 Exness Feed first -> Alpaca IEX -> Finnhub
+        default_chain = [
+            _try_mt5_exness,
+            _try_alpaca,
+            _try_finnhub,
+            _try_capital,
+        ]
+    else:
+        # Indices & Energy: MT5 Exness Feed first -> Finnhub -> Frankfurter
+        default_chain = [
+            _try_mt5_exness,
+            _try_capital,
+            _try_finnhub,
+            _try_frankfurter,
+        ]
 
-        preferred_map = {
-            "capital_com": _try_capital,
-            "capital": _try_capital,
-            "capitalcom": _try_capital,
-            "mt5_exness": _try_mt5_exness,
-            "mt5": _try_mt5_exness,
-            "tiingo": _try_tiingo,
-            "tiingo_fx": _try_tiingo,
-            "alpaca": _try_alpaca,
-            "alpaca_iex": _try_alpaca,
-            "finnhub": _try_finnhub,
-            "binance": _try_binance,
-            "binance_ws": _try_binance,
-            "binance_vision": _try_binance,
-            "okx": _try_okx,
-            "okx_public": _try_okx,
-            "bybit": _try_bybit,
-            "kraken": _try_kraken,
-            "fred": _try_fred_vol,
-            "frankfurter": _try_frankfurter,
-        }
-        first_fn = preferred_map.get(pref)
-        chain = [first_fn, *[fn for fn in default_chain if fn is not first_fn]] if first_fn else default_chain
+    preferred_map = {
+        "capital_com": _try_capital,
+        "capital": _try_capital,
+        "capitalcom": _try_capital,
+        "mt5_exness": _try_mt5_exness,
+        "mt5": _try_mt5_exness,
+        "tiingo": _try_tiingo,
+        "tiingo_fx": _try_tiingo,
+        "alpaca": _try_alpaca,
+        "alpaca_iex": _try_alpaca,
+        "finnhub": _try_finnhub,
+        "binance": _try_binance,
+        "binance_ws": _try_binance,
+        "binance_vision": _try_binance,
+        "okx": _try_okx,
+        "okx_public": _try_okx,
+        "bybit": _try_bybit,
+        "kraken": _try_kraken,
+        "fred": _try_fred_vol,
+        "frankfurter": _try_frankfurter,
+    }
+    first_fn = preferred_map.get(pref)
+    chain = [first_fn, *[fn for fn in default_chain if fn is not first_fn]] if first_fn else default_chain
 
-        for fn in chain:
-            try:
-                res = await fn()
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("market_data provider %s failed for %s: %s", fn.__name__, yahoo_sym, exc)
-                continue
-            if res and res.get("bars"):
-                cleaned = sanitize_ohlc_bars(res["bars"])[-1000:]
-                if cleaned:
-                    res["bars"] = cleaned
-                    res["price"] = cleaned[-1]["close"]
-                    res["prev_close"] = cleaned[-2]["close"] if len(cleaned) >= 2 else res.get("prev_close")
-                    return res
-        return None
-    finally:
-        if owns:
-            await client.aclose()
+    for fn in chain:
+        try:
+            res = await fn()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("market_data provider %s failed for %s: %s", fn.__name__, yahoo_sym, exc)
+            continue
+        if res and res.get("bars"):
+            cleaned = sanitize_ohlc_bars(res["bars"])[-1000:]
+            if cleaned:
+                res["bars"] = cleaned
+                res["price"] = cleaned[-1]["close"]
+                res["prev_close"] = cleaned[-2]["close"] if len(cleaned) >= 2 else res.get("prev_close")
+                return res
+    return None
 
 
 _COMMODITY_INDEX_SET = {
