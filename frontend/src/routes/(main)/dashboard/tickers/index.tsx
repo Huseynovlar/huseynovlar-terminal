@@ -703,8 +703,7 @@ function MarketTickersPage() {
             serverSort
             sort={{ field: sortKey, dir: sortDir }}
             onSortChange={handleTableSortChange}
-            searchable
-            searchPlaceholder="Быстрый фильтр по текущей странице…"
+            searchable={false}
             enableExport
             exportFilename="huseynovlar-markets-directory.csv"
             enableColumnManager

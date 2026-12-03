@@ -1,12 +1,13 @@
 import * as React from "react";
 
 import { useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, Bell, Plus } from "lucide-react";
+import { AlertTriangle, Bell, Edit3, Plus, Trash2, XCircle } from "lucide-react";
 
-import { DropSelect, TerminalModal } from "@/components/core";
+import { AssetIcon, DropSelect, SplitViewInspector, TerminalModal } from "@/components/core";
+import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 
-interface OptionRiskPosition {
+export interface OptionRiskPosition {
   id: string;
   portfolio_id: string;
   account_label: string;
@@ -52,6 +53,15 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
   const [portfolios, setPortfolios] = React.useState<ExternalPortfolioLite[]>([]);
   const [modalOpen, setModalOpen] = React.useState(false);
 
+  // Selected option for SplitViewInspector (Edit / Close / Delete)
+  const [selectedPos, setSelectedPos] = React.useState<OptionRiskPosition | null>(null);
+  const [editing, setEditing] = React.useState(false);
+  const [editQty, setEditQty] = React.useState("");
+  const [editPremium, setEditPremium] = React.useState("");
+  const [editStrike, setEditStrike] = React.useState("");
+  const [editExpiry, setEditExpiry] = React.useState("");
+  const [actionBusy, setActionBusy] = React.useState(false);
+
   // Form state for manual ETF / Option entry
   const [portfolioId, setPortfolioId] = React.useState("");
   const [assetClass, setAssetClass] = React.useState<"etf" | "option">("option");
@@ -89,6 +99,80 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
   React.useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const openOptionInspector = (pos: OptionRiskPosition) => {
+    setSelectedPos(pos);
+    setEditing(false);
+    setEditQty(String(pos.quantity));
+    setEditPremium(String(pos.avg_premium));
+    setEditStrike(pos.strike != null ? String(pos.strike) : "");
+    setEditExpiry(pos.expiration_date || "");
+  };
+
+  const handleSaveEdit = async () => {
+    if (!selectedPos) return;
+    setActionBusy(true);
+    try {
+      const nextQty = Math.max(0.0001, Number(editQty) || selectedPos.quantity);
+      const nextPrem = Math.max(0.0001, Number(editPremium) || selectedPos.avg_premium);
+      const nextStrike = editStrike.trim() ? Number(editStrike) : selectedPos.strike;
+      await apiRequest(`/portfolio/external/${selectedPos.portfolio_id}/positions/${selectedPos.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          quantity: nextQty,
+          avg_price: nextPrem,
+          avg_premium: nextPrem,
+          strike: Number.isFinite(nextStrike) ? nextStrike : selectedPos.strike,
+          expiration_date: editExpiry.trim() || selectedPos.expiration_date,
+        }),
+      });
+      notify.success("Опцион обновлён", selectedPos.contract_symbol);
+      setEditing(false);
+      setSelectedPos((prev) =>
+        prev
+          ? {
+              ...prev,
+              quantity: nextQty,
+              avg_premium: nextPrem,
+              strike: Number.isFinite(nextStrike) ? nextStrike : prev.strike,
+              expiration_date: editExpiry.trim() || prev.expiration_date,
+            }
+          : null,
+      );
+      await loadData();
+      onChanged?.();
+    } catch (e) {
+      notify.error("Ошибка обновления", e instanceof Error ? e.message : "Не удалось обновить контракт");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleCloseOrDelete = async (mode: "close" | "delete") => {
+    if (!selectedPos) return;
+    setActionBusy(true);
+    try {
+      if (mode === "close") {
+        await apiRequest(`/portfolio/external/${selectedPos.portfolio_id}/positions/${selectedPos.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ quantity: 0, notes: "Закрыто вручную из портфеля" }),
+        });
+        notify.info("Позиция закрыта", selectedPos.contract_symbol);
+      } else {
+        await apiRequest(`/portfolio/external/${selectedPos.portfolio_id}/positions/${selectedPos.id}`, {
+          method: "DELETE",
+        });
+        notify.info("Позиция удалена", selectedPos.contract_symbol);
+      }
+      setSelectedPos(null);
+      await loadData();
+      onChanged?.();
+    } catch (e) {
+      notify.error("Ошибка операции", e instanceof Error ? e.message : "Не удалось выполнить действие");
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   const handleCreatePosition = async () => {
     if (!portfolioId) {
@@ -142,7 +226,7 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-[11.5px]">
+      <div className="pointer-events-auto relative z-20 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-[11.5px]">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
             {hasOptions ? `Портфельные Греки (${risk?.options_count} опц.)` : "ETF и Опционы портфеля"}
@@ -177,13 +261,13 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="relative z-20 flex flex-wrap items-center gap-1.5">
           {risk && risk.expiring_soon.length > 0 ? (
             <button
               type="button"
-              onClick={() => void navigate({ to: "/alerts" })}
-              className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--accent-amber)]/50 bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[10.5px] font-semibold text-[var(--accent-amber)] tabular-nums"
-              title="Контракты с экспирацией ≤ 7 дней — перейти в Центр алертов"
+              onClick={() => openOptionInspector(risk.expiring_soon[0])}
+              className="ht-pressable inline-flex cursor-pointer items-center gap-1 rounded-[4px] border border-[var(--accent-amber)]/60 bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[10.5px] font-semibold text-[var(--accent-amber)] tabular-nums hover:border-[var(--accent-amber)]"
+              title="Открыть контракт с ближайшей экспирацией ≤ 7 дней в инспекторе"
             >
               <AlertTriangle className="size-3.5" />
               Экспирация ≤7д: {risk.expiring_soon.length}
@@ -194,32 +278,196 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
           <button
             type="button"
             onClick={() => void navigate({ to: "/options" })}
-            className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="ht-pressable cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             Опционы
           </button>
           <button
             type="button"
             onClick={() => setModalOpen(true)}
-            className="ht-pressable inline-flex items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--accent-blue)]"
+            className="ht-pressable inline-flex cursor-pointer items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
           >
             <Plus className="size-3.5" /> ETF / Опцион
           </button>
         </div>
       </div>
 
-      {/* Expiring Soon Highlight List (<= 7 days) */}
+      {/* Expiring Soon Highlight List (<= 7 days) — Clickable chips opening SplitViewInspector */}
       {risk && risk.expiring_soon.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px]">
+        <div className="pointer-events-auto relative z-20 flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px]">
           <span className="font-semibold text-[var(--accent-amber)]">Ближайшая экспирация (≤ 7 дн.):</span>
           {risk.expiring_soon.map((pos) => (
-            <span
+            <button
               key={pos.id}
-              className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-primary)] tabular-nums"
+              type="button"
+              onClick={() => openOptionInspector(pos)}
+              className={`ht-pressable cursor-pointer rounded-[3px] border px-2 py-0.5 font-mono text-[10.5px] tabular-nums transition-colors ${
+                selectedPos?.id === pos.id
+                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 font-semibold text-[var(--accent-blue)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] hover:border-[var(--accent-amber)]"
+              }`}
+              title="Нажмите, чтобы открыть опцион в инспекторе (Редактировать / Закрыть / Удалить)"
             >
               {pos.contract_symbol} ({pos.dte_days}д · {pos.account_label})
-            </span>
+            </button>
           ))}
+        </div>
+      ) : null}
+
+      {/* Right-Side SplitViewInspector for selected Option Contract */}
+      {selectedPos ? (
+        <div className="fixed top-[48px] right-0 bottom-0 z-40 flex max-w-[95vw]">
+          <SplitViewInspector
+            open={Boolean(selectedPos)}
+            onClose={() => setSelectedPos(null)}
+            title={selectedPos.contract_symbol}
+            subtitle={`${selectedPos.underlying_symbol} · ${selectedPos.option_type.toUpperCase()} · ${selectedPos.account_label}`}
+            badge={selectedPos.dte_days != null ? `${selectedPos.dte_days}д` : selectedPos.side.toUpperCase()}
+            icon={<AssetIcon symbol={selectedPos.underlying_symbol || selectedPos.symbol} size={20} />}
+            assetSymbol={selectedPos.underlying_symbol}
+            className="rounded-none border-y-0 border-r-0 lg:w-[380px]"
+            bodyClassName="space-y-3 text-xs"
+          >
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                Параметры контракта
+              </div>
+              <div className="grid grid-cols-2 gap-y-1.5 font-mono text-[11px] tabular-nums">
+                <span className="text-[var(--text-muted)]">Сторона / Тип</span>
+                <span className="text-right font-semibold uppercase text-[var(--text-primary)]">
+                  {selectedPos.side} {selectedPos.option_type}
+                </span>
+                <span className="text-[var(--text-muted)]">Страйк</span>
+                <span className="text-right font-semibold text-[var(--text-primary)]">
+                  {selectedPos.strike != null ? `$${selectedPos.strike.toLocaleString("en-US")}` : "—"}
+                </span>
+                <span className="text-[var(--text-muted)]">Экспирация</span>
+                <span className="text-right text-[var(--accent-amber)]">
+                  {selectedPos.expiration_date} ({selectedPos.dte_days ?? "—"} дн.)
+                </span>
+                <span className="text-[var(--text-muted)]">Контрактов × Множ.</span>
+                <span className="text-right text-[var(--text-primary)]">
+                  {selectedPos.quantity} × {selectedPos.multiplier}
+                </span>
+                <span className="text-[var(--text-muted)]">Ср. премия</span>
+                <span className="text-right font-semibold text-[var(--text-primary)]">
+                  ${selectedPos.avg_premium.toFixed(2)}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                Греки позиции
+              </div>
+              <div className="grid grid-cols-2 gap-y-1.5 font-mono text-[11px] tabular-nums">
+                <span className="text-[var(--text-muted)]">Delta (Δ)</span>
+                <span className="text-right font-semibold text-[var(--text-primary)]">{selectedPos.delta.toFixed(3)}</span>
+                <span className="text-[var(--text-muted)]">Gamma (Γ)</span>
+                <span className="text-right text-[var(--text-primary)]">{selectedPos.gamma.toFixed(5)}</span>
+                <span className="text-[var(--text-muted)]">Theta (Θ / день)</span>
+                <span className="text-right text-[var(--bear)]">${selectedPos.theta.toFixed(2)}</span>
+                <span className="text-[var(--text-muted)]">Vega (ν)</span>
+                <span className="text-right text-[var(--text-primary)]">{selectedPos.vega.toFixed(3)}</span>
+              </div>
+            </div>
+
+            {editing ? (
+              <div className="space-y-2 rounded-[4px] border border-[var(--accent-blue)]/40 bg-[var(--bg-canvas)] p-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--accent-blue)]">
+                  Редактирование контракта
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-[var(--text-muted)]">Контрактов</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editQty}
+                      onChange={(e) => setEditQty(e.target.value)}
+                      className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 font-mono text-[11.5px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-[var(--text-muted)]">Ср. премия ($)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editPremium}
+                      onChange={(e) => setEditPremium(e.target.value)}
+                      className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 font-mono text-[11.5px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-[var(--text-muted)]">Страйк ($)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editStrike}
+                      onChange={(e) => setEditStrike(e.target.value)}
+                      className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 font-mono text-[11.5px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-[var(--text-muted)]">Экспирация</label>
+                    <input
+                      type="date"
+                      value={editExpiry}
+                      onChange={(e) => setEditExpiry(e.target.value)}
+                      className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 font-mono text-[11.5px]"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(false)}
+                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px]"
+                  >
+                    Отмена
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => void handleSaveEdit()}
+                    className="rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50"
+                  >
+                    {actionBusy ? "Сохранение..." : "Сохранить"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => setEditing((v) => !v)}
+                className="ht-pressable inline-flex items-center justify-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              >
+                <Edit3 className="size-3" />
+                Редактировать
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => void handleCloseOrDelete("close")}
+                className="ht-pressable inline-flex items-center justify-center gap-1 rounded-[4px] border border-[var(--accent-amber)]/50 bg-[var(--bg-elevated)] px-2 py-1.5 text-[11px] font-medium text-[var(--accent-amber)] hover:border-[var(--accent-amber)]"
+              >
+                <XCircle className="size-3" />
+                Закрыть
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => void handleCloseOrDelete("delete")}
+                className="ht-pressable inline-flex items-center justify-center gap-1 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bg-elevated)] px-2 py-1.5 text-[11px] font-medium text-[var(--bear)] hover:border-[var(--bear)]"
+              >
+                <Trash2 className="size-3" />
+                Удалить
+              </button>
+            </div>
+          </SplitViewInspector>
         </div>
       ) : null}
 
@@ -244,7 +492,7 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
               <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Счёт (Брокер)</label>
               <DropSelect
                 value={portfolioId}
-                onChange={setPortfolioId}
+                onValueChange={setPortfolioId}
                 searchable
                 options={portfolios.map((p) => ({
                   value: p.id,
@@ -257,7 +505,7 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
               <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Класс актива</label>
               <DropSelect
                 value={assetClass}
-                onChange={(v) => setAssetClass(v as "etf" | "option")}
+                onValueChange={(v) => setAssetClass(v as "etf" | "option")}
                 options={[
                   { value: "etf", label: "ETF (Фонд)" },
                   { value: "option", label: "Опцион (Call / Put)" },
@@ -309,7 +557,7 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
                   <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Тип</label>
                   <DropSelect
                     value={optionType}
-                    onChange={(v) => setOptionType(v as "call" | "put")}
+                    onValueChange={(v) => setOptionType(v as "call" | "put")}
                     options={[
                       { value: "call", label: "Call" },
                       { value: "put", label: "Put" },
@@ -320,7 +568,7 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
                   <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Сторона</label>
                   <DropSelect
                     value={side}
-                    onChange={(v) => setSide(v as "long" | "short")}
+                    onValueChange={(v) => setSide(v as "long" | "short")}
                     options={[
                       { value: "long", label: "Long" },
                       { value: "short", label: "Short" },
@@ -341,7 +589,7 @@ export function PortfolioOptionsRiskStrip({ onChanged }: { onChanged?: () => voi
                   <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Множитель</label>
                   <DropSelect
                     value={multiplier}
-                    onChange={setMultiplier}
+                    onValueChange={setMultiplier}
                     options={[
                       { value: "100", label: "100 (US ETF/Акции)" },
                       { value: "1", label: "1 (Крипто)" },

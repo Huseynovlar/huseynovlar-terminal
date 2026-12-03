@@ -481,8 +481,7 @@ function JournalPage() {
             loading={loading}
             skeletonRows={8}
             emptyText="Нет закрытых сделок по выбранным фильтрам"
-            searchable
-            searchPlaceholder="Фильтр по тикеру, счёту, роботу…"
+            searchable={false}
             enableExport
             exportFilename="journal_deals"
             onRowClick={(tr) => openTradeDrawer(tr)}

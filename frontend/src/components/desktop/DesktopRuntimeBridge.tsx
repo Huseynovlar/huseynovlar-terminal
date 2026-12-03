@@ -200,9 +200,10 @@ export function DesktopRuntimeBridge({
     }
   }, []);
 
-  // 4. Zero-Reload Guard + Global ContextMenu capture block + UI Zoom hotkeys
+  // 4. Zero-Reload Guard + Global ContextMenu bubble suppressor (lets React onContextMenu run first) + UI Zoom hotkeys
   useEffect(() => {
     const onContextMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
       if (!isEditableElement(e.target)) {
         e.preventDefault();
       }
@@ -236,10 +237,10 @@ export function DesktopRuntimeBridge({
       }
     };
 
-    window.addEventListener("contextmenu", onContextMenu, { capture: true });
+    window.addEventListener("contextmenu", onContextMenu);
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => {
-      window.removeEventListener("contextmenu", onContextMenu, { capture: true });
+      window.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("keydown", onKeyDown, { capture: true });
     };
   }, []);

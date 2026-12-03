@@ -304,11 +304,12 @@
         if (serverPanel.classList.contains("open")) input.focus();
       });
 
-      // Disable native context menu on non-input elements
+      // Disable native context menu on non-input elements (bubble phase so custom menus work)
       window.addEventListener("contextmenu", (e) => {
+        if (e.defaultPrevented) return;
         if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
         e.preventDefault();
-      }, { capture: true });
+      });
 
       let checking = false;
       let secondsLeft = 5;

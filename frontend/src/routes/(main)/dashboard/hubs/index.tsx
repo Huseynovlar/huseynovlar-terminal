@@ -80,6 +80,8 @@ const QUICK_FILTERS = [
   { id: "metals", label: "Metals" },
   { id: "indices", label: "Indices" },
   { id: "forex", label: "Forex" },
+  { id: "etf", label: "ETF" },
+  { id: "option", label: "Опционы" },
 ] as const;
 
 function formatPrice(val: number | null | undefined): string {
@@ -165,15 +167,71 @@ function MyAssetsListPage() {
   const [deleteTarget, setDeleteTarget] = useState<AssetHubItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [extEtfOptions, setExtEtfOptions] = useState<
+    Array<{
+      id: string;
+      portfolio_name: string;
+      symbol: string;
+      asset_class: string;
+      quantity: number;
+      avg_price: number;
+      current_price: number;
+      contract_symbol?: string;
+      underlying_symbol?: string;
+      option_type?: string;
+      side?: string;
+      strike?: number | null;
+      expiration_date?: string;
+      multiplier?: number;
+    }>
+  >([]);
 
   const load = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
         const qs = search.trim() ? `?q=${encodeURIComponent(search.trim())}` : "";
-        const res = await apiRequestPaged<AssetHubItem>(`/assets${qs}`, page, DEFAULT_PAGE_SIZE);
+        const [res, extPfs] = await Promise.all([
+          apiRequestPaged<AssetHubItem>(`/assets${qs}`, page, DEFAULT_PAGE_SIZE),
+          apiRequest<
+            Array<{
+              name: string;
+              display_label?: string;
+              positions?: Array<{
+                id: string;
+                symbol: string;
+                asset_class?: string;
+                quantity: number;
+                avg_price: number;
+                current_price: number;
+                contract_symbol?: string;
+                underlying_symbol?: string;
+                option_type?: string;
+                side?: string;
+                strike?: number | null;
+                expiration_date?: string;
+                multiplier?: number;
+              }>;
+            }>
+          >("/portfolio/external").catch(() => []),
+        ]);
         setHubs(res.items);
         setTotal(res.total);
+        if (Array.isArray(extPfs)) {
+          const flat = extPfs.flatMap((pf) =>
+            (pf.positions || [])
+              .filter((p) => {
+                const ac = (p.asset_class || "").toLowerCase();
+                return (ac === "etf" || ac === "option") && Number(p.quantity) > 0;
+              })
+              .map((p) => ({
+                ...p,
+                asset_class: (p.asset_class || "etf").toLowerCase(),
+                portfolio_name: pf.display_label || pf.name,
+              })),
+          );
+          setExtEtfOptions(flat);
+        }
       } catch (e) {
         if (!silent) notify.error("Ошибка загрузки", e instanceof Error ? e.message : String(e));
       } finally {
@@ -207,6 +265,18 @@ function MyAssetsListPage() {
       return grp.includes(quickFilter);
     });
   }, [hubs, quickFilter]);
+
+  const filteredExtEtfOptions = useMemo(() => {
+    if (quickFilter !== "etf" && quickFilter !== "option") return [];
+    const q = search.trim().toLowerCase();
+    return extEtfOptions.filter((p) => {
+      if (p.asset_class !== quickFilter) return false;
+      if (!q) return true;
+      return `${p.symbol} ${p.contract_symbol || ""} ${p.underlying_symbol || ""} ${p.portfolio_name}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [extEtfOptions, quickFilter, search]);
 
   const sortedHubs = useMemo(() => {
     const arr = [...filteredHubs];
@@ -337,7 +407,7 @@ function MyAssetsListPage() {
     >
       {/* Portfolio Options Net Greeks & ETF/Option Quick Entry Strip */}
       <div className="mb-2 flex flex-col gap-1.5">
-        <PortfolioOptionsRiskStrip />
+        <PortfolioOptionsRiskStrip onChanged={() => void load(true)} />
       </div>
 
       {/* Tabs: MT5 Assets vs External / Paper Portfolios */}
@@ -425,6 +495,65 @@ function MyAssetsListPage() {
             </div>
           </div>
 
+          {(quickFilter === "etf" || quickFilter === "option") && filteredExtEtfOptions.length > 0 ? (
+            <div className="mt-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 text-[11.5px]">
+              <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                <span>
+                  {quickFilter === "option"
+                    ? `Опционные контракты в портфелях (${filteredExtEtfOptions.length})`
+                    : `Позиции ETF в портфелях (${filteredExtEtfOptions.length})`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPortfolioTab("external")}
+                  className="font-normal normal-case text-[var(--accent-blue)] hover:underline"
+                >
+                  Открыть все внешние портфели →
+                </button>
+              </div>
+              <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                {filteredExtEtfOptions.map((pos) => (
+                  <div
+                    key={pos.id}
+                    onClick={() =>
+                      void navigate({
+                        to: pos.asset_class === "option" ? "/options" : "/markets/$symbol",
+                        params:
+                          pos.asset_class === "option"
+                            ? undefined
+                            : { symbol: pos.underlying_symbol || pos.symbol },
+                      })
+                    }
+                    className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-1.5 hover:bg-[var(--bg-elevated)]"
+                  >
+                    <div className="flex items-center gap-2">
+                      <AssetIcon symbol={pos.underlying_symbol || pos.symbol} size={18} />
+                      <span className="font-mono font-semibold text-[var(--text-primary)]">
+                        {pos.contract_symbol || pos.symbol}
+                      </span>
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--text-muted)]">
+                        {pos.portfolio_name}
+                      </span>
+                      {pos.asset_class === "option" && pos.expiration_date ? (
+                        <span className="font-mono text-[10px] text-[var(--accent-amber)]">
+                          exp {pos.expiration_date}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
+                      <span className="text-[var(--text-muted)]">
+                        Кол-во: <strong className="text-[var(--text-primary)]">{pos.quantity}</strong>
+                      </span>
+                      <span className="text-[var(--text-muted)]">
+                        Ср.: <strong className="text-[var(--text-primary)]">${Number(pos.avg_price).toFixed(2)}</strong>
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {viewMode === "table" ? (
             <TerminalDataPanel
               footer={<PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />}
@@ -435,9 +564,12 @@ function MyAssetsListPage() {
                 getRowId={(hub) => hub.id}
                 loading={loading}
                 skeletonRows={6}
-                emptyText="Портфель пуст — добавьте актив или откройте «Справочник рынков»."
-                searchable
-                searchPlaceholder="Фильтр по тикеру, названию…"
+                emptyText={
+                  quickFilter === "etf" || quickFilter === "option"
+                    ? "Добавьте ETF или опцион кнопкой «+ ETF / Опцион» выше."
+                    : "Портфель пуст — добавьте актив или откройте «Справочник рынков»."
+                }
+                searchable={false}
                 onRowClick={(hub) => void navigate({ to: "/dashboard/hubs/$code", params: { code: hub.code } })}
                 columns={[
                   {

@@ -84,15 +84,15 @@ export function EtfDeepComparePanel() {
       <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
         <span className="text-[11px] font-semibold text-[var(--text-primary)]">Сравнение 2–3 ETF:</span>
         <div className="w-[210px]">
-          <DropSelect value={sym1} onChange={setSym1} options={etfList} searchable placeholder="ETF #1" />
+          <DropSelect value={sym1} onValueChange={setSym1} options={etfList} searchable placeholder="ETF #1" />
         </div>
         <div className="w-[210px]">
-          <DropSelect value={sym2} onChange={setSym2} options={etfList} searchable placeholder="ETF #2" />
+          <DropSelect value={sym2} onValueChange={setSym2} options={etfList} searchable placeholder="ETF #2" />
         </div>
         <div className="w-[210px]">
           <DropSelect
             value={sym3}
-            onChange={setSym3}
+            onValueChange={setSym3}
             options={[{ value: "", label: "— Не выбран —" }, ...etfList]}
             searchable
             placeholder="ETF #3 (опционально)"

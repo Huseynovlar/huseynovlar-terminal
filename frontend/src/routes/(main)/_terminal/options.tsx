@@ -593,8 +593,9 @@ function OptionsVolatilityPage() {
           <div className="w-[210px]">
             <DropSelect
               value={symbol}
-              onChange={(v) => {
-                setSymbol(v);
+              onValueChange={(v) => {
+                if (typeof v !== "string" || !v.trim()) return;
+                setSymbol(v.trim().toUpperCase());
                 setExpiry("");
                 setSelectedContract(null);
               }}
@@ -606,7 +607,9 @@ function OptionsVolatilityPage() {
           <div className="w-[150px]">
             <DropSelect
               value={expiry}
-              onChange={(v) => setExpiry(v)}
+              onValueChange={(v) => {
+                if (typeof v === "string") setExpiry(v);
+              }}
               options={expiryOptions}
               placeholder="Экспирация"
             />
@@ -647,32 +650,103 @@ function OptionsVolatilityPage() {
               <table className="w-full border-collapse text-[11px]">
                 <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                   <tr className="border-b border-[var(--border-subtle)]">
-                    <th colSpan={7} className="border-r border-[var(--border-subtle)] py-1 text-center font-semibold text-[var(--bull)]">
-                      CALLS
+                    <th
+                      colSpan={7}
+                      title="CALL-опционы — право купить актив по цене страйка до экспирации (ставка на рост цены)"
+                      className="cursor-help border-r border-[var(--border-subtle)] py-1 text-center font-semibold text-[var(--bull)]"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">CALLS (Рост)</span>
                     </th>
-                    <th className="border-r border-[var(--border-subtle)] py-1 text-center font-semibold text-[var(--text-primary)]">
-                      STRIKE
+                    <th
+                      title="STRIKE (Страйк) — фиксированная цена исполнения опционного контракта"
+                      className="cursor-help border-r border-[var(--border-subtle)] py-1 text-center font-semibold text-[var(--text-primary)]"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">STRIKE</span>
                     </th>
-                    <th colSpan={7} className="py-1 text-center font-semibold text-[var(--bear)]">
-                      PUTS
+                    <th
+                      colSpan={7}
+                      title="PUT-опционы — право продать актив по цене страйка до экспирации (ставка на падение / хедж)"
+                      className="cursor-help py-1 text-center font-semibold text-[var(--bear)]"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">PUTS (Падение)</span>
                     </th>
                   </tr>
                   <tr className="border-b border-[var(--border-subtle)] font-mono">
-                    <th className="px-2 py-1 text-right">OI</th>
-                    <th className="px-2 py-1 text-right">Vol</th>
-                    <th className="px-2 py-1 text-right">Delta</th>
-                    <th className="px-2 py-1 text-right">IV %</th>
-                    <th className="px-2 py-1 text-right">Bid</th>
-                    <th className="px-2 py-1 text-right">Ask</th>
-                    <th className="border-r border-[var(--border-subtle)] px-2 py-1 text-right">Mark</th>
-                    <th className="border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-center">Цена</th>
-                    <th className="px-2 py-1 text-right">Mark</th>
-                    <th className="px-2 py-1 text-right">Bid</th>
-                    <th className="px-2 py-1 text-right">Ask</th>
-                    <th className="px-2 py-1 text-right">IV %</th>
-                    <th className="px-2 py-1 text-right">Delta</th>
-                    <th className="px-2 py-1 text-right">Vol</th>
-                    <th className="px-2 py-1 text-right">OI</th>
+                    <th
+                      title="Open Interest (OI) — общее число открытых, не закрытых контрактов на этом страйке"
+                      className="cursor-help px-2 py-1 text-right"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">OI</span>
+                    </th>
+                    <th
+                      title="Volume (Vol) — объём проторгованных контрактов за текущую торговую сессию"
+                      className="cursor-help px-2 py-1 text-right"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">Vol</span>
+                    </th>
+                    <th
+                      title="Delta (Δ) — изменение цены опциона при движении базового актива на $1 (ориентир вероятности ITM)"
+                      className="cursor-help px-2 py-1 text-right"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">Delta</span>
+                    </th>
+                    <th
+                      title="Implied Volatility (IV %) — подразумеваемая годовая волатильность, заложенная рынком в премию"
+                      className="cursor-help px-2 py-1 text-right"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">IV %</span>
+                    </th>
+                    <th title="Bid — лучшая цена покупки опциона в стакане" className="cursor-help px-2 py-1 text-right">
+                      Bid
+                    </th>
+                    <th title="Ask — лучшая цена продажи опциона в стакане" className="cursor-help px-2 py-1 text-right">
+                      Ask
+                    </th>
+                    <th
+                      title="Mark — справедливая расчётная цена опциона"
+                      className="cursor-help border-r border-[var(--border-subtle)] px-2 py-1 text-right"
+                    >
+                      Mark
+                    </th>
+                    <th
+                      title="Цена исполнения опциона (Страйк)"
+                      className="cursor-help border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-center"
+                    >
+                      Цена
+                    </th>
+                    <th title="Mark — справедливая расчётная цена опциона" className="cursor-help px-2 py-1 text-right">
+                      Mark
+                    </th>
+                    <th title="Bid — лучшая цена покупки опциона в стакане" className="cursor-help px-2 py-1 text-right">
+                      Bid
+                    </th>
+                    <th title="Ask — лучшая цена продажи опциона в стакане" className="cursor-help px-2 py-1 text-right">
+                      Ask
+                    </th>
+                    <th
+                      title="Implied Volatility (IV %) — подразумеваемая годовая волатильность, заложенная рынком в премию"
+                      className="cursor-help px-2 py-1 text-right"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">IV %</span>
+                    </th>
+                    <th
+                      title="Delta (Δ) — изменение цены опциона при движении базового актива на $1 (отрицательная для Put)"
+                      className="cursor-help px-2 py-1 text-right"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">Delta</span>
+                    </th>
+                    <th
+                      title="Volume (Vol) — объём проторгованных контрактов за текущую торговую сессию"
+                      className="cursor-help px-2 py-1 text-right"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">Vol</span>
+                    </th>
+                    <th
+                      title="Open Interest (OI) — общее число открытых, не закрытых контрактов на этом страйке"
+                      className="cursor-help px-2 py-1 text-right"
+                    >
+                      <span className="underline decoration-dotted underline-offset-2">OI</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="font-mono tabular-nums">
@@ -1126,6 +1200,54 @@ function OptionsVolatilityPage() {
                 </div>
               </div>
 
+              {/* Human-readable Russian Contract Explanation */}
+              {(() => {
+                const spotPx = chain?.spot || 0;
+                const isCall = selectedContract.option_type === "call";
+                const prem = selectedContract.mark || selectedContract.ask || 0;
+                const mult = selectedContract.multiplier || (chain?.asset_class === "crypto" ? 1 : 100);
+                const breakeven = isCall ? selectedContract.strike + prem : selectedContract.strike - prem;
+                const distPct = spotPx > 0 ? ((breakeven - spotPx) / spotPx) * 100 : 0;
+                const moneynessPct = spotPx > 0 ? Math.abs(selectedContract.strike - spotPx) / spotPx : 1;
+                const moneyness =
+                  moneynessPct <= 0.015
+                    ? { code: "ATM", label: "Около денег (ATM)", color: "var(--accent-amber)" }
+                    : (isCall && selectedContract.strike < spotPx) || (!isCall && selectedContract.strike > spotPx)
+                      ? { code: "ITM", label: "В деньгах (ITM)", color: "var(--bull)" }
+                      : { code: "OTM", label: "Вне денег (OTM)", color: "var(--text-muted)" };
+                const maxRiskUsd = prem * mult;
+
+                return (
+                  <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                        Расшифровка контракта
+                      </span>
+                      <span
+                        className="rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                        style={{ color: moneyness.color, borderColor: moneyness.color }}
+                      >
+                        {moneyness.label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      {isCall
+                        ? `Ставка на рост ${selectedContract.underlying}: для прибыли цена к ${selectedContract.expiration_date} должна быть выше ${fmtUsd(breakeven, 2)} (${distPct >= 0 ? "+" : ""}${distPct.toFixed(1)}% от спота).`
+                        : `Ставка на падение / хедж ${selectedContract.underlying}: для прибыли цена к ${selectedContract.expiration_date} должна быть ниже ${fmtUsd(breakeven, 2)} (${distPct >= 0 ? "+" : ""}${distPct.toFixed(1)}% от спота).`}
+                    </p>
+                    <div className="grid grid-cols-2 gap-y-1 border-t border-[var(--border-subtle)] pt-1.5 font-mono tabular-nums">
+                      <span className="text-[var(--text-muted)]">Точка безубыточности</span>
+                      <span className="text-right font-semibold text-[var(--text-primary)]">
+                        {fmtUsd(breakeven, 2)} ({distPct >= 0 ? "+" : ""}
+                        {distPct.toFixed(1)}%)
+                      </span>
+                      <span className="text-[var(--text-muted)]">Макс. риск (Long × {mult})</span>
+                      <span className="text-right font-semibold text-[var(--bear)]">{fmtUsd(maxRiskUsd, 2)}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* All 5 Greeks */}
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
                 <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
@@ -1202,7 +1324,7 @@ function OptionsVolatilityPage() {
             <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Счёт (Брокер)</label>
             <DropSelect
               value={targetPortfolioId}
-              onChange={setTargetPortfolioId}
+              onValueChange={setTargetPortfolioId}
               options={portfolios.map((p) => ({
                 value: p.id,
                 label: p.display_label || `${p.name} (${p.provider})`,
@@ -1215,7 +1337,7 @@ function OptionsVolatilityPage() {
               <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Сторона</label>
               <DropSelect
                 value={addSide}
-                onChange={(v) => setAddSide(v as "long" | "short")}
+                onValueChange={(v) => setAddSide(v as "long" | "short")}
                 options={[
                   { value: "long", label: "Long" },
                   { value: "short", label: "Short" },

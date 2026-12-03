@@ -704,8 +704,7 @@ function AccountsAndBrokersPage() {
             loading={loading && accounts.length === 0}
             skeletonRows={5}
             emptyText="Нет счетов по выбранному фильтру"
-            searchable
-            searchPlaceholder="Поиск по счёту, брокеру, серверу…"
+            searchable={false}
             onRowClick={(acc) => setSelectedId(selectedId === acc.id ? null : acc.id)}
             rowClassName={(acc) => (selectedId === acc.id ? "bg-[var(--bg-elevated)]" : "")}
             columns={[
