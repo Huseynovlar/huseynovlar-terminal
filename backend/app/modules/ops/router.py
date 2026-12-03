@@ -1623,6 +1623,46 @@ async def get_market_data_keys(
                 "latency_ms": latency_ms,
             }
         )
+
+    # 3. Read-Only MT5 Exness Market Data Feeder (persistent WebSocket /ws/mt5-feed)
+    from app.modules.mt5_feed.router import mt5_feed_manager
+
+    mt5_st = mt5_feed_manager.get_status(settings)
+    mt5_prov_status = str(mt5_st["provider_status"])
+    mt5_connected = bool(mt5_st["connected"])
+    mt5_configured = bool(mt5_st["configured"] or mt5_connected)
+    mt5_sym_count = int(mt5_st["active_symbols_count"] or 0)
+    mt5_dom_mode = str(mt5_st["dom_mode"] or "none")
+    if mt5_connected:
+        mt5_status_text = "Подключён (WSS)"
+        mt5_reason = f"{mt5_sym_count} симв. · DOM {mt5_dom_mode}"
+    elif mt5_configured:
+        mt5_status_text = "Ожидание фидера"
+        mt5_reason = "waiting /ws/mt5-feed"
+    else:
+        mt5_status_text = "Не настроен"
+        mt5_reason = "MT5_FEEDER_API_KEY not set"
+
+    items.append(
+        {
+            "id": "mt5_exness",
+            "label": "MT5 Exness Feed (WSS)",
+            "category": "market_keys",
+            "configured": mt5_configured,
+            "connected": mt5_connected,
+            "status": mt5_status_text,
+            "status_reason": mt5_reason,
+            "provider_status": mt5_prov_status,
+            "last_message_at": mt5_st["last_message_at"],
+            "reconnect_count": int(mt5_st["reconnect_count"] or 0),
+            "source": "mt5_feeder_wss",
+            "masked": _mask_secret(settings.mt5_feeder_api_key),
+            "latency_ms": mt5_st["latency_ms"],
+            "active_symbols_count": mt5_sym_count,
+            "dom_mode": mt5_dom_mode,
+            "instrument_type": "broker_cfd",
+        }
+    )
     return {"items": items}
 
 

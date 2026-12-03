@@ -275,15 +275,22 @@ class LiveWebSocketHub:
                         self._conn_channels.setdefault(ws, set()).add(c)
                 if sym:
                     self._conn_market_symbols.setdefault(ws, set()).add(sym)
+            if sym:
+                with contextlib.suppress(Exception):
+                    from app.modules.mt5_feed.router import mt5_feed_manager
+
+                    asyncio.create_task(mt5_feed_manager.subscribe_dom(sym))
             with contextlib.suppress(Exception):
                 await ws.send_json({"type": "subscribed", "channel": ch or "all", "symbol": sym or None})
         elif msg_type == "unsubscribe" and parsed is not None:
             ch = str(parsed.get("channel") or "").strip().lower()
             channels_list = parsed.get("channels") if isinstance(parsed.get("channels"), list) else []
             sym = str(parsed.get("symbol") or "").strip().upper()
+            still_subscribed = False
             async with self._lock:
                 if sym and ws in self._conn_market_symbols:
                     self._conn_market_symbols[ws].discard(sym)
+                    still_subscribed = any(sym in syms for syms in self._conn_market_symbols.values())
                 if ch and ws in self._conn_channels:
                     self._conn_channels[ws].discard(ch)
                 if channels_list and ws in self._conn_channels:
@@ -291,6 +298,11 @@ class LiveWebSocketHub:
                         c = str(item or "").strip().lower()
                         if c:
                             self._conn_channels[ws].discard(c)
+            if sym and not still_subscribed:
+                with contextlib.suppress(Exception):
+                    from app.modules.mt5_feed.router import mt5_feed_manager
+
+                    asyncio.create_task(mt5_feed_manager.unsubscribe_dom(sym))
             with contextlib.suppress(Exception):
                 await ws.send_json({"type": "unsubscribed", "channel": ch or "all", "symbol": sym or None})
 

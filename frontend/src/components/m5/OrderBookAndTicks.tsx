@@ -38,6 +38,7 @@ interface TicksHistoryResponse {
 }
 
 function sourceDisplayName(src: string): string {
+  if (src === "mt5_exness") return "MT5 Exness Feed (WSS)";
   if (src === "tiingo_fx") return "Tiingo FX Live WS";
   if (src === "mt5_live") return "MT5 Live Stream";
   if (src === "binance_vision" || src === "binance") return "Binance Live WS";

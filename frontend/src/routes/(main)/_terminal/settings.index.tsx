@@ -116,6 +116,9 @@ interface MarketKeyItem {
   source: string;
   masked: string;
   latency_ms?: number | null;
+  active_symbols_count?: number;
+  dom_mode?: string;
+  instrument_type?: string;
 }
 
 interface TelegramSettingsDto {
@@ -821,10 +824,17 @@ function SettingsHubPage() {
                             mk.connected === false &&
                             mk.provider_status !== "unconfigured" &&
                             mk.provider_status !== "disabled" &&
-                            mk.provider_status !== "rate_limited",
+                            mk.provider_status !== "rate_limited" &&
+                            mk.provider_status !== "waiting",
                         ).length
                       }
                     </span>
+                    {marketKeys.some((mk) => mk.provider_status === "waiting") ? (
+                      <span className="flex items-center gap-1.5 text-[#d97706]">
+                        <span className="inline-block size-2 rounded-full bg-[#d97706]" />
+                        Ожидание: {marketKeys.filter((mk) => mk.provider_status === "waiting").length}
+                      </span>
+                    ) : null}
                     {marketKeys.some((mk) => mk.provider_status === "rate_limited") ? (
                       <span className="flex items-center gap-1.5 text-[#d97706]">
                         <span className="inline-block size-2 rounded-full bg-[#d97706]" />
@@ -861,11 +871,12 @@ function SettingsHubPage() {
                         {groupItems.map((mk) => {
                           const isConnected = mk.connected === true;
                           const isRateLimited = mk.provider_status === "rate_limited";
+                          const isWaiting = mk.provider_status === "waiting";
                           const isDisabledOrUnset =
                             mk.provider_status === "unconfigured" || mk.provider_status === "disabled";
                           const dotColor = isConnected
                             ? "var(--bull)"
-                            : isRateLimited
+                            : isRateLimited || isWaiting
                               ? "#d97706"
                               : isDisabledOrUnset
                                 ? "var(--text-muted)"
@@ -873,7 +884,7 @@ function SettingsHubPage() {
                           const badgeColor = dotColor;
                           const badgeBg = isConnected
                             ? "var(--bull-bg)"
-                            : isRateLimited
+                            : isRateLimited || isWaiting
                               ? "rgba(217, 119, 6, 0.14)"
                               : isDisabledOrUnset
                                 ? "var(--bg-elevated)"
@@ -890,6 +901,16 @@ function SettingsHubPage() {
                                 <div className="min-w-0">
                                   <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
                                     <span className="truncate">{mk.label}</span>
+                                    {mk.instrument_type ? (
+                                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
+                                        {mk.instrument_type}
+                                      </span>
+                                    ) : null}
+                                    {mk.dom_mode && mk.dom_mode !== "none" ? (
+                                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[var(--text-muted)]">
+                                        DOM {mk.dom_mode}
+                                      </span>
+                                    ) : null}
                                     {mk.masked ? (
                                       <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
                                         {mk.masked}

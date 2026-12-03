@@ -26,6 +26,7 @@ from app.modules.files.router import router as files_router
 from app.modules.ingest.router import router as ingest_router
 from app.modules.institutional.router import router as institutional_router
 from app.modules.intelligence.router import router as intelligence_router
+from app.modules.mt5_feed.router import router as mt5_feed_router
 from app.modules.ops.docker_drop import router as docker_drop_router
 from app.modules.ops.router import router as ops_router
 from app.modules.ops.router import serve_tool_download
@@ -118,6 +119,8 @@ def create_app() -> FastAPI:
             ModuleSpec("audit", audit_router),
             ModuleSpec("files", files_router),
             ModuleSpec("ingest", ingest_router),
+            ModuleSpec("mt5-feed", mt5_feed_router),
+            ModuleSpec("mt5-feed-root", mt5_feed_router, prefix=""),
             ModuleSpec("charts", charts_router),
             ModuleSpec("analytics", analytics_router),
             ModuleSpec("institutional", institutional_router),
@@ -146,6 +149,8 @@ def create_app() -> FastAPI:
                 "/.well-known/",
                 "/api/v1/pro/releases/",
                 "/api/v1/ingest/",
+                "/ws/mt5-feed",
+                "/api/v1/ws/mt5-feed",
             )
             if not any(path.startswith(prefix) for prefix in exempt_prefixes):
                 import hashlib

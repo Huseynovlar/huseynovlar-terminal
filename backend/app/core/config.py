@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -155,6 +156,12 @@ class Settings(BaseSettings):
     kraken_private_key: str = Field(default="", alias="KRAKEN_PRIVATE_KEY")
     exness_account_id: str = Field(default="", alias="EXNESS_ACCOUNT_ID")
 
+    # Read-Only MT5 Market Data Feeder over WebSocket (/ws/mt5-feed)
+    mt5_feeder_enabled: bool = Field(default=False, alias="MT5_FEEDER_ENABLED")
+    mt5_feeder_api_key: str = Field(default="", alias="MT5_FEEDER_API_KEY")
+    mt5_feeder_strip_suffixes: str = Field(default="m,c", alias="MT5_FEEDER_STRIP_SUFFIXES")
+    mt5_feeder_stale_sec: int = Field(default=15, alias="MT5_FEEDER_STALE_SEC")
+
     # Institutional, Macro, Calendar & BMAP providers (loaded from /etc/huseynovlar/config.env)
     fred_api_key: str = Field(default="", alias="FRED_API_KEY")
     eia_api_key: str = Field(default="", alias="EIA_API_KEY")
@@ -291,6 +298,8 @@ class Settings(BaseSettings):
                 ("KRAKEN_API_KEY", "kraken_api_key"),
                 ("KRAKEN_PRIVATE_KEY", "kraken_private_key"),
                 ("EXNESS_ACCOUNT_ID", "exness_account_id"),
+                ("MT5_FEEDER_API_KEY", "mt5_feeder_api_key"),
+                ("MT5_FEEDER_STRIP_SUFFIXES", "mt5_feeder_strip_suffixes"),
                 ("FRED_API_KEY", "fred_api_key"),
                 ("EIA_API_KEY", "eia_api_key"),
                 ("NASA_FIRMS_MAP_KEY", "nasa_firms_map_key"),
@@ -353,6 +362,15 @@ class Settings(BaseSettings):
             en_duka = etc_values.get("ENABLE_DUKASCOPY_DEFAULT")
             if en_duka is not None:
                 self.enable_dukascopy_default = en_duka.strip().lower() in ("1", "true", "yes", "on")
+
+            en_mt5 = etc_values.get("MT5_FEEDER_ENABLED")
+            if en_mt5 is not None:
+                self.mt5_feeder_enabled = en_mt5.strip().lower() in ("1", "true", "yes", "on")
+
+            stale_mt5 = etc_values.get("MT5_FEEDER_STALE_SEC")
+            if stale_mt5 is not None:
+                with contextlib.suppress(ValueError):
+                    self.mt5_feeder_stale_sec = max(3, int(stale_mt5.strip()))
 
         # Normalize bare hostnames in ITICK_FX_WS_URL (e.g. `api-free.itick.org` -> `wss://.../forex` + `https://...`)
         self.itick_fx_ws_url, self.itick_rest_base = normalize_itick_urls(

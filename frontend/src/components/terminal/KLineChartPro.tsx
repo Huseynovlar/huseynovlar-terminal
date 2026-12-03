@@ -296,6 +296,7 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
     return [
       { id: "auto", label: "Auto (Лучший)" },
       { id: "tiingo", label: "Tiingo FX" },
+      { id: "mt5_exness", label: "MT5 Exness (Live)" },
       { id: "itick", label: "iTick Free" },
       ...(SIFTING_SET.has(sym) ? [{ id: "siftingio", label: "SiftingIO" }] : []),
       { id: "finnhub", label: "Finnhub" },
@@ -305,6 +306,7 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
   if (COMM_INDEX_SET.has(sym)) {
     return [
       { id: "auto", label: "Auto (Лучший)" },
+      { id: "mt5_exness", label: "MT5 Exness (Live)" },
       { id: "itick", label: "iTick Free" },
       ...(SIFTING_SET.has(sym) ? [{ id: "siftingio", label: "SiftingIO" }] : []),
       { id: "finnhub", label: "Finnhub" },
@@ -316,6 +318,7 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
     { id: "auto", label: "Auto (Лучший)" },
     { id: "alpaca", label: "Alpaca IEX" },
     { id: "finnhub", label: "Finnhub" },
+    { id: "mt5_exness", label: "MT5 Exness (Live)" },
     { id: "twelvedata", label: "Twelve Data" },
     { id: "stooq", label: "Stooq Daily" },
   ];

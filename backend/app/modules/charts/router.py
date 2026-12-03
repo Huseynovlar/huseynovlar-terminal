@@ -150,7 +150,7 @@ async def fetch_yahoo_chart(
         raise ValueError(f"Symbol '{clean}' unavailable: all market data providers failed or rate-limited")
 
     bars = market_data.sanitize_ohlc_bars(res["bars"])
-    if timeframe == "H4" and interval == "60m" and bars:
+    if timeframe == "H4" and interval == "60m" and bars and res.get("source") != "mt5_exness":
         # Aggregate 1-hour bars into genuine 4-hour UTC buckets
         buckets: dict[int, dict[str, Any]] = {}
         for b in bars:
@@ -176,7 +176,7 @@ async def fetch_yahoo_chart(
     prev_close = float(res.get("prev_close") or (bars[-2]["close"] if len(bars) >= 2 else reg_price) or 1.0)
     change_pct = round(((reg_price - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
 
-    return {
+    out: dict[str, Any] = {
         "asset_code": clean,
         "yahoo_symbol": yahoo_sym,
         "name": res.get("name") or clean,
@@ -189,6 +189,11 @@ async def fetch_yahoo_chart(
         "logo_url": f"/api/v1/assets/logo/{clean}",
         "bars": bars[-1500:],
     }
+    if res.get("provider"):
+        out["provider"] = res["provider"]
+    if res.get("instrument_type"):
+        out["instrument_type"] = res["instrument_type"]
+    return out
 
 
 async def refresh_macro_quotes(db: AsyncSession, settings: Settings) -> list[dict[str, Any]]:
@@ -398,6 +403,17 @@ async def get_symbol_recent_ticks(
     if market_only:
         live_ticks = [t for t in live_ticks if str(t.get("source") or "") != "mt5_live"]
     ob = market_ws_hub.get_latest_orderbook(canon)
+
+    if len(live_ticks) < 24:
+        with contextlib.suppress(Exception):
+            from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_ticks
+
+            if mt5_feed_manager.is_connected():
+                mt5_ticks = await request_mt5_ticks(canon, limit=limit, timeout=3.0)
+                if mt5_ticks:
+                    cutoff_ms = live_ticks[0]["ts_ms"] if live_ticks else int(datetime.now(UTC).timestamp() * 1000) + 1
+                    older_mt5 = [t for t in mt5_ticks if int(t.get("ts_ms") or 0) < cutoff_ms]
+                    live_ticks = (older_mt5 + live_ticks)[-limit:]
 
     if len(live_ticks) < 24:
         seed_bars: list[dict[str, Any]] = []
@@ -899,7 +915,8 @@ async def get_asset_chart_bundle(
     source = "mt5_live" if mt5_bars else "market_history"
     ydata_meta: dict[str, Any] = {}
     min_history_bars = min(limit, 320)
-    if market_only or before is not None or len(mt5_bars) < min_history_bars:
+    explicit_provider = (provider or "auto").strip().lower() not in ("", "auto")
+    if market_only or before is not None or explicit_provider or len(mt5_bars) < min_history_bars:
         try:
             ydata = await fetch_yahoo_chart(code, timeframe, provider=provider, before_ts=before)
             ydata_meta = ydata
@@ -915,7 +932,7 @@ async def get_asset_chart_bundle(
                 for ub in (ydata.get("bars") or [])
                 if ub.get("time") and ub.get("close") and (before is None or int(ub["time"]) < int(before))
             ]
-            if market_only or before is not None or not mt5_bars:
+            if market_only or before is not None or explicit_provider or not mt5_bars:
                 dedup_up: dict[int, dict[str, Any]] = {ub["time"]: ub for ub in up_raw}
                 bars_out = [dedup_up[t] for t in sorted(dedup_up.keys())][-limit:]
                 source = str(ydata.get("source") or "market_history")

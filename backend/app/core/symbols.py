@@ -13,7 +13,7 @@ _SYMBOL_FAMILIES: dict[str, tuple[str, ...]] = {
     "USTEC": ("USTEC", "NAS100", "US100", "NDX", "NASDAQ", "USTECH", "USTECH100", "^NDX"),
     "US500": ("US500", "SPX", "SPX500", "SP500", "USA500", "^GSPC"),
     "US30": ("US30", "DJI", "DJ30", "WS30", "USA30", "^DJI"),
-    "DE40": ("DE40", "GER40", "DAX", "DAX40", "^GDAXI"),
+    "DE40": ("DE40", "DE30", "GER40", "DAX", "DAX40", "^GDAXI"),
     "UK100": ("UK100", "FTSE100", "^FTSE"),
     "JP225": ("JP225", "JPN225", "NI225", "^N225"),
     "DXY": ("DXY", "USDX", "DX-Y.NYB"),

@@ -286,6 +286,7 @@ class ServerMarketWsHub:
     def _source_priority(source: str) -> int:
         s = (source or "").lower()
         if s in (
+            "mt5_exness",
             "binance_vision",
             "binance",
             "okx_public",
@@ -311,6 +312,7 @@ class ServerMarketWsHub:
         source: str = "live",
         min_interval: float = 0.22,
         ts_ms: int | None = None,
+        instrument_type: str | None = None,
     ) -> dict[str, Any] | None:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if not canon or bid <= 0:
@@ -385,7 +387,7 @@ class ServerMarketWsHub:
             "side": side,
             "source": source,
             "provider": source,
-            "instrument_type": classify_instrument_type(canon),
+            "instrument_type": instrument_type or classify_instrument_type(canon),
             "source_timestamp": source_ms,
             "received_timestamp": received_ms,
             "is_delayed": is_delayed,
@@ -408,6 +410,11 @@ class ServerMarketWsHub:
     def get_latest_orderbook(self, symbol: str) -> dict[str, Any] | None:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         return self._orderbook_cache.get(canon)
+
+    def set_orderbook(self, symbol: str, payload: dict[str, Any]) -> None:
+        canon = canonical_asset_code(symbol) or symbol.strip().upper()
+        if canon:
+            self._orderbook_cache[canon] = payload
 
     async def start(self, settings: Settings | None = None) -> None:
         if self._tasks:
