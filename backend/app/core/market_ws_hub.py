@@ -358,7 +358,11 @@ class ServerMarketWsHub:
                     return None
                 self._last_ring[canon] = now_mono
 
-            if prio == 1 or last_prio_entry is None or (now_mono - last_prio_entry[1]) >= 20.0:
+            if (
+                last_prio_entry is None
+                or prio <= last_prio_entry[0]
+                or (now_mono - last_prio_entry[1]) >= 20.0
+            ):
                 primary_map[canon] = (prio, now_mono)
             self._last_live_tick_at[canon] = now_mono
             self._prev_mid[canon] = mid
@@ -416,6 +420,22 @@ class ServerMarketWsHub:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if canon:
             self._orderbook_cache[canon] = payload
+
+    def is_mt5_primary_for(self, symbol: str) -> bool:
+        """Return True if MT5 Exness Feeder is actively streaming this symbol (locks out lower-priority feeds)."""
+        canon = canonical_asset_code(symbol) or symbol.strip().upper()
+        if not canon:
+            return False
+        primary_map: dict[str, tuple[int, float]] = getattr(self, "_writer_prio", {})
+        entry = primary_map.get(canon)
+        if entry is not None and entry[0] == 0 and (time.monotonic() - entry[1]) < 20.0:
+            return True
+        with contextlib.suppress(Exception):
+            from app.modules.mt5_feed.router import mt5_feed_manager
+
+            if mt5_feed_manager.is_connected() and canon in mt5_feed_manager._active_symbols:
+                return True
+        return False
 
     async def start(self, settings: Settings | None = None) -> None:
         if self._tasks:
@@ -539,6 +559,8 @@ class ServerMarketWsHub:
                                 bids_list = [[float(p), float(q)] for p, q in raw_bids[:8]]
                                 asks_list = [[float(p), float(q)] for p, q in raw_asks[:8]]
                                 for canon in targets:
+                                    if self.is_mt5_primary_for(canon):
+                                        continue
                                     ob_payload = {
                                         "symbol": canon,
                                         "bids": bids_list,

@@ -180,6 +180,12 @@ class EquityStreamBridge:
                     if not sym:
                         continue
 
+                    if msg_type in ("q", "t", "b", "u"):
+                        from app.core.market_ws_hub import market_ws_hub
+
+                        if market_ws_hub.is_mt5_primary_for(sym):
+                            continue
+
                     if msg_type == "q":
                         bp = float(msg.get("bp") or 0.0)
                         ap = float(msg.get("ap") or 0.0)

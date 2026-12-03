@@ -388,3 +388,10 @@ def test_chart_providers_list_includes_mt5_exness() -> None:
     assert normalize_broker_symbol("SOLUSDm") == "SOLUSD"
     assert market_ws_hub._source_priority("mt5_exness") == 0
     assert market_ws_hub._source_priority("mt5_exness") < market_ws_hub._source_priority("binance_vision")
+
+    # Verify Single-Writer lock: once mt5_exness writes a tick, alpaca_iex & binance_vision cannot flicker over it
+    assert market_ws_hub.record_tick("NVDA", 140.0, 140.1, source="mt5_exness", min_interval=0.0) is not None
+    assert market_ws_hub.record_tick("NVDA", 140.2, 140.3, source="alpaca_iex", min_interval=0.0) is None
+    assert market_ws_hub.is_mt5_primary_for("NVDA") is True
+    assert market_ws_hub.record_tick("BTCUSD", 95000.0, 95010.0, source="mt5_exness", min_interval=0.0) is not None
+    assert market_ws_hub.record_tick("BTCUSD", 95020.0, 95030.0, source="binance_vision", min_interval=0.0) is None

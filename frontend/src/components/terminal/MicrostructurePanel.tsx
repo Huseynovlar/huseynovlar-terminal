@@ -159,10 +159,31 @@ export function MicrostructurePanel({
           setHasTicks(true);
           dirtyRef.current = true;
         }
-        if (res.orderbook?.bids?.length || res.orderbook?.asks?.length) {
+        const lastPt = hydrated[hydrated.length - 1];
+        const obBids = res.orderbook?.bids ?? [];
+        const obAsks = res.orderbook?.asks ?? [];
+        const obDepthMode = String((res.orderbook as { depth_mode?: string } | null | undefined)?.depth_mode ?? "").toUpperCase();
+        const isRealL2 = obDepthMode === "L2" || (obDepthMode !== "L1" && (obBids.length > 1 || obAsks.length > 1));
+        if (isRealL2 && (obBids.length > 0 || obAsks.length > 0)) {
           hasL2Ref.current = true;
-          setRawBids((res.orderbook.bids ?? []).slice(0, 10));
-          setRawAsks((res.orderbook.asks ?? []).slice(0, 10));
+          setRawBids(obBids.slice(0, 10));
+          setRawAsks(obAsks.slice(0, 10));
+        } else if (lastPt || obBids.length > 0 || obAsks.length > 0) {
+          const refBid = Number(obBids[0]?.[0] ?? lastPt?.bid ?? 0);
+          const refAsk = Number(obAsks[0]?.[0] ?? lastPt?.ask ?? refBid);
+          const refQty = Math.max(0.01, Number(obBids[0]?.[1] ?? lastPt?.qty ?? 1));
+          if (refBid > 0) {
+            const effAsk = refAsk >= refBid ? refAsk : refBid;
+            const step = refBid < 10 ? 0.00005 : refBid > 1000 ? 0.1 : 0.01;
+            const synBids: Array<[number, number]> = [];
+            const synAsks: Array<[number, number]> = [];
+            for (let i = 0; i < 6; i += 1) {
+              synBids.push([refBid - i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
+              synAsks.push([effAsk + i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
+            }
+            setRawBids(synBids);
+            setRawAsks(synAsks);
+          }
         }
         if (typeof res.spread_usd === "number" && typeof res.spread_bps === "number") {
           setServerSpread({ usd: res.spread_usd, bps: res.spread_bps });
@@ -245,12 +266,34 @@ export function MicrostructurePanel({
     }
   }, [topTab]);
 
-  // Apply real-time L2 orderbook from /ws/market
+  // Apply real-time L2 orderbook from /ws/market (ignore L1 single-level overwrite so DOM keeps 6 levels)
   useEffect(() => {
     if (!latestOrderbook || latestOrderbook.source === "mt5_live") return;
-    hasL2Ref.current = true;
-    if (latestOrderbook.bids.length > 0) setRawBids(latestOrderbook.bids.slice(0, 10));
-    if (latestOrderbook.asks.length > 0) setRawAsks(latestOrderbook.asks.slice(0, 10));
+    const depthMode = String((latestOrderbook as { depth_mode?: string }).depth_mode ?? "").toUpperCase();
+    const isRealL2 =
+      depthMode === "L2" ||
+      (depthMode !== "L1" && (latestOrderbook.bids.length > 1 || latestOrderbook.asks.length > 1));
+    if (isRealL2) {
+      hasL2Ref.current = true;
+      if (latestOrderbook.bids.length > 0) setRawBids(latestOrderbook.bids.slice(0, 10));
+      if (latestOrderbook.asks.length > 0) setRawAsks(latestOrderbook.asks.slice(0, 10));
+    } else if (!hasL2Ref.current) {
+      const refBid = Number(latestOrderbook.bids[0]?.[0] ?? 0);
+      const refAsk = Number(latestOrderbook.asks[0]?.[0] ?? refBid);
+      const refQty = Math.max(0.01, Number(latestOrderbook.bids[0]?.[1] ?? 1));
+      if (refBid > 0) {
+        const effAsk = refAsk >= refBid ? refAsk : refBid;
+        const step = refBid < 10 ? 0.00005 : refBid > 1000 ? 0.1 : 0.01;
+        const synBids: Array<[number, number]> = [];
+        const synAsks: Array<[number, number]> = [];
+        for (let i = 0; i < 6; i += 1) {
+          synBids.push([refBid - i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
+          synAsks.push([effAsk + i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
+        }
+        setRawBids(synBids);
+        setRawAsks(synAsks);
+      }
+    }
     void formatProviderLabel;
   }, [latestOrderbook]);
 
