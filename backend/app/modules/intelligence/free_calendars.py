@@ -34,8 +34,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
-from app.core.http_pool import get_shared_http_client
-
 from app.core.config import Settings, get_settings
 from app.core.feed_runtime import (
     DailyQuotaLimiter,
@@ -47,6 +45,7 @@ from app.core.feed_runtime import (
     resilient_get,
     utc_now_iso,
 )
+from app.core.http_pool import get_shared_http_client
 
 logger = logging.getLogger(__name__)
 

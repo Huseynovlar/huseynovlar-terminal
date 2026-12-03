@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 import hashlib
 import html
 import ipaddress
@@ -9,6 +8,7 @@ import logging
 import re
 import socket
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -253,7 +253,7 @@ async def _fetch_safe_feed(http: httpx.AsyncClient, url: str, headers: dict[str,
     for _ in range(6):
         raw, ips = await _resolve_public_feed(url)
         original = httpx.URL(raw)
-        req_headers = {**headers, "Host": original.netloc.decode("ascii"), "Connection": "close"}
+        req_headers = {**headers, "Host": original.netloc.decode("ascii"), "Connection": "close", "Cookie": ""}
         response = None
         for ip in ips:
             try:
@@ -1065,7 +1065,8 @@ async def get_news_detail(
 
 async def run_news_refresh(db: AsyncSession, settings: Settings) -> dict[str, Any]:
     """Claim due feeds, release DB connections during HTTP, then persist and publish."""
-    await ensure_default_news_sources(db, settings)
+    if (await db.execute(select(NewsSource.id).limit(1))).scalar_one_or_none() is None:
+        await ensure_default_news_sources(db, settings)
     now = datetime.now(UTC)
     dialect = db.get_bind().dialect.name
     if dialect == "postgresql":
@@ -1082,7 +1083,7 @@ async def run_news_refresh(db: AsyncSession, settings: Settings) -> dict[str, An
     available = or_(NewsSource.poll_lease_until.is_(None), NewsSource.poll_lease_until <= now)
     stmt = select(NewsSource).where(
         NewsSource.is_enabled.is_(True), NewsSource.url != "", due, available
-    ).order_by(NewsSource.created_at)
+    ).order_by(NewsSource.created_at).limit(36)
     if dialect == "postgresql":
         stmt = stmt.with_for_update(skip_locked=True)
     sources = (await db.execute(stmt)).scalars().all()
@@ -1137,7 +1138,7 @@ async def run_news_refresh(db: AsyncSession, settings: Settings) -> dict[str, An
     ids = [source[0] for source in claimed]
     current = {
         src.id: src for src in (
-            await db.execute(select(NewsSource).where(NewsSource.id.in_(ids)))
+            await db.execute(select(NewsSource).where(NewsSource.id.in_(ids)).execution_options(populate_existing=True))
         ).scalars().all()
     }
     valid = {src[0] for src in claimed if src[0] in current and current[src[0]].poll_lease_token == src[7]}

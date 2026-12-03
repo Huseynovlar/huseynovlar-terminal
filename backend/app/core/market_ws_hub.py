@@ -10,7 +10,9 @@ from typing import Any
 
 import httpx
 
+from app.core.bounded_cache import BoundedTTLMap
 from app.core.config import Settings
+from app.core.http_pool import get_shared_http_client
 from app.core.symbols import canonical_asset_code
 from app.core.ws_hub import ws_hub
 
@@ -220,12 +222,14 @@ class ServerMarketWsHub:
     def __init__(self) -> None:
         self._tasks: list[asyncio.Task[None]] = []
         self._stop_event = asyncio.Event()
-        self._last_emit: dict[str, float] = {}
-        self._last_ring: dict[str, float] = {}
-        self._last_live_tick_at: dict[str, float] = {}
-        self._prev_mid: dict[str, float] = {}
-        self._tick_ring: dict[str, deque[dict[str, Any]]] = {}
-        self._orderbook_cache: dict[str, dict[str, Any]] = {}
+        self._writer_prio = BoundedTTLMap[str, tuple[int, float]](2048, 120)
+        self._pending_outlier = BoundedTTLMap[str, tuple[float, int]](2048, 30)
+        self._last_emit = BoundedTTLMap[str, float](4096, 120)
+        self._last_ring = BoundedTTLMap[str, float](4096, 120)
+        self._last_live_tick_at = BoundedTTLMap[str, float](2048, 120)
+        self._prev_mid = BoundedTTLMap[str, float](2048, 300)
+        self._tick_ring = BoundedTTLMap[str, deque[dict[str, Any]]](512, 1800)
+        self._orderbook_cache = BoundedTTLMap[str, dict[str, Any]](1024, 15)
         self._tiingo_key: str = ""
         self._tiingo_fx_ws_url: str = TIINGO_FX_WS_URL
         self._alpaca_key: str = ""
@@ -239,7 +243,7 @@ class ServerMarketWsHub:
         self._siftingio_ws_url: str = SIFTINGIO_WS_URL
         self._okx_public_ws_url: str = OKX_PUBLIC_WS_URL
         self._finnhub_key: str = ""
-        self._provider_telemetry: dict[str, dict[str, Any]] = {}
+        self._provider_telemetry = BoundedTTLMap[str, dict[str, Any]](128, 86400)
 
     def _update_provider_telemetry(
         self,
@@ -268,6 +272,7 @@ class ServerMarketWsHub:
             rec["provider_status"] = "connected"
         if latency_ms is not None and latency_ms >= 0:
             rec["latency_ms"] = int(latency_ms)
+        self._provider_telemetry[provider] = rec
 
     async def publish_tick(self, entry: dict[str, Any] | None, min_interval: float = 0.18) -> None:
         """Broadcast an already recorded tick entry to /ws/market subscribers (used by external adapters)."""
@@ -336,9 +341,7 @@ class ServerMarketWsHub:
         # Single-Writer & Outlier Guard apply ONLY to market-feed sources (never let mt5_live lock out /ws/market)
         if source != "mt5_live":
             prio = self._source_priority(source)
-            primary_map: dict[str, tuple[int, float]] = getattr(self, "_writer_prio", {})
-            if not hasattr(self, "_writer_prio"):
-                self._writer_prio = primary_map
+            primary_map = self._writer_prio
             last_prio_entry = primary_map.get(canon)
             if last_prio_entry is not None:
                 last_prio, last_ts = last_prio_entry
@@ -347,9 +350,7 @@ class ServerMarketWsHub:
 
             # Smart Outlier Guard: reject single-tick >15% spike from non-primary source;
             # accept immediately if 2 consecutive ticks confirm the new level
-            outlier_map: dict[str, tuple[float, int]] = getattr(self, "_pending_outlier", {})
-            if not hasattr(self, "_pending_outlier"):
-                self._pending_outlier = outlier_map
+            outlier_map = self._pending_outlier
             if prev is not None and prev > 0 and prio > 1:
                 jump = abs(mid - prev) / prev
                 if jump > 0.15:
@@ -410,8 +411,8 @@ class ServerMarketWsHub:
             buf = self._tick_ring.get(canon)
             if buf is None:
                 buf = deque(maxlen=500)
-                self._tick_ring[canon] = buf
             buf.append(entry)
+            self._tick_ring[canon] = buf
         return entry
 
     def get_recent_ticks(self, symbol: str, limit: int = 160) -> list[dict[str, Any]]:
@@ -435,7 +436,7 @@ class ServerMarketWsHub:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if not canon:
             return False
-        primary_map: dict[str, tuple[int, float]] = getattr(self, "_writer_prio", {})
+        primary_map = self._writer_prio
         entry = primary_map.get(canon)
         if entry is not None and entry[0] == 0 and (time.monotonic() - entry[1]) < 20.0:
             return True
@@ -1045,38 +1046,38 @@ class ServerMarketWsHub:
 
     async def _run_on_demand_quote_loop(self) -> None:
         """Streams live ticks ONLY for currently subscribed symbols that have no active WS tick in last 2s."""
-        async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=2.0)) as http:
-            while not self._stop_event.is_set():
-                active_syms = ws_hub.active_market_symbols()
-                if not active_syms:
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(self._stop_event.wait(), timeout=1.0)
-                    continue
-
-                now_mono = time.monotonic()
-                for sym in list(active_syms):
-                    if self._stop_event.is_set():
-                        break
-                    # Skip if a direct WS stream (Binance / Tiingo / Alpaca WS) already delivered a tick < 2.2s ago
-                    if now_mono - self._last_live_tick_at.get(sym, 0.0) < 2.2:
-                        continue
-                    quote = await self._fetch_on_demand_quote(http, sym)
-                    if quote is not None:
-                        bid, ask, bsz, asz, src = quote
-                        entry = self.record_tick(
-                            sym,
-                            bid,
-                            ask,
-                            bid_size=bsz,
-                            ask_size=asz,
-                            source=src,
-                            min_interval=0.5,
-                        )
-                        if entry and ws_hub.has_market_subscriber(sym):
-                            await ws_hub.broadcast("tick", entry)
-
+        http = get_shared_http_client()
+        while not self._stop_event.is_set():
+            active_syms = ws_hub.active_market_symbols()
+            if not active_syms:
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._stop_event.wait(), timeout=2.0)
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=1.0)
+                continue
+
+            now_mono = time.monotonic()
+            for sym in list(active_syms):
+                if self._stop_event.is_set():
+                    break
+                # Skip if a direct WS stream (Binance / Tiingo / Alpaca WS) already delivered a tick < 2.2s ago
+                if now_mono - self._last_live_tick_at.get(sym, 0.0) < 2.2:
+                    continue
+                quote = await self._fetch_on_demand_quote(http, sym)
+                if quote is not None:
+                    bid, ask, bsz, asz, src = quote
+                    entry = self.record_tick(
+                        sym,
+                        bid,
+                        ask,
+                        bid_size=bsz,
+                        ask_size=asz,
+                        source=src,
+                        min_interval=0.5,
+                    )
+                    if entry and ws_hub.has_market_subscriber(sym):
+                        await ws_hub.broadcast("tick", entry)
+
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stop_event.wait(), timeout=2.0)
 
     async def _run_binance_liquidations_loop(self) -> None:
         import websockets
