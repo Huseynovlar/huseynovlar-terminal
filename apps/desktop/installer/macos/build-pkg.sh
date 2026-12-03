@@ -17,54 +17,85 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 RES_DIR="$WORK_DIR/resources"
 mkdir -p "$RES_DIR/ru.lproj" "$RES_DIR/en.lproj" "$RES_DIR/az.lproj" "$RES_DIR/Base.lproj"
 
-cp "$DESKTOP_DIR/icons/128x128.png" "$RES_DIR/logo.png"
+cp "$DESKTOP_DIR/installer/installer-mark-light.png" "$RES_DIR/installer-mark-light.png"
+cp "$DESKTOP_DIR/installer/installer-logo-dark.png" "$RES_DIR/installer-logo-dark.png"
+for lproj in ru.lproj en.lproj az.lproj Base.lproj; do
+  cp "$DESKTOP_DIR/installer/installer-mark-light.png" "$RES_DIR/$lproj/installer-mark-light.png"
+  cp "$DESKTOP_DIR/installer/installer-logo-dark.png" "$RES_DIR/$lproj/installer-logo-dark.png"
+done
 cp "$DESKTOP_DIR/installer/eula/ru.html" "$RES_DIR/ru.lproj/eula.html"
 cp "$DESKTOP_DIR/installer/eula/en.html" "$RES_DIR/en.lproj/eula.html"
 cp "$DESKTOP_DIR/installer/eula/az.html" "$RES_DIR/az.lproj/eula.html"
 
+INSTALLER_HEAD='<meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;line-height:1.5;margin:0;padding:4px 2px;}.brand-header{display:flex;align-items:center;gap:12px;margin-bottom:14px;}.brand-logo-light{display:block;width:44px;height:auto;}.brand-logo-dark{display:none;width:44px;height:44px;border-radius:10px;}@media (prefers-color-scheme:dark){.brand-logo-light{display:none;}.brand-logo-dark{display:block;}}.brand-header h2{margin:0;font-size:18px;line-height:1.25;}</style>'
+
 cat > "$RES_DIR/ru.lproj/welcome.html" <<HTML
-<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
-<h2>Добро пожаловать в Huseynovlar Terminal v${VERSION}</h2>
+<!doctype html><html lang="ru"><head>${INSTALLER_HEAD}</head><body>
+<div class="brand-header">
+  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
+  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  <h2>Добро пожаловать в Huseynovlar Terminal v${VERSION}</h2>
+</div>
 <p>Мастер автоматически установит нативное десктопное приложение Huseynovlar Terminal в папку <b>/Applications («Программы»)</b> без ручного перетаскивания.</p>
 <p>Включает поддержку Touch ID, Apple Touch Bar, Force Touch Haptics, мультиоконного режима (до 4 мониторов) и защищённых автообновлений (Ed25519).</p>
 </body></html>
 HTML
 
 cat > "$RES_DIR/en.lproj/welcome.html" <<HTML
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
-<h2>Welcome to Huseynovlar Terminal v${VERSION}</h2>
+<!doctype html><html lang="en"><head>${INSTALLER_HEAD}</head><body>
+<div class="brand-header">
+  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
+  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  <h2>Welcome to Huseynovlar Terminal v${VERSION}</h2>
+</div>
 <p>This wizard will automatically install the native Huseynovlar Terminal desktop client into <b>/Applications</b>.</p>
 <p>Includes Touch ID, Apple Touch Bar, Force Touch Haptics, multi-monitor workspaces (up to 4 windows), and Ed25519 signed updates.</p>
 </body></html>
 HTML
 
 cat > "$RES_DIR/az.lproj/welcome.html" <<HTML
-<!doctype html><html lang="az"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
-<h2>Huseynovlar Terminal v${VERSION} tətbiqinə xoş gəlmisiniz</h2>
+<!doctype html><html lang="az"><head>${INSTALLER_HEAD}</head><body>
+<div class="brand-header">
+  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
+  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  <h2>Huseynovlar Terminal v${VERSION} tətbiqinə xoş gəlmisiniz</h2>
+</div>
 <p>Bu quraşdırıcı Huseynovlar Terminal masaüstü tətbiqini avtomatik olaraq <b>/Applications (Proqramlar)</b> qovluğuna quraşdıracaq.</p>
 <p>Touch ID, Apple Touch Bar, Force Touch Haptics, 4 monitor rejimi və Ed25519 yenilənmələrini dəstəkləyir.</p>
 </body></html>
 HTML
 
 cat > "$RES_DIR/ru.lproj/conclusion.html" <<HTML
-<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
-<h2>Установка завершена</h2>
+<!doctype html><html lang="ru"><head>${INSTALLER_HEAD}</head><body>
+<div class="brand-header">
+  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
+  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  <h2>Установка завершена</h2>
+</div>
 <p>Huseynovlar Terminal v${VERSION} установлен в <b>/Applications</b> и запускается автоматически.</p>
 <p>При необходимости вы всегда можете открыть его из папки «Программы» или Spotlight.</p>
 </body></html>
 HTML
 
 cat > "$RES_DIR/en.lproj/conclusion.html" <<HTML
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
-<h2>Installation Complete</h2>
+<!doctype html><html lang="en"><head>${INSTALLER_HEAD}</head><body>
+<div class="brand-header">
+  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
+  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  <h2>Installation Complete</h2>
+</div>
 <p>Huseynovlar Terminal v${VERSION} has been installed to <b>/Applications</b> and is launching automatically.</p>
 <p>You can also open it anytime from Applications or Spotlight.</p>
 </body></html>
 HTML
 
 cat > "$RES_DIR/az.lproj/conclusion.html" <<HTML
-<!doctype html><html lang="az"><head><meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;">
-<h2>Quraşdırma tamamlandı</h2>
+<!doctype html><html lang="az"><head>${INSTALLER_HEAD}</head><body>
+<div class="brand-header">
+  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
+  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  <h2>Quraşdırma tamamlandı</h2>
+</div>
 <p>Huseynovlar Terminal v${VERSION} <b>/Applications</b> qovluğuna quraşdırıldı və avtomatik açılır.</p>
 </body></html>
 HTML

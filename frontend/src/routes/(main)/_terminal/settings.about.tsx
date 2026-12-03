@@ -46,9 +46,7 @@ function AboutAppPage() {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-5">
           <div className="flex items-center gap-3">
-            <div className="flex size-12 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
-              <AppLogo className="size-7" />
-            </div>
+            <AppLogo className="size-9 shrink-0 text-[var(--text-primary)]" />
             <div>
               <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">{APP_CONFIG.name}</h2>
               <p className="text-[12px] text-[var(--text-muted)]">© 2026 Haji Huseynov</p>

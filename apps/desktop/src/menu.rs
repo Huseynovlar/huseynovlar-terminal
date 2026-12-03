@@ -595,8 +595,21 @@ pub fn build_system_tray(app: &App) -> tauri::Result<()> {
             handle_menu_event(app, event.id.as_ref());
         });
 
-    if let Some(icon) = app.default_window_icon() {
-        tray_builder = tray_builder.icon(icon.clone());
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon-template@2x.png"))
+            .or_else(|_| tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon-template.png")))
+        {
+            tray_builder = tray_builder.icon(icon).icon_as_template(true);
+        } else if let Some(icon) = app.default_window_icon() {
+            tray_builder = tray_builder.icon(icon.clone());
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        if let Some(icon) = app.default_window_icon() {
+            tray_builder = tray_builder.icon(icon.clone());
+        }
     }
 
     let tray_icon = tray_builder.build(app)?;

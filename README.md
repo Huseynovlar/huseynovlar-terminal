@@ -1,4 +1,4 @@
-# <img src="frontend/public/huseynovlar-logo.svg" alt="Huseynovlar Terminal" width="28" height="28" valign="middle" /> Huseynovlar Terminal
+# <picture><source media="(prefers-color-scheme: dark)" srcset="frontend/src/assets/brand/huseynovlar-mark-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="frontend/src/assets/brand/huseynovlar-mark-light.svg" /><img src="frontend/src/assets/brand/huseynovlar-mark-light.svg" alt="Huseynovlar Terminal" width="28" height="28" valign="middle" /></picture> Huseynovlar Terminal
 
 Институциональный мульти-рыночный торговый, аналитический и инфраструктурный терминал (Web + Tauri v2 Desktop) с архитектурой **Zero-Reload**, 6 выделенными WebSocket-каналами, сквозным ИИ-инспектором (`FreeLLMAPI` + `/ws/ai`), изоляцией режима `LIVE | DEMO`, `MT5 Watchdog` и `Huseynovlar Docker Drop`.
 
