@@ -593,7 +593,32 @@ async def fetch_quotes(
     client = http or new_client()
     try:
         if period == "1D":
-            result.update(await _yahoo_batch_quotes(client, uniq))
+            try:
+                from app.core.symbols import canonical_asset_code
+                from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_quotes
+
+                if mt5_feed_manager.is_connected():
+                    canon_to_orig: dict[str, list[str]] = {}
+                    for sym in uniq:
+                        c = canonical_asset_code(sym) or sym
+                        canon_to_orig.setdefault(c, []).append(sym)
+                    mt5_q = await request_mt5_quotes(list(canon_to_orig.keys()), timeout=2.5)
+                    for canon, q in mt5_q.items():
+                        for orig in canon_to_orig.get(canon, []):
+                            result[orig] = {
+                                "price": q["price"],
+                                "change_pct": 0.0,
+                                "name": canon,
+                                "live": True,
+                                "source": "mt5_exness",
+                                "provider": "mt5_exness",
+                                "instrument_type": "broker_cfd",
+                            }
+            except Exception:  # noqa: BLE001
+                pass
+            remaining_1d = [s for s in uniq if s not in result]
+            if remaining_1d:
+                result.update(await _yahoo_batch_quotes(client, remaining_1d))
 
         sem = asyncio.Semaphore(concurrency)
 

@@ -381,12 +381,68 @@ class MT5FeedManager:
                 await ws_hub.broadcast("orderbook", ob_payload)
             return
 
-        if msg_type in ("bars_response", "ticks_response"):
+        if msg_type in ("bars_response", "ticks_response", "quotes_response"):
             req_id = str(msg.get("req_id") or "")
             fut = self._pending_rpc.pop(req_id, None)
             if fut is not None and not fut.done():
                 fut.set_result(msg)
             return
+
+    async def request_quotes(
+        self,
+        symbols: list[str],
+        timeout: float = 3.0,
+    ) -> dict[str, dict[str, Any]]:
+        if self._ws is None or not symbols:
+            return {}
+        canon_list = list(
+            dict.fromkeys(
+                (canonical_asset_code(s) or s.strip().upper()) for s in symbols if s and s.strip()
+            )
+        )[:100]
+        if not canon_list:
+            return {}
+
+        req_id = uuid.uuid4().hex
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        self._pending_rpc[req_id] = fut
+        try:
+            sent = await self._send_json({"type": "get_quotes", "req_id": req_id, "symbols": canon_list})
+            if not sent:
+                self._pending_rpc.pop(req_id, None)
+                return {}
+            resp = await asyncio.wait_for(fut, timeout=timeout)
+        except (TimeoutError, asyncio.CancelledError):
+            self._pending_rpc.pop(req_id, None)
+            return {}
+
+        raw_quotes = resp.get("quotes") if isinstance(resp, dict) else None
+        if not isinstance(raw_quotes, dict):
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        for sym, q in raw_quotes.items():
+            if not isinstance(q, dict):
+                continue
+            bid = float(q.get("bid") or 0.0)
+            ask = float(q.get("ask") or bid)
+            if bid <= 0:
+                continue
+            eff_ask = ask if ask >= bid else bid
+            canon = canonical_asset_code(sym) or sym.strip().upper()
+            out[canon] = {
+                "symbol": canon,
+                "bid": bid,
+                "ask": eff_ask,
+                "price": float(q.get("price") or round((bid + eff_ask) / 2.0, 5)),
+                "volume": float(q.get("volume") or 0.0),
+                "ts_ms": int(q.get("time_msc") or int(time.time() * 1000)),
+                "source": PROVIDER_ID,
+                "provider": PROVIDER_ID,
+                "instrument_type": INSTRUMENT_TYPE,
+                "live": True,
+            }
+        return out
 
     async def request_bars(
         self,
@@ -542,6 +598,14 @@ async def request_mt5_ticks(
 ) -> list[dict[str, Any]] | None:
     """Request recent tick history from the active Read-Only MT5 Market Data Feeder."""
     return await mt5_feed_manager.request_ticks(symbol, limit=limit, timeout=timeout)
+
+
+async def request_mt5_quotes(
+    symbols: list[str],
+    timeout: float = 3.0,
+) -> dict[str, dict[str, Any]]:
+    """Request batch live Bid/Ask quotes from the active Read-Only MT5 Market Data Feeder."""
+    return await mt5_feed_manager.request_quotes(symbols, timeout=timeout)
 
 
 @router.websocket("/ws/mt5-feed")

@@ -933,13 +933,22 @@ async def list_market_tickers(
         ordered_stmt = stmt.order_by(core_rank, MarketTicker.symbol.asc()).limit(page.limit).offset(page.offset)
 
     rows = (await db.execute(ordered_stmt)).scalars().all()
-    stats_24h = await _fetch_batch_24h_stats([r.symbol for r in rows], settings)
+    page_syms = [r.symbol for r in rows]
+    mt5_quotes: dict[str, dict[str, Any]] = {}
+    with contextlib.suppress(Exception):
+        from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_quotes
+
+        if mt5_feed_manager.is_connected() and page_syms:
+            mt5_quotes = await request_mt5_quotes(page_syms, timeout=2.5)
+
+    stats_24h = await _fetch_batch_24h_stats(page_syms, settings)
     now_utc = datetime.now(UTC)
     out_tickers: list[dict[str, Any]] = []
     for idx, r in enumerate(rows):
         canon = canonical_asset_code(r.symbol) or r.symbol.upper()
+        mt5_q = mt5_quotes.get(canon)
         recent = market_ws_hub.get_recent_ticks(canon, limit=2)
-        last_tick = recent[-1] if recent else None
+        last_tick = mt5_q or (recent[-1] if recent else None)
         bid = float(last_tick.get("bid") or 0.0) if isinstance(last_tick, dict) else 0.0
         ask = float(last_tick.get("ask") or 0.0) if isinstance(last_tick, dict) else 0.0
         spread_bps = round(((ask - bid) / ((ask + bid) / 2)) * 10_000, 2) if bid > 0 and ask >= bid else None

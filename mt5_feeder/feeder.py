@@ -50,6 +50,8 @@ class FeederConfig:
     heartbeat_sec: float = 15.0
     reconnect_min_sec: float = 1.0
     reconnect_max_sec: float = 30.0
+    select_all_broker_symbols: bool = True
+    max_auto_symbols: int = 500
     target_symbols: tuple[str, ...] = field(default_factory=lambda: DEFAULT_TARGET_SYMBOLS)
 
     @classmethod
@@ -65,6 +67,11 @@ class FeederConfig:
         extra_symbols = tuple(s.strip() for s in extra_raw.split(",") if s.strip())
         login_raw = os.getenv("MT5_LOGIN", "").strip()
         mt5_login = int(login_raw) if login_raw.isdigit() else None
+        select_all = os.getenv("MT5_FEEDER_SELECT_ALL", "true").strip().lower() not in ("0", "false", "no", "off")
+        try:
+            max_auto = max(50, min(2000, int(os.getenv("MT5_FEEDER_MAX_SYMBOLS", "500").strip())))
+        except ValueError:
+            max_auto = 500
         return cls(
             ws_url=ws_url,
             api_key=api_key,
@@ -75,6 +82,8 @@ class FeederConfig:
             mt5_login=mt5_login,
             mt5_password=os.getenv("MT5_PASSWORD", "").strip(),
             mt5_server=os.getenv("MT5_SERVER", "").strip(),
+            select_all_broker_symbols=select_all,
+            max_auto_symbols=max_auto,
         )
 
 
@@ -290,7 +299,7 @@ class MT5MarketFeeder:
         self._stop_event = asyncio.Event()
 
     def init_symbols(self) -> dict[str, str]:
-        """Auto-detect and select all target broker symbols in MT5 MarketWatch."""
+        """Auto-detect and select target + all available broker symbols in MT5 MarketWatch."""
         available = self.adapter.list_available_symbols()
         resolved = resolve_broker_symbols(
             available,
@@ -302,11 +311,21 @@ class MT5MarketFeeder:
         for canon, broker_sym in resolved.items():
             if self.adapter.select_symbol(broker_sym):
                 selected[canon] = broker_sym
+
+        if self.config.select_all_broker_symbols:
+            for broker_sym in available:
+                if len(selected) >= self.config.max_auto_symbols:
+                    break
+                canon = normalize_broker_symbol(broker_sym, strip_suffixes=self.config.strip_suffixes)
+                if not canon or canon in selected:
+                    continue
+                if self.adapter.select_symbol(broker_sym):
+                    selected[canon] = broker_sym
+
         self.symbol_map = selected
         logger.info(
-            "mt5_feeder: selected %d/%d broker symbols (%s)",
+            "mt5_feeder: selected %d broker symbols (%s)",
             len(selected),
-            len(resolved),
             ", ".join(f"{c}->{b}" for c, b in sorted(selected.items())[:12]),
         )
         return selected
@@ -327,6 +346,40 @@ class MT5MarketFeeder:
     async def handle_command(self, msg: dict[str, Any], send_fn: Any) -> None:
         """Process a bidirectional command from the terminal backend."""
         msg_type = str(msg.get("type") or "").strip().lower()
+        if msg_type == "get_quotes":
+            req_id = str(msg.get("req_id") or "")
+            raw_syms = msg.get("symbols") or []
+            quotes: dict[str, dict[str, Any]] = {}
+            if isinstance(raw_syms, list):
+                for raw_sym in raw_syms[:100]:
+                    canon, broker_sym = self.resolve_broker_symbol(str(raw_sym))
+                    if not broker_sym:
+                        continue
+                    tick = self.adapter.get_tick(broker_sym)
+                    if tick is None:
+                        continue
+                    bid = float(tick["bid"])
+                    ask = float(tick["ask"])
+                    quotes[canon] = {
+                        "symbol": canon,
+                        "broker_symbol": broker_sym,
+                        "bid": bid,
+                        "ask": ask,
+                        "price": round((bid + ask) / 2.0, 5),
+                        "last": float(tick["last"]),
+                        "volume": float(tick["volume"]),
+                        "time_msc": int(tick["time_msc"]),
+                    }
+            await send_fn(
+                {
+                    "type": "quotes_response",
+                    "req_id": req_id,
+                    "quotes": quotes,
+                    "provider": PROVIDER_ID,
+                    "instrument_type": INSTRUMENT_TYPE,
+                }
+            )
+            return
         if msg_type == "get_bars":
             req_id = str(msg.get("req_id") or "")
             raw_sym = str(msg.get("symbol") or "")

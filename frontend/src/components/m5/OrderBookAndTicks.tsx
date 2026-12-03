@@ -158,9 +158,36 @@ export function OrderBookAndTicks({
           );
         }
         if (res.orderbook?.bids?.length || res.orderbook?.asks?.length) {
-          hasL2Ref.current = true;
-          setBids((res.orderbook.bids ?? []).slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
-          setAsks((res.orderbook.asks ?? []).slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
+          const obDepthMode = String((res.orderbook as { depth_mode?: string }).depth_mode ?? "").toUpperCase();
+          const obBids = res.orderbook.bids ?? [];
+          const obAsks = res.orderbook.asks ?? [];
+          const isRealL2 = obDepthMode === "L2" || (obDepthMode !== "L1" && (obBids.length > 1 || obAsks.length > 1));
+          if (isRealL2) {
+            hasL2Ref.current = true;
+            setBids(obBids.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
+            setAsks(obAsks.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
+          } else if (!hasL2Ref.current) {
+            const topBid = Number(obBids[0]?.[0] ?? 0);
+            const topBidQty = Math.max(0.01, Number(obBids[0]?.[1] ?? 1));
+            const topAsk = Number(obAsks[0]?.[0] ?? 0);
+            const topAskQty = Math.max(0.01, Number(obAsks[0]?.[1] ?? 1));
+            const refPx = topBid || topAsk;
+            if (refPx > 0) {
+              const dec = refPx < 10 ? 5 : 2;
+              if (topBid > 0) bidLadderRef.current.set(topBid.toFixed(dec), { price: topBid, qty: topBidQty });
+              if (topAsk > 0) askLadderRef.current.set(topAsk.toFixed(dec), { price: topAsk, qty: topAskQty });
+              setBids(
+                Array.from(bidLadderRef.current.values())
+                  .sort((a, b) => b.price - a.price)
+                  .slice(0, 8),
+              );
+              setAsks(
+                Array.from(askLadderRef.current.values())
+                  .sort((a, b) => a.price - b.price)
+                  .slice(0, 8),
+              );
+            }
+          }
         }
       })
       .catch(() => {});
@@ -198,13 +225,47 @@ export function OrderBookAndTicks({
     if (evt.type === "orderbook") {
       const rawBids = Array.isArray(d.bids) ? (d.bids as Array<[number, number]>) : [];
       const rawAsks = Array.isArray(d.asks) ? (d.asks as Array<[number, number]>) : [];
-      if (rawBids.length > 0) {
-        hasL2Ref.current = true;
-        setBids(rawBids.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
+      const depthMode = String(d.depth_mode ?? "").toUpperCase();
+      const isRealL2 = depthMode === "L2" || (depthMode !== "L1" && (rawBids.length > 1 || rawAsks.length > 1));
+      if (isRealL2) {
+        if (rawBids.length > 0) {
+          hasL2Ref.current = true;
+          setBids(rawBids.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
+        }
+        if (rawAsks.length > 0) {
+          hasL2Ref.current = true;
+          setAsks(rawAsks.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
+        }
+        return;
       }
-      if (rawAsks.length > 0) {
-        hasL2Ref.current = true;
-        setAsks(rawAsks.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
+      // L1 top-of-book: merge into observed price ladder so DOM keeps 5+ Bid/Ask levels
+      if (!hasL2Ref.current) {
+        const topBid = Number(d.best_bid ?? rawBids[0]?.[0] ?? 0);
+        const topAsk = Number(d.best_ask ?? rawAsks[0]?.[0] ?? 0);
+        const bidQty = Math.max(0.01, Number(rawBids[0]?.[1] ?? 1));
+        const askQty = Math.max(0.01, Number(rawAsks[0]?.[1] ?? 1));
+        if (topBid > 0) {
+          const effAsk = topAsk >= topBid ? topAsk : topBid;
+          const dec = topBid < 10 ? 5 : 2;
+          for (const [k, v] of bidLadderRef.current.entries()) {
+            if (v.price > effAsk) bidLadderRef.current.delete(k);
+          }
+          for (const [k, v] of askLadderRef.current.entries()) {
+            if (v.price < topBid) askLadderRef.current.delete(k);
+          }
+          bidLadderRef.current.set(topBid.toFixed(dec), { price: topBid, qty: bidQty });
+          askLadderRef.current.set(effAsk.toFixed(dec), { price: effAsk, qty: askQty });
+          const sortedBids = Array.from(bidLadderRef.current.values())
+            .sort((a, b) => b.price - a.price)
+            .slice(0, 8);
+          const sortedAsks = Array.from(askLadderRef.current.values())
+            .sort((a, b) => a.price - b.price)
+            .slice(0, 8);
+          bidLadderRef.current = new Map(sortedBids.map((x) => [x.price.toFixed(dec), x]));
+          askLadderRef.current = new Map(sortedAsks.map((x) => [x.price.toFixed(dec), x]));
+          setBids(sortedBids);
+          setAsks(sortedAsks);
+        }
       }
       return;
     }
