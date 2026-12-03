@@ -14,6 +14,8 @@ SCHEMA_SYNC_LOCK_ID = 884210
 
 # (table_name, column_name, postgres_ddl, sqlite_ddl)
 COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
+    ("news_sources", "poll_lease_until", "TIMESTAMPTZ NULL", "DATETIME NULL"),
+    ("news_sources", "poll_lease_token", "VARCHAR(36) NULL", "VARCHAR(36) NULL"),
     ("users", "totp_backup_hashes", "JSON NOT NULL DEFAULT '[]'", "JSON NOT NULL DEFAULT '[]'"),
     ("users", "last_login_at", "TIMESTAMPTZ NULL", "DATETIME NULL"),
     ("trading_accounts", "platform", "VARCHAR(32) NOT NULL DEFAULT 'MT5'", "VARCHAR(32) NOT NULL DEFAULT 'MT5'"),

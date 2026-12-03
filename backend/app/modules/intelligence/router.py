@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 import hashlib
 import html
 import ipaddress
@@ -11,12 +12,12 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import market_data
@@ -24,6 +25,7 @@ from app.core.config import Settings, get_settings
 from app.core.crypto import decrypt_secret
 from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
+from app.core.http_pool import get_shared_http_client
 from app.core.ip_utils import extract_client_ip
 from app.core.pagination import Page
 from app.core.symbols import canonical_asset_code, sql_symbol_match, symbol_matches_asset
@@ -193,62 +195,87 @@ def _extract_domain(url: str) -> str:
         return ""
 
 
-def validate_safe_external_url(url: str) -> str:
-    """Strict SSRF protection: allow only public HTTP(S) URLs, blocking loopback/private/link-local/metadata IPs."""
+def _public_feed_ip(value: str) -> str:
+    ip = ipaddress.ip_address(value)
+    if not ip.is_global or ip.is_multicast or ip.is_reserved or getattr(ip, "ipv4_mapped", None):
+        raise HTTPException(status_code=400, detail="Blocked non-public IP target — SSRF protection")
+    return str(ip)
+
+
+def _feed_url_parts(url: str):
     raw = url.strip()
     parsed = urlparse(raw)
-    if parsed.scheme not in ("http", "https"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only http:// and https:// feed URLs are allowed",
-        )
-    host = (parsed.hostname or "").strip().lower()
-    if not host:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Feed URL must contain a valid hostname")
-
-    blocked_hosts = {"localhost", "localhost.localdomain", "metadata.google.internal", "169.254.169.254"}
-    if host in blocked_hosts or host.endswith(".local") or host.endswith(".internal") or host.endswith(".localhost"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Internal, loopback, or metadata hostnames are blocked (SSRF protection)",
-        )
-
-    def _check_ip(ip_str: str) -> None:
-        ip_obj = ipaddress.ip_address(ip_str)
-        if (
-            ip_obj.is_private
-            or ip_obj.is_loopback
-            or ip_obj.is_link_local
-            or ip_obj.is_multicast
-            or ip_obj.is_reserved
-            or ip_obj.is_unspecified
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Blocked non-public IP target ({ip_str}) — SSRF protection",
-            )
-
-    # Check if host is a literal IP first
-    try:
-        _check_ip(host)
-        return raw
-    except ValueError:
-        pass
-
-    # Resolve DNS and verify every returned IP is public
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme not in ("http", "https") or not host or parsed.username or parsed.password:
+        raise HTTPException(status_code=400, detail="Only public HTTP(S) feed URLs are allowed")
+    if host in {"localhost", "localhost.localdomain", "metadata.google.internal"} or host.endswith(
+        (".local", ".internal", ".localhost")
+    ):
+        raise HTTPException(status_code=400, detail="Internal hostname blocked — SSRF protection")
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        for info in infos:
-            addr = info[4][0]
-            _check_ip(str(addr))
-    except HTTPException:
-        raise
-    except socket.gaierror:
-        # DNS may be unavailable in isolated test environments; hostname already passed static checks
-        pass
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid feed port") from exc
+    return raw, host, port
 
+
+def validate_safe_external_url(url: str) -> str:
+    """Validate registry URLs; network reads additionally pin a fully validated DNS answer."""
+    raw, host, port = _feed_url_parts(url)
+    try:
+        _public_feed_ip(host)
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            for info in infos:
+                _public_feed_ip(info[4][0])
+        except socket.gaierror:
+            # Registry entries can be saved during temporary DNS failure; fetches fail closed.
+            pass
     return raw
+
+
+async def _resolve_public_feed(url: str) -> tuple[str, list[str]]:
+    raw, host, port = _feed_url_parts(url)
+    try:
+        return raw, [_public_feed_ip(host)]
+    except ValueError:
+        pass
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    ips = list(dict.fromkeys(_public_feed_ip(info[4][0]) for info in infos))
+    if not ips:
+        raise ValueError("Feed hostname has no public address")
+    return raw, ips
+
+
+async def _fetch_safe_feed(http: httpx.AsyncClient, url: str, headers: dict[str, str]) -> httpx.Response:
+    """Pin each hop to a validated address; preserve original Host and TLS SNI."""
+    for _ in range(6):
+        raw, ips = await _resolve_public_feed(url)
+        original = httpx.URL(raw)
+        req_headers = {**headers, "Host": original.netloc.decode("ascii"), "Connection": "close"}
+        response = None
+        for ip in ips:
+            try:
+                response = await http.get(
+                    original.copy_with(host=ip),
+                    headers=req_headers,
+                    extensions={"sni_hostname": original.host},
+                    follow_redirects=False,
+                    timeout=8.0,
+                )
+                break
+            except httpx.ConnectError:
+                continue
+        if response is None:
+            raise httpx.ConnectError("Unable to connect to validated feed addresses")
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        location = response.headers.get("Location")
+        if not location:
+            return response
+        url = urljoin(raw, location)
+    raise ValueError("Too many feed redirects")
 
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
@@ -459,10 +486,9 @@ async def list_verified_sources(
 ) -> list[dict[str, Any]]:
     """Return the database-backed Verified News Sources Registry (auto-seeded from YAML on first read)."""
     sources = await ensure_default_news_sources(db, settings)
-    rows = (await db.execute(select(NewsItem.source))).scalars().all()
-    counts: dict[str, int] = {}
-    for src in rows:
-        counts[src] = counts.get(src, 0) + 1
+    counts = dict((await db.execute(
+        select(NewsItem.source, func.count()).group_by(NewsItem.source)
+    )).all())
     serialized = [_serialize_source(s, live_items_count=counts.get(s.name, s.article_count)) for s in sources]
     if category and category.strip():
         cat_lo = category.strip().lower()
@@ -487,7 +513,7 @@ async def create_news_source(
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    safe_url = validate_safe_external_url(body.url)
+    safe_url, _ = await _resolve_public_feed(body.url)
     dup = (await db.execute(select(NewsSource).where(NewsSource.url == safe_url))).scalar_one_or_none()
     if dup:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="News source URL already registered")
@@ -566,7 +592,7 @@ async def update_news_source(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="News source not found")
 
     if body.url is not None:
-        safe_url = validate_safe_external_url(body.url)
+        safe_url, _ = await _resolve_public_feed(body.url)
         dup = (
             await db.execute(select(NewsSource).where(NewsSource.url == safe_url, NewsSource.id != src.id))
         ).scalar_one_or_none()
@@ -635,23 +661,14 @@ async def test_news_source(
     if not src:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="News source not found")
 
-    safe_url = validate_safe_external_url(src.url)
-    now = datetime.now(UTC)
     try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as http:
-            resp = await http.get(
-                safe_url,
-                headers={
-                    "User-Agent": (
-                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-                    ),
-                    "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
-                },
-            )
-            resp.raise_for_status()
-            parsed = parse_rss_xml(resp.text, src.name, src.category)
-        src.last_polled_at = now
+        resp = await _fetch_safe_feed(
+            get_shared_http_client(),
+            src.url,
+            {"User-Agent": "HuseynovlarTerminal/2.2", "Accept": "application/rss+xml, application/atom+xml, text/xml"},
+        )
+        resp.raise_for_status()
+        parsed = parse_rss_xml(resp.text, src.name, src.category)
         src.last_error = ""
         await db.commit()
         return {
@@ -663,7 +680,6 @@ async def test_news_source(
             "error": "",
         }
     except Exception as exc:
-        src.last_polled_at = now
         src.last_error = str(exc)[:300]
         await db.commit()
         return {
@@ -1048,120 +1064,184 @@ async def get_news_detail(
 
 
 async def run_news_refresh(db: AsyncSession, settings: Settings) -> dict[str, Any]:
-    """Fetch enabled DB NewsSource feeds with per-feed isolation, sentiment tagging, and corroboration."""
-    sources = await ensure_default_news_sources(db, settings)
-    enabled_sources = [s for s in sources if s.is_enabled and s.url]
-    assets = (await db.execute(select(AssetHub))).scalars().all()
-
-    cutoff = datetime.now(UTC) - timedelta(hours=18)
-    recent_q = select(NewsItem).where(NewsItem.published_at >= cutoff).order_by(NewsItem.published_at.desc())
-    recent_rows = (await db.execute(recent_q)).scalars().all()
-    recent_tokens: list[tuple[NewsItem, set[str]]] = [(r, _headline_tokens(r.title)) for r in recent_rows]
-
-    inserted = 0
-    corroborated = 0
-    failed_sources: list[str] = []
+    """Claim due feeds, release DB connections during HTTP, then persist and publish."""
+    await ensure_default_news_sources(db, settings)
     now = datetime.now(UTC)
-
-    from app.core.http_pool import get_shared_http_client
-
-    http = get_shared_http_client()
-    for src in enabled_sources:
-        try:
-            validate_safe_external_url(src.url)
-            resp = await http.get(src.url, headers={"User-Agent": "HuseynovlarTerminal/1.0"}, timeout=8.0)
-            resp.raise_for_status()
-            parsed = parse_rss_xml(resp.text, src.name, src.category)
-            if not parsed:
-                continue
-            item_dedups = [_hash_text(item["url"] or item["title"]) for item in parsed]
-            existing_dedups = set(
-                (await db.execute(select(NewsItem.dedup_hash).where(NewsItem.dedup_hash.in_(item_dedups))))
-                .scalars()
-                .all()
-            )
-            src_added = 0
-            for item, dedup in zip(parsed, item_dedups, strict=False):
-                if dedup in existing_dedups:
-                    continue
-                existing_dedups.add(dedup)
-
-                tokens = _headline_tokens(item["title"])
-                matched_row: NewsItem | None = None
-                if len(tokens) >= 3:
-                    for existing_row, existing_toks in recent_tokens:
-                        if existing_row.source == src.name:
-                            continue
-                        overlap = tokens & existing_toks
-                        union = tokens | existing_toks
-                        if len(overlap) >= 3 or (union and len(overlap) / len(union) >= 0.45):
-                            matched_row = existing_row
-                            break
-
-                if matched_row is not None:
-                    corr = list(matched_row.corroborating_sources or [])
-                    if src.name not in corr:
-                        corr.append(src.name)
-                        matched_row.corroborating_sources = corr
-                        matched_row.verification_count = 1 + len(corr)
-                        matched_row.impact_score = min(10, max(matched_row.impact_score, 7 + len(corr)))
-                        corroborated += 1
-                    continue
-
-                full_text = f"{item['title']} {item['summary']}"
-                tags = _tag_assets_from_text(full_text, list(assets), list(src.asset_tags or []))
-                is_breaking = src.trust_tier == "tier_1" and src.category == "central_banks"
-                row = NewsItem(
-                    dedup_hash=dedup,
-                    source=src.name,
-                    category=src.category,
-                    title=item["title"],
-                    url=item["url"],
-                    summary=item["summary"],
-                    affected_assets=tags,
-                    sentiment=_infer_sentiment(full_text),
-                    is_breaking=is_breaking,
-                    impact_score=9 if is_breaking else (7 if src.is_verified else 5),
-                    corroborating_sources=[],
-                    verification_count=1,
-                )
-                db.add(row)
-                recent_tokens.append((row, tokens))
-                inserted += 1
-                src_added += 1
-                if is_breaking or src_added <= 3:
-                    await ws_hub.broadcast(
-                        "breaking_news",
-                        {
-                            "id": row.id,
-                            "title": row.title,
-                            "summary": row.summary,
-                            "source": row.source,
-                            "category": row.category,
-                            "url": row.url,
-                            "source_url": row.url,
-                            "sentiment": row.sentiment,
-                            "impact_score": row.impact_score,
-                            "is_breaking": row.is_breaking,
-                            "affected_assets": row.affected_assets or [],
-                            "published_at": now.isoformat(),
-                        },
-                    )
-
-            src.last_polled_at = now
-            src.last_error = ""
-            src.article_count = int(src.article_count or 0) + src_added
-        except Exception as exc:
-            src.last_polled_at = now
-            src.last_error = str(exc)[:300]
-            failed_sources.append(src.id)
-
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        due_at = NewsSource.last_polled_at + func.make_interval(
+            0, 0, 0, 0, 0, 0, NewsSource.poll_interval_sec
+        )
+        due = or_(NewsSource.last_polled_at.is_(None), due_at <= now)
+    else:
+        due = or_(
+            NewsSource.last_polled_at.is_(None),
+            func.julianday(NewsSource.last_polled_at) + NewsSource.poll_interval_sec / 86400.0
+            <= func.julianday(now),
+        )
+    available = or_(NewsSource.poll_lease_until.is_(None), NewsSource.poll_lease_until <= now)
+    stmt = select(NewsSource).where(
+        NewsSource.is_enabled.is_(True), NewsSource.url != "", due, available
+    ).order_by(NewsSource.created_at)
+    if dialect == "postgresql":
+        stmt = stmt.with_for_update(skip_locked=True)
+    sources = (await db.execute(stmt)).scalars().all()
+    claimed = []
+    for src in sources:
+        token = str(uuid.uuid4())
+        result = await db.execute(
+            update(NewsSource)
+            .where(NewsSource.id == src.id, due, available)
+            .values(poll_lease_until=now + timedelta(minutes=5), poll_lease_token=token)
+        )
+        if result.rowcount:
+            claimed.append((src.id, src.name, src.url, src.category, src.trust_tier,
+                            src.is_verified, list(src.asset_tags or []), token))
+    assets = (await db.execute(select(AssetHub))).scalars().all() if claimed else []
     await db.commit()
+
+    sem = asyncio.Semaphore(6)
+    http = get_shared_http_client()
+
+    async def fetch(source):
+        async with sem:
+            resp = await asyncio.wait_for(
+                _fetch_safe_feed(http, source[2], {"User-Agent": "HuseynovlarTerminal/2.2"}),
+                timeout=35.0,
+            )
+            resp.raise_for_status()
+            return parse_rss_xml(resp.text, source[1], source[3])
+
+    fetched = await asyncio.gather(*(fetch(src) for src in claimed), return_exceptions=True)
+    normalized = []
+    failures = []
+    for source, result in zip(claimed, fetched, strict=True):
+        if isinstance(result, BaseException):
+            failures.append((source, result))
+            continue
+        for item in result:
+            full_text = f"{item['title']} {item['summary']}"
+            normalized.append((
+                source, item, _hash_text(item["url"] or item["title"]),
+                _headline_tokens(item["title"]),
+                _tag_assets_from_text(full_text, list(assets), source[6]),
+                _infer_sentiment(full_text),
+            ))
+
+    if not claimed:
+        return {"inserted": 0, "corroborated": 0, "sources_checked": 0, "failed_sources": []}
+
+    # Serialize the short final write phase, not network requests, across backend/worker.
+    if dialect == "postgresql":
+        await db.execute(select(func.pg_advisory_xact_lock(884211)))
+    ids = [source[0] for source in claimed]
+    current = {
+        src.id: src for src in (
+            await db.execute(select(NewsSource).where(NewsSource.id.in_(ids)))
+        ).scalars().all()
+    }
+    valid = {src[0] for src in claimed if src[0] in current and current[src[0]].poll_lease_token == src[7]}
+    hashes = list(dict.fromkeys(row[2] for row in normalized if row[0][0] in valid))
+    existing = set()
+    for offset in range(0, len(hashes), 500):
+        existing.update((await db.execute(
+            select(NewsItem.dedup_hash).where(NewsItem.dedup_hash.in_(hashes[offset:offset + 500]))
+        )).scalars().all())
+    recent = (await db.execute(
+        select(NewsItem).where(NewsItem.published_at >= now - timedelta(hours=18))
+        .order_by(NewsItem.published_at.desc()).limit(5000)
+    )).scalars().all()
+    candidates = []
+    token_index: dict[str, set[int]] = {}
+
+    def index(row, tokens):
+        idx = len(candidates)
+        candidates.append((row, tokens))
+        for token in tokens:
+            token_index.setdefault(token, set()).add(idx)
+
+    for row in recent:
+        index(row, _headline_tokens(row.title))
+
+    pending = []
+    corroborated = 0
+    counts: dict[str, int] = {}
+    for source, item, dedup, tokens, tags, sentiment in normalized:
+        src_id, name, _, category, tier, verified, _, _ = source
+        if src_id not in valid or dedup in existing:
+            continue
+        existing.add(dedup)
+        matched = None
+        if len(tokens) >= 3:
+            possible = set().union(*(token_index.get(token, set()) for token in tokens))
+            for idx in sorted(possible):
+                candidate, other = candidates[idx]
+                if candidate.source == name:
+                    continue
+                overlap = len(tokens & other)
+                if overlap >= 3 or overlap / len(tokens | other) >= 0.45:
+                    matched = candidate
+                    break
+        if matched is not None:
+            corr = list(matched.corroborating_sources or [])
+            if name not in corr:
+                corr.append(name)
+                matched.corroborating_sources = corr
+                matched.verification_count = 1 + len(corr)
+                matched.impact_score = min(10, max(matched.impact_score, 7 + len(corr)))
+                corroborated += 1
+            continue
+        breaking = tier == "tier_1" and category == "central_banks"
+        row = NewsItem(
+            id=str(uuid.uuid4()), dedup_hash=dedup, source=name, category=category,
+            title=item["title"], url=item["url"], summary=item["summary"],
+            affected_assets=tags, sentiment=sentiment, is_breaking=breaking,
+            impact_score=9 if breaking else (7 if verified else 5),
+            corroborating_sources=[], verification_count=1, published_at=now,
+        )
+        pending.append(row)
+        index(row, tokens)
+        counts[src_id] = counts.get(src_id, 0) + 1
+    db.add_all(pending)
+    failure_map = {src[0]: error for src, error in failures}
+    for source in claimed:
+        src_id = source[0]
+        if src_id not in valid:
+            continue
+        src = current[src_id]
+        src.last_polled_at = datetime.now(UTC)
+        src.poll_lease_token = None
+        src.poll_lease_until = None
+        error = failure_map.get(src_id)
+        src.last_error = str(error)[:300] if error else ""
+        src.article_count = int(src.article_count or 0) + counts.get(src_id, 0)
+        if error:
+            delay = max(60, src.poll_interval_sec)
+            if isinstance(error, httpx.HTTPStatusError):
+                from app.core.feed_runtime import parse_retry_after
+
+                delay = max(delay, parse_retry_after(error.response.headers.get("Retry-After"), delay))
+            src.poll_lease_until = datetime.now(UTC) + timedelta(seconds=delay)
+
+    def payload(row):
+        return {
+            "id": row.id, "title": row.title, "summary": row.summary, "source": row.source,
+            "category": row.category, "url": row.url, "source_url": row.url,
+            "sentiment": row.sentiment, "impact_score": row.impact_score,
+            "is_breaking": row.is_breaking, "affected_assets": row.affected_assets or [],
+            "published_at": row.published_at.isoformat(),
+        }
+
+    breaking = [payload(row) for row in pending if row.is_breaking]
+    routine = [payload(row) for row in pending if not row.is_breaking]
+    await db.commit()
+    for item in breaking:
+        await ws_hub.broadcast("breaking_news", item)
+    if routine:
+        await ws_hub.broadcast("news.updated", {"items": routine, "inserted": len(routine)})
     return {
-        "inserted": inserted,
-        "corroborated": corroborated,
-        "sources_checked": len(enabled_sources),
-        "failed_sources": failed_sources,
+        "inserted": len(pending), "corroborated": corroborated,
+        "sources_checked": len(claimed), "failed_sources": [src[0] for src, _ in failures],
     }
 
 
@@ -1247,137 +1327,110 @@ def _build_30d_macro_schedule(now: datetime) -> list[dict[str, Any]]:
 
 
 async def run_calendar_refresh(db: AsyncSession, settings: Settings) -> dict[str, Any]:
-    """Fetch real ForexFactory JSON + BLS Official iCal (bls.ics) + FRED Release Dates + 30-day schedule.
-
-    Broadcasts `calendar.updated` over `/ws/news` whenever new or revised events are detected.
-    """
+    """Fetch providers without a DB transaction; deduplicate and persist in batches."""
     cfg = settings.load_yaml_config("news_sources.yaml")
     cal_cfg = cfg.get("economic_calendar") or {}
     urls = [
         cal_cfg.get("primary_url") or "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
         cal_cfg.get("fallback_url") or "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
     ]
-    inserted = 0
-    updated = 0
+    await db.commit()
+    http = get_shared_http_client()
+    sem = asyncio.Semaphore(4)
     errors: list[str] = []
     live_days: set[str] = set()
+    events: dict[str, dict[str, Any]] = {}
+    ff_hashes: set[str] = set()
 
-    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as http:
-        for url in urls:
-            if not url:
+    async def fetch(url):
+        async with sem:
+            resp = await http.get(url, headers={"User-Agent": "HuseynovlarTerminal/2.2"}, timeout=12.0)
+            resp.raise_for_status()
+            return resp.json()
+
+    def collect(title, currency, impact, event_dt, forecast="", previous="", dedup=None):
+        key = dedup or _hash_text(f"{currency}|{title}|{event_dt.strftime('%Y-%m-%dT%H:%M')}")
+        events[key] = {
+            "dedup_hash": key, "title": title[:200], "currency": currency[:8],
+            "impact": impact, "event_time": event_dt, "forecast": forecast[:32], "previous": previous[:32],
+        }
+        return key
+
+    results = await asyncio.gather(*(fetch(url) for url in urls), return_exceptions=True)
+    for url, result in zip(urls, results, strict=True):
+        if isinstance(result, BaseException):
+            errors.append(f"{url}: {result}")
+            continue
+        if not isinstance(result, list):
+            continue
+        for ev in result:
+            if not isinstance(ev, dict):
                 continue
-            try:
-                resp = await http.get(url, headers={"User-Agent": "HuseynovlarTerminal/2.2"})
-                resp.raise_for_status()
-                events = resp.json()
-                if not isinstance(events, list):
-                    continue
-                for ev in events:
-                    title = str(ev.get("title") or "").strip()
-                    currency = str(ev.get("country") or ev.get("currency") or "").strip().upper()
-                    impact = str(ev.get("impact") or "Low").strip().title()
-                    if impact not in ("High", "Medium", "Low", "Holiday"):
-                        impact = "Low"
-                    event_dt = _parse_ff_datetime(str(ev.get("date") or ""))
-                    if not title or not currency or event_dt is None:
-                        continue
-                    live_days.add(event_dt.strftime("%Y-%m-%d"))
-                    dedup = _hash_text(f"{currency}|{title}|{event_dt.strftime('%Y-%m-%dT%H:%M')}")
-                    existing = (
-                        await db.execute(select(EconomicEvent).where(EconomicEvent.dedup_hash == dedup))
-                    ).scalar_one_or_none()
-                    forecast = str(ev.get("forecast") or "").strip()[:32]
-                    previous = str(ev.get("previous") or "").strip()[:32]
-                    if existing:
-                        existing.impact = impact
-                        existing.forecast = forecast
-                        existing.previous = previous
-                        existing.event_time = event_dt
-                        updated += 1
-                    else:
-                        db.add(
-                            EconomicEvent(
-                                dedup_hash=dedup,
-                                title=title[:200],
-                                currency=currency[:8],
-                                impact=impact,
-                                forecast=forecast,
-                                previous=previous,
-                                event_time=event_dt,
-                            )
-                        )
-                        inserted += 1
-            except Exception as exc:
-                errors.append(f"{url}: {exc}")
+            title = str(ev.get("title") or "").strip()
+            currency = str(ev.get("country") or ev.get("currency") or "").strip().upper()
+            impact = str(ev.get("impact") or "Low").strip().title()
+            if impact not in ("High", "Medium", "Low", "Holiday"):
+                impact = "Low"
+            event_dt = _parse_ff_datetime(str(ev.get("date") or ""))
+            if not title or not currency or event_dt is None:
+                continue
+            live_days.add(event_dt.strftime("%Y-%m-%d"))
+            ff_hashes.add(collect(title, currency, impact, event_dt,
+                                  str(ev.get("forecast") or "").strip(), str(ev.get("previous") or "").strip()))
 
-        # Official BLS iCal (bls.ics) + FRED Release Dates (skip in test env to keep mocked tests deterministic)
-        if settings.environment != "test":
-            from app.modules.intelligence.free_calendars import (
-                fetch_bls_official_calendar,
-                fetch_fred_release_dates,
-            )
-
-            try:
-                bls_events = await fetch_bls_official_calendar(client=http)
-                fred_events = await fetch_fred_release_dates(settings=settings, client=http)
-                for ev in [*bls_events, *fred_events]:
-                    ev_dt = ev["event_time"]
-                    dedup = ev["dedup_hash"]
-                    existing = (
-                        await db.execute(select(EconomicEvent).where(EconomicEvent.dedup_hash == dedup))
-                    ).scalar_one_or_none()
-                    if existing is None:
-                        live_days.add(ev_dt.strftime("%Y-%m-%d"))
-                        db.add(
-                            EconomicEvent(
-                                dedup_hash=dedup,
-                                title=str(ev["title"])[:200],
-                                currency=str(ev["currency"])[:8],
-                                impact=str(ev["impact"]),
-                                forecast="",
-                                previous="",
-                                event_time=ev_dt,
-                            )
-                        )
-                        inserted += 1
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"bls_fred_calendar: {exc}")
-
-    # Guarantee 14-30 days forward coverage for days not yet covered by official feeds (never fake consensus forecast)
     if settings.environment != "test":
-        for sched in _build_30d_macro_schedule(datetime.now(UTC)):
-            day_str = sched["event_time"].strftime("%Y-%m-%d")
-            if day_str in live_days:
-                continue
-            dedup = _hash_text(f"{sched['currency']}|{sched['title']}|{sched['event_time'].strftime('%Y-%m-%dT%H:%M')}")
-            existing = (
-                await db.execute(select(EconomicEvent).where(EconomicEvent.dedup_hash == dedup))
-            ).scalar_one_or_none()
-            if existing is None:
-                db.add(
-                    EconomicEvent(
-                        dedup_hash=dedup,
-                        title=sched["title"][:200],
-                        currency=sched["currency"][:8],
-                        impact=sched["impact"],
-                        forecast="",
-                        previous="",
-                        event_time=sched["event_time"],
-                    )
-                )
-                inserted += 1
+        from app.modules.intelligence.free_calendars import fetch_bls_official_calendar, fetch_fred_release_dates
 
-    await db.commit()
-    if inserted > 0 or updated > 0:
-        await ws_hub.broadcast(
-            "calendar.updated",
-            {
-                "inserted": inserted,
-                "updated": updated,
-                "freshness": "DAILY",
-                "ts": datetime.now(UTC).isoformat(),
-            },
+        async def official(fetcher):
+            async with sem:
+                return await fetcher
+
+        official_results = await asyncio.gather(
+            official(fetch_bls_official_calendar(client=http)),
+            official(fetch_fred_release_dates(settings=settings, client=http)),
+            return_exceptions=True,
         )
+        for result in official_results:
+            if isinstance(result, BaseException):
+                errors.append(f"bls_fred_calendar: {result}")
+                continue
+            for ev in result:
+                live_days.add(ev["event_time"].strftime("%Y-%m-%d"))
+                if ev["dedup_hash"] not in events:
+                    collect(str(ev["title"]), str(ev["currency"]), str(ev["impact"]),
+                            ev["event_time"], dedup=ev["dedup_hash"])
+        for sched in _build_30d_macro_schedule(datetime.now(UTC)):
+            if sched["event_time"].strftime("%Y-%m-%d") not in live_days:
+                collect(sched["title"], sched["currency"], sched["impact"], sched["event_time"])
+
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(select(func.pg_advisory_xact_lock(884212)))
+    keys = list(events)
+    existing = {}
+    for offset in range(0, len(keys), 500):
+        rows = (await db.execute(select(EconomicEvent).where(
+            EconomicEvent.dedup_hash.in_(keys[offset:offset + 500])
+        ))).scalars().all()
+        existing.update({row.dedup_hash: row for row in rows})
+    new_rows = []
+    updated = 0
+    for key, event in events.items():
+        row = existing.get(key)
+        if row is None:
+            new_rows.append(event)
+        elif key in ff_hashes:
+            for field in ("impact", "forecast", "previous", "event_time"):
+                setattr(row, field, event[field])
+            updated += 1
+    for offset in range(0, len(new_rows), 500):
+        await db.execute(insert(EconomicEvent), new_rows[offset:offset + 500])
+    inserted = len(new_rows)
+    await db.commit()
+    if inserted or updated:
+        await ws_hub.broadcast("calendar.updated", {
+            "inserted": inserted, "updated": updated, "freshness": "DAILY",
+            "ts": datetime.now(UTC).isoformat(),
+        })
     return {"inserted": inserted, "updated": updated, "errors": errors}
 
 

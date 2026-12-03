@@ -405,7 +405,7 @@ async def run_worker_loop() -> None:
                         await sync_news_cycle(db, settings)
 
                 if _dispatch_job("news", _job_news):
-                    next_news = now_mono + _jitter(180.0)
+                    next_news = now_mono + _jitter(15.0)
 
             if now_mono >= next_cal:
                 async def _job_cal() -> None:
