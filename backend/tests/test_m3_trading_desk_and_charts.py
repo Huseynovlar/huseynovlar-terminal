@@ -238,7 +238,9 @@ async def test_ingest_auto_robot_discovery_and_sibling_ea_telemetry(client: Asyn
         "balance": 10000, "equity": 10000, "algo_trading_enabled": True,
         "robot_states": [{"magic_number": 900401, "symbol": "XAUUSDc", "status": "RUNNING",
                           "updated_at_utc": datetime.now(UTC).isoformat(),
-                          "state_json": {"telemetry": {"timestamp": (datetime.now(UTC) - timedelta(days=2)).isoformat()}}}],
+                          "state_json": {"telemetry": {
+                              "timestamp": (datetime.now(UTC) - timedelta(days=2)).isoformat(),
+                          }}}],
     })
     assert stale.status_code == 200, stale.text
     rows = (await client.get("/api/v1/robots", headers=h)).json()
