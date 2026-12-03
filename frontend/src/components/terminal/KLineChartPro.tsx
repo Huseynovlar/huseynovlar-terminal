@@ -278,7 +278,8 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
     (sym.endsWith("USD") && sym.length > 4 && !FX_METALS_SET.has(sym) && !COMM_INDEX_SET.has(sym));
   if (isCrypto) {
     return [
-      { id: "auto", label: "Auto (Лучший)" },
+      { id: "mt5_exness", label: "MT5 Exness (Live)" },
+      { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "binance", label: "Binance (:443)" },
       { id: "okx", label: "OKX (:443)" },
       { id: "bybit", label: "Bybit" },
@@ -287,16 +288,17 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
   }
   if (VOL_SET.has(sym)) {
     return [
-      { id: "auto", label: "Auto (Лучший)" },
+      { id: "mt5_exness", label: "MT5 Exness (Live)" },
+      { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "fred", label: "FRED Volatility" },
       { id: "stooq", label: "Stooq Daily" },
     ];
   }
   if (FX_METALS_SET.has(sym) || sym.endsWith("=X")) {
     return [
-      { id: "auto", label: "Auto (Лучший)" },
-      { id: "tiingo", label: "Tiingo FX" },
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
+      { id: "auto", label: "Auto (MT5 Exness)" },
+      { id: "tiingo", label: "Tiingo FX" },
       { id: "itick", label: "iTick Free" },
       ...(SIFTING_SET.has(sym) ? [{ id: "siftingio", label: "SiftingIO" }] : []),
       { id: "finnhub", label: "Finnhub" },
@@ -305,8 +307,8 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
   }
   if (COMM_INDEX_SET.has(sym)) {
     return [
-      { id: "auto", label: "Auto (Лучший)" },
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
+      { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "itick", label: "iTick Free" },
       ...(SIFTING_SET.has(sym) ? [{ id: "siftingio", label: "SiftingIO" }] : []),
       { id: "finnhub", label: "Finnhub" },
@@ -315,10 +317,10 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
     ];
   }
   return [
-    { id: "auto", label: "Auto (Лучший)" },
+    { id: "mt5_exness", label: "MT5 Exness (Live)" },
+    { id: "auto", label: "Auto (MT5 Exness)" },
     { id: "alpaca", label: "Alpaca IEX" },
     { id: "finnhub", label: "Finnhub" },
-    { id: "mt5_exness", label: "MT5 Exness (Live)" },
     { id: "twelvedata", label: "Twelve Data" },
     { id: "stooq", label: "Stooq Daily" },
   ];
@@ -556,7 +558,7 @@ export function KLineChartPro({
   const redoStackRef = useRef<Array<{ name: string; points: unknown[] }>>([]);
 
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
-  const [provider, setProvider] = useState<string>("auto");
+  const [provider, setProvider] = useState<string>("mt5_exness");
   const [availableProviders, setAvailableProviders] = useState<ChartProviderOption[]>(() =>
     getFallbackProvidersForSymbol(symbol),
   );
@@ -565,7 +567,7 @@ export function KLineChartPro({
   useEffect(() => {
     const fallback = getFallbackProvidersForSymbol(symbol);
     setAvailableProviders(fallback);
-    setProvider((prev) => (prev === "auto" || fallback.some((p) => p.id === prev) ? prev : "auto"));
+    setProvider((prev) => (prev === "mt5_exness" || prev === "auto" || fallback.some((p) => p.id === prev) ? prev : "mt5_exness"));
 
     let active = true;
     const cleanSym = canonicalMarketSymbol(symbol) || symbol.trim().toUpperCase();
@@ -575,7 +577,9 @@ export function KLineChartPro({
       .then((res) => {
         if (!active || !Array.isArray(res?.providers) || res.providers.length === 0) return;
         setAvailableProviders(res.providers);
-        setProvider((prev) => (prev === "auto" || res.providers!.some((p) => p.id === prev) ? prev : "auto"));
+        setProvider((prev) =>
+          prev === "mt5_exness" || prev === "auto" || res.providers!.some((p) => p.id === prev) ? prev : "mt5_exness",
+        );
       })
       .catch(() => {
         // fallback already set

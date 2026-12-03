@@ -1561,14 +1561,14 @@ async def fetch_chart_with_fallback(
         )
 
         if is_crypto:
-            default_chain = [_try_binance, _try_okx, _try_bybit, _try_kraken, _try_twelvedata]
+            default_chain = [_try_mt5_exness, _try_binance, _try_okx, _try_bybit, _try_kraken, _try_twelvedata]
         elif is_vol:
-            default_chain = [_try_fred_vol, _try_stooq]
+            default_chain = [_try_mt5_exness, _try_fred_vol, _try_stooq]
         elif is_fx_or_metal:
-            # Metals & Forex: Tiingo FX -> MT5 Exness Feed -> Finnhub -> iTick -> SiftingIO -> TwelveData -> Stooq
+            # Metals & Forex: MT5 Exness Feed first -> Tiingo FX -> Finnhub -> iTick -> SiftingIO -> TwelveData -> Stooq
             default_chain = [
-                _try_tiingo,
                 _try_mt5_exness,
+                _try_tiingo,
                 _try_finnhub,
                 _try_itick,
                 _try_siftingio,
@@ -1578,16 +1578,16 @@ async def fetch_chart_with_fallback(
                 _try_binance,
             ]
         elif is_us_stock_or_etf:
-            # US Stocks & ETFs: Alpaca IEX -> Finnhub -> MT5 Exness Feed -> TwelveData -> Stooq
+            # US Stocks & ETFs: MT5 Exness Feed first -> Alpaca IEX -> Finnhub -> TwelveData -> Stooq
             default_chain = [
+                _try_mt5_exness,
                 _try_alpaca,
                 _try_finnhub,
-                _try_mt5_exness,
                 _try_twelvedata,
                 _try_stooq,
             ]
         else:
-            # Indices & Energy: MT5 Exness Feed -> iTick -> SiftingIO -> Finnhub -> TwelveData -> Stooq
+            # Indices & Energy: MT5 Exness Feed first -> iTick -> SiftingIO -> Finnhub -> TwelveData -> Stooq
             default_chain = [
                 _try_mt5_exness,
                 _try_itick,
@@ -1738,7 +1738,7 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
         "instrument_type": "broker_cfd",
     }
 
-    providers: list[dict[str, Any]] = [_entry("auto", "Auto (Лучший)", True)]
+    providers: list[dict[str, Any]] = [mt5_entry, _entry("auto", "Auto (MT5 Exness)", True)]
 
     if is_crypto:
         asset_class = "crypto"
@@ -1763,7 +1763,6 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
     elif is_fx_metal:
         asset_class = "forex_metals"
         providers.append(_entry("tiingo", "Tiingo FX", bool(getattr(cfg, "tiingo_api_key", "")), "tiingo_fx"))
-        providers.append(mt5_entry)
         providers.append(_entry("itick", "iTick Free", bool(getattr(cfg, "itick_api_key", "")), "itick_free"))
         if canon in _SIFTINGIO_CANON_SET or raw in _SIFTINGIO_CANON_SET:
             providers.append(_entry("siftingio", "SiftingIO", bool(getattr(cfg, "siftingio_api_key", ""))))
@@ -1780,12 +1779,10 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
             )
         )
         providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
-        providers.append(mt5_entry)
         providers.append(_entry("twelvedata", "Twelve Data", bool(getattr(cfg, "twelvedata_api_key", ""))))
         providers.append(_entry("stooq", "Stooq Daily", True))
     else:
         asset_class = "commodities_indices"
-        providers.append(mt5_entry)
         providers.append(_entry("itick", "iTick Free", bool(getattr(cfg, "itick_api_key", "")), "itick_free"))
         if canon in _SIFTINGIO_CANON_SET or raw in _SIFTINGIO_CANON_SET:
             providers.append(_entry("siftingio", "SiftingIO", bool(getattr(cfg, "siftingio_api_key", ""))))

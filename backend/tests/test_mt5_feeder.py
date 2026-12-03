@@ -377,13 +377,14 @@ async def test_request_mt5_bars_and_ticks_rpc_bridge() -> None:
 
 def test_chart_providers_list_includes_mt5_exness() -> None:
     cfg = Settings(ENVIRONMENT="test", MT5_FEEDER_ENABLED=True, MT5_FEEDER_API_KEY="key")
-    idx_res = list_chart_providers_for_symbol("USTEC", settings=cfg)
-    idx_ids = [p["id"] for p in idx_res["providers"]]
-    assert "mt5_exness" in idx_ids
-    assert idx_ids[1] == "mt5_exness"
+    for sym in ("USTEC", "XAUUSD", "BTCUSD", "AAPL"):
+        res = list_chart_providers_for_symbol(sym, settings=cfg)
+        ids = [p["id"] for p in res["providers"]]
+        assert ids[0] == "mt5_exness"
+        assert "auto" in ids
 
-    fx_res = list_chart_providers_for_symbol("XAUUSD", settings=cfg)
-    assert "mt5_exness" in [p["id"] for p in fx_res["providers"]]
-
-    crypto_res = list_chart_providers_for_symbol("BTCUSD", settings=cfg)
-    assert "mt5_exness" not in [p["id"] for p in crypto_res["providers"]]
+    assert normalize_broker_symbol("BTCUSDm") == "BTCUSD"
+    assert normalize_broker_symbol("ETHUSDc") == "ETHUSD"
+    assert normalize_broker_symbol("SOLUSDm") == "SOLUSD"
+    assert market_ws_hub._source_priority("mt5_exness") == 0
+    assert market_ws_hub._source_priority("mt5_exness") < market_ws_hub._source_priority("binance_vision")

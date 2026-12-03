@@ -241,6 +241,7 @@ export function useMarketStream({ symbol, onTick, onOrderbook, onLiquidation }: 
 
 export function formatProviderLabel(src: string): string {
   const s = src.toLowerCase();
+  if (s.includes("mt5_exness")) return "MT5 Exness";
   if (s.includes("dukascopy")) return "Dukascopy";
   if (s.includes("twelve")) return "Twelve Data";
   if (s.includes("itick")) return "iTick Free";

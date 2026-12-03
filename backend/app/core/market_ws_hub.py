@@ -285,8 +285,9 @@ class ServerMarketWsHub:
     @staticmethod
     def _source_priority(source: str) -> int:
         s = (source or "").lower()
+        if s == "mt5_exness":
+            return 0
         if s in (
-            "mt5_exness",
             "binance_vision",
             "binance",
             "okx_public",
