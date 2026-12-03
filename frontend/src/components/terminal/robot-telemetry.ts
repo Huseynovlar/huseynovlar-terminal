@@ -26,6 +26,13 @@ export function telemetryTimestamp(state: Record<string, unknown> | undefined): 
     const stamp = parseEaTime(state[key]);
     if (stamp !== null) return stamp;
   }
+  for (const source of [nested, state]) {
+    const zones = source.zones;
+    if (zones && typeof zones === "object") {
+      const stamp = parseEaTime((zones as Record<string, unknown>).bar_time);
+      if (stamp !== null) return stamp;
+    }
+  }
   return null;
 }
 

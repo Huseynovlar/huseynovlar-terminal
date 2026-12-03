@@ -52,6 +52,10 @@ def telemetry_time(state: dict[str, Any]) -> datetime | None:
     for key in keys:
         if (stamp := _parse_ea_time(state.get(key))) is not None:
             return stamp
+    for source in (fields, state):
+        zones = source.get("zones")
+        if isinstance(zones, dict) and (stamp := _parse_ea_time(zones.get("bar_time"))) is not None:
+            return stamp
     return None
 
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -205,7 +205,8 @@ async def test_ingest_auto_robot_discovery_and_sibling_ea_telemetry(client: Asyn
                     "symbol": "USTECc",
                     "status": "RUNNING",
                     "execution_ms": 14,
-                    "state_json": {"bias": "BULLISH", "regime": "TREND", "spread_pts": 18},
+                    "state_json": {"bias": "BULLISH", "regime": "TREND", "spread_pts": 18,
+                                   "timestamp": datetime.now(UTC).isoformat()},
                 }
             ],
             "sibling_eas": [
@@ -231,6 +232,17 @@ async def test_ingest_auto_robot_discovery_and_sibling_ea_telemetry(client: Asyn
     assert by_magic[900301]["is_online"] is True
     assert 900401 in by_magic
     assert by_magic[900401]["name"] == "GoldBreaker"
+
+    # A registered robot receiving its first old EA file remains offline even with a fresh bridge packet.
+    stale = await client.post("/api/v1/ingest/snapshot", headers=mt5_h, json={
+        "balance": 10000, "equity": 10000, "algo_trading_enabled": True,
+        "robot_states": [{"magic_number": 900401, "symbol": "XAUUSDc", "status": "RUNNING",
+                          "updated_at_utc": datetime.now(UTC).isoformat(),
+                          "state_json": {"telemetry": {"timestamp": (datetime.now(UTC) - timedelta(days=2)).isoformat()}}}],
+    })
+    assert stale.status_code == 200, stale.text
+    rows = (await client.get("/api/v1/robots", headers=h)).json()
+    assert next(row for row in rows if row["magic_number"] == 900401)["is_online"] is False
 
 
 async def test_asset_hub_detail_news_digest_and_same_origin_logo_proxy(client: AsyncClient):
