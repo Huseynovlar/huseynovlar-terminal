@@ -9,8 +9,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
-_client: httpx.AsyncClient | None = None
-_client_loop: asyncio.AbstractEventLoop | None = None
+_clients: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
 
 DEFAULT_LIMITS = httpx.Limits(
     max_connections=120,
@@ -66,31 +65,25 @@ class PooledHTTPClient(httpx.AsyncClient):
 
 
 def get_shared_http_client() -> httpx.AsyncClient:
-    """Return a shared, keep-alive pooled httpx.AsyncClient bound to the current event loop."""
-    global _client, _client_loop
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        loop = None
+    """Return a pooled client owned exclusively by the running event loop."""
+    loop = asyncio.get_running_loop()
+    client = _clients.get(loop)
+    if client is not None and not client.is_closed:
+        return client
 
-    if _client is not None and not _client.is_closed and _client_loop is loop:
-        return _client
-
-    _client = PooledHTTPClient(
+    client = PooledHTTPClient(
         limits=DEFAULT_LIMITS,
         timeout=DEFAULT_TIMEOUT,
         headers=DEFAULT_HEADERS,
         follow_redirects=True,
         trust_env=False,
     )
-    _client_loop = loop
-    return _client
+    _clients[loop] = client
+    return client
 
 
 async def close_shared_http_client() -> None:
-    """Cleanly close the shared HTTP connection pool on FastAPI / worker shutdown."""
-    global _client, _client_loop
-    if _client is not None and not _client.is_closed:
-        await _client.aclose()
-    _client = None
-    _client_loop = None
+    """Close only the current loop's connections, before that loop shuts down."""
+    client = _clients.pop(asyncio.get_running_loop(), None)
+    if client is not None and not client.is_closed:
+        await client.aclose()

@@ -8,7 +8,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import Settings, get_settings
 from app.core.database import Base, get_db
+from app.core.http_pool import close_shared_http_client
 from app.main import create_app
+
+
+@pytest.fixture(autouse=True)
+async def _close_test_http_pool():
+    """ASGITransport does not run application lifespan; close before pytest closes its loop."""
+    yield
+    await close_shared_http_client()
 
 
 @pytest.fixture

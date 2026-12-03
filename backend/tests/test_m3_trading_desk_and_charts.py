@@ -534,7 +534,7 @@ async def test_tickers_news_keywords_mt5_ticks_and_ai_503_fallback(client: Async
     mock_cal_http = AsyncMock()
     mock_cal_http.__aenter__.return_value = mock_cal_http
     mock_cal_http.get = AsyncMock(return_value=mock_cal)
-    with patch("app.modules.intelligence.router.httpx.AsyncClient", return_value=mock_cal_http):
+    with patch("app.modules.intelligence.router.get_shared_http_client", return_value=mock_cal_http):
         await client.post("/api/v1/intelligence/calendar/refresh", headers=h)
 
     hub_res = await client.get("/api/v1/assets/XAUUSD", headers=h)
