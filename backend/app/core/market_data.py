@@ -1311,6 +1311,28 @@ async def fetch_chart_with_fallback(
             "timeframe": timeframe,
         }
 
+    async def _try_capital() -> dict[str, Any] | None:
+        from app.core.capitalcom_feed import INSTRUMENT_TYPE as CAP_ITYPE
+        from app.core.capitalcom_feed import PROVIDER_ID as CAP_PID
+        from app.core.capitalcom_feed import capitalcom_manager
+
+        if not capitalcom_manager.configured:
+            return None
+        cap_bars = await capitalcom_manager.fetch_bars(yahoo_sym, timeframe, limit=1000, before_ts=before_ts)
+        if not cap_bars:
+            return None
+        return {
+            "bars": cap_bars,
+            "price": cap_bars[-1]["close"],
+            "prev_close": cap_bars[-2]["close"] if len(cap_bars) >= 2 else None,
+            "name": None,
+            "currency": "USD",
+            "source": CAP_PID,
+            "provider": CAP_PID,
+            "instrument_type": CAP_ITYPE,
+            "timeframe": timeframe,
+        }
+
     async def _try_alpaca() -> dict[str, Any] | None:
         # STRICT: Only fetch genuine US stocks/ETFs directly — NEVER substitute indices/commodities with UUP/USO/UNG.
         a_bars = await alpaca_stock_bars(client, yahoo_sym, timeframe, limit=1000, before_ts=before_ts)
@@ -1584,7 +1606,12 @@ async def fetch_chart_with_fallback(
             not is_crypto and not is_vol and not is_fx_or_metal and sym_up.isalpha() and 1 <= len(sym_up) <= 5
         )
 
-        if is_crypto:
+        from app.core.capitalcom_feed import is_primary_symbol as _cap_primary
+
+        if _cap_primary(sym_up):
+            # Bonds, Rates & Soft/Rare Commodities: Capital.com (WSS) primary -> PostgreSQL cache (inside adapter)
+            default_chain = [_try_capital]
+        elif is_crypto:
             default_chain = [_try_mt5_exness, _try_binance, _try_okx, _try_bybit, _try_kraken]
         elif is_vol:
             default_chain = [_try_mt5_exness, _try_fred_vol]
@@ -1593,6 +1620,7 @@ async def fetch_chart_with_fallback(
             default_chain = [
                 _try_mt5_exness,
                 _try_tiingo,
+                _try_capital,
                 _try_finnhub,
                 _try_frankfurter,
                 _try_binance,
@@ -1603,16 +1631,21 @@ async def fetch_chart_with_fallback(
                 _try_mt5_exness,
                 _try_alpaca,
                 _try_finnhub,
+                _try_capital,
             ]
         else:
             # Indices & Energy: MT5 Exness Feed first -> Finnhub -> Frankfurter
             default_chain = [
                 _try_mt5_exness,
+                _try_capital,
                 _try_finnhub,
                 _try_frankfurter,
             ]
 
         preferred_map = {
+            "capital_com": _try_capital,
+            "capital": _try_capital,
+            "capitalcom": _try_capital,
             "mt5_exness": _try_mt5_exness,
             "mt5": _try_mt5_exness,
             "tiingo": _try_tiingo,
@@ -1702,6 +1735,7 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
     and Binance/OKX/Bybit/Kraken.
     """
     from app.core import dukascopy_feed
+    from app.core.capitalcom_feed import capitalcom_manager, is_primary_symbol
     from app.core.config import get_settings
     from app.core.symbols import canonical_asset_code
     from app.modules.mt5_feed.router import mt5_feed_manager
@@ -1744,6 +1778,16 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
     }
 
     providers: list[dict[str, Any]] = [mt5_entry, _entry("auto", "Auto (MT5 Exness)", True)]
+    cap_st = capitalcom_manager.get_status(cfg)
+    cap_entry = {
+        "id": "capital_com",
+        "label": "Capital.com (Live)",
+        "configured": bool(cap_st["configured"]),
+        "status": str(cap_st["provider_status"]),
+        "reason": f"{cap_st['active_epics_count']} epic" if cap_st["connected"] else str(cap_st["reason"]),
+        "instrument_type": "broker_cfd",
+    }
+    cap_primary = is_primary_symbol(canon)
 
     if is_crypto:
         asset_class = "crypto"
@@ -1776,6 +1820,12 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
     else:
         asset_class = "commodities_indices"
         providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
+
+    # Capital.com (Live): Bonds, Rates, Commodities, Indices, Metals, Forex and supported equities
+    if cap_primary:
+        providers.insert(0, cap_entry)
+    else:
+        providers.append(cap_entry)
 
     return {
         "symbol": canon,

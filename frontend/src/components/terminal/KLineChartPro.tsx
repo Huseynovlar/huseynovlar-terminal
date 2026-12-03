@@ -267,6 +267,10 @@ const COMM_INDEX_SET = new Set([
   "DXY", "US500", "SPX", "USTEC", "NAS100", "NASDAQ", "NDX", "US30",
   "DE40", "GER40", "DAX", "UK100", "JP225", "FR40", "EU50", "HK50", "US10Y",
 ]);
+const CAPITAL_PRIMARY_SET = new Set([
+  "US10Y", "US30Y", "US2Y", "US5Y", "DE10Y", "FGBX", "FOAT", "UK10Y", "JP10Y",
+  "COPPER", "COFFEE", "COCOA", "SUGAR", "WHEAT", "CORN", "SOYBEANS", "XPTUSD", "XPDUSD",
+]);
 const VOL_SET = new Set(["VIX", "^VIX", "VIX3M", "VXV", "GVZ", "OVX", "VXN", "RVX"]);
 
 function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[] {
@@ -297,13 +301,21 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
       { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "tiingo", label: "Tiingo FX" },
+      { id: "capital_com", label: "Capital.com (Live)" },
       { id: "finnhub", label: "Finnhub" },
+    ];
+  }
+  if (CAPITAL_PRIMARY_SET.has(sym)) {
+    return [
+      { id: "capital_com", label: "Capital.com (Live)" },
+      { id: "auto", label: "Auto (Capital.com)" },
     ];
   }
   if (COMM_INDEX_SET.has(sym)) {
     return [
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
       { id: "auto", label: "Auto (MT5 Exness)" },
+      { id: "capital_com", label: "Capital.com (Live)" },
       { id: "finnhub", label: "Finnhub" },
     ];
   }
@@ -312,6 +324,7 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
     { id: "auto", label: "Auto (MT5 Exness)" },
     { id: "alpaca", label: "Alpaca IEX" },
     { id: "finnhub", label: "Finnhub" },
+    { id: "capital_com", label: "Capital.com (Live)" },
   ];
 }
 
@@ -556,7 +569,7 @@ export function KLineChartPro({
   useEffect(() => {
     const fallback = getFallbackProvidersForSymbol(symbol);
     setAvailableProviders(fallback);
-    setProvider((prev) => (prev === "mt5_exness" || prev === "auto" || fallback.some((p) => p.id === prev) ? prev : "mt5_exness"));
+    setProvider((prev) => (fallback.some((p) => p.id === prev) ? prev : fallback[0]?.id ?? "mt5_exness"));
 
     let active = true;
     const cleanSym = canonicalMarketSymbol(symbol) || symbol.trim().toUpperCase();
@@ -567,7 +580,7 @@ export function KLineChartPro({
         if (!active || !Array.isArray(res?.providers) || res.providers.length === 0) return;
         setAvailableProviders(res.providers);
         setProvider((prev) =>
-          prev === "mt5_exness" || prev === "auto" || res.providers!.some((p) => p.id === prev) ? prev : "mt5_exness",
+          res.providers!.some((p) => p.id === prev) ? prev : res.providers![0]?.id ?? "mt5_exness",
         );
       })
       .catch(() => {

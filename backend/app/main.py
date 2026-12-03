@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
+from app.core.capitalcom_feed import capitalcom_manager
 from app.core.config import get_settings
 from app.core.database import build_engine
 from app.core.equity_ws_bridge import equity_ws_bridge
@@ -63,6 +64,7 @@ async def _lifespan(_app: FastAPI):
             {"version": settings.app_version, "ts": __import__("time").time()},
         )
         await market_ws_hub.start(settings)
+        await capitalcom_manager.start(settings)
         await equity_ws_bridge.start(settings)
         await mt5_watchdog.start(settings)
         ext_sync_task = asyncio.create_task(run_hourly_external_sync_loop(ext_sync_stop))
@@ -84,6 +86,7 @@ async def _lifespan(_app: FastAPI):
         if settings.environment != "test":
             await mt5_watchdog.stop()
             await equity_ws_bridge.stop()
+            await capitalcom_manager.stop()
             await market_ws_hub.stop()
             await ws_hub.stop_redis_bridge()
         await close_shared_http_client()

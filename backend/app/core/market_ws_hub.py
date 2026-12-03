@@ -269,6 +269,14 @@ class ServerMarketWsHub:
         if latency_ms is not None and latency_ms >= 0:
             rec["latency_ms"] = int(latency_ms)
 
+    async def publish_tick(self, entry: dict[str, Any] | None, min_interval: float = 0.18) -> None:
+        """Broadcast an already recorded tick entry to /ws/market subscribers (used by external adapters)."""
+        if not entry:
+            return
+        canon = str(entry.get("symbol") or "")
+        if canon and self._allow_emit(f"tk:{canon}", canon, min_interval):
+            await ws_hub.broadcast("tick", entry)
+
     def get_provider_telemetry(self) -> dict[str, dict[str, Any]]:
         return {k: dict(v) for k, v in self._provider_telemetry.items()}
 
@@ -295,6 +303,7 @@ class ServerMarketWsHub:
             "tiingo_fx",
             "tiingo",
             "alpaca_iex",
+            "capital_com",
             "siftingio",
             "kraken",
             "live",

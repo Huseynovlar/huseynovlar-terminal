@@ -58,6 +58,7 @@ const CLASSES = [
   { id: "equities", label: "Акции США" },
   { id: "etf", label: "ETF" },
   { id: "commodities", label: "Сырьё" },
+  { id: "bonds", label: "Облигации / Ставки" },
 ] as const;
 
 type PresetId = "none" | "top_recent" | "gainers" | "losers" | "volume";

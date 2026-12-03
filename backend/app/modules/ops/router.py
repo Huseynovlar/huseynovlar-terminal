@@ -1528,6 +1528,40 @@ async def get_market_data_keys(
         }
     )
 
+    # 2b. Capital.com Public API (REST + WSS, broker CFD): quietly "unconfigured" without credentials
+    from app.core.capitalcom_feed import PROVIDER_LABEL as _CAP_LABEL
+    from app.core.capitalcom_feed import capitalcom_manager
+
+    cap_st = capitalcom_manager.get_status(settings)
+    cap_ps = str(cap_st["provider_status"])
+    if not cap_st["configured"]:
+        cap_text, cap_reason = "Не настроен", "CAPITALCOM_API_KEY / IDENTIFIER / API_PASSWORD not set"
+    elif cap_st["connected"]:
+        cap_text, cap_reason = "Подключён (WSS)", f"{cap_st['active_epics_count']} epic · {cap_st['environment']}"
+    else:
+        cap_ps = "configured" if cap_ps in ("configured", "session", "connecting") else cap_ps
+        cap_text = "Настроен" if cap_ps == "configured" else f"Нет связи ({cap_st['reason']})"
+        cap_reason = f"{cap_st['environment']} · {cap_st['reason']}".strip(" ·")
+    items.append(
+        {
+            "id": "capital_com",
+            "label": _CAP_LABEL,
+            "category": "market_keys",
+            "configured": bool(cap_st["configured"]),
+            "connected": bool(cap_st["connected"]),
+            "status": cap_text,
+            "status_reason": cap_reason,
+            "provider_status": cap_ps,
+            "last_message_at": cap_st["last_message_at"],
+            "reconnect_count": int(cap_st["reconnect_count"] or 0),
+            "source": "capital_com_wss",
+            "masked": _mask_secret(settings.capitalcom_api_key),
+            "latency_ms": cap_st["latency_ms"],
+            "active_symbols_count": int(cap_st["active_epics_count"] or 0),
+            "instrument_type": "broker_cfd",
+        }
+    )
+
     # 3. Keyed providers (resolve keys first, then run live connectivity probes concurrently)
     _tel_slug_map = {
         "alpaca": "alpaca_iex",

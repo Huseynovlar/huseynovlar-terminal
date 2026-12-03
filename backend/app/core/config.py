@@ -147,6 +147,11 @@ class Settings(BaseSettings):
     itick_fx_ws_url: str = Field(default="wss://api-free.itick.org/forex", alias="ITICK_FX_WS_URL")
     tiingo_api_key: str = Field(default="", alias="TIINGO_API_KEY")
     tiingo_fx_ws_url: str = Field(default="wss://api.tiingo.com/fx", alias="TIINGO_FX_WS_URL")
+    # Capital.com Public API (REST + WSS). Empty credentials => adapter skipped with status "unconfigured".
+    capitalcom_api_key: str = Field(default="", alias="CAPITALCOM_API_KEY")
+    capitalcom_identifier: str = Field(default="", alias="CAPITALCOM_IDENTIFIER")
+    capitalcom_api_password: str = Field(default="", alias="CAPITALCOM_API_PASSWORD")
+    capitalcom_env: str = Field(default="demo", alias="CAPITALCOM_ENV")
     siftingio_api_key: str = Field(default="", alias="SIFTINGIO_API_KEY")
     siftingio_ws_url: str = Field(default="wss://ws.sifting.io/v1/stream", alias="SIFTINGIO_WS_URL")
     okx_public_ws_url: str = Field(default="wss://ws.okx.com/ws/v5/public", alias="OKX_PUBLIC_WS_URL")
@@ -290,6 +295,10 @@ class Settings(BaseSettings):
                 ("ITICK_FX_WS_URL", "itick_fx_ws_url"),
                 ("TIINGO_API_KEY", "tiingo_api_key"),
                 ("TIINGO_FX_WS_URL", "tiingo_fx_ws_url"),
+                ("CAPITALCOM_API_KEY", "capitalcom_api_key"),
+                ("CAPITALCOM_IDENTIFIER", "capitalcom_identifier"),
+                ("CAPITALCOM_API_PASSWORD", "capitalcom_api_password"),
+                ("CAPITALCOM_ENV", "capitalcom_env"),
                 ("SIFTINGIO_API_KEY", "siftingio_api_key"),
                 ("SIFTINGIO_WS_URL", "siftingio_ws_url"),
                 ("OKX_PUBLIC_WS_URL", "okx_public_ws_url"),

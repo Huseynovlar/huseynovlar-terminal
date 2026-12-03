@@ -416,6 +416,20 @@ class MarketBar(Base):
     volume: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
 
 
+class CapitalEpicMap(Base):
+    """Persistent canonical symbol -> Capital.com epic cache (dynamic discovery via /api/v1/markets)."""
+
+    __tablename__ = "capital_epic_map"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    epic: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    instrument_type: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
 class PendingCommand(Base):
     """Queued emergency Kill-Switch commands consumed by ExnessPanelBridge.mq5 if AllowRemoteClose=true."""
 
