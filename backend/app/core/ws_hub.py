@@ -347,7 +347,7 @@ class LiveWebSocketHub:
     def _event_channel(event_type: str) -> str:
         if event_type in ("tick", "orderbook", "bar_update", "liquidation", "macro_quotes"):
             return "market"
-        if event_type in ("breaking_news", "news.updated", "calendar_alert", "calendar.updated"):
+        if event_type in ("breaking_news", "calendar_alert"):
             return "news"
         if event_type in ("quant_signal", "stat_arb_update", "gex_update", "rvol_alert"):
             return "quant"

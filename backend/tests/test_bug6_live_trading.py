@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from httpx import AsyncClient
 
 from app.core.robot_status import effective_robot_status
-from app.core.robot_telemetry import normalize_telemetry, telemetry_time
 from app.core.symbols import canonical_asset_code, symbol_matches_asset
 from app.modules.analytics.router import _parse_iso_to_msc
 from app.modules.ingest.router import TicksPayload, _position_tick_event, ws_hub
@@ -93,12 +92,11 @@ async def test_snapshot_broadcasts_portfolio_and_atomic_positions(client: AsyncC
     })
     assert robot.status_code == 201, robot.text
     events.clear()
-    ea_now = datetime.now(UTC)
-    bar_time = int(ea_now.timestamp() // 300) * 300
+    bar_time = int(datetime.now(UTC).timestamp() // 300) * 300
     response = await client.post("/api/v1/ingest/snapshot", headers=key, json={
         "balance": 50_000, "equity": 50_000, "algo_trading_enabled": True,
         "robot_states": [{"magic_number": 777, "symbol": "XAUUSDm", "status": "RUNNING",
-                          "state_json": {"telemetry": {"timestamp": ea_now.isoformat(), "zones": {
+                          "state_json": {"telemetry": {"zones": {
                               "bar_time": bar_time, "sell": 3660, "mean": 3650,
                               "fair": 3651, "buy": 3640,
                           }}}}],
@@ -106,45 +104,6 @@ async def test_snapshot_broadcasts_portfolio_and_atomic_positions(client: AsyncC
     assert response.status_code == 200, response.text
     zone = next(data for kind, data in events if kind == "mt5_zones.update")
     assert zone["sell"] == 3660 and zone["buy"] == 3640
-
-    # Replaying an older file with a newer bridge sequence must not replace live zones.
-    events.clear()
-    old = ea_now - timedelta(days=2)
-    replay = await client.post("/api/v1/ingest/snapshot", headers=key, json={
-        "balance": 50_000, "equity": 50_000, "algo_trading_enabled": True,
-        "seq": 999, "updated_at_utc": datetime.now(UTC).isoformat(),
-        "robot_states": [{"magic_number": 777, "symbol": "XAUUSDm", "status": "RUNNING",
-                          "updated_at_utc": datetime.now(UTC).isoformat(),
-                          "state_json": {"telemetry": {"timestamp": old.isoformat(), "zones": {
-                              "bar_time": int(old.timestamp()), "sell": 1000, "buy": 900,
-                          }}}}],
-    })
-    assert replay.status_code == 200, replay.text
-    assert not any(kind == "mt5_zones.update" for kind, _ in events)
-    robots = (await client.get("/api/v1/robots", headers=auth)).json()
-    saved = next(row for row in robots if row["magic_number"] == 777)
-    assert saved["live_state_json"]["zones"]["sell"] == 3660
-    assert telemetry_time(saved["live_state_json"]) == ea_now
-
-
-def test_ea_snapshot_timestamp_is_not_bridge_receipt():
-    now = datetime.now(UTC)
-    old = now - timedelta(days=2)
-    state = {
-        "updated_at_utc": now.isoformat(),
-        "bridge_received_at": now.isoformat(),
-        "seq": 123,
-        "telemetry": {"timestamp": old.isoformat()},
-    }
-    normalized = normalize_telemetry(state, "XAUUSDc", "USC")
-    assert telemetry_time(normalized) == old
-    assert normalized["canonical_symbol"] == "XAUUSD"
-    assert telemetry_time({"bridge_received_at": now.isoformat(), "seq": 124}) is None
-    assert telemetry_time({"source": "chart_discovery", "updated_at_utc": now.isoformat()}) is None
-    assert telemetry_time({"telemetry": {"zones": {"bar_time": int(old.timestamp())}}}) == old.replace(
-        microsecond=0
-    )
-    assert telemetry_time(normalize_telemetry({"bridge_received_at": now.isoformat()}, "XAUUSDc", "USD")) is None
 
 
 async def test_all_same_candle_deals_survive_marker_loading(client: AsyncClient):

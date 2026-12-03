@@ -510,8 +510,6 @@ class NewsSource(Base):
     asset_tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     poll_interval_sec: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
     last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    poll_lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    poll_lease_token: Mapped[str | None] = mapped_column(String(36), nullable=True)
     last_error: Mapped[str] = mapped_column(Text, nullable=False, default="")
     article_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)

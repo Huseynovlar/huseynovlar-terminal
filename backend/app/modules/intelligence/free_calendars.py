@@ -45,7 +45,6 @@ from app.core.feed_runtime import (
     resilient_get,
     utc_now_iso,
 )
-from app.core.http_pool import get_shared_http_client
 
 logger = logging.getLogger(__name__)
 
@@ -274,105 +273,110 @@ async def fetch_bls_official_calendar(
     """Fetch and parse BLS official `bls.ics` calendar with browser UA + automatic FRED/BLS v2 fallback on 403."""
     if _is_test_env():
         return []
-    http = client or get_shared_http_client()
-    text, code, _ = await resilient_get(
-        http,
-        "https://www.bls.gov/schedule/news_release/bls.ics",
-        cache_key="cal:bls_ics",
-        headers={
-            "User-Agent": _BROWSER_UA,
-            "Accept": "text/calendar,*/*",
-            "Accept-Language": "en-US,en;q=0.9",
-        },
-        as_json=False,
-    )
-    if code in (200, 304) and isinstance(text, str) and "BEGIN:VEVENT" in text:
-        items = parse_bls_ics(text)
-        feed_health.record_success(
-            "bls_ics",
-            freshness=FreshnessTag.DAILY,
-            attribution="U.S. Bureau of Labor Statistics",
-            stale_after_sec=86400.0,
-        )
-        return items
-
-    # On 403 WAF or failure, fall back automatically to FRED Release Dates + BLS API v2
-    fallback_items: list[dict[str, Any]] = []
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
     try:
-        fred_events = await fetch_fred_release_dates(settings=settings, client=http)
-        if fred_events:
-            fallback_items.extend(fred_events)
-    except Exception:  # noqa: BLE001
-        pass
-
-    cfg = settings or get_settings()
-    bls_key = (getattr(cfg, "bls_api_key", "") or "").strip()
-    if not fallback_items:
-        try:
-            body: dict[str, Any] = {
-                "seriesid": ["CUSR0000SA0", "CES0000000001", "LNS14000000"],
-                "startyear": str(datetime.now(UTC).year),
-                "endyear": str(datetime.now(UTC).year),
-            }
-            if bls_key:
-                body["registrationkey"] = bls_key
-            resp = await http.post(
-                "https://api.bls.gov/publicAPI/v2/timeseries/data/",
-                json=body,
-                headers={"User-Agent": _BROWSER_UA, "Content-Type": "application/json"},
-                timeout=8.0,
+        text, code, _ = await resilient_get(
+            http,
+            "https://www.bls.gov/schedule/news_release/bls.ics",
+            cache_key="cal:bls_ics",
+            headers={
+                "User-Agent": _BROWSER_UA,
+                "Accept": "text/calendar,*/*",
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+            as_json=False,
+        )
+        if code in (200, 304) and isinstance(text, str) and "BEGIN:VEVENT" in text:
+            items = parse_bls_ics(text)
+            feed_health.record_success(
+                "bls_ics",
+                freshness=FreshnessTag.DAILY,
+                attribution="U.S. Bureau of Labor Statistics",
+                stale_after_sec=86400.0,
             )
-            if resp.status_code == 200:
-                payload = resp.json() or {}
-                series_list = ((payload.get("Results") or {}).get("series")) or []
-                labels = {
-                    "CUSR0000SA0": "U.S. CPI (BLS API v2)",
-                    "CES0000000001": "U.S. Nonfarm Payrolls (BLS API v2)",
-                    "LNS14000000": "U.S. Unemployment Rate (BLS API v2)",
-                }
-                now_dt = datetime.now(UTC).replace(hour=13, minute=30, second=0, microsecond=0)
-                for s_obj in series_list:
-                    sid = str(s_obj.get("seriesID") or "")
-                    rows = s_obj.get("data") or []
-                    if not rows:
-                        continue
-                    latest = rows[0]
-                    title = labels.get(sid, f"BLS Series {sid}")
-                    fallback_items.append(
-                        {
-                            "dedup_hash": dedupe_fingerprint(
-                                "bls_v2", f"{sid}:{latest.get('year')}-{latest.get('period')}", title=title
-                            ),
-                            "title": title,
-                            "currency": "USD",
-                            "impact": "High",
-                            "importance_source": "bls_api_v2",
-                            "actual": str(latest.get("value") or ""),
-                            "forecast": None,
-                            "previous": str(rows[1].get("value") or "") if len(rows) > 1 else None,
-                            "event_time": now_dt,
-                            "source": "BLS API v2",
-                            "freshness": FreshnessTag.MONTHLY.value,
-                            "attribution": "U.S. Bureau of Labor Statistics (API v2)",
-                        }
-                    )
+            return items
+
+        # On 403 WAF or failure, fall back automatically to FRED Release Dates + BLS API v2
+        fallback_items: list[dict[str, Any]] = []
+        try:
+            fred_events = await fetch_fred_release_dates(settings=settings, client=http)
+            if fred_events:
+                fallback_items.extend(fred_events)
         except Exception:  # noqa: BLE001
             pass
 
-    if fallback_items:
-        feed_health.record_success(
+        cfg = settings or get_settings()
+        bls_key = (getattr(cfg, "bls_api_key", "") or "").strip()
+        if not fallback_items:
+            try:
+                body: dict[str, Any] = {
+                    "seriesid": ["CUSR0000SA0", "CES0000000001", "LNS14000000"],
+                    "startyear": str(datetime.now(UTC).year),
+                    "endyear": str(datetime.now(UTC).year),
+                }
+                if bls_key:
+                    body["registrationkey"] = bls_key
+                resp = await http.post(
+                    "https://api.bls.gov/publicAPI/v2/timeseries/data/",
+                    json=body,
+                    headers={"User-Agent": _BROWSER_UA, "Content-Type": "application/json"},
+                    timeout=8.0,
+                )
+                if resp.status_code == 200:
+                    payload = resp.json() or {}
+                    series_list = ((payload.get("Results") or {}).get("series")) or []
+                    labels = {
+                        "CUSR0000SA0": "U.S. CPI (BLS API v2)",
+                        "CES0000000001": "U.S. Nonfarm Payrolls (BLS API v2)",
+                        "LNS14000000": "U.S. Unemployment Rate (BLS API v2)",
+                    }
+                    now_dt = datetime.now(UTC).replace(hour=13, minute=30, second=0, microsecond=0)
+                    for s_obj in series_list:
+                        sid = str(s_obj.get("seriesID") or "")
+                        rows = s_obj.get("data") or []
+                        if not rows:
+                            continue
+                        latest = rows[0]
+                        title = labels.get(sid, f"BLS Series {sid}")
+                        fallback_items.append(
+                            {
+                                "dedup_hash": dedupe_fingerprint(
+                                    "bls_v2", f"{sid}:{latest.get('year')}-{latest.get('period')}", title=title
+                                ),
+                                "title": title,
+                                "currency": "USD",
+                                "impact": "High",
+                                "importance_source": "bls_api_v2",
+                                "actual": str(latest.get("value") or ""),
+                                "forecast": None,
+                                "previous": str(rows[1].get("value") or "") if len(rows) > 1 else None,
+                                "event_time": now_dt,
+                                "source": "BLS API v2",
+                                "freshness": FreshnessTag.MONTHLY.value,
+                                "attribution": "U.S. Bureau of Labor Statistics (API v2)",
+                            }
+                        )
+            except Exception:  # noqa: BLE001
+                pass
+
+        if fallback_items:
+            feed_health.record_success(
+                "bls_ics",
+                freshness=FreshnessTag.DAILY,
+                attribution="FRED / BLS API v2 (iCal 403 fallback)",
+                stale_after_sec=86400.0,
+            )
+            return fallback_items
+        feed_health.record_failure(
             "bls_ics",
             freshness=FreshnessTag.DAILY,
-            attribution="FRED / BLS API v2 (iCal 403 fallback)",
-            stale_after_sec=86400.0,
+            attribution="U.S. Bureau of Labor Statistics",
+            error=f"HTTP {code}",
         )
-        return fallback_items
-    feed_health.record_failure(
-        "bls_ics",
-        freshness=FreshnessTag.DAILY,
-        attribution="U.S. Bureau of Labor Statistics",
-        error=f"HTTP {code}",
-    )
+    finally:
+        if own_client:
+            await http.aclose()
     return []
 
 
@@ -394,60 +398,65 @@ async def fetch_fred_release_dates(
     now = datetime.now(UTC)
     start_str = now.strftime("%Y-%m-%d")
     end_str = (now + timedelta(days=horizon_days)).strftime("%Y-%m-%d")
-    http = client or get_shared_http_client()
-    payload, code, _ = await resilient_get(
-        http,
-        "https://api.stlouisfed.org/fred/releases/dates",
-        cache_key=f"cal:fred_releases:{start_str}",
-        params={
-            "api_key": fred_key,
-            "file_type": "json",
-            "realtime_start": start_str,
-            "realtime_end": end_str,
-            "include_release_dates_with_no_data": "true",
-            "sort_order": "asc",
-            "limit": "100",
-        },
-    )
-    out: list[dict[str, Any]] = []
-    if code in (200, 304) and isinstance(payload, dict):
-        for row in payload.get("release_dates") or []:
-            r_name = str(row.get("release_name") or "").strip()
-            r_date = str(row.get("date") or "").strip()
-            if not r_name or not r_date:
-                continue
-            try:
-                dt = datetime.strptime(r_date, "%Y-%m-%d").replace(hour=13, minute=30, tzinfo=UTC)
-            except ValueError:
-                continue
-            impact, imp_src = classify_macro_importance(r_name)
-            if impact == "Low" and len(out) >= 30:
-                continue
-            out.append(
-                {
-                    "dedup_hash": dedupe_fingerprint(
-                        "fred_releases", f"{row.get('release_id')}:{r_date}", title=r_name
-                    ),
-                    "title": r_name[:200],
-                    "currency": "USD",
-                    "impact": impact,
-                    "importance_source": imp_src,
-                    "actual": None,
-                    "forecast": None,
-                    "previous": None,
-                    "event_time": dt,
-                    "source": "FRED Release Dates",
-                    "freshness": FreshnessTag.DAILY.value,
-                    "attribution": "FRED (Federal Reserve Bank of St. Louis)",
-                }
-            )
-        feed_health.record_success(
-            "fred_releases",
-            freshness=FreshnessTag.DAILY,
-            attribution="FRED (St. Louis Fed)",
-            stale_after_sec=86400.0,
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
+    try:
+        payload, code, _ = await resilient_get(
+            http,
+            "https://api.stlouisfed.org/fred/releases/dates",
+            cache_key=f"cal:fred_releases:{start_str}",
+            params={
+                "api_key": fred_key,
+                "file_type": "json",
+                "realtime_start": start_str,
+                "realtime_end": end_str,
+                "include_release_dates_with_no_data": "true",
+                "sort_order": "asc",
+                "limit": "100",
+            },
         )
-    return out
+        out: list[dict[str, Any]] = []
+        if code in (200, 304) and isinstance(payload, dict):
+            for row in payload.get("release_dates") or []:
+                r_name = str(row.get("release_name") or "").strip()
+                r_date = str(row.get("date") or "").strip()
+                if not r_name or not r_date:
+                    continue
+                try:
+                    dt = datetime.strptime(r_date, "%Y-%m-%d").replace(hour=13, minute=30, tzinfo=UTC)
+                except ValueError:
+                    continue
+                impact, imp_src = classify_macro_importance(r_name)
+                if impact == "Low" and len(out) >= 30:
+                    continue
+                out.append(
+                    {
+                        "dedup_hash": dedupe_fingerprint(
+                            "fred_releases", f"{row.get('release_id')}:{r_date}", title=r_name
+                        ),
+                        "title": r_name[:200],
+                        "currency": "USD",
+                        "impact": impact,
+                        "importance_source": imp_src,
+                        "actual": None,
+                        "forecast": None,
+                        "previous": None,
+                        "event_time": dt,
+                        "source": "FRED Release Dates",
+                        "freshness": FreshnessTag.DAILY.value,
+                        "attribution": "FRED (Federal Reserve Bank of St. Louis)",
+                    }
+                )
+            feed_health.record_success(
+                "fred_releases",
+                freshness=FreshnessTag.DAILY,
+                attribution="FRED (St. Louis Fed)",
+                stale_after_sec=86400.0,
+            )
+        return out
+    finally:
+        if own_client:
+            await http.aclose()
 
 
 async def fetch_bea_gdp_pce_actuals(
@@ -487,58 +496,63 @@ async def fetch_bea_gdp_pce_actuals(
             ),
         }
 
-    http = client or get_shared_http_client()
-    payload, code, _ = await resilient_get(
-        http,
-        "https://apps.bea.gov/api/data",
-        cache_key="cal:bea_nipa_t10101",
-        params={
-            "UserID": bea_key,
-            "method": "GetData",
-            "datasetname": "NIPA",
-            "TableName": "T10101",
-            "Frequency": "Q",
-            "Year": "LAST5",
-            "ResultFormat": "JSON",
-        },
-    )
-    items: list[dict[str, Any]] = []
-    data_rows = (
-        (((payload or {}).get("BEAAPI") or {}).get("Results") or {}).get("Data") or []
-        if isinstance(payload, dict)
-        else []
-    )
-    gdp_rows = [r for r in data_rows if str(r.get("LineNumber")) == "1" and r.get("DataValue")]
-    if gdp_rows:
-        latest = gdp_rows[-1]
-        prev = gdp_rows[-2] if len(gdp_rows) >= 2 else {}
-        items.append(
-            {
-                "indicator": "US Real GDP QoQ (SAAR)",
-                "period": str(latest.get("TimePeriod") or ""),
-                "actual": f"{latest.get('DataValue')}%",
-                "previous": f"{prev.get('DataValue')}%" if prev.get("DataValue") else None,
-                "forecast": None,
-                "source": "BEA NIPA T10101",
-            }
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
+    try:
+        payload, code, _ = await resilient_get(
+            http,
+            "https://apps.bea.gov/api/data",
+            cache_key="cal:bea_nipa_t10101",
+            params={
+                "UserID": bea_key,
+                "method": "GetData",
+                "datasetname": "NIPA",
+                "TableName": "T10101",
+                "Frequency": "Q",
+                "Year": "LAST5",
+                "ResultFormat": "JSON",
+            },
         )
-    if code in (200, 304):
-        feed_health.record_success(
-            "bea_api",
-            freshness=FreshnessTag.MONTHLY,
-            attribution="U.S. Bureau of Economic Analysis (BEA)",
-            stale_after_sec=86400.0 * 7,
+        items: list[dict[str, Any]] = []
+        data_rows = (
+            (((payload or {}).get("BEAAPI") or {}).get("Results") or {}).get("Data") or []
+            if isinstance(payload, dict)
+            else []
         )
-    return {
-        "skipped": False,
-        "items": items,
-        "meta": build_feed_meta(
-            source="bea_api",
-            freshness=FreshnessTag.MONTHLY,
-            attribution="U.S. Bureau of Economic Analysis (BEA)",
-            status="ok" if code in (200, 304) else "error",
-        ),
-    }
+        gdp_rows = [r for r in data_rows if str(r.get("LineNumber")) == "1" and r.get("DataValue")]
+        if gdp_rows:
+            latest = gdp_rows[-1]
+            prev = gdp_rows[-2] if len(gdp_rows) >= 2 else {}
+            items.append(
+                {
+                    "indicator": "US Real GDP QoQ (SAAR)",
+                    "period": str(latest.get("TimePeriod") or ""),
+                    "actual": f"{latest.get('DataValue')}%",
+                    "previous": f"{prev.get('DataValue')}%" if prev.get("DataValue") else None,
+                    "forecast": None,
+                    "source": "BEA NIPA T10101",
+                }
+            )
+        if code in (200, 304):
+            feed_health.record_success(
+                "bea_api",
+                freshness=FreshnessTag.MONTHLY,
+                attribution="U.S. Bureau of Economic Analysis (BEA)",
+                stale_after_sec=86400.0 * 7,
+            )
+        return {
+            "skipped": False,
+            "items": items,
+            "meta": build_feed_meta(
+                source="bea_api",
+                freshness=FreshnessTag.MONTHLY,
+                attribution="U.S. Bureau of Economic Analysis (BEA)",
+                status="ok" if code in (200, 304) else "error",
+            ),
+        }
+    finally:
+        if own_client:
+            await http.aclose()
 
 
 def parse_alpha_vantage_csv(csv_text: str, kind: str) -> list[dict[str, Any]]:
@@ -637,78 +651,83 @@ async def fetch_alpha_vantage_corporate_calendars(
             ),
         }
 
-    http = client or get_shared_http_client()
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
     earnings: list[dict[str, Any]] = []
     ipos: list[dict[str, Any]] = []
     dividends: list[dict[str, Any]] = []
-    if _AV_EARNINGS_GATE.can_call() and _AV_DAILY_QUOTA.try_consume(1):
-        text, code, _ = await resilient_get(
-            http,
-            "https://www.alphavantage.co/query",
-            cache_key="cal:av_earnings_12m",
-            params={"function": "EARNINGS_CALENDAR", "horizon": "12month", "apikey": av_key},
-            as_json=False,
-            limiter=_AV_EARNINGS_GATE,
-        )
-        if code in (200, 304) and isinstance(text, str):
-            earnings = parse_alpha_vantage_csv(text, "earnings")
+    try:
+        if _AV_EARNINGS_GATE.can_call() and _AV_DAILY_QUOTA.try_consume(1):
+            text, code, _ = await resilient_get(
+                http,
+                "https://www.alphavantage.co/query",
+                cache_key="cal:av_earnings_12m",
+                params={"function": "EARNINGS_CALENDAR", "horizon": "12month", "apikey": av_key},
+                as_json=False,
+                limiter=_AV_EARNINGS_GATE,
+            )
+            if code in (200, 304) and isinstance(text, str):
+                earnings = parse_alpha_vantage_csv(text, "earnings")
 
-    if _AV_IPO_GATE.can_call() and _AV_DAILY_QUOTA.try_consume(1):
-        text, code, _ = await resilient_get(
-            http,
-            "https://www.alphavantage.co/query",
-            cache_key="cal:av_ipo_3m",
-            params={"function": "IPO_CALENDAR", "apikey": av_key},
-            as_json=False,
-            limiter=_AV_IPO_GATE,
-        )
-        if code in (200, 304) and isinstance(text, str):
-            ipos = parse_alpha_vantage_csv(text, "ipo")
+        if _AV_IPO_GATE.can_call() and _AV_DAILY_QUOTA.try_consume(1):
+            text, code, _ = await resilient_get(
+                http,
+                "https://www.alphavantage.co/query",
+                cache_key="cal:av_ipo_3m",
+                params={"function": "IPO_CALENDAR", "apikey": av_key},
+                as_json=False,
+                limiter=_AV_IPO_GATE,
+            )
+            if code in (200, 304) and isinstance(text, str):
+                ipos = parse_alpha_vantage_csv(text, "ipo")
 
-    for sym in (watchlist_symbols or [])[:5]:
-        s_clean = sym.strip().upper()
-        if not s_clean or not _AV_DAILY_QUOTA.try_consume(1):
-            continue
-        payload, code, _ = await resilient_get(
-            http,
-            "https://www.alphavantage.co/query",
-            cache_key=f"cal:av_div:{s_clean}",
-            params={"function": "DIVIDENDS", "symbol": s_clean, "apikey": av_key},
-        )
-        if code in (200, 304) and isinstance(payload, dict):
-            for d in (payload.get("data") or [])[:4]:
-                dividends.append(
-                    {
-                        "symbol": s_clean,
-                        "ex_dividend_date": d.get("ex_dividend_date"),
-                        "declaration_date": d.get("declaration_date"),
-                        "record_date": d.get("record_date"),
-                        "payment_date": d.get("payment_date"),
-                        "amount": float(d.get("amount") or 0.0),
-                        "source": "Alpha Vantage DIVIDENDS",
-                        "freshness": FreshnessTag.DAILY.value,
-                    }
-                )
+        for sym in (watchlist_symbols or [])[:5]:
+            s_clean = sym.strip().upper()
+            if not s_clean or not _AV_DAILY_QUOTA.try_consume(1):
+                continue
+            payload, code, _ = await resilient_get(
+                http,
+                "https://www.alphavantage.co/query",
+                cache_key=f"cal:av_div:{s_clean}",
+                params={"function": "DIVIDENDS", "symbol": s_clean, "apikey": av_key},
+            )
+            if code in (200, 304) and isinstance(payload, dict):
+                for d in (payload.get("data") or [])[:4]:
+                    dividends.append(
+                        {
+                            "symbol": s_clean,
+                            "ex_dividend_date": d.get("ex_dividend_date"),
+                            "declaration_date": d.get("declaration_date"),
+                            "record_date": d.get("record_date"),
+                            "payment_date": d.get("payment_date"),
+                            "amount": float(d.get("amount") or 0.0),
+                            "source": "Alpha Vantage DIVIDENDS",
+                            "freshness": FreshnessTag.DAILY.value,
+                        }
+                    )
 
-    feed_health.record_success(
-        "alpha_vantage",
-        freshness=FreshnessTag.DAILY,
-        attribution="Alpha Vantage Free",
-        stale_after_sec=86400.0,
-        extra={"daily_remaining": _AV_DAILY_QUOTA.remaining()},
-    )
-    return {
-        "skipped": False,
-        "earnings": earnings[:100],
-        "ipos": ipos[:50],
-        "dividends": dividends,
-        "meta": build_feed_meta(
-            source="alpha_vantage",
+        feed_health.record_success(
+            "alpha_vantage",
             freshness=FreshnessTag.DAILY,
             attribution="Alpha Vantage Free",
+            stale_after_sec=86400.0,
             extra={"daily_remaining": _AV_DAILY_QUOTA.remaining()},
-        ),
-    }
+        )
+        return {
+            "skipped": False,
+            "earnings": earnings[:100],
+            "ipos": ipos[:50],
+            "dividends": dividends,
+            "meta": build_feed_meta(
+                source="alpha_vantage",
+                freshness=FreshnessTag.DAILY,
+                attribution="Alpha Vantage Free",
+                extra={"daily_remaining": _AV_DAILY_QUOTA.remaining()},
+            ),
+        }
+    finally:
+        if own_client:
+            await http.aclose()
 
 
 async def fetch_usda_wasde_schedule(client: httpx.AsyncClient | None = None) -> dict[str, Any]:
@@ -724,48 +743,53 @@ async def fetch_usda_wasde_schedule(client: httpx.AsyncClient | None = None) -> 
             ),
         }
 
-    http = client or get_shared_http_client()
-    payload, code, _ = await resilient_get(
-        http,
-        "https://usda.library.cornell.edu/api/v1/release/findByIdentifier/3t945q76s",
-        cache_key="cal:usda_esmis_wasde",
-        headers={"User-Agent": "HuseynovlarTerminal/2.2", "Accept": "application/json"},
-    )
-    items: list[dict[str, Any]] = []
-    if code in (200, 304) and isinstance(payload, dict):
-        upcoming = payload.get("upcoming_releases") or []
-        for dt_str in upcoming[:12]:
-            clean_dt = str(dt_str).strip()
-            if not clean_dt:
-                continue
-            items.append(
-                {
-                    "id": f"wasde-{clean_dt}",
-                    "title": "USDA WASDE (World Agricultural Supply & Demand Estimates)",
-                    "date": clean_dt,
-                    "currency": "USD",
-                    "impact": "High",
-                    "importance_source": "internal_rule",
-                    "forecast": None,
-                    "source": "USDA ESMIS Public API",
-                    "freshness": FreshnessTag.MONTHLY.value,
-                }
-            )
-        feed_health.record_success(
-            "usda_esmis",
-            freshness=FreshnessTag.MONTHLY,
-            attribution="USDA ESMIS",
-            stale_after_sec=86400.0 * 7,
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=8.0, follow_redirects=True)
+    try:
+        payload, code, _ = await resilient_get(
+            http,
+            "https://usda.library.cornell.edu/api/v1/release/findByIdentifier/3t945q76s",
+            cache_key="cal:usda_esmis_wasde",
+            headers={"User-Agent": "HuseynovlarTerminal/2.2", "Accept": "application/json"},
         )
-    return {
-        "items": items,
-        "meta": build_feed_meta(
-            source="usda_esmis",
-            freshness=FreshnessTag.MONTHLY,
-            attribution="USDA ESMIS",
-            status="ok" if code in (200, 304) else "error",
-        ),
-    }
+        items: list[dict[str, Any]] = []
+        if code in (200, 304) and isinstance(payload, dict):
+            upcoming = payload.get("upcoming_releases") or []
+            for dt_str in upcoming[:12]:
+                clean_dt = str(dt_str).strip()
+                if not clean_dt:
+                    continue
+                items.append(
+                    {
+                        "id": f"wasde-{clean_dt}",
+                        "title": "USDA WASDE (World Agricultural Supply & Demand Estimates)",
+                        "date": clean_dt,
+                        "currency": "USD",
+                        "impact": "High",
+                        "importance_source": "internal_rule",
+                        "forecast": None,
+                        "source": "USDA ESMIS Public API",
+                        "freshness": FreshnessTag.MONTHLY.value,
+                    }
+                )
+            feed_health.record_success(
+                "usda_esmis",
+                freshness=FreshnessTag.MONTHLY,
+                attribution="USDA ESMIS",
+                stale_after_sec=86400.0 * 7,
+            )
+        return {
+            "items": items,
+            "meta": build_feed_meta(
+                source="usda_esmis",
+                freshness=FreshnessTag.MONTHLY,
+                attribution="USDA ESMIS",
+                status="ok" if code in (200, 304) else "error",
+            ),
+        }
+    finally:
+        if own_client:
+            await http.aclose()
 
 
 async def fetch_eia_wpsr_operational_csv(client: httpx.AsyncClient | None = None) -> dict[str, Any]:
@@ -780,46 +804,51 @@ async def fetch_eia_wpsr_operational_csv(client: httpx.AsyncClient | None = None
                 status="test_skipped",
             ),
         }
-    http = client or get_shared_http_client()
-    text, code, _ = await resilient_get(
-        http,
-        "https://ir.eia.gov/wpsr/table1.csv",
-        cache_key="cal:eia_wpsr_table1",
-        headers={"User-Agent": "HuseynovlarTerminal/2.2"},
-        as_json=False,
-    )
-    rows: list[dict[str, Any]] = []
-    if code in (200, 304) and isinstance(text, str) and text.strip():
-        reader = csv.reader(io.StringIO(text.strip()))
-        headers = next(reader, [])
-        for raw in reader:
-            if not raw or not raw[0].strip():
-                continue
-            rows.append(
-                {
-                    "series": raw[0].strip(),
-                    "latest": raw[1].strip() if len(raw) > 1 else None,
-                    "previous": raw[2].strip() if len(raw) > 2 else None,
-                    "unit": "Mbbl / Mbbl/d",
-                    "inventory_type": "US Commercial Petroleum (WPSR)",
-                    "reporting_period": headers[1].strip() if len(headers) > 1 else "Weekly",
-                }
-            )
-        feed_health.record_success(
-            "eia_wpsr_csv",
-            freshness=FreshnessTag.WEEKLY,
-            attribution="U.S. EIA WPSR",
-            stale_after_sec=86400.0 * 7,
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=8.0, follow_redirects=True)
+    try:
+        text, code, _ = await resilient_get(
+            http,
+            "https://ir.eia.gov/wpsr/table1.csv",
+            cache_key="cal:eia_wpsr_table1",
+            headers={"User-Agent": "HuseynovlarTerminal/2.2"},
+            as_json=False,
         )
-    return {
-        "rows": rows[:25],
-        "meta": build_feed_meta(
-            source="eia_wpsr_csv",
-            freshness=FreshnessTag.WEEKLY,
-            attribution="U.S. Energy Information Administration (EIA WPSR)",
-            status="ok" if code in (200, 304) else "error",
-        ),
-    }
+        rows: list[dict[str, Any]] = []
+        if code in (200, 304) and isinstance(text, str) and text.strip():
+            reader = csv.reader(io.StringIO(text.strip()))
+            headers = next(reader, [])
+            for raw in reader:
+                if not raw or not raw[0].strip():
+                    continue
+                rows.append(
+                    {
+                        "series": raw[0].strip(),
+                        "latest": raw[1].strip() if len(raw) > 1 else None,
+                        "previous": raw[2].strip() if len(raw) > 2 else None,
+                        "unit": "Mbbl / Mbbl/d",
+                        "inventory_type": "US Commercial Petroleum (WPSR)",
+                        "reporting_period": headers[1].strip() if len(headers) > 1 else "Weekly",
+                    }
+                )
+            feed_health.record_success(
+                "eia_wpsr_csv",
+                freshness=FreshnessTag.WEEKLY,
+                attribution="U.S. EIA WPSR",
+                stale_after_sec=86400.0 * 7,
+            )
+        return {
+            "rows": rows[:25],
+            "meta": build_feed_meta(
+                source="eia_wpsr_csv",
+                freshness=FreshnessTag.WEEKLY,
+                attribution="U.S. Energy Information Administration (EIA WPSR)",
+                status="ok" if code in (200, 304) else "error",
+            ),
+        }
+    finally:
+        if own_client:
+            await http.aclose()
 
 
 def get_exchange_trading_calendars(

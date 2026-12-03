@@ -51,7 +51,6 @@ import {
 import { exportFile } from "@/lib/export-file";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { ensureTradeOverlays, type PriceBadge } from "./mt5-overlays";
-import { zonePriceInRange } from "./robot-telemetry";
 
 function getSymbolPricePrecision(sym: string, refPrice?: number | null): number {
   const s = sym.trim().toUpperCase();
@@ -203,7 +202,6 @@ export interface Mt5ZoneLevels {
   buyTrig?: number | null;
   sellTrig?: number | null;
   label?: string;
-  stale?: boolean;
 }
 
 export interface Mt5ZonePoint {
@@ -480,13 +478,7 @@ export function KLineChartPro({
   const [indicatorsMenuOpen, setIndicatorsMenuOpen] = useState(false);
   // Clean chart by default (zero built-in EMA/VOL unless explicitly enabled by user in localStorage)
   const [activeIndicators, setActiveIndicators] = useState<string[]>(() => loadSavedIndicators());
-  const [showMt5Zones, setShowMt5Zones] = useState(true);
-  const [zoneReference, setZoneReference] = useState<{ symbol: string; price: number } | null>(null);
-  const zonePrice = latestTick && canonicalMarketSymbol(latestTick.symbol) === canonicalMarketSymbol(symbol) && latestTick.price > 0
-    ? latestTick.price : zoneReference?.symbol === symbol ? zoneReference.price : null;
-  const zoneValues = mt5Zones ? [mt5Zones.sellZone, mt5Zones.fair, mt5Zones.mean, mt5Zones.buyZone, mt5Zones.buyTrig, mt5Zones.sellTrig]
-    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0) : [];
-  const hiddenZoneValues = zoneValues.filter((v) => mt5Zones?.stale || zonePrice === null || !zonePriceInRange(v, zonePrice));
+  const [showMt5Zones, setShowMt5Zones] = useState<boolean>(mode === "portfolio");
   const [showDealMarkers, setShowDealMarkers] = useState<boolean>(mode === "portfolio");
   const [bundleDeals, setBundleDeals] = useState<NonNullable<ChartBundleResponse["deals"]>>([]);
   const [openPositions, setOpenPositions] = useState<ChartOpenPosition[]>([]);
@@ -823,7 +815,6 @@ export function KLineChartPro({
 
     // Cleanly reset last bar, Y-axis auto-fit, and precision on symbol/timeframe change
     lastBarRef.current = null;
-    setZoneReference(null);
     scrolledAwayRef.current = false;
     yAutoPausedRef.current = false;
     setScrolledAway(false);
@@ -911,7 +902,6 @@ export function KLineChartPro({
           if (!isOlderChunk) {
             lastBarRef.current = klineBars.length > 0 ? { ...klineBars[klineBars.length - 1]! } : null;
             const refPx = lastBarRef.current?.close ?? bundle.market_stats?.price ?? null;
-            if (refPx !== null && Number.isFinite(refPx) && refPx > 0) setZoneReference({ symbol, price: refPx });
             const dynPrec = getSymbolPricePrecision(cleanSym, refPx);
             // Update price precision WITHOUT calling chart.setSymbol() inside getBars (which wipes history!)
             (chart as unknown as { setPriceVolumePrecision?: (p: number, v: number) => void }).setPriceVolumePrecision?.(
@@ -1052,22 +1042,18 @@ export function KLineChartPro({
       if (p.sl > 0) lines.push({ value: p.sl, label: `SL ${p.sl.toFixed(precision)}`, color: "#EF4444", dashed: true, background });
       if (p.tp > 0) lines.push({ value: p.tp, label: `TP ${p.tp.toFixed(precision)}`, color: "#22C55E", dashed: true, background });
     }
-    if (showMt5Zones && mt5Zones && !mt5Zones.stale && zonePrice !== null) {
-      const css = containerRef.current ? getComputedStyle(containerRef.current) : null;
-      const token = (name: string) => css?.getPropertyValue(name).trim() || background;
-      for (const [label, value, colorToken, dashed] of [
-        ["SELL ZONE", mt5Zones.sellZone, "--bear", false],
-        ["FAIR", mt5Zones.fair, "--accent-amber", false],
-        ["MEAN", mt5Zones.mean, "--text-muted", true],
-        ["BUY ZONE", mt5Zones.buyZone, "--bull", false],
-        ["BUY TRIG", mt5Zones.buyTrig, "--accent-amber", true],
-        ["SELL TRIG", mt5Zones.sellTrig, "--accent-amber", true],
+    if (showMt5Zones && mt5Zones) {
+      for (const [label, value, color, darkBg, text, lightText, dash] of [
+        ["SELL ZONE", mt5Zones.sellZone, "#f43f5e", "rgba(45, 18, 25, 0.92)", "#fda4af", "#9f1239", []],
+        ["FAIR", mt5Zones.fair, "#eab308", "rgba(43, 34, 13, 0.92)", "#fde047", "#854d0e", []],
+        ["MEAN", mt5Zones.mean, "#94a3b8", "rgba(30, 38, 51, 0.92)", "#e2e8f0", "#334155", [4, 4]],
+        ["BUY ZONE", mt5Zones.buyZone, "#10b981", "rgba(15, 41, 34, 0.92)", "#6ee7b7", "#065f46", []],
+        ["BUY TRIG", mt5Zones.buyTrig, "#f59e0b", "rgba(46, 31, 13, 0.92)", "#fcd34d", "#92400e", [6, 4]],
+        ["SELL TRIG", mt5Zones.sellTrig, "#f59e0b", "rgba(46, 31, 13, 0.92)", "#fcd34d", "#92400e", [6, 4]],
       ] as const) {
-        if (typeof value === "number" && zonePriceInRange(value, zonePrice)) {
-          const color = token(colorToken);
-          lines.push({ value, label: `${label} ${value.toFixed(getSymbolPricePrecision(symbol, value))}`,
-            color, background: token("--bg-canvas"), dashed, edgeLabel: true });
-        }
+        if (value && value > 0) lines.push({ value, label: `${label} ${value.toFixed(getSymbolPricePrecision(symbol, value))}`,
+          color: isDark ? color : lightText, lineColor: `${isDark ? color : lightText}${label === "MEAN" ? "A6" : "BF"}`, textColor: isDark ? text : lightText,
+          background: isDark ? darkBg : background, dashed: dash.length > 0, dash: [...dash] });
       }
     }
     if (lines.length) {
@@ -1076,7 +1062,7 @@ export function KLineChartPro({
       if (typeof id === "string") priceOverlayIdsRef.current.push(id);
     }
     return () => { for (const id of priceOverlayIdsRef.current) chart.removeOverlay({ id }); priceOverlayIdsRef.current = []; };
-  }, [mode, openPositions, symbol, mt5Zones, showMt5Zones, isDark, zonePrice, bundleDeals, timeframe, loadingBars]);
+  }, [mode, openPositions, symbol, mt5Zones, showMt5Zones, isDark, latestTick, bundleDeals, timeframe]);
 
   // Non-destructive live tick merge into KLineChart v10 current bar (never wipes historical candles)
   useEffect(() => {
@@ -1406,7 +1392,7 @@ export function KLineChartPro({
                 onClick={() => setShowMt5Zones((v) => !v)}
                 className="mt-1 flex w-full items-center justify-between border-t border-[var(--border-subtle)] px-2 py-1 pt-1.5 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
               >
-                <span>Зоны EA</span>
+                <span>Зоны MT5</span>
                 <span className={showMt5Zones ? "text-[var(--bull)]" : "text-[var(--text-muted)]"}>
                   {showMt5Zones ? "ON" : "OFF"}
                 </span>
@@ -1414,7 +1400,7 @@ export function KLineChartPro({
             ) : null}
           </TerminalDropdown>
 
-          {mode === "portfolio" ? (
+          {mode === "portfolio" && mt5Zones && (mt5Zones.sellZone || mt5Zones.buyZone) ? (
             <button
               type="button"
               onClick={() => setShowMt5Zones((v) => !v)}
@@ -1423,18 +1409,11 @@ export function KLineChartPro({
                   ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
                   : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
               }`}
-              aria-pressed={showMt5Zones}
-              title="Зоны EA (SELL / FAIR / MEAN / BUY)"
+              title="Зоны MT5 (SELL / FAIR / MEAN / BUY)"
             >
               <Layers className="size-3 shrink-0" />
-              Зоны EA
+              Зоны MT5
             </button>
-          ) : null}
-          {mode === "portfolio" && showMt5Zones && hiddenZoneValues.length > 0 ? (
-            <span role="status" className="shrink-0 text-[10px] text-[var(--accent-amber)]"
-              title={hiddenZoneValues.map((v) => v.toFixed(getSymbolPricePrecision(symbol, v))).join(" / ")}>
-              {zonePrice === null ? "Зоны EA скрыты — нет рыночной цены" : "Зоны EA скрыты — устаревшие цены"}
-            </span>
           ) : null}
 
           {mode === "portfolio" && bundleDeals.length > 0 ? (
@@ -1689,7 +1668,7 @@ export function KLineChartPro({
                   children: [
                     {
                       id: "layer-zones",
-                      label: "Зоны EA",
+                      label: "Зоны MT5",
                       shortcut: "Z",
                       checked: showMt5Zones,
                       onSelect: () => setShowMt5Zones((v) => !v),

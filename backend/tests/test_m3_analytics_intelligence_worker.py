@@ -225,7 +225,7 @@ async def test_intelligence_sources_ssrf_calendar_treemap_and_gemini(client: Asy
         mock_rss_http = AsyncMock()
         mock_rss_http.__aenter__.return_value = mock_rss_http
         mock_rss_http.get = AsyncMock(return_value=mock_rss)
-        with patch("app.modules.intelligence.router.get_shared_http_client", return_value=mock_rss_http):
+        with patch("app.modules.intelligence.router.httpx.AsyncClient", return_value=mock_rss_http):
             test_res = await client.post(f"/api/v1/intelligence/sources/{src_id}/test", headers=h)
             assert test_res.status_code == 200
             assert test_res.json()["ok"] is True
@@ -271,7 +271,7 @@ async def test_intelligence_sources_ssrf_calendar_treemap_and_gemini(client: Asy
     mock_ff_http = AsyncMock()
     mock_ff_http.__aenter__.return_value = mock_ff_http
     mock_ff_http.get = AsyncMock(return_value=mock_ff)
-    with patch("app.modules.intelligence.router.get_shared_http_client", return_value=mock_ff_http):
+    with patch("app.modules.intelligence.router.httpx.AsyncClient", return_value=mock_ff_http):
         cal_ref = await client.post("/api/v1/intelligence/calendar/refresh", headers=h)
         assert cal_ref.status_code == 200
         assert cal_ref.json()["inserted"] == 2

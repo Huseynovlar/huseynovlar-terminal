@@ -76,18 +76,12 @@ export function useNewsStream(onItem: (item: LiveNewsItem) => void): {
         if (!alive) return;
         try {
           const msg = JSON.parse(String(evt.data)) as Record<string, unknown>;
-          if (msg.type === "breaking_news" || msg.type === "news.updated") {
-            const data = (msg.data && typeof msg.data === "object"
+          if (msg.type === "breaking_news") {
+            const d = (msg.data && typeof msg.data === "object"
               ? msg.data
               : msg) as Record<string, unknown>;
-            const items = msg.type === "news.updated" && Array.isArray(data.items)
-              ? data.items
-              : [data];
-            for (const item of items) {
-              if (!item || typeof item !== "object") continue;
-              const d = item as Record<string, unknown>;
             const title = stripHtmlSafe(String(d.title ?? ""));
-            if (!title) continue;
+            if (!title) return;
             const rawUrl = String(d.source_url ?? d.url ?? "");
             onItemRef.current({
               id: String(d.id ?? `ws-${Date.now()}`),
@@ -105,7 +99,6 @@ export function useNewsStream(onItem: (item: LiveNewsItem) => void): {
                 : [],
               published_at: String(d.published_at ?? new Date().toISOString()),
             });
-            }
           }
         } catch {
           // ignore malformed frames

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
-from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -14,19 +13,7 @@ class Base(DeclarativeBase):
 
 
 def build_engine(database_url: str):
-    settings = get_settings()
-    if make_url(database_url).get_backend_name() == "sqlite":
-        return create_async_engine(database_url, echo=False, future=True)
-    return create_async_engine(
-        database_url,
-        echo=False,
-        future=True,
-        pool_size=settings.pool_size,
-        max_overflow=settings.max_overflow,
-        pool_timeout=settings.pool_timeout,
-        pool_recycle=settings.pool_recycle,
-        pool_pre_ping=True,
-    )
+    return create_async_engine(database_url, echo=False, future=True)
 
 
 _engine = None

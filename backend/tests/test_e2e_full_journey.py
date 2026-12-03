@@ -576,7 +576,7 @@ async def test_e2e_full_platform_journey_f01_to_f36(client: AsyncClient, test_se
 
     with (
         patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]),
-        patch("app.modules.intelligence.router.get_shared_http_client", return_value=mock_rss_http),
+        patch("app.modules.intelligence.router.httpx.AsyncClient", return_value=mock_rss_http),
     ):
         src_create = await client.post(
             "/api/v1/intelligence/sources",
@@ -613,7 +613,7 @@ async def test_e2e_full_platform_journey_f01_to_f36(client: AsyncClient, test_se
     mock_ff_http = AsyncMock()
     mock_ff_http.__aenter__.return_value = mock_ff_http
     mock_ff_http.get = AsyncMock(return_value=mock_ff)
-    with patch("app.modules.intelligence.router.get_shared_http_client", return_value=mock_ff_http):
+    with patch("app.modules.intelligence.router.httpx.AsyncClient", return_value=mock_ff_http):
         assert (await client.post("/api/v1/intelligence/calendar/refresh", headers=auth_h)).status_code == 200
     cal_items = (await client.get("/api/v1/intelligence/calendar?impact=High", headers=auth_h)).json()
     assert len(cal_items) >= 1 and cal_items[0]["title"] == "US CPI YoY"
@@ -637,10 +637,7 @@ async def test_e2e_full_platform_journey_f01_to_f36(client: AsyncClient, test_se
     mock_yf_http = AsyncMock()
     mock_yf_http.__aenter__.return_value = mock_yf_http
     mock_yf_http.get = AsyncMock(return_value=mock_yf)
-    with (
-        patch("app.modules.intelligence.router.httpx.AsyncClient", return_value=mock_yf_http),
-        patch("app.core.market_data.get_shared_http_client", return_value=mock_yf_http),
-    ):
+    with patch("app.modules.intelligence.router.httpx.AsyncClient", return_value=mock_yf_http):
         tm = await client.get("/api/v1/intelligence/treemap?universe=nasdaq100&period=1D&q=NVDA", headers=auth_h)
     assert tm.status_code == 200
     assert tm.json()["data_status"] == "live"

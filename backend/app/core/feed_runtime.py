@@ -25,8 +25,6 @@ from typing import Any
 
 import httpx
 
-from app.core.bounded_cache import BoundedTTLMap
-
 logger = logging.getLogger(__name__)
 
 
@@ -253,7 +251,7 @@ class FeedHealthRegistry:
     """In-memory registry tracking health and staleness of every external data feed."""
 
     def __init__(self) -> None:
-        self._records = BoundedTTLMap[str, FeedHealthRecord](1024, 7 * 86400)
+        self._records: dict[str, FeedHealthRecord] = {}
 
     def record_success(
         self,
@@ -331,8 +329,7 @@ class FeedHealthRegistry:
 
 feed_health = FeedHealthRegistry()
 
-_CONDITIONAL_CACHE = BoundedTTLMap[str, _ConditionalEntry](512, 300)
-_CONDITIONAL_INFLIGHT: dict[str, asyncio.Task[tuple[Any | None, int, bool]]] = {}
+_CONDITIONAL_CACHE: dict[str, _ConditionalEntry] = {}
 
 
 def parse_retry_after(header_value: str | None, default_sec: float = 1.0) -> float:
@@ -341,7 +338,7 @@ def parse_retry_after(header_value: str | None, default_sec: float = 1.0) -> flo
         return default_sec
     raw = header_value.strip()
     try:
-        return max(0.0, float(raw))
+        return max(0.0, min(300.0, float(raw)))
     except ValueError:
         pass
     try:
@@ -349,7 +346,7 @@ def parse_retry_after(header_value: str | None, default_sec: float = 1.0) -> flo
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
         delta = (dt - datetime.now(UTC)).total_seconds()
-        return max(0.0, delta)
+        return max(0.0, min(300.0, delta))
     except Exception:  # noqa: BLE001
         return default_sec
 
@@ -366,47 +363,13 @@ def compute_backoff_delay(
     if retry_after_header:
         ra = parse_retry_after(retry_after_header, default_sec=base_sec)
         jitter = ra * random.uniform(0.0, jitter_ratio)
-        return ra + jitter
+        return min(cap_sec, ra + jitter)
     exp = min(cap_sec, base_sec * (2 ** max(0, attempt)))
     jitter = exp * random.uniform(-jitter_ratio, jitter_ratio)
     return max(0.05, min(cap_sec, exp + jitter))
 
 
 async def resilient_get(
-    client: httpx.AsyncClient,
-    url: str,
-    *,
-    cache_key: str | None = None,
-    params: dict[str, Any] | None = None,
-    headers: dict[str, str] | None = None,
-    timeout: float = 8.0,
-    max_retries: int = 2,
-    as_json: bool = True,
-    limiter: MinIntervalLimiter | None = None,
-) -> tuple[Any | None, int, bool]:
-    """Coalesce concurrent requests without sharing across credentials or representations."""
-    identity = repr((cache_key, url, sorted((params or {}).items()), sorted((headers or {}).items()), as_json))
-    ck = hashlib.sha256(identity.encode()).hexdigest()
-    flight_key = f"{id(client)}:{ck}"
-    task = _CONDITIONAL_INFLIGHT.get(flight_key)
-    if task is None:
-        task = asyncio.create_task(_resilient_get(
-            client, url, cache_key=ck, params=params, headers=headers, timeout=timeout,
-            max_retries=max_retries, as_json=as_json, limiter=limiter,
-        ))
-        _CONDITIONAL_INFLIGHT[flight_key] = task
-
-        def cleanup(done):
-            if _CONDITIONAL_INFLIGHT.get(flight_key) is done:
-                _CONDITIONAL_INFLIGHT.pop(flight_key, None)
-            if not done.cancelled():
-                done.exception()
-
-        task.add_done_callback(cleanup)
-    return await asyncio.shield(task)
-
-
-async def _resilient_get(
     client: httpx.AsyncClient,
     url: str,
     *,
@@ -445,7 +408,6 @@ async def _resilient_get(
             if resp.status_code == 304 and cached is not None:
                 cached.fetched_mono = time.monotonic()
                 cached.fetched_iso = utc_now_iso()
-                _CONDITIONAL_CACHE[ck] = cached
                 return cached.payload, 304, True
             if resp.status_code == 429 or 500 <= resp.status_code < 600:
                 if attempt < max_retries:
@@ -455,8 +417,6 @@ async def _resilient_get(
                         cap_sec=8.0,
                         retry_after_header=resp.headers.get("Retry-After"),
                     )
-                    if delay > 15:
-                        return (cached.payload if cached is not None else None), resp.status_code, False
                     await asyncio.sleep(delay)
                     continue
                 return (cached.payload if cached is not None else None), resp.status_code, False

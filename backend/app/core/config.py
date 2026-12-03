@@ -108,10 +108,6 @@ class Settings(BaseSettings):
         default="postgresql+asyncpg://terminal_app:changeme@postgres:5432/huseynovlar_terminal",
         alias="DATABASE_URL",
     )
-    pool_size: int = Field(default=5, ge=1, alias="DB_POOL_SIZE")
-    max_overflow: int = Field(default=5, ge=0, alias="DB_MAX_OVERFLOW")
-    pool_timeout: float = Field(default=10, gt=0, alias="DB_POOL_TIMEOUT")
-    pool_recycle: int = Field(default=1800, ge=1, alias="DB_POOL_RECYCLE")
     redis_url: str = Field(default="redis://redis:6379/0", alias="REDIS_URL")
 
     jwt_secret_key: str = Field(default="dev-only-change-me-in-production-32bytes", alias="JWT_SECRET_KEY")

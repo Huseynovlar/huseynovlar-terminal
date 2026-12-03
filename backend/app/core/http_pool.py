@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import random
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 
 import httpx
 
-_clients: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
+_client: httpx.AsyncClient | None = None
+_client_loop: asyncio.AbstractEventLoop | None = None
 
 DEFAULT_LIMITS = httpx.Limits(
     max_connections=120,
@@ -30,60 +28,31 @@ DEFAULT_HEADERS = {
 }
 
 
-class PooledHTTPClient(httpx.AsyncClient):
-    """Bound concurrent requests and retry safe reads on rate limiting."""
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self._request_slots = asyncio.Semaphore(16)
-
-    async def send(self, request, *, stream=False, **kwargs):
-        for attempt in range(3):
-            async with self._request_slots:
-                response = await super().send(request, stream=stream, **kwargs)
-            if stream or request.method not in {"GET", "HEAD"} or response.status_code != 429 or attempt == 2:
-                return response
-            retry_after = response.headers.get("Retry-After")
-            delay = 0.5 * 2 ** attempt
-            if retry_after:
-                try:
-                    delay = max(delay, float(retry_after))
-                except ValueError:
-                    try:
-                        retry_at = parsedate_to_datetime(retry_after)
-                        if retry_at.tzinfo is None:
-                            retry_at = retry_at.replace(tzinfo=UTC)
-                        delay = max(delay, (retry_at - datetime.now(UTC)).total_seconds())
-                    except (ValueError, TypeError, OverflowError):
-                        pass
-            # Long Retry-After values are returned to the caller instead of retrying early.
-            if delay > 15:
-                return response
-            await response.aclose()
-            await asyncio.sleep(delay + random.uniform(0.0, 0.25))
-        raise AssertionError("unreachable")
-
-
 def get_shared_http_client() -> httpx.AsyncClient:
-    """Return a pooled client owned exclusively by the running event loop."""
-    loop = asyncio.get_running_loop()
-    client = _clients.get(loop)
-    if client is not None and not client.is_closed:
-        return client
+    """Return a shared, keep-alive pooled httpx.AsyncClient bound to the current event loop."""
+    global _client, _client_loop
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
 
-    client = PooledHTTPClient(
+    if _client is not None and not _client.is_closed and _client_loop is loop:
+        return _client
+
+    _client = httpx.AsyncClient(
         limits=DEFAULT_LIMITS,
         timeout=DEFAULT_TIMEOUT,
         headers=DEFAULT_HEADERS,
         follow_redirects=True,
-        trust_env=False,
     )
-    _clients[loop] = client
-    return client
+    _client_loop = loop
+    return _client
 
 
 async def close_shared_http_client() -> None:
-    """Close only the current loop's connections, before that loop shuts down."""
-    client = _clients.pop(asyncio.get_running_loop(), None)
-    if client is not None and not client.is_closed:
-        await client.aclose()
+    """Cleanly close the shared HTTP connection pool on FastAPI / worker shutdown."""
+    global _client, _client_loop
+    if _client is not None and not _client.is_closed:
+        await _client.aclose()
+    _client = None
+    _client_loop = None

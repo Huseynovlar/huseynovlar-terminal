@@ -164,7 +164,7 @@ async def _upsert_robot_telemetry(
             incoming_at = telemetry_time(state_json)
             previous_at = telemetry_time(robot.live_state_json or {})
             # Serialize per-robot updates; repeats and delayed packets cannot roll back HUD.
-            if previous_at and (incoming_at is None or incoming_at <= previous_at):
+            if incoming_at and previous_at and incoming_at <= previous_at:
                 return None, None
             event_type = state_json.get("event_type", "robot_state")
             if event_type not in ("robot_state", "heartbeat", "telemetry"):
@@ -181,12 +181,12 @@ async def _upsert_robot_telemetry(
         if robot.asset_id is None and matched_asset_id is not None:
             robot.asset_id = matched_asset_id
         clean_ver = version.strip()
-        if clean_ver and clean_ver.lower() not in ("auto", "vauto", "unknown", "vunknown", "null", "none"):
+        if clean_ver and clean_ver.lower() != "vauto":
             robot.version = clean_ver
         if execution_ms > 0:
             robot.last_execution_ms = execution_ms
         if discovery_source == "ep_ipc":
-            robot.last_heartbeat_at = telemetry_time(state_json or {})
+            robot.last_heartbeat_at = telemetry_time(state_json or {}) or now
         return robot, None
 
     # Unknown magic: NEVER auto-create in `robots`. Validate and stage into `discovered_robots`.
@@ -452,6 +452,7 @@ async def ingest_snapshot(
     seen_magics: set[int] = set()
 
     # 1. Process explicit robot_states (from MT5 Bridge / ep_ipc)
+    snap_utc = body.updated_at_utc or body.sent_at_utc or now.isoformat()
     for rs in body.robot_states:
         tel = rs.state_json.get("telemetry")
         tel = tel if isinstance(tel, dict) else {}
@@ -462,8 +463,7 @@ async def ingest_snapshot(
         tf = str(tel.get("timeframe") or rs.state_json.get("timeframe") or rs.state_json.get("tf") or "")
         enriched_state = dict(rs.state_json or {})
         eff_seq = rs.seq or body.seq or int(enriched_state.get("seq") or 0)
-        eff_updated = rs.updated_at_utc or str(enriched_state.get("updated_at_utc") or "")
-        enriched_state["bridge_received_at"] = now.isoformat()
+        eff_updated = rs.updated_at_utc or str(enriched_state.get("updated_at_utc") or snap_utc)
         eff_bid = rs.bid or body.bid or float(enriched_state.get("bid") or 0.0)
         if eff_seq > 0:
             enriched_state["seq"] = eff_seq
@@ -707,11 +707,7 @@ async def ingest_snapshot(
             z_fair = float(ea_telemetry.get("vwap") or r_state.get("vwap") or z_mean or 0.0)
             z_buy = float(ea_telemetry.get("bb_lower") or r_state.get("bb_lower") or 0.0)
 
-        ea_at = telemetry_time(r_state)
-        if (
-            ea_at and 0 <= (now - ea_at).total_seconds() <= 120
-            and z_bar_time > 0 and (z_sell > 0 or z_buy > 0 or z_mean > 0)
-        ):
+        if z_bar_time > 0 and (z_sell > 0 or z_buy > 0 or z_mean > 0):
             z_tf = str(r_state.get("timeframe") or r_state.get("tf") or "M5")
             zone_evt = await record_zone_point(
                 robot.symbol or body.symbol,

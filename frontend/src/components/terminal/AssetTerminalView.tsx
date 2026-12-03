@@ -29,8 +29,7 @@ import {
   formatDynamicVolume,
   MicrostructurePanel,
 } from "@/components/terminal/MicrostructurePanel";
-import { DataTable, type DataTableColumn, TerminalSkeleton } from "@/components/core";
-import { SplitViewInspector } from "@/components/core/SplitViewInspector";
+import { DataTable, type DataTableColumn, TerminalModal, TerminalSkeleton } from "@/components/core";
 import { DividendDetailCard } from "@/components/pro/DividendDetailCard";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { notify } from "@/components/ui/toast";
@@ -51,7 +50,7 @@ import {
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 
 import { RobotHud, type PortfolioRobotRow } from "./RobotTelemetryHud";
-import { telemetryFields, telemetryAge, freshnessLabel, extractTelemetryNum, robotVersionLabel, robotSymbolLabel } from "./robot-telemetry";
+import { telemetryFields, telemetryAge, freshnessLabel, extractTelemetryNum } from "./robot-telemetry";
 
 interface PortfolioAccountRow {
   id: string;
@@ -178,6 +177,16 @@ function formatQuotePrice(p: number | null | undefined): string {
   return p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function formatRelativeAge(iso?: string | null): string {
+  if (!iso) return "—";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "—";
+  const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}m`;
+  return `${Math.floor(sec / 3600)}h`;
+}
+
 export interface AssetTerminalViewProps {
   symbol: string;
   mode: "portfolio" | "market";
@@ -238,7 +247,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   // UI controls
   const [selectedRobotId, setSelectedRobotId] = useState<string | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
-  const [inspectedRobotId, setInspectedRobotId] = useState<string | null>(null);
+  const [epIpcOpen, setEpIpcOpen] = useState(false);
   const [mtfConfluence, setMtfConfluence] = useState<{
     overall: string;
     timeframes: Array<{ timeframe: string; bias: string; rsi: number; adx: number; ema_trend: string; supertrend: string }>;
@@ -453,7 +462,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     setDerivativesData(null);
     setMtfConfluence(null);
     setSelectedRobotId(null);
-    setInspectedRobotId(null);
     setSelectedAccountId("ALL");
     setLatestTick(null);
     setLatestOrderbook(null);
@@ -662,8 +670,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, []);
 
   const robots = hub?.robots ?? [];
-  const visibleRobots = robots.filter((r) => selectedAccountId === "ALL" || r.account_id === selectedAccountId);
-  const inspectedRobot = dockTab === "robots" && !dockCollapsed ? visibleRobots.find((r) => r.id === inspectedRobotId) : undefined;
   const openPositions = hub?.open_positions ?? [];
   const [heartbeatClock, setHeartbeatClock] = useState(Date.now());
   useEffect(() => {
@@ -683,8 +689,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, [robots, selectedRobotId, selectedAccountId, heartbeatClock]);
 
   const mt5Zones: Mt5ZoneLevels | null = useMemo(() => {
-    if (effectiveMode !== "portfolio" || !activeRobot) return null;
-    const stale = telemetryAge(activeRobot.live_state_json, heartbeatClock) > 120;
+    if (mode !== "portfolio" || !activeRobot) return null;
+    if (telemetryAge(activeRobot.live_state_json, heartbeatClock) > 120) return null;
     const st = activeRobot.live_state_json;
     const telemetry = st?.telemetry && typeof st.telemetry === "object" ? st.telemetry as Record<string, unknown> : null;
     const zones = st?.zones ?? telemetry?.zones;
@@ -701,9 +707,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       buyTrig: Number(zObj?.buy_trig) || null,
       sellTrig: Number(zObj?.sell_trig) || null,
       label: activeRobot.name,
-      stale,
     };
-  }, [effectiveMode, activeRobot, heartbeatClock]);
+  }, [mode, activeRobot, heartbeatClock]);
 
   useAiPageContext(
     typeof window !== "undefined" ? window.location.pathname : `/markets/${canonSym}`,
@@ -1313,7 +1318,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     onClick={() => {
                       setSelectedAccountId("ALL");
                       setSelectedRobotId(null);
-                      setInspectedRobotId(null);
                     }}
                     className={`h-6 rounded-[3px] px-2 font-mono text-[10px] font-semibold transition-colors ${
                       selectedAccountId === "ALL"
@@ -1333,7 +1337,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         onClick={() => {
                           setSelectedAccountId(acc.id);
                           setSelectedRobotId(accRobot?.id ?? null);
-                          setInspectedRobotId(null);
                         }}
                         className={`h-6 rounded-[3px] px-2 font-mono text-[10px] font-medium transition-colors ${
                           isAct
@@ -1345,6 +1348,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    onClick={() => setEpIpcOpen(true)}
+                    className="ml-1 h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[10px] text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                    title="Открыть полный инспектор телеметрии ep_ipc"
+                  >
+                    ep_ipc HUD
+                  </button>
                 </>
               ) : (
                 <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
@@ -1393,16 +1404,29 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             />
           </div>
 
+          {/* Full ep_ipc Inspector Modal */}
+          <TerminalModal
+            open={epIpcOpen}
+            onClose={() => setEpIpcOpen(false)}
+            title={`Полный ep_ipc инспектор — ${displayCode}`}
+            size="lg"
+          >
+            {hub && hub.robots.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                {hub.robots
+                  .filter((r) => selectedAccountId === "ALL" || r.account_id === selectedAccountId)
+                  .map((r) => <RobotHud key={r.id} r={r} now={heartbeatClock} />)}
+              </div>
+            ) : (
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+                Нет активной телеметрии ep_ipc по этому активу
+              </div>
+            )}
+          </TerminalModal>
         </div>
       }
       sidePane={
-        inspectedRobot ? (
-          <SplitViewInspector open onClose={() => setInspectedRobotId(null)} title={inspectedRobot.name}
-            subtitle={robotSymbolLabel(inspectedRobot.symbol, telemetryFields(inspectedRobot.live_state_json).timeframe)}
-            width="100%" bodyClassName="p-1">
-            <RobotHud r={inspectedRobot} now={heartbeatClock} compact />
-          </SplitViewInspector>
-        ) : <MicrostructurePanel
+        <MicrostructurePanel
           symbol={displayCode}
           initialPrice={displayPrice}
           latestTick={latestTick}
@@ -1453,9 +1477,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           <div className="pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
             {dockTab === "robots" && mode === "portfolio" ? (
               <div className="flex flex-col">
+                {activeRobot ? <RobotHud r={activeRobot} now={heartbeatClock} /> : null}
                 <DataTable
                   tableId="asset-robots-v1"
-                  data={visibleRobots}
+                  data={robots}
                   loading={loadingMeta}
                   skeletonRows={4}
                   getRowId={(r) => r.id}
@@ -1463,8 +1488,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   enableColumnManager={false}
                   enableExport={false}
                   emptyText={`Нет подключённых роботов для ${displayCode}`}
-                  onRowClick={(r) => { setSelectedRobotId(r.id); setInspectedRobotId(r.id); }}
-                  rowClassName={(r) => r.id === inspectedRobotId ? "bg-[var(--bg-elevated)]" : undefined}
+                  onRowClick={(r) => setSelectedRobotId(r.id)}
                   columns={[
                     {
                       id: "name",
@@ -1477,11 +1501,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         const fields = telemetryFields(r.live_state_json);
                         const state = String(fields.state ?? fields.regime ?? r.live_status ?? "—");
                         const stBadge = { text: `${state} · ${freshnessLabel(age)}`,
-                          color: age > 120 || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)" };
+                          color: age > 60 || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)" };
                         return (
                           <div>
                             <div className="flex items-center gap-1.5">
-                              <span className="font-medium text-[var(--text-primary)]">{[label, robotVersionLabel(fields.version) || robotVersionLabel(r.version)].filter(Boolean).join(" ")}</span>
+                              <span className="font-medium text-[var(--text-primary)]">{label}</span>
                               <span
                                 className="rounded-[2px] border px-1 text-[9px] font-semibold"
                                 style={{ borderColor: stBadge.color, color: stBadge.color }}
@@ -1490,9 +1514,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                               </span>
                             </div>
                             <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
-                              {robotSymbolLabel(r.live_state_json?.broker_symbol ?? r.symbol, fields.timeframe)}
+                              {r.symbol}
                               {r.account_login ? ` · MT5 ${r.account_login}` : ""}
-                              {r.seq ? ` · seq #${r.seq}` : ""}
+                              {r.seq ? ` · seq #${r.seq}` : ""} · {formatRelativeAge(r.updated_at_utc || r.last_heartbeat_at)}
                             </div>
                           </div>
                         );
@@ -1536,16 +1560,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         const rsi = extractTelemetryNum(r.live_state_json, "rsi_m5");
                         const er = extractTelemetryNum(r.live_state_json, "er_h1");
                         return <span className="font-mono tabular-nums">{rsi !== null ? rsi.toFixed(1) : "—"} / {er !== null ? er.toFixed(2) : "—"}</span>;
-                      },
-                    },
-                    {
-                      id: "balance_work",
-                      header: "Balance / Work",
-                      numeric: true,
-                      align: "right",
-                      render: (r) => {
-                        const money = r.live_state_json?.money_display as Record<string, unknown> | undefined;
-                        return <span className="font-mono tabular-nums">{privacyMode ? "••••" : `${money?.balance ?? "—"} / ${money?.work_balance ?? "—"}`}</span>;
                       },
                     },
                     {

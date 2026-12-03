@@ -259,13 +259,12 @@ async def test_fixed_healthchecks_oanor_digitraffic_eia() -> None:
         async def __aexit__(self, *args):
             return False
 
-        async def get(self, url: str, headers: dict[str, str] | None = None, *, timeout: float = 5.0):
-            req_seen["timeout"] = timeout
+        async def get(self, url: str, headers: dict[str, str] | None = None):
             req_seen["url"] = url
             req_seen["headers"] = headers or {}
             return _FakeResp()
 
-    with patch("app.core.http_pool.get_shared_http_client", return_value=_FakeClient()):
+    with patch("app.modules.ops.router.httpx.AsyncClient", _FakeClient):
         ok_dt, _ = await ops_router._probe_public_provider(
             "digitraffic",
             "https://meri.digitraffic.fi/api/ais/v1/locations",
