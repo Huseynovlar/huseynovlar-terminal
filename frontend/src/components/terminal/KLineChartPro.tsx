@@ -652,7 +652,7 @@ export function KLineChartPro({
     setOpenPositions([]);
   }, [symbol]);
 
-  useLiveEvents(["positions_update", "snapshot", "trade_event"], useCallback((evt) => {
+  useLiveEvents(["positions_update", "position_tick", "snapshot", "trade_event"], useCallback((evt) => {
     if (mode !== "portfolio") return;
     const d = evt.data ?? {};
     if (evt.type === "trade_event") {
@@ -663,6 +663,18 @@ export function KLineChartPro({
       void apiRequest<{ deals: NonNullable<ChartBundleResponse["deals"]> }>(
         `/charts/markers/${encodeURIComponent(symbol)}?${qs}`,
       ).then((res) => setBundleDeals(res.deals ?? [])).catch(() => {});
+      return;
+    }
+    if (evt.type === "position_tick") {
+      const accountId = String(d.account_id ?? "");
+      const updates = new Map((Array.isArray(d.positions) ? d.positions : []).map((p) => {
+        const row = p as { position_ticket: number; current_price: number; profit_usd: number };
+        return [row.position_ticket, row] as const;
+      }));
+      setOpenPositions((prev) => prev.map((p) => {
+        const tick = p.account_id === accountId ? updates.get(p.position_ticket) : undefined;
+        return tick ? { ...p, current_price: tick.current_price, profit_usd: tick.profit_usd } : p;
+      }));
       return;
     }
     if (typeof d.account_id !== "string" || !Array.isArray(d.positions)) return;

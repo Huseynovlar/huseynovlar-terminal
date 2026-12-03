@@ -1219,13 +1219,31 @@ void OnTick()
    g_lastSentBid = tick.bid;
    g_lastSentAsk = ask_px;
 
+   string position_pnl = "[";
+   int matching_positions = 0;
+   for(int i = 0; i < PositionsTotal(); i++)
+     {
+      ulong ticket = PositionGetTicket(i);
+      if(!PositionSelectByTicket(ticket) || PositionGetString(POSITION_SYMBOL) != g_symbol)
+         continue;
+      if(matching_positions > 0) position_pnl += ",";
+      position_pnl += StringFormat(
+         "{\"position_ticket\":%I64u,\"current_price\":%.5f,\"profit\":%.4f,\"swap\":%.4f}",
+         ticket, PositionGetDouble(POSITION_PRICE_CURRENT),
+         PositionGetDouble(POSITION_PROFIT), PositionGetDouble(POSITION_SWAP)
+      );
+      matching_positions++;
+     }
+   position_pnl += "]";
+
    string ws_msg = StringFormat(
-      "{\"type\":\"ticks\",\"symbol\":\"%s\",\"sent_at_msc\":%I64d,\"ticks\":[{\"time_msc\":%I64d,\"bid\":%.5f,\"ask\":%.5f}]}",
+      "{\"type\":\"ticks\",\"symbol\":\"%s\",\"sent_at_msc\":%I64d,\"ticks\":[{\"time_msc\":%I64d,\"bid\":%.5f,\"ask\":%.5f}],\"position_pnl\":%s}",
       EscapeJson(g_symbol),
       CurrentUtcMsc(),
       tick.time_msc,
       tick.bid,
-      ask_px
+      ask_px,
+      position_pnl
    );
 
    // allow_reconnect = false -> strictly non-blocking on OnTick()

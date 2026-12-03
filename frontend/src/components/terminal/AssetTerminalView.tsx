@@ -502,9 +502,22 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, [loadData, mode]);
 
   // Live `/ws/account` (and `/ws/live`) telemetry updates in portfolio mode (zero polling)
-  useLiveEvents(["snapshot", "account_update", "positions_update", "mt5_zones.update", "robot_state", "robot_telemetry", "trade_event", "breaking_news", "calendar_alert"], (evt) => {
+  useLiveEvents(["snapshot", "account_update", "positions_update", "position_tick", "mt5_zones.update", "robot_state", "robot_telemetry", "trade_event", "breaking_news", "calendar_alert"], (evt) => {
     if (mode !== "portfolio") return;
     const d = (evt.data ?? {}) as Record<string, unknown>;
+
+    if (evt.type === "position_tick") {
+      const accountId = String(d.account_id ?? "");
+      const updates = new Map((Array.isArray(d.positions) ? d.positions : []).map((p) => {
+        const row = p as { position_ticket: number; current_price: number; profit_usd: number };
+        return [row.position_ticket, row] as const;
+      }));
+      setHub((prev) => prev ? { ...prev, open_positions: prev.open_positions?.map((p) => {
+        const tick = p.account_id === accountId ? updates.get(p.position_ticket) : undefined;
+        return tick ? { ...p, current_price: tick.current_price, profit_usd: tick.profit_usd } : p;
+      }) } : prev);
+      return;
+    }
 
     if (evt.type === "positions_update" || (evt.type === "snapshot" && Array.isArray(d.positions))) {
       const accountId = String(d.account_id ?? "");

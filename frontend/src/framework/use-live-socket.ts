@@ -17,6 +17,7 @@ export type LiveWsEventType =
   | "robot_telemetry"
   | "account_update"
   | "positions_update"
+  | "position_tick"
   | "treasury_update"
   | "breaking_news"
   | "calendar_alert"

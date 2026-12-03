@@ -6,7 +6,7 @@ from httpx import AsyncClient
 from app.core.robot_status import effective_robot_status
 from app.core.symbols import canonical_asset_code, symbol_matches_asset
 from app.modules.analytics.router import _parse_iso_to_msc
-from app.modules.ingest.router import ws_hub
+from app.modules.ingest.router import TicksPayload, _position_tick_event, ws_hub
 
 
 def test_utc_day_is_half_open_and_aliases_match():
@@ -36,6 +36,19 @@ def test_robot_status_requires_fresh_bridge_and_ea():
     assert effective_robot_status(robot, account, now) == "STOPPED"
     account.last_heartbeat_at = now - timedelta(seconds=61)
     assert effective_robot_status(robot, account, now) == "OFFLINE"
+
+
+def test_position_tick_uses_broker_pnl_and_single_server_usc_conversion():
+    account = SimpleNamespace(id="cent", currency_divisor=100.0)
+    body = TicksPayload.model_validate({
+        "symbol": "XAUUSDc", "ticks": [{"bid": 3650.1, "ask": 3650.3}],
+        "position_pnl": [{"position_ticket": 10, "current_price": 3650.1, "profit": 1234, "swap": -34}],
+    })
+    event = _position_tick_event(body, account)
+    assert event["positions"] == [{
+        "position_ticket": 10, "current_price": 3650.1, "profit": 1234,
+        "swap": -34, "profit_usd": 12.0,
+    }]
 
 
 async def test_snapshot_broadcasts_portfolio_and_atomic_positions(client: AsyncClient, monkeypatch):

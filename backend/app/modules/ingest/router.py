@@ -907,10 +907,32 @@ class TickItem(BaseModel):
     ask: float = 0.0
 
 
+class PositionTickItem(BaseModel):
+    position_ticket: int
+    current_price: float
+    profit: float
+    swap: float = 0.0
+
+
 class TicksPayload(BaseModel):
     symbol: str
     sent_at_msc: int = 0
     ticks: list[TickItem] = Field(default_factory=list)
+    position_pnl: list[PositionTickItem] = Field(default_factory=list)
+
+
+def _position_tick_event(body: TicksPayload, account: TradingAccount) -> dict[str, Any]:
+    divisor = account.currency_divisor or 1.0
+    return {
+        "account_id": account.id,
+        "symbol": body.symbol.upper(),
+        "positions": [
+            {"position_ticket": p.position_ticket, "current_price": p.current_price,
+             "profit": p.profit, "swap": p.swap,
+             "profit_usd": round((p.profit + p.swap) / divisor, 4)}
+            for p in body.position_pnl
+        ],
+    }
 
 
 async def _process_mt5_ticks(symbol: str, ticks: list[TickItem]) -> int:
@@ -1014,6 +1036,8 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
                 elif mtype == "ticks":
                     parsed = TicksPayload.model_validate(msg)
                     await _process_mt5_ticks(parsed.symbol, parsed.ticks)
+                    if parsed.position_pnl:
+                        await ws_hub.broadcast("position_tick", _position_tick_event(parsed, account))
                 elif mtype == "snapshot":
 
                     async def _do_snap(db: AsyncSession, payload_dict: dict[str, Any] = msg) -> dict[str, Any]:
