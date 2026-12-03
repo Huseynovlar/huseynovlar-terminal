@@ -1576,7 +1576,6 @@ async def fetch_chart_with_fallback(
         }
 
     try:
-        settings = get_settings()
         sym_up = yahoo_sym.upper()
         is_crypto = to_binance_symbol(sym_up) is not None
         is_vol = sym_up in ("VIX", "^VIX", "VIX3M", "VXV", "GVZ", "OVX", "VXN", "RVX")
@@ -1586,45 +1585,32 @@ async def fetch_chart_with_fallback(
         )
 
         if is_crypto:
-            default_chain = [_try_mt5_exness, _try_binance, _try_okx, _try_bybit, _try_kraken, _try_twelvedata]
+            default_chain = [_try_mt5_exness, _try_binance, _try_okx, _try_bybit, _try_kraken]
         elif is_vol:
-            default_chain = [_try_mt5_exness, _try_fred_vol, _try_stooq]
+            default_chain = [_try_mt5_exness, _try_fred_vol]
         elif is_fx_or_metal:
-            # Metals & Forex: MT5 Exness Feed first -> Tiingo FX -> Finnhub -> iTick -> SiftingIO -> TwelveData -> Stooq
+            # Metals & Forex: MT5 Exness Feed first -> Tiingo FX -> Finnhub -> Frankfurter -> Binance
             default_chain = [
                 _try_mt5_exness,
                 _try_tiingo,
                 _try_finnhub,
-                _try_itick,
-                _try_siftingio,
-                _try_twelvedata,
                 _try_frankfurter,
-                _try_stooq,
                 _try_binance,
             ]
         elif is_us_stock_or_etf:
-            # US Stocks & ETFs: MT5 Exness Feed first -> Alpaca IEX -> Finnhub -> TwelveData -> Stooq
+            # US Stocks & ETFs: MT5 Exness Feed first -> Alpaca IEX -> Finnhub
             default_chain = [
                 _try_mt5_exness,
                 _try_alpaca,
                 _try_finnhub,
-                _try_twelvedata,
-                _try_stooq,
             ]
         else:
-            # Indices & Energy: MT5 Exness Feed first -> iTick -> SiftingIO -> Finnhub -> TwelveData -> Stooq
+            # Indices & Energy: MT5 Exness Feed first -> Finnhub -> Frankfurter
             default_chain = [
                 _try_mt5_exness,
-                _try_itick,
-                _try_siftingio,
                 _try_finnhub,
-                _try_twelvedata,
-                _try_stooq,
                 _try_frankfurter,
             ]
-
-        if settings.enable_dukascopy_default:
-            default_chain.append(_try_dukascopy)
 
         preferred_map = {
             "mt5_exness": _try_mt5_exness,
@@ -1634,11 +1620,6 @@ async def fetch_chart_with_fallback(
             "alpaca": _try_alpaca,
             "alpaca_iex": _try_alpaca,
             "finnhub": _try_finnhub,
-            "itick": _try_itick,
-            "itick_free": _try_itick,
-            "siftingio": _try_siftingio,
-            "twelvedata": _try_twelvedata,
-            "dukascopy": _try_dukascopy,
             "binance": _try_binance,
             "binance_ws": _try_binance,
             "binance_vision": _try_binance,
@@ -1647,7 +1628,6 @@ async def fetch_chart_with_fallback(
             "bybit": _try_bybit,
             "kraken": _try_kraken,
             "fred": _try_fred_vol,
-            "stooq": _try_stooq,
             "frankfurter": _try_frankfurter,
         }
         first_fn = preferred_map.get(pref)
@@ -1672,7 +1652,6 @@ async def fetch_chart_with_fallback(
             await client.aclose()
 
 
-_SIFTINGIO_CANON_SET = {"XAUUSD", "XAGUSD", "USOIL", "UKOIL", "NGAS", "NATGAS", "GC=F", "SI=F", "CL=F", "BZ=F", "NG=F"}
 _COMMODITY_INDEX_SET = {
     "USOIL",
     "WTI",
@@ -1719,7 +1698,8 @@ _COMMODITY_INDEX_SET = {
 def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) -> dict[str, Any]:
     """Return compatible active chart providers for a symbol synced 1-to-1 with the live backend cascade.
 
-    Excludes removed Cboe and VPS-blocked Dukascopy (unless ENABLE_DUKASCOPY_DEFAULT=true).
+    Core market providers only: MT5 Exness Feed (WSS), Tiingo FX, Alpaca IEX, Finnhub, FRED,
+    and Binance/OKX/Bybit/Kraken.
     """
     from app.core import dukascopy_feed
     from app.core.config import get_settings
@@ -1775,24 +1755,13 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
                 _entry("kraken", "Kraken", True),
             ]
         )
-        if getattr(cfg, "twelvedata_api_key", ""):
-            providers.append(_entry("twelvedata", "Twelve Data", True))
     elif is_vol:
         asset_class = "volatility"
-        providers.extend(
-            [
-                _entry("fred", "FRED Volatility", True),
-                _entry("stooq", "Stooq Daily", True),
-            ]
-        )
+        providers.append(_entry("fred", "FRED Volatility", True))
     elif is_fx_metal:
         asset_class = "forex_metals"
         providers.append(_entry("tiingo", "Tiingo FX", bool(getattr(cfg, "tiingo_api_key", "")), "tiingo_fx"))
-        providers.append(_entry("itick", "iTick Free", bool(getattr(cfg, "itick_api_key", "")), "itick_free"))
-        if canon in _SIFTINGIO_CANON_SET or raw in _SIFTINGIO_CANON_SET:
-            providers.append(_entry("siftingio", "SiftingIO", bool(getattr(cfg, "siftingio_api_key", ""))))
         providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
-        providers.append(_entry("twelvedata", "Twelve Data", bool(getattr(cfg, "twelvedata_api_key", ""))))
     elif is_us_eq:
         asset_class = "us_equity_etf"
         providers.append(
@@ -1804,16 +1773,9 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
             )
         )
         providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
-        providers.append(_entry("twelvedata", "Twelve Data", bool(getattr(cfg, "twelvedata_api_key", ""))))
-        providers.append(_entry("stooq", "Stooq Daily", True))
     else:
         asset_class = "commodities_indices"
-        providers.append(_entry("itick", "iTick Free", bool(getattr(cfg, "itick_api_key", "")), "itick_free"))
-        if canon in _SIFTINGIO_CANON_SET or raw in _SIFTINGIO_CANON_SET:
-            providers.append(_entry("siftingio", "SiftingIO", bool(getattr(cfg, "siftingio_api_key", ""))))
         providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
-        providers.append(_entry("twelvedata", "Twelve Data", bool(getattr(cfg, "twelvedata_api_key", ""))))
-        providers.append(_entry("stooq", "Stooq Daily", True))
 
     return {
         "symbol": canon,

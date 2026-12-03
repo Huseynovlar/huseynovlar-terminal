@@ -75,8 +75,14 @@ class EquityStreamBridge:
             return
         has_alpaca = bool(settings.alpaca_api_key and settings.alpaca_api_secret)
         has_finnhub = bool(settings.finnhub_api_key)
-        if not has_alpaca and not has_finnhub:
-            logger.info("equity_ws_bridge: no Alpaca or Finnhub keys configured; skipping server equity stream")
+        # Alpaca Free/Basic plan allows strictly 1 concurrent WebSocket connection per API key.
+        # `market_ws_hub._run_alpaca_iex_ws_loop` is the sole backend owner of Alpaca IEX WS,
+        # so `equity_ws_bridge` only runs Finnhub WS when Alpaca is not configured.
+        if has_alpaca:
+            logger.info("equity_ws_bridge: Alpaca IEX WS is owned exclusively by market_ws_hub; skipping duplicate WS")
+            return
+        if not has_finnhub:
+            logger.info("equity_ws_bridge: no Finnhub key configured; skipping fallback equity stream")
             return
         if symbols:
             merged = list(dict.fromkeys([*DEFAULT_US_EQUITIES, *[s.upper() for s in symbols if s]]))
@@ -98,30 +104,16 @@ class EquityStreamBridge:
         backoff = 2.0
         while not self._stop_event.is_set():
             try:
-                if settings.alpaca_api_key and settings.alpaca_api_secret:
-                    await self._run_alpaca_iex(
-                        settings.alpaca_api_key,
-                        settings.alpaca_api_secret,
-                        ws_url=settings.alpaca_iex_ws_url or ALPACA_IEX_WS_URL,
-                    )
-                elif settings.finnhub_api_key:
+                if settings.finnhub_api_key:
                     await self._run_finnhub(settings.finnhub_api_key)
+                else:
+                    return
                 backoff = 2.0
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 self._active_provider = None
-                logger.warning("equity_ws_bridge: stream error (%s); reconnecting in %.0fs", exc, backoff)
-                # If Alpaca failed and Finnhub is available, try Finnhub once before sleeping
-                if settings.alpaca_api_key and settings.finnhub_api_key:
-                    try:
-                        await self._run_finnhub(settings.finnhub_api_key)
-                        backoff = 2.0
-                        continue
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as fh_exc:
-                        logger.warning("equity_ws_bridge: Finnhub fallback also failed (%s)", fh_exc)
+                logger.warning("equity_ws_bridge: Finnhub stream error (%s); reconnecting in %.0fs", exc, backoff)
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
                 backoff = min(30.0, backoff * 2.0)

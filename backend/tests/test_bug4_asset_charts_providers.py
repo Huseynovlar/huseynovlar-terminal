@@ -157,41 +157,136 @@ async def test_charts_ethusd_m15_no_greenlet_spawn_500(client) -> None:
 
 
 @pytest.mark.asyncio
-async def test_ops_market_keys_excludes_cboe_and_exposes_telemetry(client) -> None:
+async def test_ops_market_keys_excludes_removed_providers_and_includes_mt5_exness(client) -> None:
     auth_headers = await _auth_headers(client)
     with patch("app.modules.ops.router._probe_public_provider", new=AsyncMock(return_value=(True, 42))):
         resp = await client.get("/api/v1/ops/settings/market-keys", headers=auth_headers)
     assert resp.status_code == 200
     items = resp.json()["items"]
     ids = {it["id"] for it in items}
-    assert "cboe" not in ids
-    assert {
+    removed = {
+        "cboe",
+        "stooq_daily",
         "dukascopy",
+        "itick",
+        "siftingio",
+        "twelvedata",
+        "openwaters",
+        "coinmarketcal",
+    }
+    assert ids.isdisjoint(removed)
+    assert {
+        "mt5_exness",
         "binance_vision",
         "okx_public",
         "bybit_public",
         "kraken_public",
         "deribit_public",
-        "stooq_daily",
         "digitraffic",
         "gdelt",
         "bls",
-        "itick",
         "tiingo",
         "alpaca",
         "finnhub",
-        "siftingio",
-        "twelvedata",
         "oanor",
         "fred",
         "eia",
-        "openwaters",
-        "coinmarketcal",
     } <= ids
-    duka = next(it for it in items if it["id"] == "dukascopy")
-    assert duka["status"] == "Доступен"
-    assert duka["connected"] is True
-    assert duka["category"] == "market_keys"
-    assert "provider_status" in duka
-    assert "reconnect_count" in duka
-    assert duka["latency_ms"] == 42
+    mt5 = next(it for it in items if it["id"] == "mt5_exness")
+    assert mt5["label"] == "MT5 Exness Feed (WSS)"
+    assert mt5["category"] == "market_keys"
+    assert "provider_status" in mt5
+    assert "reconnect_count" in mt5
+    binance = next(it for it in items if it["id"] == "binance_vision")
+    assert binance["status"] == "Доступен"
+    assert binance["connected"] is True
+    assert binance["latency_ms"] == 42
+
+
+@pytest.mark.asyncio
+async def test_fixed_healthchecks_oanor_digitraffic_eia() -> None:
+    from app.core.config import Settings
+    from app.modules.ops import router as ops_router
+
+    captured: list[dict[str, object]] = []
+
+    async def fake_probe(
+        slug: str,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        timeout_sec: float = 5.0,
+        force_refresh: bool = False,
+    ) -> tuple[bool, int | None]:
+        captured.append({"slug": slug, "url": url, "headers": headers, "timeout_sec": timeout_sec})
+        return True, 18
+
+    cfg = Settings()
+    with patch("app.modules.ops.router._probe_public_provider", side_effect=fake_probe):
+        ok_oanor, _, _ = await ops_router._probe_keyed_provider(
+            "oanor", "oanor-secret-key", settings=cfg, env_file={}, tel={}, force_refresh=True
+        )
+        ok_eia, _, _ = await ops_router._probe_keyed_provider(
+            "eia", "eia-secret-key", settings=cfg, env_file={}, tel={}, force_refresh=True
+        )
+
+    assert ok_oanor is True
+    assert ok_eia is True
+    oanor_call = next(c for c in captured if c["slug"] == "keyed_oanor")
+    assert oanor_call["url"] == "https://api.oanor.com/optionschain-api/v1/summary?symbol=SPY"
+    assert oanor_call["headers"] == {"x-oanor-key": "oanor-secret-key"}
+
+    eia_call = next(c for c in captured if c["slug"] == "keyed_eia")
+    assert eia_call["url"] == "https://api.eia.gov/v2/petroleum/sum/sndw/data/?api_key=eia-secret-key&length=1"
+    assert eia_call["timeout_sec"] == 15.0
+
+    # Digitraffic AIS probe URL & headers
+    digitraffic_entry = next(p for p in ops_router._PUBLIC_MARKET_PROVIDERS if p[0] == "digitraffic")
+    assert digitraffic_entry[2] == "https://meri.digitraffic.fi/api/ais/v1/locations"
+
+    req_seen: dict[str, object] = {}
+
+    class _FakeResp:
+        status_code = 200
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            req_seen["timeout"] = kwargs.get("timeout")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url: str, headers: dict[str, str] | None = None):
+            req_seen["url"] = url
+            req_seen["headers"] = headers or {}
+            return _FakeResp()
+
+    with patch("app.modules.ops.router.httpx.AsyncClient", _FakeClient):
+        ok_dt, _ = await ops_router._probe_public_provider(
+            "digitraffic",
+            "https://meri.digitraffic.fi/api/ais/v1/locations",
+            force_refresh=True,
+        )
+    assert ok_dt is True
+    assert req_seen["url"] == "https://meri.digitraffic.fi/api/ais/v1/locations"
+    dt_headers = req_seen["headers"]
+    assert isinstance(dt_headers, dict)
+    assert dt_headers["Accept-Encoding"] == "gzip"
+    assert dt_headers["Accept"] == "application/json"
+    assert dt_headers["Digitraffic-User"] == "HuseynovlarTerminal/2.1"
+
+
+@pytest.mark.asyncio
+async def test_equity_ws_bridge_does_not_duplicate_alpaca_iex_ws() -> None:
+    from app.core.config import Settings
+    from app.core.equity_ws_bridge import EquityStreamBridge
+
+    bridge = EquityStreamBridge()
+    cfg = Settings(alpaca_api_key="PKTEST", alpaca_api_secret="SKTEST", finnhub_api_key="FHTEST")
+    await bridge.start(cfg)
+    assert bridge._task is None
+    assert bridge.active_provider is None
+

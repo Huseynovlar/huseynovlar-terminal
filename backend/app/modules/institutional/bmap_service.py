@@ -917,17 +917,8 @@ async def _openwaters_ais_background_loop() -> None:
 
 
 def ensure_maritime_ingestor() -> None:
-    """Start maritime AIS background task once (Digitraffic/Open Waters)."""
-    global _MARITIME_WS_TASK
-    if _MARITIME_WS_TASK is not None and not _MARITIME_WS_TASK.done():
-        return
-    if _is_testing_env():
-        return
-    try:
-        loop = asyncio.get_running_loop()
-        _MARITIME_WS_TASK = loop.create_task(_openwaters_ais_background_loop())
-    except RuntimeError:
-        pass
+    """Maritime AIS background WSS (Open Waters) disabled; Digitraffic AIS REST is used on demand."""
+    return
 
 
 async def stop_maritime_ingestor() -> None:

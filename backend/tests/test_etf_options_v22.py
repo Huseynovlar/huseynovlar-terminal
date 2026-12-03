@@ -320,18 +320,23 @@ async def test_etf_options_and_portfolio_greeks_endpoints(client) -> None:
 
     # 4. Dynamic class-filtered /charts/providers & zero-500 ?provider=... handling
     for sym, expected_ac, must_have, must_exclude in (
-        ("BTCUSD", "crypto", {"auto", "binance", "okx", "bybit", "kraken"}, {"dukascopy", "cboe", "alpaca", "tiingo"}),
+        (
+            "BTCUSD",
+            "crypto",
+            {"mt5_exness", "auto", "binance", "okx", "bybit", "kraken"},
+            {"dukascopy", "cboe", "alpaca", "tiingo", "twelvedata", "stooq", "itick", "siftingio"},
+        ),
         (
             "XAUUSD",
             "forex_metals",
-            {"auto", "tiingo", "itick", "siftingio", "finnhub"},
-            {"dukascopy", "cboe", "alpaca"},
+            {"mt5_exness", "auto", "tiingo", "finnhub"},
+            {"dukascopy", "cboe", "alpaca", "itick", "siftingio", "twelvedata", "stooq"},
         ),
         (
             "SPY",
             "us_equity_etf",
-            {"auto", "alpaca", "finnhub", "twelvedata"},
-            {"dukascopy", "cboe", "binance", "tiingo"},
+            {"mt5_exness", "auto", "alpaca", "finnhub"},
+            {"dukascopy", "cboe", "binance", "tiingo", "twelvedata", "stooq", "itick", "siftingio"},
         ),
     ):
         r_prov = await client.get(f"/api/v1/charts/providers?symbol={sym}", headers=admin_headers)

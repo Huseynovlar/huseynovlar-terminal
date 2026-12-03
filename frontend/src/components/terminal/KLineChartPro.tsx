@@ -262,7 +262,6 @@ const FX_METALS_SET = new Set([
   "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "USDCAD", "NZDUSD",
   "EURGBP", "EURJPY", "GBPJPY", "AUDJPY", "EURAUD", "EURCHF",
 ]);
-const SIFTING_SET = new Set(["XAUUSD", "XAGUSD", "USOIL", "UKOIL", "NGAS", "NATGAS"]);
 const COMM_INDEX_SET = new Set([
   "USOIL", "WTI", "UKOIL", "BRENT", "NGAS", "NATGAS", "COPPER",
   "DXY", "US500", "SPX", "USTEC", "NAS100", "NASDAQ", "NDX", "US30",
@@ -291,7 +290,6 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
       { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "fred", label: "FRED Volatility" },
-      { id: "stooq", label: "Stooq Daily" },
     ];
   }
   if (FX_METALS_SET.has(sym) || sym.endsWith("=X")) {
@@ -299,21 +297,14 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
       { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "tiingo", label: "Tiingo FX" },
-      { id: "itick", label: "iTick Free" },
-      ...(SIFTING_SET.has(sym) ? [{ id: "siftingio", label: "SiftingIO" }] : []),
       { id: "finnhub", label: "Finnhub" },
-      { id: "twelvedata", label: "Twelve Data" },
     ];
   }
   if (COMM_INDEX_SET.has(sym)) {
     return [
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
       { id: "auto", label: "Auto (MT5 Exness)" },
-      { id: "itick", label: "iTick Free" },
-      ...(SIFTING_SET.has(sym) ? [{ id: "siftingio", label: "SiftingIO" }] : []),
       { id: "finnhub", label: "Finnhub" },
-      { id: "twelvedata", label: "Twelve Data" },
-      { id: "stooq", label: "Stooq Daily" },
     ];
   }
   return [
@@ -321,8 +312,6 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
     { id: "auto", label: "Auto (MT5 Exness)" },
     { id: "alpaca", label: "Alpaca IEX" },
     { id: "finnhub", label: "Finnhub" },
-    { id: "twelvedata", label: "Twelve Data" },
-    { id: "stooq", label: "Stooq Daily" },
   ];
 }
 

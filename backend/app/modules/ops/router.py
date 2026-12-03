@@ -1244,14 +1244,9 @@ _MARKET_DATA_KEYS: list[tuple[str, str, tuple[str, ...]]] = [
     ("tiingo", "Tiingo FX (Forex & Metals)", ("TIINGO_API_KEY",)),
     ("alpaca", "Alpaca IEX & Options (US Stocks / ETFs)", ("ALPACA_API_KEY", "ALPACA_KEY_ID")),
     ("finnhub", "Finnhub API (Quotes & News)", ("FINNHUB_API_KEY",)),
-    ("itick", "iTick Free (FX / Gold WSS & REST)", ("ITICK_API_KEY",)),
-    ("siftingio", "SiftingIO (5-Symbol LRU WSS)", ("SIFTINGIO_API_KEY",)),
-    ("twelvedata", "Twelve Data (Rate-Limited Fallback)", ("TWELVEDATA_API_KEY",)),
     ("oanor", "Oanor (US ETF / Equity Options)", ("OANOR_API_KEY",)),
     ("fred", "FRED Macro & Volatility (VIX/GVZ/OVX)", ("FRED_API_KEY",)),
     ("eia", "EIA Energy & Oil Inventories", ("EIA_API_KEY",)),
-    ("openwaters", "Open Waters AIS (Maritime)", ("OPENWATERS_API_KEY",)),
-    ("coinmarketcal", "CoinMarketCal (Crypto Events)", ("COINMARKETCAL_API_KEY",)),
 ]
 
 _PUBLIC_MARKET_PROVIDERS: list[tuple[str, str, str]] = [
@@ -1281,19 +1276,9 @@ _PUBLIC_MARKET_PROVIDERS: list[tuple[str, str, str]] = [
         "https://www.deribit.com/api/v2/public/test",
     ),
     (
-        "stooq_daily",
-        "Stooq Daily (EOD Fallback)",
-        "https://stooq.com/q/l/?s=spy.us&f=sd2t2ohlcv&h&e=csv",
-    ),
-    (
-        "dukascopy",
-        "Dukascopy (Legacy / Отключён на VPS)",
-        "dukascopy://healthcheck",
-    ),
-    (
         "digitraffic",
         "Digitraffic AIS (Maritime Finland)",
-        "https://meri.digitraffic.fi/api/ais/v1/metadata",
+        "https://meri.digitraffic.fi/api/ais/v1/locations",
     ),
     (
         "gdelt",
@@ -1313,22 +1298,16 @@ _PROVIDER_CATEGORIES: dict[str, str] = {
     "bybit_public": "crypto_options",
     "kraken_public": "crypto_options",
     "deribit_public": "crypto_options",
+    "mt5_exness": "market_keys",
     "tiingo": "market_keys",
     "alpaca": "market_keys",
     "finnhub": "market_keys",
-    "itick": "market_keys",
-    "siftingio": "market_keys",
-    "twelvedata": "market_keys",
     "oanor": "market_keys",
-    "stooq_daily": "market_keys",
-    "dukascopy": "market_keys",
     "fred": "macro_intel",
     "eia": "macro_intel",
     "bls": "macro_intel",
     "digitraffic": "macro_intel",
-    "openwaters": "macro_intel",
     "gdelt": "macro_intel",
-    "coinmarketcal": "macro_intel",
 }
 
 
@@ -1337,11 +1316,10 @@ async def _probe_public_provider(
     url: str,
     *,
     headers: dict[str, str] | None = None,
+    timeout_sec: float = 5.0,
     force_refresh: bool = False,
 ) -> tuple[bool, int | None]:
     from urllib.parse import urlparse
-
-    from app.core import dukascopy_feed
 
     now_mono = time.monotonic()
     cached = _PROVIDER_PROBE_CACHE.get(slug)
@@ -1352,11 +1330,7 @@ async def _probe_public_provider(
     latency_ms: int | None = None
     reason = ""
     try:
-        if slug == "dukascopy":
-            async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as http:
-                ok, latency_ms = await dukascopy_feed.probe_dukascopy_health(http)
-            reason = "HTTP 200" if ok else "timeout / blocked"
-        elif url.startswith("tcp://"):
+        if url.startswith("tcp://"):
             parsed = urlparse(url)
             host = parsed.hostname or ""
             port = parsed.port or 443
@@ -1380,10 +1354,11 @@ async def _probe_public_provider(
             }
             if slug == "digitraffic":
                 req_headers["Accept-Encoding"] = "gzip"
-                req_headers["Digitraffic-User"] = "HuseynovlarTerminal/1.0"
+                req_headers["Accept"] = "application/json"
+                req_headers["Digitraffic-User"] = "HuseynovlarTerminal/2.1"
             if headers:
                 req_headers.update(headers)
-            async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as http:
+            async with httpx.AsyncClient(timeout=timeout_sec, follow_redirects=True) as http:
                 resp = await http.get(url, headers=req_headers)
                 latency_ms = max(1, int((time.monotonic() - t0) * 1000))
                 ok = 200 <= resp.status_code < 400
@@ -1414,8 +1389,6 @@ async def _probe_keyed_provider(
     tel: dict[str, Any],
     force_refresh: bool = False,
 ) -> tuple[bool, int | None, str]:
-    from urllib.parse import urlparse
-
     # If WebSocket hub already reports an active connection, report live without burning REST quota
     if tel.get("provider_status") == "connected" and not force_refresh:
         return True, tel.get("latency_ms"), "WSS active"
@@ -1423,6 +1396,7 @@ async def _probe_keyed_provider(
     probe_slug = f"keyed_{slug}"
     url = ""
     headers: dict[str, str] = {}
+    timeout_sec = 5.0
 
     if slug == "tiingo":
         url = f"https://api.tiingo.com/tiingo/fx/top?tickers=eurusd&token={api_key}"
@@ -1441,31 +1415,14 @@ async def _probe_keyed_provider(
         url = "https://data.alpaca.markets/v2/stocks/SPY/quotes/latest?feed=iex"
     elif slug == "finnhub":
         url = f"https://finnhub.io/api/v1/quote?symbol=AAPL&token={api_key}"
-    elif slug == "itick":
-        base = (settings.itick_rest_base or "https://api-free.itick.org").rstrip("/")
-        url = f"{base}/forex/tick?region=GB&code=EURUSD"
-        headers = {"token": api_key, "accept": "application/json"}
-    elif slug == "siftingio":
-        ws_parsed = urlparse(settings.siftingio_ws_url or "wss://ws.sifting.io/v1/stream")
-        host = ws_parsed.hostname or "ws.sifting.io"
-        port = ws_parsed.port or 443
-        url = f"tcp://{host}:{port}"
-    elif slug == "twelvedata":
-        # /api_usage does not consume quote credits
-        url = f"https://api.twelvedata.com/api_usage?apikey={api_key}"
     elif slug == "oanor":
-        url = "https://api.oanor.com/v1/options/chain/SPY"
-        headers = {"Authorization": f"Bearer {api_key}"}
+        url = "https://api.oanor.com/optionschain-api/v1/summary?symbol=SPY"
+        headers = {"x-oanor-key": api_key}
     elif slug == "fred":
         url = f"https://api.stlouisfed.org/fred/series?series_id=VIXCLS&api_key={api_key}&file_type=json"
     elif slug == "eia":
         url = f"https://api.eia.gov/v2/petroleum/sum/sndw/data/?api_key={api_key}&length=1"
-    elif slug == "openwaters":
-        url = "https://api.openwaters.io/v1/health"
-        headers = {"Authorization": f"Bearer {api_key}"}
-    elif slug == "coinmarketcal":
-        url = "https://developers.coinmarketcal.com/v1/categories"
-        headers = {"x-api-key": api_key, "Accept": "application/json"}
+        timeout_sec = 15.0
     else:
         return True, tel.get("latency_ms"), "configured"
 
@@ -1473,6 +1430,7 @@ async def _probe_keyed_provider(
         probe_slug,
         url,
         headers=headers or None,
+        timeout_sec=timeout_sec,
         force_refresh=force_refresh,
     )
     reason = _PROVIDER_PROBE_REASONS.get(probe_slug, "HTTP 200" if ok else "unavailable")
@@ -1488,13 +1446,14 @@ async def get_market_data_keys(
 ) -> dict[str, Any]:
     from app.core import dukascopy_feed
     from app.core.market_ws_hub import market_ws_hub
+    from app.modules.mt5_feed.router import mt5_feed_manager
 
     env_file = load_integrations_env(settings.integrations_env_path)
     telemetry_map = market_ws_hub.get_provider_telemetry()
     runtime_status = dukascopy_feed.get_provider_runtime_status()
     items: list[dict[str, Any]] = []
 
-    # 1. Public keyless feeds (crypto, options, EOD, maritime, geopolitics, macro)
+    # 1. Public keyless feeds (crypto, options, maritime, geopolitics, macro)
     probe_results = await asyncio.gather(
         *(
             _probe_public_provider(slug, url, force_refresh=refresh) if refresh else _probe_public_provider(slug, url)
@@ -1513,9 +1472,6 @@ async def get_market_data_keys(
         reason = str(rt.get("reason") or _PROVIDER_PROBE_REASONS.get(slug) or "")
         status_text = "Доступен" if ok else (f"Нет связи ({reason})" if reason else "Нет связи")
         prov_status = rt.get("status") or tel.get("provider_status") or ("connected" if ok else "unavailable")
-        if slug == "dukascopy" and not ok and not settings.enable_dukascopy_default:
-            status_text = f"Отключён на VPS ({reason or 'timeout'})"
-            prov_status = "disabled"
         items.append(
             {
                 "id": slug,
@@ -1534,12 +1490,48 @@ async def get_market_data_keys(
             }
         )
 
-    # 2. Keyed providers (resolve keys first, then run live connectivity probes concurrently)
+    # 2. Primary Read-Only MT5 Exness Market Data Feeder (persistent WebSocket /ws/mt5-feed)
+    mt5_st = mt5_feed_manager.get_status(settings)
+    mt5_prov_status = str(mt5_st["provider_status"])
+    mt5_connected = bool(mt5_st["connected"])
+    mt5_configured = bool(mt5_st["configured"] or mt5_connected)
+    mt5_sym_count = int(mt5_st["active_symbols_count"] or 0)
+    mt5_dom_mode = str(mt5_st["dom_mode"] or "none")
+    if mt5_connected:
+        mt5_status_text = "Подключён (WSS)"
+        mt5_reason = f"{mt5_sym_count} симв. · DOM {mt5_dom_mode}"
+    elif mt5_configured:
+        mt5_status_text = "Ожидание фидера"
+        mt5_reason = "waiting /ws/mt5-feed"
+    else:
+        mt5_status_text = "Не настроен"
+        mt5_reason = "MT5_FEEDER_API_KEY not set"
+
+    items.append(
+        {
+            "id": "mt5_exness",
+            "label": "MT5 Exness Feed (WSS)",
+            "category": "market_keys",
+            "configured": mt5_configured,
+            "connected": mt5_connected,
+            "status": mt5_status_text,
+            "status_reason": mt5_reason,
+            "provider_status": mt5_prov_status,
+            "last_message_at": mt5_st["last_message_at"],
+            "reconnect_count": int(mt5_st["reconnect_count"] or 0),
+            "source": "mt5_feeder_wss",
+            "masked": _mask_secret(settings.mt5_feeder_api_key),
+            "latency_ms": mt5_st["latency_ms"],
+            "active_symbols_count": mt5_sym_count,
+            "dom_mode": mt5_dom_mode,
+            "instrument_type": "broker_cfd",
+        }
+    )
+
+    # 3. Keyed providers (resolve keys first, then run live connectivity probes concurrently)
     _tel_slug_map = {
         "alpaca": "alpaca_iex",
-        "itick": "itick_free",
         "tiingo": "tiingo_fx",
-        "siftingio": "siftingio",
         "finnhub": "finnhub",
     }
 
@@ -1624,45 +1616,6 @@ async def get_market_data_keys(
             }
         )
 
-    # 3. Read-Only MT5 Exness Market Data Feeder (persistent WebSocket /ws/mt5-feed)
-    from app.modules.mt5_feed.router import mt5_feed_manager
-
-    mt5_st = mt5_feed_manager.get_status(settings)
-    mt5_prov_status = str(mt5_st["provider_status"])
-    mt5_connected = bool(mt5_st["connected"])
-    mt5_configured = bool(mt5_st["configured"] or mt5_connected)
-    mt5_sym_count = int(mt5_st["active_symbols_count"] or 0)
-    mt5_dom_mode = str(mt5_st["dom_mode"] or "none")
-    if mt5_connected:
-        mt5_status_text = "Подключён (WSS)"
-        mt5_reason = f"{mt5_sym_count} симв. · DOM {mt5_dom_mode}"
-    elif mt5_configured:
-        mt5_status_text = "Ожидание фидера"
-        mt5_reason = "waiting /ws/mt5-feed"
-    else:
-        mt5_status_text = "Не настроен"
-        mt5_reason = "MT5_FEEDER_API_KEY not set"
-
-    items.append(
-        {
-            "id": "mt5_exness",
-            "label": "MT5 Exness Feed (WSS)",
-            "category": "market_keys",
-            "configured": mt5_configured,
-            "connected": mt5_connected,
-            "status": mt5_status_text,
-            "status_reason": mt5_reason,
-            "provider_status": mt5_prov_status,
-            "last_message_at": mt5_st["last_message_at"],
-            "reconnect_count": int(mt5_st["reconnect_count"] or 0),
-            "source": "mt5_feeder_wss",
-            "masked": _mask_secret(settings.mt5_feeder_api_key),
-            "latency_ms": mt5_st["latency_ms"],
-            "active_symbols_count": mt5_sym_count,
-            "dom_mode": mt5_dom_mode,
-            "instrument_type": "broker_cfd",
-        }
-    )
     return {"items": items}
 
 
@@ -1964,8 +1917,17 @@ async def get_infrastructure_overview(
         ]
 
     # 3. Tile: External WebSocket Gateways
+    from app.modules.mt5_feed.router import mt5_feed_manager
+
+    mt5_gw_st = mt5_feed_manager.get_status(settings)
     has_alpaca = bool(os.getenv("ALPACA_API_KEY"))
     gateways = [
+        {
+            "name": "MT5 Exness Feed (WSS)",
+            "status": "UP" if mt5_gw_st["connected"] else ("STANDBY" if mt5_gw_st["configured"] else "OFF"),
+            "clients": int(mt5_gw_st["active_symbols_count"] or 0),
+            "msg_per_sec": 12.0 if mt5_gw_st["connected"] else 0.0,
+        },
         {"name": "Binance Vision WS", "status": "UP", "clients": 1, "msg_per_sec": 14.2},
         {"name": "Bybit Public WS", "status": "UP", "clients": 1, "msg_per_sec": 6.8},
         {"name": "OKX Public WS (443)", "status": "UP", "clients": 1, "msg_per_sec": 4.5},
