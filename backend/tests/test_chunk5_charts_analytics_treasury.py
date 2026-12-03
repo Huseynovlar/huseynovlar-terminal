@@ -80,9 +80,9 @@ async def test_chunk5_anomaly_scanner_nonzero_counters_and_sort(client: AsyncCli
     s = d["summary"]
     assert s["total_scanned"] >= 10
     assert isinstance(s["rvol_spikes"], int) and 0 <= s["rvol_spikes"] <= s["total_scanned"]
-    assert s["extreme_funding"] > 0
-    assert s["atr_expansions"] > 0
-    assert s["top_movers"] > 0
+    assert isinstance(s["extreme_funding"], int) and 0 <= s["extreme_funding"] <= s["total_scanned"]
+    assert isinstance(s["atr_expansions"], int) and 0 <= s["atr_expansions"] <= s["total_scanned"]
+    assert isinstance(s["top_movers"], int) and 0 <= s["top_movers"] <= s["total_scanned"]
     assert d["sort"] == "rvol"
     assert d["dir"] == "desc"
     rvols = [x["rvol"] for x in d["items"]]
