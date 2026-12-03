@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,7 @@ from app.core.deps import verify_account_api_key
 from app.core.market_ws_hub import market_ws_hub
 from app.core.mt5_zones_store import record_zone_point
 from app.core.robot_status import effective_robot_status
+from app.core.robot_telemetry import normalize_telemetry, telemetry_time
 from app.core.symbols import canonical_asset_code
 from app.core.ws_hub import ws_hub
 from app.db.models import (
@@ -85,21 +86,28 @@ async def _live_portfolio(db: AsyncSession, now: datetime) -> dict[str, Any]:
     }
     if live_accounts:
         live_ids = [a.id for a in live_accounts]
-        portfolio["open_positions_count"] = (await db.execute(select(func.count()).select_from(OpenPositionLive).where(
-            OpenPositionLive.account_id.in_(live_ids)
-        ))).scalar_one()
+        portfolio["open_positions_count"] = (
+            await db.execute(
+                select(func.count()).select_from(OpenPositionLive).where(OpenPositionLive.account_id.in_(live_ids))
+            )
+        ).scalar_one()
         live_robots = (await db.execute(select(Robot).where(Robot.account_id.in_(live_ids)))).scalars().all()
         account_map = {a.id: a for a in live_accounts}
         portfolio["active_robots_count"] = sum(
-            effective_robot_status(robot, account_map.get(robot.account_id), now) == "RUNNING"
-            for robot in live_robots
+            effective_robot_status(robot, account_map.get(robot.account_id), now) == "RUNNING" for robot in live_robots
         )
         today_start = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
-        realized_today = (await db.execute(select(func.coalesce(func.sum(Deal.net_profit_usd), 0)).where(
-            Deal.account_id.in_(live_ids), Deal.entry_type.in_([1, 2]),
-            Deal.deal_type.in_([0, 1]), Deal.time_msc >= today_start,
-            Deal.time_msc < today_start + 86_400_000,
-        ))).scalar_one()
+        realized_today = (
+            await db.execute(
+                select(func.coalesce(func.sum(Deal.net_profit_usd), 0)).where(
+                    Deal.account_id.in_(live_ids),
+                    Deal.entry_type.in_([1, 2]),
+                    Deal.deal_type.in_([0, 1]),
+                    Deal.time_msc >= today_start,
+                    Deal.time_msc < today_start + 86_400_000,
+                )
+            )
+        ).scalar_one()
         portfolio["pnl_today_usd"] = round(float(realized_today) + portfolio["total_floating_pnl_usd"], 2)
     return portfolio
 
@@ -134,40 +142,51 @@ async def _upsert_robot_telemetry(
     real activity) are staged into `discovered_robots` unless present in `ignored_robot_magics`.
     """
     robot = (
-        await db.execute(select(Robot).where(Robot.account_id == account.id, Robot.magic_number == magic_number))
+        await db.execute(
+            select(Robot)
+            .where(Robot.account_id == account.id, Robot.magic_number == magic_number)
+            .order_by(Robot.last_heartbeat_at.desc())
+            .limit(1)
+            .with_for_update()
+        )
     ).scalar_one_or_none()
     clean_ea = ea_name.strip()
-    clean_sym = symbol.strip().upper()
+    clean_sym = symbol.strip()
     clean_tf = timeframe.strip().upper()
     matched_asset_id = await _resolve_asset_id_for_symbol(db, clean_sym) if clean_sym else None
     if account.primary_asset_id is None and matched_asset_id is not None:
         account.primary_asset_id = matched_asset_id
 
     if robot is not None:
-        if discovery_source in ("ep_ipc", "sibling_chart"):
+        if discovery_source == "sibling_chart" and robot.live_state_json:
+            return None, None
+        if state_json and discovery_source == "ep_ipc":
+            incoming_at = telemetry_time(state_json)
+            previous_at = telemetry_time(robot.live_state_json or {})
+            # Serialize per-robot updates; repeats and delayed packets cannot roll back HUD.
+            if incoming_at and previous_at and incoming_at <= previous_at:
+                return None, None
+            event_type = state_json.get("event_type", "robot_state")
+            if event_type not in ("robot_state", "heartbeat", "telemetry"):
+                return None, None
             robot.live_status = status_str[:64]
-        if state_json and discovery_source in ("ep_ipc", "sibling_chart"):
-            merged = dict(robot.live_state_json or {})
-            if discovery_source == "sibling_chart":
-                for old_level in ("zones", "telemetry", "bb_upper", "bb_mid", "bb_lower", "vwap"):
-                    merged.pop(old_level, None)
-            merged.update(state_json)
-            robot.live_state_json = merged
-        if clean_ea and clean_ea.lower() not in INVALID_EA_NAMES and not robot.program_name:
+            robot.live_state_json = normalize_telemetry(state_json, clean_sym or robot.symbol, account.currency)
+        # Chart discovery carries no strategy data and must not erase or freshen it.
+        if clean_ea and clean_ea.lower() not in INVALID_EA_NAMES:
             robot.program_name = clean_ea
-        if clean_sym and not robot.symbol:
+        if clean_sym:
             robot.symbol = clean_sym
-        if clean_tf and clean_tf != "PERIOD_CURRENT" and not robot.timeframe:
+        if clean_tf and clean_tf != "PERIOD_CURRENT":
             robot.timeframe = clean_tf
         if robot.asset_id is None and matched_asset_id is not None:
             robot.asset_id = matched_asset_id
         clean_ver = version.strip()
-        if clean_ver and clean_ver.lower() != "vauto" and robot.version in ("", "1.0", "auto"):
+        if clean_ver and clean_ver.lower() != "vauto":
             robot.version = clean_ver
         if execution_ms > 0:
             robot.last_execution_ms = execution_ms
-        if discovery_source in ("ep_ipc", "sibling_chart"):
-            robot.last_heartbeat_at = now
+        if discovery_source == "ep_ipc":
+            robot.last_heartbeat_at = telemetry_time(state_json or {}) or now
         return robot, None
 
     # Unknown magic: NEVER auto-create in `robots`. Validate and stage into `discovered_robots`.
@@ -259,6 +278,29 @@ class OpenPositionItem(BaseModel):
 
 
 class RobotLiveStateItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_extended_payload(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        value = dict(value)
+        state = dict(value.get("state_json") or {})
+        for key, item in value.items():
+            if key not in cls.model_fields:
+                state[key] = item
+        value["state_json"] = state
+        for key in ("ea_name", "program_name", "symbol", "version", "updated_at_utc"):
+            if value.get(key) is None:
+                value[key] = ""
+        for key in ("execution_ms", "seq", "updated_at_msc", "bid"):
+            if value.get(key) is None:
+                value[key] = 0
+        if value.get("status") is None:
+            value["status"] = "RUNNING"
+        return value
+
     magic_number: int = Field(ge=0)
     ea_name: str = ""
     program_name: str = ""
@@ -412,14 +454,16 @@ async def ingest_snapshot(
     # 1. Process explicit robot_states (from MT5 Bridge / ep_ipc)
     snap_utc = body.updated_at_utc or body.sent_at_utc or now.isoformat()
     for rs in body.robot_states:
-        ea_label = rs.ea_name or rs.program_name or str(rs.state_json.get("ea_name") or "")
+        tel = rs.state_json.get("telemetry")
+        tel = tel if isinstance(tel, dict) else {}
+        ea_label = rs.ea_name or rs.program_name or str(tel.get("ea_name") or rs.state_json.get("ea_name") or "")
         if "bridge" in ea_label.lower():
             continue
         sym = rs.symbol or str(rs.state_json.get("symbol") or body.symbol or "")
-        tf = str(rs.state_json.get("timeframe") or rs.state_json.get("tf") or "")
+        tf = str(tel.get("timeframe") or rs.state_json.get("timeframe") or rs.state_json.get("tf") or "")
         enriched_state = dict(rs.state_json or {})
         eff_seq = rs.seq or body.seq or int(enriched_state.get("seq") or 0)
-        eff_updated = rs.updated_at_utc or snap_utc or str(enriched_state.get("updated_at_utc") or now.isoformat())
+        eff_updated = rs.updated_at_utc or str(enriched_state.get("updated_at_utc") or snap_utc)
         eff_bid = rs.bid or body.bid or float(enriched_state.get("bid") or 0.0)
         if eff_seq > 0:
             enriched_state["seq"] = eff_seq
@@ -436,7 +480,7 @@ async def ingest_snapshot(
             ea_name=ea_label,
             symbol=sym,
             timeframe=tf,
-            version=rs.version or str(enriched_state.get("version") or ""),
+            version=rs.version or str(tel.get("version") or enriched_state.get("version") or ""),
             status_str=rs.status,
             execution_ms=rs.execution_ms,
             state_json=enriched_state,
@@ -580,28 +624,28 @@ async def ingest_snapshot(
     ]
     portfolio = await _live_portfolio(db, now)
     snapshot_data = {
-            "account_id": account.id,
-            "mt5_login": account.mt5_login,
-            "account_name": account.name,
-            "currency": account.currency,
-            "balance_usd": balance_usd,
-            "equity_usd": equity_usd,
-            "floating_pnl_usd": floating_usd,
-            "margin_usd": round(body.margin / div, 4),
-            "free_margin_usd": round(body.free_margin / div, 4),
-            "positions": position_payload,
-            "portfolio": portfolio,
-            "margin_level": body.margin_level,
-            "algo_trading_enabled": body.algo_trading_enabled,
-            "terminal_connected": body.terminal_connected,
-            "ping_ms": max(0, body.ping_ms),
-            "symbol": body.symbol.upper(),
-            "bid": body.bid,
-            "ask": body.ask,
-            "spread_pts": body.spread_pts,
-            "open_count": len(body.open_positions),
-            "ts": now.isoformat(),
-        }
+        "account_id": account.id,
+        "mt5_login": account.mt5_login,
+        "account_name": account.name,
+        "currency": account.currency,
+        "balance_usd": balance_usd,
+        "equity_usd": equity_usd,
+        "floating_pnl_usd": floating_usd,
+        "margin_usd": round(body.margin / div, 4),
+        "free_margin_usd": round(body.free_margin / div, 4),
+        "positions": position_payload,
+        "portfolio": portfolio,
+        "margin_level": body.margin_level,
+        "algo_trading_enabled": body.algo_trading_enabled,
+        "terminal_connected": body.terminal_connected,
+        "ping_ms": max(0, body.ping_ms),
+        "symbol": body.symbol.upper(),
+        "bid": body.bid,
+        "ask": body.ask,
+        "spread_pts": body.spread_pts,
+        "open_count": len(body.open_positions),
+        "ts": now.isoformat(),
+    }
     await ws_hub.broadcast("snapshot", snapshot_data)
     await ws_hub.broadcast("account_update", snapshot_data)
     await ws_hub.broadcast("positions_update", {"account_id": account.id, "positions": position_payload})
@@ -632,6 +676,9 @@ async def ingest_snapshot(
                 "account_id": account.id,
                 "account_name": account.name,
                 "account_login": account.mt5_login,
+                "account_currency": account.currency,
+                "program_name": robot.program_name,
+                "version": robot.version,
                 "magic_number": robot.magic_number,
                 "name": robot.name,
                 "symbol": robot.symbol,
@@ -640,7 +687,7 @@ async def ingest_snapshot(
                 "seq": int(r_state.get("seq") or body.seq or 0),
                 "updated_at_utc": str(r_state.get("updated_at_utc") or body.updated_at_utc or now.isoformat()),
                 "last_execution_ms": robot.last_execution_ms,
-                "last_heartbeat_at": now.isoformat(),
+                "last_heartbeat_at": robot.last_heartbeat_at.isoformat() if robot.last_heartbeat_at else None,
             },
         )
         ea_telemetry = r_state.get("telemetry") if isinstance(r_state.get("telemetry"), dict) else {}
@@ -934,9 +981,13 @@ def _position_tick_event(body: TicksPayload, account: TradingAccount) -> dict[st
         "account_id": account.id,
         "symbol": body.symbol.upper(),
         "positions": [
-            {"position_ticket": p.position_ticket, "current_price": p.current_price,
-             "profit": p.profit, "swap": p.swap,
-             "profit_usd": round((p.profit + p.swap) / divisor, 4)}
+            {
+                "position_ticket": p.position_ticket,
+                "current_price": p.current_price,
+                "profit": p.profit,
+                "swap": p.swap,
+                "profit_usd": round((p.profit + p.swap) / divisor, 4),
+            }
             for p in body.position_pnl
         ],
     }

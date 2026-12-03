@@ -15,6 +15,7 @@ from app.core.deps import get_current_user, record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
 from app.core.pagination import Page
 from app.core.robot_status import effective_robot_status
+from app.core.robot_telemetry import normalize_telemetry
 from app.core.symbols import canonical_asset_code, sql_symbol_match
 from app.core.ws_hub import ws_hub
 from app.db.models import Deal, DiscoveredRobot, ExnessProfile, OpenPositionLive, Robot, TradingAccount, User
@@ -426,7 +427,9 @@ def _serialize_robot(
         "health_state": health_state,
         "session_state": session_state,
         "status_reason": status_reason,
-        "live_state_json": r.live_state_json or {},
+        "live_state_json": normalize_telemetry(
+            r.live_state_json or {}, r.symbol, account.currency if account else "USD",
+        ),
         "last_execution_ms": ping_ms,
         "last_heartbeat_at": hb.isoformat() if hb else None,
         "heartbeat_age_sec": heartbeat_age_sec,

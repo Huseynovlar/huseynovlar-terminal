@@ -22,6 +22,7 @@ from app.core.ip_utils import extract_client_ip
 from app.core.market_ws_hub import market_ws_hub
 from app.core.pagination import Page
 from app.core.robot_status import effective_robot_status
+from app.core.robot_telemetry import normalize_telemetry
 from app.core.symbols import (
     asset_related_currencies,
     canonical_asset_code,
@@ -1401,7 +1402,7 @@ async def get_asset_detail(
     all_accounts = (await db.execute(select(TradingAccount))).scalars().all()
     acc_map = {a.id: a for a in all_accounts}
 
-    all_robots = (await db.execute(select(Robot).order_by(Robot.created_at.asc()))).scalars().all()
+    all_robots = (await db.execute(select(Robot).order_by(Robot.last_heartbeat_at.desc()))).scalars().all()
     linked_robots: list[Robot] = []
     healed = False
     for r in all_robots:
@@ -1599,7 +1600,10 @@ async def get_asset_detail(
                 "magic_number": r.magic_number,
                 "symbol": r.symbol,
                 "live_status": effective_robot_status(r, acc_map.get(r.account_id)),
-                "live_state_json": r.live_state_json or {},
+                "live_state_json": normalize_telemetry(
+                    r.live_state_json or {}, r.symbol,
+                    acc_map[r.account_id].currency if r.account_id in acc_map else "USD",
+                ),
                 "seq": int((r.live_state_json or {}).get("seq") or 0),
                 "updated_at_utc": str(
                     (r.live_state_json or {}).get("updated_at_utc")

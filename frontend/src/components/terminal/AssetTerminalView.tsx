@@ -49,6 +49,9 @@ import {
 } from "@/framework/use-market-stream";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 
+import { RobotHud, type PortfolioRobotRow } from "./RobotTelemetryHud";
+import { telemetryFields, telemetryAge, freshnessLabel, extractTelemetryNum } from "./robot-telemetry";
+
 interface PortfolioAccountRow {
   id: string;
   name: string;
@@ -58,26 +61,6 @@ interface PortfolioAccountRow {
   last_equity_usd: number;
   last_floating_pnl_usd?: number;
   terminal_connected: boolean;
-}
-
-interface PortfolioRobotRow {
-  id: string;
-  account_id: string;
-  account_name?: string;
-  account_login?: string;
-  account_currency?: string;
-  name: string;
-  program_name?: string;
-  version?: string;
-  magic_number: number;
-  symbol: string;
-  live_status?: string;
-  live_state_json?: Record<string, unknown>;
-  seq?: number;
-  updated_at_utc?: string;
-  last_execution_ms?: number;
-  last_heartbeat_at?: string | null;
-  is_active: boolean;
 }
 
 interface OpenPositionRow {
@@ -202,17 +185,6 @@ function formatRelativeAge(iso?: string | null): string {
   if (sec < 60) return `${sec}s`;
   if (sec < 3600) return `${Math.floor(sec / 60)}m`;
   return `${Math.floor(sec / 3600)}h`;
-}
-
-function extractTelemetryNum(state: Record<string, unknown> | undefined, key: string): number | null {
-  if (!state) return null;
-  const nested =
-    state.telemetry && typeof state.telemetry === "object"
-      ? (state.telemetry as Record<string, unknown>)
-      : {};
-  const val = nested[key] ?? state[key];
-  const n = Number(val);
-  return Number.isFinite(n) ? n : null;
 }
 
 export interface AssetTerminalViewProps {
@@ -401,7 +373,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             })),
           ]);
           if (isStale()) return;
-          setHub(h);
+          setHub((previous) => ({ ...h, robots: h.robots.map((robot) => {
+            const live = previous?.robots.find((r) => r.id === robot.id);
+            return live && telemetryAge(live.live_state_json, Date.now()) < telemetryAge(robot.live_state_json, Date.now()) ? live : robot;
+          }) }));
           setDeals(dRes.items);
           setMarketNews(h.recent_news ?? []);
           setMarketCalendar(h.calendar_events ?? []);
@@ -501,6 +476,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     };
   }, [loadData, mode]);
 
+  useEffect(() => {
+    const resync = () => { void loadData(); };
+    window.addEventListener("ht:ws-resync", resync);
+    return () => window.removeEventListener("ht:ws-resync", resync);
+  }, [loadData]);
+
   // Live `/ws/account` (and `/ws/live`) telemetry updates in portfolio mode (zero polling)
   useLiveEvents(["snapshot", "account_update", "positions_update", "position_tick", "mt5_zones.update", "robot_state", "robot_telemetry", "trade_event", "breaking_news", "calendar_alert"], (evt) => {
     if (mode !== "portfolio") return;
@@ -588,6 +569,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             account_id: String(d.account_id ?? ""),
             account_name: String(d.account_name ?? ""),
             account_login: String(d.account_login ?? ""),
+            program_name: String(d.program_name ?? ""),
+            version: String(d.version ?? ""),
+            account_currency: String(d.account_currency ?? ""),
             name: String(d.name ?? `EA #${String(d.magic_number ?? "")}`),
             magic_number: Number(d.magic_number ?? 0),
             symbol: String(d.symbol ?? prev.code),
@@ -620,8 +604,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             d.live_state_json && typeof d.live_state_json === "object"
               ? (d.live_state_json as Record<string, unknown>)
               : {};
+          if (telemetryAge(incomingState, Date.now()) >= telemetryAge(r.live_state_json, Date.now())) return r;
           return {
             ...r,
+            program_name: String(d.program_name ?? r.program_name ?? ""),
+            version: String(d.version ?? r.version ?? ""),
+            account_currency: String(d.account_currency ?? r.account_currency ?? ""),
             symbol: String(d.symbol || r.symbol),
             live_status: String(d.live_status ?? r.live_status ?? "RUNNING"),
             live_state_json: d.live_state_json && typeof d.live_state_json === "object"
@@ -694,17 +682,15 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     if (robots.length === 0) return null;
     if (selectedRobotId) {
       const f = robots.find((r) => r.id === selectedRobotId);
-      if (f) return f;
+      if (f && (selectedAccountId === "ALL" || f.account_id === selectedAccountId)) return f;
     }
-    return robots.find((r) => r.live_state_json && Object.keys(r.live_state_json).length > 0) ?? robots[0] ?? null;
-  }, [robots, selectedRobotId]);
+    return [...robots].filter((r) => selectedAccountId === "ALL" || r.account_id === selectedAccountId)
+      .sort((a, b) => telemetryAge(a.live_state_json, heartbeatClock) - telemetryAge(b.live_state_json, heartbeatClock))[0] ?? null;
+  }, [robots, selectedRobotId, selectedAccountId, heartbeatClock]);
 
   const mt5Zones: Mt5ZoneLevels | null = useMemo(() => {
     if (mode !== "portfolio" || !activeRobot) return null;
-    const heartbeat = Date.parse(activeRobot.last_heartbeat_at ?? "");
-    if (activeRobot.live_status === "OFFLINE" || !Number.isFinite(heartbeat) || heartbeatClock - heartbeat > 60_000) {
-      return null;
-    }
+    if (telemetryAge(activeRobot.live_state_json, heartbeatClock) > 120) return null;
     const st = activeRobot.live_state_json;
     const telemetry = st?.telemetry && typeof st.telemetry === "object" ? st.telemetry as Record<string, unknown> : null;
     const zones = st?.zones ?? telemetry?.zones;
@@ -718,6 +704,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       fair: fair && fair > 0 ? fair : null,
       mean: mean && mean > 0 ? mean : null,
       buyZone: buyZone && buyZone > 0 ? buyZone : null,
+      buyTrig: Number(zObj?.buy_trig) || null,
+      sellTrig: Number(zObj?.sell_trig) || null,
       label: activeRobot.name,
     };
   }, [mode, activeRobot, heartbeatClock]);
@@ -1427,141 +1415,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               <div className="flex flex-col gap-3">
                 {hub.robots
                   .filter((r) => selectedAccountId === "ALL" || r.account_id === selectedAccountId)
-                  .map((r) => {
-                    const raw = (r.live_state_json || {}) as Record<string, unknown>;
-                    const tel = (
-                      raw.telemetry && typeof raw.telemetry === "object" ? raw.telemetry : raw
-                    ) as Record<string, unknown>;
-                    const num = (k: string) => {
-                      const v = tel[k] ?? raw[k];
-                      return typeof v === "number" && Number.isFinite(v) ? v : null;
-                    };
-                    const str = (k: string, fb = "—") => {
-                      const v = tel[k] ?? raw[k];
-                      return v !== undefined && v !== null && String(v).trim() !== "" ? String(v) : fb;
-                    };
-                    const lastRobotHeartbeat = Date.parse(r.last_heartbeat_at ?? "");
-                    const stUp = !Number.isFinite(lastRobotHeartbeat) || heartbeatClock - lastRobotHeartbeat > 60_000
-                      ? "OFFLINE" : String(r.live_status || "RUNNING").toUpperCase();
-                    const stRu = stUp.includes("OFF")
-                      ? "Офлайн"
-                      : stUp.includes("PAUSE") || stUp.includes("STOP")
-                        ? "Остановлен"
-                        : stUp.includes("SKIP") || stUp.includes("IDLE")
-                          ? "Вне сессии"
-                          : "Работает";
-                    return (
-                      <div
-                        key={r.id}
-                        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 font-mono text-[11px] tabular-nums"
-                      >
-                        <div className="mb-2.5 flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
-                          <span className="font-sans text-xs font-semibold text-[var(--text-primary)]">
-                            {r.name} (Magic #{r.magic_number}) · #{r.account_login}
-                          </span>
-                          <span className="rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--bull)]">
-                            {stRu}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="mb-1 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                              Режим и Ожидание
-                            </div>
-                            <div className="space-y-1 text-[11px]">
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">Режим</span>
-                                <span className="font-semibold text-[var(--text-primary)]">{str("regime", stRu)}</span>
-                              </div>
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">Смещение</span>
-                                <span className="text-[var(--text-primary)]">{str("signal_bias")}</span>
-                              </div>
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">Ожидание</span>
-                                <span className="truncate text-[var(--accent-amber)]">
-                                  {str("wait_reason", str("day_reason"))}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="mb-1 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                              Сигнал и Индикаторы
-                            </div>
-                            <div className="space-y-1 text-[11px]">
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">RSI (M5) / ER (H1)</span>
-                                <span className="text-[var(--text-primary)]">
-                                  {num("rsi_m5")?.toFixed(1) ?? "—"} / {num("er_h1")?.toFixed(2) ?? "—"}
-                                </span>
-                              </div>
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">VWAP Z / ATR</span>
-                                <span className="text-[var(--text-primary)]">
-                                  {num("vwap_z")?.toFixed(2) ?? "—"} / {num("atr_val")?.toFixed(2) ?? "—"}
-                                </span>
-                              </div>
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">Спред / BB</span>
-                                <span className="text-[var(--text-primary)]">
-                                  {num("spread")?.toFixed(1) ?? "—"} / {num("bb_width")?.toFixed(2) ?? "—"}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="mb-1 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                              Риск и Баланс
-                            </div>
-                            <div className="space-y-1 text-[11px]">
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">Режим риска</span>
-                                <span className="text-[var(--text-primary)]">{str("risk_mode")}</span>
-                              </div>
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">Work / Bank</span>
-                                <span className="text-[var(--text-primary)]">
-                                  {num("work_balance") != null ? `$${num("work_balance")!.toFixed(2)}` : "—"} /{" "}
-                                  {num("bank_balance") != null ? `$${num("bank_balance")!.toFixed(2)}` : "—"}
-                                </span>
-                              </div>
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">Day PnL / DD%</span>
-                                <span
-                                  style={{
-                                    color:
-                                      (num("day_pnl") ?? 0) > 0
-                                        ? "var(--bull)"
-                                        : (num("day_pnl") ?? 0) < 0
-                                          ? "var(--bear)"
-                                          : "var(--text-primary)",
-                                  }}
-                                >
-                                  {num("day_pnl") != null
-                                    ? `${num("day_pnl")! >= 0 ? "+" : "-"}$${Math.abs(num("day_pnl")!).toFixed(2)}`
-                                    : "—"}{" "}
-                                  / {num("dd_pct") != null ? `${num("dd_pct")!.toFixed(2)}%` : "—"}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        <details className="mt-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1">
-                          <summary className="cursor-pointer select-none font-sans text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-                            Показать сырой JSON
-                          </summary>
-                          <pre className="mt-1.5 max-h-[200px] overflow-auto whitespace-pre-wrap text-[10px] text-[var(--text-secondary)]">
-                            {JSON.stringify(raw, null, 2)}
-                          </pre>
-                        </details>
-                      </div>
-                    );
-                  })}
+                  .map((r) => <RobotHud key={r.id} r={r} now={heartbeatClock} />)}
               </div>
             ) : (
               <div className="py-6 text-center text-xs text-[var(--text-muted)]">
@@ -1623,56 +1477,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           <div className="pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
             {dockTab === "robots" && mode === "portfolio" ? (
               <div className="flex flex-col">
-                {activeRobot ? (() => {
-                  const ast = activeRobot.live_state_json ?? {};
-                  const aZones = (ast.zones && typeof ast.zones === "object" ? ast.zones : {}) as Record<string, unknown>;
-                  const hbTs = Date.parse(activeRobot.updated_at_utc || activeRobot.last_heartbeat_at || "");
-                  const ageSec = Number.isNaN(hbTs) ? 99999 : Math.max(0, Math.floor((Date.now() - hbTs) / 1000));
-                  const stUp = String(activeRobot.live_status || "").toUpperCase();
-                  const isPaused = stUp.includes("PAUSE") || stUp.includes("OFF") || stUp.includes("STOP");
-                  const isOffline = !activeRobot.is_active || ageSec > 60 || stUp.includes("OFF");
-                  const isStale = !isOffline && ageSec > 15;
-                  const hudStatus = isOffline
-                    ? { label: "Отключён", color: "var(--bear)" }
-                    : isPaused
-                      ? { label: "На паузе", color: "var(--accent-amber)" }
-                      : isStale
-                        ? { label: `Задержка (${ageSec}с)`, color: "var(--accent-amber)" }
-                        : { label: "Подключён", color: "var(--bull)" };
-                  return (
-                    <div className="mb-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-[10px] tabular-nums">
-                      <span className="font-semibold text-[var(--text-primary)]">
-                        HUD · {activeRobot.name}
-                      </span>
-                      <span
-                        className="rounded-[3px] border px-1.5 py-0.5 font-semibold"
-                        style={{ borderColor: hudStatus.color, color: hudStatus.color }}
-                      >
-                        ● {hudStatus.label}
-                      </span>
-                      {aZones.sell != null ? (
-                        <span className="text-[var(--text-secondary)]">
-                          Sell <strong className="text-[var(--bear)]">{Number(aZones.sell).toFixed(2)}</strong>
-                        </span>
-                      ) : null}
-                      {aZones.fair != null ? (
-                        <span className="text-[var(--text-secondary)]">
-                          Fair <strong className="text-[var(--text-primary)]">{Number(aZones.fair).toFixed(2)}</strong>
-                        </span>
-                      ) : null}
-                      {aZones.buy != null ? (
-                        <span className="text-[var(--text-secondary)]">
-                          Buy <strong className="text-[var(--bull)]">{Number(aZones.buy).toFixed(2)}</strong>
-                        </span>
-                      ) : null}
-                      {ast.wait_reason || ast.day_reason ? (
-                        <span className="truncate text-[var(--accent-amber)]">
-                          Причина: {String(ast.wait_reason ?? ast.day_reason)}
-                        </span>
-                      ) : null}
-                    </div>
-                  );
-                })() : null}
+                {activeRobot ? <RobotHud r={activeRobot} now={heartbeatClock} /> : null}
                 <DataTable
                   tableId="asset-robots-v1"
                   data={robots}
@@ -1692,19 +1497,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       accessor: (r) => r.name,
                       render: (r) => {
                         const label = r.name.includes(String(r.magic_number)) ? r.name : `${r.name} #${r.magic_number}`;
-                        const hbTs = Date.parse(r.updated_at_utc || r.last_heartbeat_at || "");
-                        const ageSec = Number.isNaN(hbTs) ? 99999 : Math.max(0, Math.floor((Date.now() - hbTs) / 1000));
-                        const stUp = String(r.live_status || "").toUpperCase();
-                        const isOff = !r.is_active || ageSec > 60 || stUp.includes("OFF");
-                        const isPaused = !isOff && (stUp.includes("PAUSE") || stUp.includes("STOP"));
-                        const isStale = !isOff && !isPaused && ageSec > 15;
-                        const stBadge = isOff
-                          ? { text: "Отключён", color: "var(--bear)" }
-                          : isPaused
-                            ? { text: "На паузе", color: "var(--accent-amber)" }
-                            : isStale
-                              ? { text: "Задержка", color: "var(--accent-amber)" }
-                              : { text: "Подключён", color: "var(--bull)" };
+                        const age = telemetryAge(r.live_state_json, heartbeatClock);
+                        const fields = telemetryFields(r.live_state_json);
+                        const state = String(fields.state ?? fields.regime ?? r.live_status ?? "—");
+                        const stBadge = { text: `${state} · ${freshnessLabel(age)}`,
+                          color: age > 60 || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)" };
                         return (
                           <div>
                             <div className="flex items-center gap-1.5">
@@ -1731,12 +1528,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       sortable: true,
                       accessor: (r) => String((r.live_state_json as Record<string, unknown> | undefined)?.regime ?? r.live_status ?? ""),
                       render: (r) => {
-                        const st = (r.live_state_json ?? {}) as Record<string, unknown>;
+                        const st = telemetryFields(r.live_state_json);
                         const regime = String(st.regime ?? r.live_status ?? "Ожидание");
                         const bias = String(st.signal_bias ?? "");
                         return (
                           <div>
-                            <div className="text-[var(--bull)]">{regime}</div>
+                            <div style={{ color: regime === "ACTIVE" ? "var(--bull)" : "var(--accent-amber)" }}>{regime}</div>
                             <div className="text-[10px] text-[var(--text-muted)]">{bias || "—"}</div>
                           </div>
                         );
@@ -1747,9 +1544,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       header: "Условие входа",
                       accessor: (r) => String((r.live_state_json as Record<string, unknown> | undefined)?.wait_reason ?? "—"),
                       render: (r) => {
-                        const st = (r.live_state_json ?? {}) as Record<string, unknown>;
+                        const st = telemetryFields(r.live_state_json);
                         const reason = String(st.wait_reason ?? st.day_reason ?? "—");
-                        return <span className="block max-w-[220px] truncate text-[10.5px] text-[var(--text-secondary)]" title={reason}>{reason}</span>;
+                        return <span className="block max-w-[220px] whitespace-normal break-words text-[10.5px] text-[var(--text-secondary)]" title={reason}>{reason}</span>;
                       },
                     },
                     {
@@ -1776,7 +1573,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         const dayPnl = extractTelemetryNum(r.live_state_json, "day_pnl");
                         return (
                           <span className={`font-mono font-semibold tabular-nums ${(dayPnl ?? 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                            {dayPnl !== null ? formatSignedUsd(dayPnl, privacyMode) : "—"}
+                            {privacyMode ? "••••" : String((r.live_state_json?.money_display as Record<string, unknown> | undefined)?.day_pnl ?? "—")}
                           </span>
                         );
                       },

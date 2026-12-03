@@ -3022,6 +3022,12 @@ void EP_EmitGoldTelemetry(const string statusTxt, const int openPos)
 
    long barTime = (long)iTime(_Symbol, PERIOD_M5, 0);
    double fairPx = (g_epLastFairPx > 0.0) ? g_epLastFairPx : bbMid;
+   double triggerUp[1], triggerLo[1];
+   double buyTrigger = 0.0, sellTrigger = 0.0;
+   if(StringFind(g_biasTxt, "BULL") >= 0 && CopyBuffer(g_hBbSig, 2, 1, 1, triggerLo) == 1)
+      buyTrigger = triggerLo[0];
+   if(StringFind(g_biasTxt, "BEAR") >= 0 && CopyBuffer(g_hBbSig, 1, 1, 1, triggerUp) == 1)
+      sellTrigger = triggerUp[0];
    string payload = StringFormat(
       "{\"regime\":\"%s\",\"signal_bias\":\"%s\",\"wait_reason\":\"%s\",\"risk_mode\":\"%s\","
       "\"rsi_m5\":%.2f,\"er_h1\":%.4f,\"vwap_z\":%.3f,\"atr_pct\":%.4f,\"atr_val\":%.5f,"
@@ -3043,6 +3049,10 @@ void EP_EmitGoldTelemetry(const string statusTxt, const int openPos)
       g_paused ? "true" : "false", IsAlgoTradingOn() ? "true" : "false", IsMarketOpenNow() ? "true" : "false",
       EP_BuildZonesJson(barTime, bbUp, bbMid, fairPx, bbLo)
    );
+   // Include identity on every heartbeat, not only the one-time registration.
+   payload = StringSubstr(payload, 0, StringLen(payload) - 1) + StringFormat(
+      ",\"ea_name\":\"GOLDPULSE\",\"version\":\"8.10\",\"timeframe\":\"M5\",\"buy_trig\":%.5f,\"sell_trig\":%.5f}",
+      buyTrigger, sellTrigger);
    EP_ReportState(InpMagicNumber, payload);
   }
 

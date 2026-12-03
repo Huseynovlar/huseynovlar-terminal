@@ -653,7 +653,13 @@ void ConsumeIpcEvents()
          event_msc,
          payload
       );
-      UpsertIpcState(magic, status, exec_ms, wrapped);
+      // Other IPC events are not full HUD snapshots.
+      if(ev_type == "robot_state" || ev_type == "heartbeat" || ev_type == "telemetry")
+        {
+         int old_idx = FindIpcMagicIndex(magic);
+         long old_msc = old_idx >= 0 ? ExtractJsonLongField(g_ipcStateJson[old_idx], "updated_at_msc", 0) : 0;
+         if(event_msc > old_msc) UpsertIpcState(magic, status, exec_ms, wrapped);
+        }
      }
   }
 
