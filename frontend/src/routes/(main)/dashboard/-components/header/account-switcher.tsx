@@ -88,12 +88,12 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
         <AvatarFallback className="rounded-[4px] text-xs font-semibold">{getInitials(user.name)}</AvatarFallback>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        className="min-w-64 space-y-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1.5 text-[var(--text-primary)] shadow-none"
+        className="min-w-[288px] space-y-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1.5 text-[var(--text-primary)] shadow-none"
         side="bottom"
         align="end"
         sideOffset={6}
       >
-        <div className="flex items-center gap-2 px-2 py-1.5">
+        <div className="flex min-h-10 items-center gap-2 px-2 py-1.5">
           <Avatar className="size-8 rounded-[4px] border border-[var(--border-subtle)]">
             <AvatarImage src={avatarSrc} alt={user.name} />
             <AvatarFallback className="rounded-[4px] text-xs">{getInitials(user.name)}</AvatarFallback>
@@ -103,7 +103,7 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
             <span className="truncate text-[11px] text-[var(--text-muted)]">{user.email}</span>
           </div>
           <span
-            className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums"
+            className="inline-flex h-5 shrink-0 self-center items-center gap-1 whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[10px] leading-none tabular-nums"
             style={{ color: wsStatus === "live" ? "var(--bull)" : "var(--accent-amber)" }}
           >
             <span
@@ -116,9 +116,9 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
 
         {livePortfolio ? (
           <div className="mx-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs">
-            <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+            <div className="flex items-center justify-between gap-3 text-[10px] text-[var(--text-muted)]">
               <span>{t.home.balance} (LIVE)</span>
-              <span className="font-mono tabular-nums">
+              <span className="whitespace-nowrap font-mono tabular-nums text-[var(--text-primary)]">
                 Eq: {formatUsd(livePortfolio.total_equity_usd, 2, privacyMode)}
               </span>
             </div>
@@ -132,7 +132,7 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
                   color: livePortfolio.total_floating_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)",
                 }}
               >
-                {formatSignedUsd(livePortfolio.total_floating_pnl_usd, 2, privacyMode)}
+                Floating {formatSignedUsd(livePortfolio.total_floating_pnl_usd, 2, privacyMode)}
               </span>
             </div>
             {livePortfolio.pnl_today_usd !== undefined ? (

@@ -72,6 +72,38 @@ def _classify_balance_op(amount: float, comment: str) -> str:
     return "DEPOSIT" if amount >= 0 else "WITHDRAWAL"
 
 
+async def _live_portfolio(db: AsyncSession, now: datetime) -> dict[str, Any]:
+    """One USD aggregate for account snapshots and trade events; MT5 divisors apply once here."""
+    live_accounts = (await db.execute(select(TradingAccount).where(TradingAccount.is_demo.is_(False)))).scalars().all()
+    portfolio: dict[str, Any] = {
+        "total_balance_usd": round(sum(a.last_balance / (a.currency_divisor or 1.0) for a in live_accounts), 2),
+        "total_equity_usd": round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in live_accounts), 2),
+        "total_floating_pnl_usd": round(
+            sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in live_accounts), 2
+        ),
+        "accounts_count": len(live_accounts),
+    }
+    if live_accounts:
+        live_ids = [a.id for a in live_accounts]
+        portfolio["open_positions_count"] = (await db.execute(select(func.count()).select_from(OpenPositionLive).where(
+            OpenPositionLive.account_id.in_(live_ids)
+        ))).scalar_one()
+        live_robots = (await db.execute(select(Robot).where(Robot.account_id.in_(live_ids)))).scalars().all()
+        account_map = {a.id: a for a in live_accounts}
+        portfolio["active_robots_count"] = sum(
+            effective_robot_status(robot, account_map.get(robot.account_id), now) == "RUNNING"
+            for robot in live_robots
+        )
+        today_start = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
+        realized_today = (await db.execute(select(func.coalesce(func.sum(Deal.net_profit_usd), 0)).where(
+            Deal.account_id.in_(live_ids), Deal.entry_type.in_([1, 2]),
+            Deal.deal_type.in_([0, 1]), Deal.time_msc >= today_start,
+            Deal.time_msc < today_start + 86_400_000,
+        ))).scalar_one()
+        portfolio["pnl_today_usd"] = round(float(realized_today) + portfolio["total_floating_pnl_usd"], 2)
+    return portfolio
+
+
 async def _resolve_asset_id_for_symbol(db: AsyncSession, raw_symbol: str) -> str | None:
     canon = canonical_asset_code(raw_symbol)
     if not canon:
@@ -546,33 +578,7 @@ async def ingest_snapshot(
         }
         for p in body.open_positions
     ]
-    live_accounts = (await db.execute(select(TradingAccount).where(TradingAccount.is_demo.is_(False)))).scalars().all()
-    portfolio = {
-        "total_balance_usd": round(sum(a.last_balance / (a.currency_divisor or 1.0) for a in live_accounts), 2),
-        "total_equity_usd": round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in live_accounts), 2),
-        "total_floating_pnl_usd": round(
-            sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in live_accounts), 2
-        ),
-        "accounts_count": len(live_accounts),
-    }
-    if live_accounts:
-        live_ids = [a.id for a in live_accounts]
-        portfolio["open_positions_count"] = (await db.execute(select(func.count()).select_from(OpenPositionLive).where(
-            OpenPositionLive.account_id.in_(live_ids)
-        ))).scalar_one()
-        live_robots = (await db.execute(select(Robot).where(Robot.account_id.in_(live_ids)))).scalars().all()
-        account_map = {a.id: a for a in live_accounts}
-        portfolio["active_robots_count"] = sum(
-            effective_robot_status(robot, account_map.get(robot.account_id), now) == "RUNNING"
-            for robot in live_robots
-        )
-        today_start = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
-        realized_today = (await db.execute(select(func.coalesce(func.sum(Deal.net_profit_usd), 0)).where(
-            Deal.account_id.in_(live_ids), Deal.entry_type.in_([1, 2]),
-            Deal.deal_type.in_([0, 1]), Deal.time_msc >= today_start,
-            Deal.time_msc < today_start + 86_400_000,
-        ))).scalar_one()
-        portfolio["pnl_today_usd"] = round(float(realized_today) + portfolio["total_floating_pnl_usd"], 2)
+    portfolio = await _live_portfolio(db, now)
     snapshot_data = {
             "account_id": account.id,
             "mt5_login": account.mt5_login,
@@ -822,6 +828,7 @@ async def ingest_trade_event(
             "slippage_usd": slippage_usd,
             "comment": body.comment,
             "time_msc": body.time_msc,
+            "portfolio": await _live_portfolio(db, now),
         },
     )
     if disc_from_trade is not None:

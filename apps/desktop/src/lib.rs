@@ -10,7 +10,8 @@ use keep_awake::KeepAwakeState;
 use macos::{haptics::HapticsState, touchbar::{apply_touchbar_to_windows, TouchBarPayload, TouchBarState}};
 use menu::TrayMenuHandles;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, UserAttentionType, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -22,6 +23,118 @@ use tauri_plugin_opener::OpenerExt;
 static NEXT_EXTERNAL_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 // Default false: closing the last window by X completely terminates the application.
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, serde::Serialize)]
+struct DesktopSessionState {
+    revision: u64,
+    authenticated: bool,
+    is_locked: bool,
+    privacy_mode: bool,
+    // A token is delivered only by the get command, never by a broadcast event.
+    token: Option<String>,
+}
+
+impl Default for DesktopSessionState {
+    fn default() -> Self {
+        Self { revision: 0, authenticated: false, is_locked: false, privacy_mode: false, token: None }
+    }
+}
+
+#[derive(Default)]
+struct AppState {
+    session: Mutex<DesktopSessionState>,
+    last_monitor_open: Mutex<Option<Instant>>,
+}
+
+fn emit_session_state(app: &AppHandle, state: &DesktopSessionState) {
+    let _ = app.emit("desktop:session-state-changed", serde_json::json!({
+        "revision": state.revision,
+        "authenticated": state.authenticated,
+        "is_locked": state.is_locked,
+        "privacy_mode": state.privacy_mode,
+    }));
+}
+
+#[tauri::command]
+fn get_desktop_session_state(state: tauri::State<'_, AppState>) -> Result<DesktopSessionState, String> {
+    state.session.lock().map(|s| s.clone()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_desktop_window_label(window: WebviewWindow) -> String {
+    window.label().to_string()
+}
+
+#[tauri::command]
+fn set_desktop_session_token(app: AppHandle, token: String) -> Result<(), String> {
+    if token.is_empty() { return Err("Empty session token".into()); }
+    let state = app.state::<AppState>();
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    if !session.authenticated { return Err("No active desktop session".into()); }
+    if session.token.as_deref() == Some(token.as_str()) { return Ok(()); }
+    session.token = Some(token);
+    session.authenticated = true;
+    session.revision += 1;
+    emit_session_state(&app, &session);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_desktop_session_locked(app: AppHandle, locked: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    if !locked { return Err("Unlock requires a verified authentication response".into()); }
+    if !session.authenticated { return Err("No active desktop session".into()); }
+    if session.is_locked { return Ok(()); }
+    session.is_locked = true;
+    session.revision += 1;
+    emit_session_state(&app, &session);
+    Ok(())
+}
+
+#[tauri::command]
+fn unlock_desktop_session(app: AppHandle, token: String) -> Result<(), String> {
+    if token.is_empty() { return Err("Empty authentication response".into()); }
+    let state = app.state::<AppState>();
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    session.token = Some(token);
+    session.authenticated = true;
+    session.is_locked = false;
+    session.revision += 1;
+    emit_session_state(&app, &session);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_desktop_privacy_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    if session.privacy_mode == enabled { return Ok(()); }
+    session.privacy_mode = enabled;
+    session.revision += 1;
+    emit_session_state(&app, &session);
+    Ok(())
+}
+
+#[tauri::command]
+fn clear_desktop_session(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let mut session = state.session.lock().map_err(|e| e.to_string())?;
+    let next_revision = session.revision + 1;
+    *session = DesktopSessionState { revision: next_revision, ..DesktopSessionState::default() };
+    emit_session_state(&app, &session);
+    drop(session);
+    for (label, window) in app.webview_windows() {
+        if label != "main" && (is_terminal_window_label(&label) || label.starts_with("popout-") || label == "pip" || label == "menubar-popover") {
+            let _ = window.close();
+        }
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+    Ok(())
+}
 
 const MAX_MONITOR_WINDOWS: usize = 4;
 const DEFAULT_TERMINAL_ORIGIN: &str = "https://terminal.huseynovlar.org";
@@ -164,6 +277,18 @@ fn open_external_window(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 pub(crate) fn open_monitor_window_impl(app: AppHandle, route: Option<String>) -> Result<String, String> {
+    let app_state = app.state::<AppState>();
+    let mut last_open = app_state.last_monitor_open.lock().map_err(|e| e.to_string())?;
+    if last_open.is_some_and(|at| at.elapsed() < Duration::from_millis(650)) {
+        return Err("Window creation already handled".into());
+    }
+    {
+        let session = app_state.session.lock().map_err(|e| e.to_string())?;
+        if !session.authenticated || session.is_locked {
+            return Err("Unlock the terminal before opening a new window".into());
+        }
+    }
+    *last_open = Some(Instant::now());
     let existing: Vec<String> = app
         .webview_windows()
         .keys()
@@ -193,7 +318,10 @@ pub(crate) fn open_monitor_window_impl(app: AppHandle, route: Option<String>) ->
         .min_inner_size(960.0, 640.0)
         .resizable(true)
         .build()
-        .map_err(|e| format!("Failed to open monitor window: {e}"))?;
+        .map_err(|e| {
+            *last_open = None;
+            format!("Failed to open monitor window: {e}")
+        })?;
 
     attach_window_close_handler(&app, &win);
     let _ = win.show();
@@ -412,6 +540,7 @@ fn spawn_wake_monitor(app: AppHandle) {
 pub fn run() {
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
+        .manage(AppState::default())
         .manage(KeepAwakeState::default())
         .manage(HapticsState::default())
         .manage(TouchBarState::default())
@@ -521,6 +650,13 @@ pub fn run() {
             biometric::biometric_reset,
             biometric::get_desktop_signature_headers,
             get_app_version,
+            get_desktop_session_state,
+            get_desktop_window_label,
+            set_desktop_session_token,
+            set_desktop_session_locked,
+            unlock_desktop_session,
+            set_desktop_privacy_mode,
+            clear_desktop_session,
             macos::haptics::set_haptics_enabled,
             macos::haptics::get_haptics_enabled,
             macos::haptics::trigger_haptic,

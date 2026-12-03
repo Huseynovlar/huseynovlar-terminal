@@ -703,7 +703,7 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
                 let _ = win.show();
                 let _ = win.set_focus();
             }
-            let _ = app.emit("desktop:menu-action", serde_json::json!({ "action": "lock_screen" }));
+            let _ = crate::set_desktop_session_locked(app.clone(), true);
         }
         "menu:check_updates" => {
             if let Some(win) = app.get_webview_window("main") {

@@ -46,13 +46,21 @@ extern "C" fn touchbar_action_trampoline(action_ptr: *const std::os::raw::c_char
                 serde_json::json!({ "action": "timeframe", "value": tf }),
             );
         } else {
+            if action_str == "new_window" {
+                let _ = crate::open_monitor_window_impl(app.clone(), None);
+                return;
+            }
+            if action_str == "lock_screen" || action_str == "lock" {
+                let _ = crate::set_desktop_session_locked(app.clone(), true);
+                return;
+            }
             let _ = app.emit(
                 "desktop:touchbar-action",
                 serde_json::json!({ "action": action_str, "value": serde_json::Value::Null }),
             );
             if matches!(
                 action_str.as_str(),
-                "command_bar" | "ai_summary" | "lock_screen"
+                "command_bar" | "ai_summary"
             ) {
                 let _ = app.emit(
                     "desktop:menu-action",

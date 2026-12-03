@@ -19,6 +19,7 @@ import {
   biometricSignChallenge,
   biometricStatus,
   isTauriDesktop,
+  unlockDesktopSession,
   syncTrayState,
   triggerHaptic,
   updateTouchBar,
@@ -171,6 +172,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
         password,
         totp_code: totpCode || undefined,
       });
+      await unlockDesktopSession(res.access_token);
       setAccessToken(res.access_token);
       logLockEvent("unlocked", totpCode ? "2FA TOTP" : "Password");
       setPassword("");
@@ -218,6 +220,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
           challenge_key,
           signature_b64,
         });
+        await unlockDesktopSession(res.access_token);
         setAccessToken(res.access_token);
         logLockEvent("unlocked", "Touch ID");
         setScreenLocked(false);
@@ -237,6 +240,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
       if (!cred) throw new Error("Аутентификация отменена");
       const res = await authApi.webauthnLoginVerify(challenge_key, serializeCredential(cred));
+      await unlockDesktopSession(res.access_token);
       setAccessToken(res.access_token);
       logLockEvent("unlocked", "Passkey");
       setScreenLocked(false);

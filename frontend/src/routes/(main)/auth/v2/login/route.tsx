@@ -22,6 +22,7 @@ import {
   biometricSignChallenge,
   biometricStatus,
   isTauriDesktop,
+  unlockDesktopSession,
   syncTrayState,
   triggerHaptic,
   updateTouchBar,
@@ -155,6 +156,7 @@ function LoginV2() {
       }
 
       if (res.access_token) {
+        await unlockDesktopSession(res.access_token);
         setAccessToken(res.access_token);
       }
       soundEngine.play("authSuccess");
@@ -195,6 +197,7 @@ function LoginV2() {
           challenge_key,
           signature_b64,
         });
+        await unlockDesktopSession(res.access_token);
         setAccessToken(res.access_token);
         soundEngine.play("authSuccess");
         void triggerHaptic("alignment");
@@ -212,6 +215,7 @@ function LoginV2() {
       const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
       if (!cred) throw new Error("Аутентификация отменена");
       const res = await authApi.webauthnLoginVerify(challenge_key, serializeCredential(cred));
+      await unlockDesktopSession(res.access_token);
       setAccessToken(res.access_token);
       soundEngine.play("authSuccess");
       notify.success(t.auth.loginSuccess);

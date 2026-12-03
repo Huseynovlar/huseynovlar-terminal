@@ -4,6 +4,7 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 
 import { Toaster } from "@/components/ui/toast";
 import { ExternalLinkHandler } from "@/components/desktop/ExternalLinkHandler";
+import { DesktopSessionGate } from "@/components/desktop/DesktopSessionGate";
 import { FrontendUpdateBanner } from "@/components/desktop/FrontendUpdateBanner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { APP_CONFIG } from "@/config/app-config";
@@ -177,12 +178,14 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <body className="min-h-screen antialiased">
         <TooltipProvider>
           <PreferencesStoreProvider initialValues={PREFERENCE_DEFAULTS}>
-            <LiveSocketProvider>
-              {children}
+            <DesktopSessionGate>
+              <LiveSocketProvider>
+                {children}
               <Toaster />
               <ExternalLinkHandler />
               <FrontendUpdateBanner />
-            </LiveSocketProvider>
+              </LiveSocketProvider>
+            </DesktopSessionGate>
           </PreferencesStoreProvider>
         </TooltipProvider>
         {import.meta.env.DEV ? (

@@ -27,6 +27,9 @@ export function setAccessToken(token: string | null) {
     if (token) {
       window.sessionStorage.setItem("ht_access_token", token);
       redirectingToLogin = false;
+      if (isTauriDesktop()) {
+        void import("@/services/tauriBridge").then(({ syncDesktopToken }) => syncDesktopToken(token)).catch(() => {});
+      }
     } else {
       window.sessionStorage.removeItem("ht_access_token");
     }
@@ -539,6 +542,10 @@ export const authApi = {
       return await apiRequest<{ status: string }>("/auth/logout", { method: "POST" });
     } finally {
       clearAccessToken();
+      if (isTauriDesktop()) {
+        const { clearDesktopSession } = await import("@/services/tauriBridge");
+        await clearDesktopSession();
+      }
     }
   },
   webauthnLoginOptions: (username?: string) =>

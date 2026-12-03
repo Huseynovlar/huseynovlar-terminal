@@ -265,11 +265,17 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         const next = !get().privacyMode;
         set({ privacyMode: next });
         queueServerPreferenceSync({ privacy_mode: next });
+        if (typeof window !== "undefined") {
+          void import("@/services/tauriBridge").then(({ syncDesktopPrivacy }) => syncDesktopPrivacy(next)).catch(() => {});
+        }
       },
 
       setPrivacyMode: (privacyMode) => {
         set({ privacyMode });
         queueServerPreferenceSync({ privacy_mode: privacyMode });
+        if (typeof window !== "undefined") {
+          void import("@/services/tauriBridge").then(({ syncDesktopPrivacy }) => syncDesktopPrivacy(privacyMode)).catch(() => {});
+        }
       },
 
       toggleSound: () => {
@@ -378,7 +384,13 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         queueServerPreferenceSync({ treemap_filters: treemapFilters });
       },
 
-      setScreenLocked: (screenLocked) => set({ screenLocked }),
+      setScreenLocked: (screenLocked) => {
+        if (get().screenLocked === screenLocked) return;
+        set({ screenLocked });
+        if (screenLocked && typeof window !== "undefined") {
+          void import("@/services/tauriBridge").then(({ lockDesktopSession }) => lockDesktopSession()).catch(() => {});
+        }
+      },
 
       hydrateFromServer: (prefs) => {
         if (!prefs || typeof prefs !== "object") return;

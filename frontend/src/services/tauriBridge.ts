@@ -49,6 +49,42 @@ export interface TraySyncState {
   pip_open: boolean;
 }
 
+export interface DesktopSessionState {
+  revision: number;
+  authenticated: boolean;
+  is_locked: boolean;
+  privacy_mode: boolean;
+  token?: string | null;
+}
+
+export async function getDesktopSessionState(): Promise<DesktopSessionState> {
+  return invokeLogged<DesktopSessionState>("get_desktop_session_state");
+}
+
+export async function getDesktopWindowLabel(): Promise<string> {
+  return invokeLogged<string>("get_desktop_window_label");
+}
+
+export async function syncDesktopToken(token: string): Promise<void> {
+  await invokeLogged<void>("set_desktop_session_token", { token });
+}
+
+export async function unlockDesktopSession(token: string): Promise<void> {
+  if (isTauriDesktop()) await invokeLogged<void>("unlock_desktop_session", { token });
+}
+
+export async function lockDesktopSession(): Promise<void> {
+  if (isTauriDesktop()) await invokeLogged<void>("set_desktop_session_locked", { locked: true });
+}
+
+export async function clearDesktopSession(): Promise<void> {
+  if (isTauriDesktop()) await invokeLogged<void>("clear_desktop_session");
+}
+
+export async function syncDesktopPrivacy(enabled: boolean): Promise<void> {
+  if (isTauriDesktop()) await invokeLogged<void>("set_desktop_privacy_mode", { enabled });
+}
+
 export interface TouchBarPayload {
   mode?: "locked" | "general" | "asset";
   symbol: string;
@@ -472,7 +508,20 @@ export async function updateMenubarTicker(title: string): Promise<void> {
 
 export async function openMonitorWindow(route?: string): Promise<string | null> {
   if (!isTauriDesktop()) return null;
-  return await invokeLogged<string>("open_monitor_window", { route: route ?? null });
+  return openDesktopWindowOnce("open_monitor_window", route);
+}
+
+let windowOpenPending = false;
+let lastWindowOpenAt = 0;
+async function openDesktopWindowOnce(command: string, route?: string): Promise<string | null> {
+  if (windowOpenPending || Date.now() - lastWindowOpenAt < 650) return null;
+  windowOpenPending = true;
+  lastWindowOpenAt = Date.now();
+  try {
+    return await invokeLogged<string>(command, { route: route ?? null });
+  } finally {
+    windowOpenPending = false;
+  }
 }
 
 export async function gatherWindowsToPrimary(): Promise<number> {
@@ -578,7 +627,7 @@ export async function openExternalWindow(url: string): Promise<boolean> {
 
 export async function openNewTerminalWindow(route?: string): Promise<string | null> {
   if (!isTauriDesktop()) return null;
-  return await invokeLogged<string>("open_new_terminal_window", { route: route ?? null });
+  return openDesktopWindowOnce("open_new_terminal_window", route);
 }
 
 export async function setCloseToTray(enabled: boolean): Promise<boolean> {

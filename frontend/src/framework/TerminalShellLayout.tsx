@@ -30,6 +30,8 @@ import { AccountSwitcher } from "@/routes/(main)/dashboard/-components/header/ac
 import { AppSidebar, type CurrentTerminalUser } from "@/routes/(main)/dashboard/-components/sidebar/app-sidebar";
 import {
   isTauriDesktop,
+  getDesktopSessionState,
+  unlockDesktopSession,
   setNativeKeepAwake,
   syncNativeWindowTheme,
 } from "@/services/tauriBridge";
@@ -353,6 +355,13 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
         }
 
         if (!cancelled) {
+          if (isTauriDesktop()) {
+            const desktopState = await getDesktopSessionState().catch(() => null);
+            const verifiedToken = getAccessToken();
+            if (desktopState && !desktopState.authenticated && verifiedToken) {
+              await unlockDesktopSession(verifiedToken);
+            }
+          }
           if (serverPrefs && typeof serverPrefs === "object") {
             hydrateTerminal(serverPrefs);
             hydratePreferences(serverPrefs as Record<string, string | null | undefined>);

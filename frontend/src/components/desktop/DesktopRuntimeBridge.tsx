@@ -11,11 +11,12 @@ import { useLiveSocket } from "@/framework/use-live-socket";
 import { installGlobalErrorHandlers, recordSystemBreadcrumb } from "@/lib/error-logger";
 import {
   isTauriDesktop,
+  getDesktopWindowLabel,
   listenTauriEvent,
-  openMonitorWindow,
   setCloseToTray,
   setPipWindowVisible,
   syncNativeWindowTheme,
+  syncDesktopPrivacy,
   syncTrayState,
   toggleNativeFullscreen,
   triggerHaptic,
@@ -26,7 +27,6 @@ import {
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 const ZOOM_STORAGE_KEY = "ht_ui_zoom_pct_v1";
-const LOCK_ON_COLD_LAUNCH_KEY = "ht_session_unlocked_v1";
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -53,7 +53,7 @@ function extractAssetSymbolFromPath(pathname: string): string | null {
  * - Drag-and-Drop `.csv` / `.set` import overlay
  * - Battery Saver Guard (reduces BMAP/background animation FPS when running on battery)
  * - Global Error Logger installation (`window.onerror`, `unhandledrejection`)
- * - Cold-launch Lock Screen rule (only on fresh desktop launch after exit, never on minimize/blur)
+ * - Desktop session state is supplied by the Rust process before this bridge mounts.
  */
 export function DesktopRuntimeBridge({
   keepAwake,
@@ -102,6 +102,10 @@ export function DesktopRuntimeBridge({
   } | null>(null);
   const zoomRef = useRef<number>(100);
   const syncingFromTrayRef = useRef(false);
+
+  useEffect(() => {
+    if (isTauriDesktop()) void syncDesktopPrivacy(privacyMode);
+  }, [privacyMode]);
 
   // Sync sound settings from/to PostgreSQL user preferences
   useEffect(() => {
@@ -163,20 +167,6 @@ export function DesktopRuntimeBridge({
       }
     }
   }, []);
-
-  // 2. Cold launch Lock Screen rule (Section 1.3):
-  // Show Lock Screen strictly on fresh desktop startup after quit/exit (sessionStorage empty),
-  // NEVER on minimize-to-tray or window blur.
-  useEffect(() => {
-    if (!isTauriDesktop() || typeof window === "undefined") return;
-    if (!window.sessionStorage.getItem(LOCK_ON_COLD_LAUNCH_KEY)) {
-      window.sessionStorage.setItem(LOCK_ON_COLD_LAUNCH_KEY, "1");
-      // Only lock if user has already logged in previously on this device
-      if (window.localStorage.getItem("ht_last_user_id_v1")) {
-        setScreenLocked(true);
-      }
-    }
-  }, [setScreenLocked]);
 
   // 3. Apply persisted UI Zoom (85% - 125%)
   const applyZoom = (nextPct: number) => {
@@ -414,11 +404,14 @@ export function DesktopRuntimeBridge({
   useEffect(() => {
     if (!isTauriDesktop()) return;
     const unlisteners: Array<() => void> = [];
+    let disposed = false;
+    let mainWindow = false;
 
     const setup = async () => {
+      mainWindow = (await getDesktopWindowLabel().catch(() => "unknown")) === "main";
       unlisteners.push(
         await listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
-          if (!st) return;
+          if (disposed || !st) return;
           syncingFromTrayRef.current = true;
           if (st.keep_awake !== keepAwake) onToggleKeepAwake(st.keep_awake);
           if (st.sound_enabled !== soundEnabled) toggleSound();
@@ -436,6 +429,7 @@ export function DesktopRuntimeBridge({
 
       unlisteners.push(
         await listenTauriEvent<{ route: string }>("desktop:menu-nav", (evt) => {
+          if (disposed || !mainWindow) return;
           if (evt?.route) {
             recordSystemBreadcrumb(`Menu nav -> ${evt.route}`);
             void navigate({ to: evt.route as never });
@@ -445,6 +439,7 @@ export function DesktopRuntimeBridge({
 
       unlisteners.push(
         await listenTauriEvent<{ to?: string; route?: string }>("desktop:navigate", (evt) => {
+          if (disposed || !mainWindow) return;
           const target = evt?.to || evt?.route;
           if (target) {
             recordSystemBreadcrumb(`Popover nav -> ${target}`);
@@ -455,6 +450,7 @@ export function DesktopRuntimeBridge({
 
       unlisteners.push(
         await listenTauriEvent<{ group: TickerSyncGroup }>("desktop:set-sync-group", (evt) => {
+          if (disposed) return;
           if (evt?.group) {
             onTickerGroupChange?.(evt.group);
           }
@@ -463,6 +459,7 @@ export function DesktopRuntimeBridge({
 
       unlisteners.push(
         await listenTauriEvent<{ action: string }>("desktop:menu-action", (evt) => {
+          if (disposed || !mainWindow) return;
           const action = evt?.action;
           if (!action) return;
           recordSystemBreadcrumb(`Menu action -> ${action}`);
@@ -528,6 +525,7 @@ export function DesktopRuntimeBridge({
 
       unlisteners.push(
         await listenTauriEvent<{ slept_secs: number }>("desktop:wake-from-sleep", (evt) => {
+          if (disposed || !mainWindow) return;
           recordSystemBreadcrumb(`Wake-from-Sleep (${evt?.slept_secs ?? 0}s) -> reconnecting 6 WSS`);
           soundEngine.play("wsReconnect");
           window.dispatchEvent(new CustomEvent("ht:ws-force-reconnect"));
@@ -537,6 +535,7 @@ export function DesktopRuntimeBridge({
 
       unlisteners.push(
         await listenTauriEvent<{ url: string }>("desktop:deep-link", (evt) => {
+          if (disposed || !mainWindow) return;
           if (!evt?.url) return;
           recordSystemBreadcrumb(`Deep link -> ${evt.url}`);
           const cleaned = evt.url.replace(/^huseynovlar:\/\//i, "/");
@@ -546,6 +545,7 @@ export function DesktopRuntimeBridge({
 
       unlisteners.push(
         await listenTauriEvent<{ action: string; value?: string }>("desktop:touchbar-action", (evt) => {
+          if (disposed || !mainWindow) return;
           if (!evt?.action) return;
           void triggerHaptic("alignment");
           if (evt.action === "lock" || evt.action === "lock_screen") setScreenLocked(true);
@@ -559,17 +559,17 @@ export function DesktopRuntimeBridge({
             const next = !pipOpen;
             setPipOpen(next);
             void setPipWindowVisible(next);
-          } else if (evt.action === "new_window") {
-            void openMonitorWindow();
           } else {
             window.dispatchEvent(new CustomEvent("ht:touchbar-action", { detail: evt }));
           }
         }),
       );
+      if (disposed) for (const un of unlisteners) un();
     };
 
     void setup();
     return () => {
+      disposed = true;
       for (const un of unlisteners) un();
     };
   }, [
