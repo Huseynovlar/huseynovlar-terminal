@@ -1,4 +1,4 @@
-import { telemetryFields, telemetryAge, freshnessLabel, extractTelemetryNum } from "./robot-telemetry";
+import { telemetryFields, telemetryAge, freshnessLabel, extractTelemetryNum, robotVersionLabel, robotSymbolLabel } from "./robot-telemetry";
 
 export interface PortfolioRobotRow {
   id: string;
@@ -20,7 +20,7 @@ export interface PortfolioRobotRow {
   is_active: boolean;
 }
 
-export function RobotHud({ r, now }: { r: PortfolioRobotRow; now: number }) {
+export function RobotHud({ r, now, compact = false }: { r: PortfolioRobotRow; now: number; compact?: boolean }) {
   const raw = (r.live_state_json || {}) as Record<string, unknown>;
   const tel = telemetryFields(raw);
   const num = (key: string) => extractTelemetryNum(raw, key);
@@ -29,6 +29,8 @@ export function RobotHud({ r, now }: { r: PortfolioRobotRow; now: number }) {
   const zones = (raw.zones ?? {}) as Record<string, number | null>;
   const age = telemetryAge(raw, now);
   const state = str("state", str("regime", r.live_status ?? "—"));
+  const version = robotVersionLabel(tel.version) || robotVersionLabel(r.version);
+  const symbolLabel = robotSymbolLabel(raw.broker_symbol ?? r.symbol, tel.timeframe);
   const stRu = state.includes("OFF_SESSION")
     ? `Вне сессии (${state})`
     : state.includes("PAUSED")
@@ -83,18 +85,18 @@ export function RobotHud({ r, now }: { r: PortfolioRobotRow; now: number }) {
     >
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
         <span className="font-sans text-xs font-semibold text-[var(--text-primary)]">
-          {str("ea_name", r.program_name || `EA #${r.magic_number}`)} v{str("version", r.version ?? "—")} ·{" "}
-          {String(raw.broker_symbol ?? r.symbol)} {str("timeframe")} · Magic #{r.magic_number} · #{r.account_login}
+          {[str("ea_name", r.program_name || `EA #${r.magic_number}`), version].filter(Boolean).join(" ")} ·{" "}
+          {symbolLabel} · Magic #{r.magic_number}{r.account_login ? ` · #${r.account_login}` : ""}
         </span>
         <span
           className="rounded-[2px] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-semibold"
-          style={{ color: age > 60 || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)" }}
+          style={{ color: age > 120 || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)" }}
         >
           {stRu} · {freshnessLabel(age)}
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+      <div className={`grid grid-cols-1 gap-2 ${compact ? "" : "md:grid-cols-3"}`}>
         {metrics.map(([heading, rows]) => (
           <section
             key={heading}

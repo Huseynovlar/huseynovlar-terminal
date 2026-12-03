@@ -18,18 +18,40 @@ ZONE_ALIASES = {
 }
 
 
-def telemetry_time(state: dict[str, Any]) -> datetime | None:
-    for key in ("updated_at_msc", "updated_at_utc"):
-        value = state.get(key)
-        if value in (None, "", 0):
-            continue
+def _parse_ea_time(value: Any) -> datetime | None:
+    if value in (None, "", 0) or isinstance(value, bool):
+        return None
+    try:
+        numeric = float(value)
+    except (ValueError, TypeError):
         try:
-            if key.endswith("msc"):
-                return datetime.fromtimestamp(float(value) / 1000, UTC)
             dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
             return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
         except (ValueError, TypeError, OverflowError):
-            continue
+            return None
+    try:
+        return datetime.fromtimestamp(numeric / 1000 if numeric >= 1e12 else numeric, UTC) if numeric > 0 else None
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def telemetry_time(state: dict[str, Any]) -> datetime | None:
+    if "ea_timestamp" in state:
+        return _parse_ea_time(state["ea_timestamp"])
+    nested = state.get("telemetry")
+    fields = nested if isinstance(nested, dict) else {}
+    keys = (
+        "ea_timestamp", "ea_timestamp_msc", "timestamp", "updated_at", "mtime", "file_mtime",
+        "updated_at_msc", "updated_at_utc", "ts_msc", "bar_time",
+    )
+    for key in keys:
+        if (stamp := _parse_ea_time(fields.get(key))) is not None:
+            return stamp
+    if state.get("source") == "chart_discovery" or state.get("discovery_source") == "sibling_chart":
+        return None
+    for key in keys:
+        if (stamp := _parse_ea_time(state.get(key))) is not None:
+            return stamp
     return None
 
 
@@ -45,6 +67,8 @@ def finite_number(value: Any) -> float | None:
 
 def normalize_telemetry(state: dict[str, Any], symbol: str, currency: str) -> dict[str, Any]:
     result = dict(state)
+    stamp = telemetry_time(state)
+    result["ea_timestamp"] = stamp.isoformat() if stamp else None
     nested = state.get("telemetry")
     fields = {**state, **(nested if isinstance(nested, dict) else {})}
     zones = fields.get("zones")

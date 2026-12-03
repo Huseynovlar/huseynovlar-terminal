@@ -3,7 +3,7 @@ name: Deploy production
 on:
   push:
     # Temporary production verification branch; remove before merging into main.
-    branches: [main, optimization/backend-wave-1]
+    branches: [main, deploy/optimization-and-bug-9]
   workflow_dispatch:
 
 permissions:

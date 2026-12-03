@@ -10,6 +10,7 @@ export interface PriceBadge {
   lineColor?: string;
   dash?: number[];
   dashed: boolean;
+  edgeLabel?: boolean;
 }
 
 let tradeOverlaysRegistered = false;
@@ -91,11 +92,12 @@ export function ensureTradeOverlays() {
           d,
           y: (chart.convertToPixel({ value: d.value }, { paneId: "candle_pane" }) as { y: number }).y,
         }))
-        .filter(({ y }) => Number.isFinite(y) && y >= 10 && y <= bounding.height - 10);
-      const labels = separateLabels(rows.map(({ y }) => y));
+        .filter(({ d, y }) => Number.isFinite(y) && (d.edgeLabel || (y >= 10 && y <= bounding.height - 10)));
+      const labels = separateLabels(rows.map(({ y }) => Math.max(10, Math.min(bounding.height - 10, y))));
+      const offset = Math.max(0, ...labels.map((y) => y - (bounding.height - 10)));
       const figures: OverlayFigure[] = [];
       rows.forEach(({ d, y }, i) => {
-        figures.push({
+        if (y >= 0 && y <= bounding.height) figures.push({
           type: "line",
           attrs: {
             coordinates: [
@@ -107,7 +109,7 @@ export function ensureTradeOverlays() {
         });
         figures.push({
           type: "text",
-          attrs: { x: bounding.width - 4, y: labels[i], text: d.label, align: "right", baseline: "middle" },
+          attrs: { x: bounding.width - 4, y: Math.max(10, labels[i]! - offset), text: `${y < 0 ? "↑ " : y > bounding.height ? "↓ " : ""}${d.label}`, align: "right", baseline: "middle" },
           styles: {
             style: "stroke_fill",
             color: d.textColor ?? d.color,
