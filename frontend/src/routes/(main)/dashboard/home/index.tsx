@@ -376,7 +376,7 @@ function HomeCommandCenterPage() {
     for (const r of summary?.robots_pulse ?? []) {
       if (!r.is_active) continue;
       const age = formatAgeSec(r.last_heartbeat_at ?? r.updated_at_utc, nowMs);
-      if (age.sec > 15 || r.live_status.toUpperCase().includes("ERR")) {
+      if (age.sec > 60 || r.live_status.toUpperCase() === "OFFLINE") {
         count += 1;
       }
     }
@@ -751,8 +751,8 @@ function HomeCommandCenterPage() {
                                         nowMs,
                                       );
                                       const isStale =
-                                        age.sec > 15 ||
-                                        r.live_status.toUpperCase().includes("ERR");
+                                        age.sec > 60 ||
+                                        r.live_status.toUpperCase() === "OFFLINE";
 
                                       return (
                                         <div
@@ -771,11 +771,11 @@ function HomeCommandCenterPage() {
                                           <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] tabular-nums">
                                             {isStale ? (
                                               <span className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1.5 py-0.5 font-semibold text-[var(--bear)]">
-                                                Задержка · {age.label}
+                                                Офлайн · {age.label}
                                               </span>
                                             ) : (
                                               <span className="rounded-[3px] border border-[var(--bull)]/30 bg-[var(--bull)]/10 px-1.5 py-0.5 font-medium text-[var(--bull)]">
-                                                ● {age.label}
+                                                {r.live_status === "RUNNING" ? "Работает" : "Остановлен"} · {age.label}
                                               </span>
                                             )}
                                           </div>
@@ -915,8 +915,8 @@ function HomeCommandCenterPage() {
                       symbol={sym}
                       customTitle={w.config.customTitle}
                       quote={liveQuotes[sym]}
-                      fallbackPrice={summary?.initial_ticker_quotes?.[sym]?.price}
-                      fallbackPct={summary?.initial_ticker_quotes?.[sym]?.change_pct}
+                      fallbackPrice={summary?.initial_ticker_quotes?.[sym]?.price ?? undefined}
+                      fallbackPct={summary?.initial_ticker_quotes?.[sym]?.change_pct ?? undefined}
                     />
                   );
                 }

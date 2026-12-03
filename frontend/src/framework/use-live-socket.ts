@@ -16,6 +16,7 @@ export type LiveWsEventType =
   | "robot_state"
   | "robot_telemetry"
   | "account_update"
+  | "positions_update"
   | "treasury_update"
   | "breaking_news"
   | "calendar_alert"
@@ -178,7 +179,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
             if (handleWsRpcResponse(raw as Record<string, unknown>)) {
               return;
             }
-            if (raw.type === "app.frontend_updated" || (raw as { event?: string }).event === "app.frontend_updated") {
+            if ((raw.type as string) === "app.frontend_updated" || (raw as { event?: string }).event === "app.frontend_updated") {
               window.dispatchEvent(new CustomEvent("ht:frontend-updated", { detail: raw }));
             }
             const evt: LiveWsEvent = {
@@ -219,15 +220,18 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
               }
             }
 
-            if (raw.portfolio && typeof raw.portfolio === "object") {
-              const p = raw.portfolio as Record<string, unknown>;
+            const portfolio = raw.portfolio ?? (evt.data?.portfolio as Record<string, unknown> | undefined);
+            if (portfolio && typeof portfolio === "object") {
+              const p = portfolio;
+              const previous = useTerminalStore.getState().livePortfolio;
               useTerminalStore.getState().setLivePortfolio({
                 total_balance_usd: Number(p.total_balance_usd ?? 0),
                 total_equity_usd: Number(p.total_equity_usd ?? 0),
                 total_floating_pnl_usd: Number(p.total_floating_pnl_usd ?? 0),
+                pnl_today_usd: p.pnl_today_usd == null ? previous?.pnl_today_usd : Number(p.pnl_today_usd),
                 accounts_count: Number(p.accounts_count ?? 0),
-                open_positions_count: Number(p.open_positions_count ?? 0),
-                active_robots_count: Number(p.active_robots_count ?? 0),
+                open_positions_count: Number(p.open_positions_count ?? previous?.open_positions_count ?? 0),
+                active_robots_count: Number(p.active_robots_count ?? previous?.active_robots_count ?? 0),
               });
             }
 

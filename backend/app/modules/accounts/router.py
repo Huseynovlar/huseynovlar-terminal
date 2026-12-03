@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
 from app.core.pagination import Page
+from app.core.robot_status import effective_robot_status
 from app.core.symbols import canonical_asset_code, sql_symbol_match
 from app.core.ws_hub import ws_hub
 from app.db.models import Deal, DiscoveredRobot, ExnessProfile, OpenPositionLive, Robot, TradingAccount, User
@@ -368,28 +369,27 @@ def _serialize_robot(
     heartbeat_age_sec = max(0, int((now - hb).total_seconds())) if hb else None
     acc_hb_age = max(0, int((now - acc_hb).total_seconds())) if acc_hb else None
     account_connected = (
-        bool(account.terminal_connected) and (acc_hb_age is not None and acc_hb_age <= 90)
+        bool(account.terminal_connected) and (acc_hb_age is not None and acc_hb_age <= 60)
         if account
         else False
     )
 
-    is_stale = heartbeat_age_sec is not None and 30 < heartbeat_age_sec <= 90
-    is_online = heartbeat_age_sec is not None and heartbeat_age_sec <= 90
+    is_online = account_connected and heartbeat_age_sec is not None and heartbeat_age_sec <= 60
     session_state, status_reason = _extract_session_state(r)
     raw_status = (r.live_status or "IDLE").strip().upper()
     paused_states = {"OFF SESSION", "NEWS FILTER", "SPREAD FILTER"}
 
-    if not is_online:
+    resolved_status = effective_robot_status(r, account, now, is_bridge=is_bridge)
+    if resolved_status == "OFFLINE":
         effective_status = "OFFLINE"
         health_state = "offline"
-    elif is_stale:
-        effective_status = "STALE"
-        health_state = "stale"
-    elif session_state in paused_states or "PAUSE" in raw_status or "KILL" in raw_status:
+    elif resolved_status == "STOPPED" or session_state in paused_states or "KILL" in raw_status:
         effective_status = session_state if session_state in paused_states else raw_status
+        if resolved_status == "STOPPED":
+            effective_status = "STOPPED"
         health_state = "paused"
     else:
-        effective_status = raw_status if raw_status not in ("", "OFFLINE", "STALE") else "RUNNING"
+        effective_status = "RUNNING"
         health_state = "online"
 
     eff_type = "BRIDGE" if is_bridge else ((getattr(r, "robot_type", None) or "EA").strip().upper() or "EA")

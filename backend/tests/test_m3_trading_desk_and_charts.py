@@ -542,7 +542,7 @@ async def test_tickers_news_keywords_mt5_ticks_and_ai_503_fallback(client: Async
     assert len(hub_res.json()["calendar_events"]) == 1
     assert hub_res.json()["calendar_events"][0]["title"] == "US CPI m/m"
 
-    # 4. POST /ingest/ticks -> GET /charts/ticks/XAUUSD returns buffered ticks
+    # 4. Bridge ticks are accepted for account telemetry, but never enter the market chart ring.
     acc = (
         await client.post(
             "/api/v1/accounts",
@@ -556,14 +556,14 @@ async def test_tickers_news_keywords_mt5_ticks_and_ai_503_fallback(client: Async
         json={
             "symbol": "XAUUSDc",
             "ticks": [
-                {"time_msc": 1700000010000, "bid": 3567.15, "ask": 3567.35},
-                {"time_msc": 1700000010500, "bid": 3567.20, "ask": 3567.40},
+                {"time_msc": int(datetime.now(UTC).timestamp() * 1000) - 500, "bid": 3567.15, "ask": 3567.35},
+                {"time_msc": int(datetime.now(UTC).timestamp() * 1000), "bid": 3567.20, "ask": 3567.40},
             ],
         },
     )
     assert tk_post.status_code == 200 and tk_post.json()["recorded"] == 2
     tk_get = (await client.get("/api/v1/charts/ticks/XAUUSD", headers=h)).json()
-    assert len(tk_get["ticks"]) >= 2
+    assert all(t.get("source") != "mt5_live" for t in tk_get["ticks"])
 
     # 5. AI 503 fallback: first Gemini model returns 503 UNAVAILABLE, second succeeds!
     await client.put("/api/v1/profile/vault/google_ai_api_key", headers=h, json={"value": "AIzaFallbackKey"})

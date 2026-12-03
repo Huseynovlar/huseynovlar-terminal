@@ -135,6 +135,14 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
                 {formatSignedUsd(livePortfolio.total_floating_pnl_usd, 2, privacyMode)}
               </span>
             </div>
+            {livePortfolio.pnl_today_usd !== undefined ? (
+              <div className="mt-1 flex justify-between border-t border-[var(--border-subtle)] pt-1 font-mono text-[10px] tabular-nums">
+                <span className="text-[var(--text-muted)]">PnL сегодня (UTC)</span>
+                <span style={{ color: livePortfolio.pnl_today_usd >= 0 ? "var(--bull)" : "var(--bear)" }}>
+                  {formatSignedUsd(livePortfolio.pnl_today_usd, 2, privacyMode)}
+                </span>
+              </div>
+            ) : null}
           </div>
         ) : null}
 

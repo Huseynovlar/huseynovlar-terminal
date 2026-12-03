@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import hash_api_key
@@ -15,6 +15,7 @@ from app.core.database import get_db, get_session_factory
 from app.core.deps import verify_account_api_key
 from app.core.market_ws_hub import market_ws_hub
 from app.core.mt5_zones_store import record_zone_point
+from app.core.robot_status import effective_robot_status
 from app.core.symbols import canonical_asset_code
 from app.core.ws_hub import ws_hub
 from app.db.models import (
@@ -111,9 +112,13 @@ async def _upsert_robot_telemetry(
         account.primary_asset_id = matched_asset_id
 
     if robot is not None:
-        robot.live_status = status_str[:64]
-        if state_json:
+        if discovery_source in ("ep_ipc", "sibling_chart"):
+            robot.live_status = status_str[:64]
+        if state_json and discovery_source in ("ep_ipc", "sibling_chart"):
             merged = dict(robot.live_state_json or {})
+            if discovery_source == "sibling_chart":
+                for old_level in ("zones", "telemetry", "bb_upper", "bb_mid", "bb_lower", "vwap"):
+                    merged.pop(old_level, None)
             merged.update(state_json)
             robot.live_state_json = merged
         if clean_ea and clean_ea.lower() not in INVALID_EA_NAMES and not robot.program_name:
@@ -129,7 +134,8 @@ async def _upsert_robot_telemetry(
             robot.version = clean_ver
         if execution_ms > 0:
             robot.last_execution_ms = execution_ms
-        robot.last_heartbeat_at = now
+        if discovery_source in ("ep_ipc", "sibling_chart"):
+            robot.last_heartbeat_at = now
         return robot, None
 
     # Unknown magic: NEVER auto-create in `robots`. Validate and stage into `discovered_robots`.
@@ -208,10 +214,12 @@ class OpenPositionItem(BaseModel):
     volume: float
     open_price: float
     current_price: float
+    point: float = 0.0
     sl: float = 0.0
     tp: float = 0.0
     swap: float = 0.0
     profit: float = 0.0
+    commission: float = 0.0
     mae: float = 0.0
     mfe: float = 0.0
     open_time: int = 0
@@ -455,7 +463,7 @@ async def ingest_snapshot(
                 tp=p.tp,
                 swap=p.swap,
                 profit=p.profit,
-                profit_usd=round((p.profit + p.swap) / div, 4),
+                profit_usd=round((p.profit + p.swap + p.commission) / div, 4),
                 mae_usd=round(p.mae / div, 4),
                 mfe_usd=round(p.mfe / div, 4),
                 open_time=p.open_time,
@@ -513,9 +521,59 @@ async def ingest_snapshot(
 
     await db.commit()
 
-    await ws_hub.broadcast(
-        "snapshot",
+    position_payload = [
         {
+            "ticket": p.position_ticket,
+            "position_ticket": p.position_ticket,
+            "account_id": account.id,
+            "account_name": account.name,
+            "symbol": p.symbol.upper(),
+            "side": p.side.upper(),
+            "volume": p.volume,
+            "open_price": p.open_price,
+            "current_price": p.current_price,
+            "point": p.point,
+            "sl": p.sl,
+            "tp": p.tp,
+            "profit": p.profit,
+            "profit_usd": round((p.profit + p.swap + p.commission) / div, 4),
+            "swap": p.swap,
+            "commission": p.commission,
+            "open_time_utc": datetime.fromtimestamp(p.open_time, UTC).isoformat() if p.open_time > 0 else None,
+            "open_time": p.open_time,
+            "magic": p.magic_number,
+            "magic_number": p.magic_number,
+        }
+        for p in body.open_positions
+    ]
+    live_accounts = (await db.execute(select(TradingAccount).where(TradingAccount.is_demo.is_(False)))).scalars().all()
+    portfolio = {
+        "total_balance_usd": round(sum(a.last_balance / (a.currency_divisor or 1.0) for a in live_accounts), 2),
+        "total_equity_usd": round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in live_accounts), 2),
+        "total_floating_pnl_usd": round(
+            sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in live_accounts), 2
+        ),
+        "accounts_count": len(live_accounts),
+    }
+    if live_accounts:
+        live_ids = [a.id for a in live_accounts]
+        portfolio["open_positions_count"] = (await db.execute(select(func.count()).select_from(OpenPositionLive).where(
+            OpenPositionLive.account_id.in_(live_ids)
+        ))).scalar_one()
+        live_robots = (await db.execute(select(Robot).where(Robot.account_id.in_(live_ids)))).scalars().all()
+        account_map = {a.id: a for a in live_accounts}
+        portfolio["active_robots_count"] = sum(
+            effective_robot_status(robot, account_map.get(robot.account_id), now) == "RUNNING"
+            for robot in live_robots
+        )
+        today_start = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
+        realized_today = (await db.execute(select(func.coalesce(func.sum(Deal.net_profit_usd), 0)).where(
+            Deal.account_id.in_(live_ids), Deal.entry_type.in_([1, 2]),
+            Deal.deal_type.in_([0, 1]), Deal.time_msc >= today_start,
+            Deal.time_msc < today_start + 86_400_000,
+        ))).scalar_one()
+        portfolio["pnl_today_usd"] = round(float(realized_today) + portfolio["total_floating_pnl_usd"], 2)
+    snapshot_data = {
             "account_id": account.id,
             "mt5_login": account.mt5_login,
             "account_name": account.name,
@@ -523,6 +581,10 @@ async def ingest_snapshot(
             "balance_usd": balance_usd,
             "equity_usd": equity_usd,
             "floating_pnl_usd": floating_usd,
+            "margin_usd": round(body.margin / div, 4),
+            "free_margin_usd": round(body.free_margin / div, 4),
+            "positions": position_payload,
+            "portfolio": portfolio,
             "margin_level": body.margin_level,
             "algo_trading_enabled": body.algo_trading_enabled,
             "terminal_connected": body.terminal_connected,
@@ -533,8 +595,10 @@ async def ingest_snapshot(
             "spread_pts": body.spread_pts,
             "open_count": len(body.open_positions),
             "ts": now.isoformat(),
-        },
-    )
+        }
+    await ws_hub.broadcast("snapshot", snapshot_data)
+    await ws_hub.broadcast("account_update", snapshot_data)
+    await ws_hub.broadcast("positions_update", {"account_id": account.id, "positions": position_payload})
 
     if body.symbol.strip() and body.bid > 0:
         canon_sym = canonical_asset_code(body.symbol) or body.symbol.strip().upper()
@@ -565,7 +629,7 @@ async def ingest_snapshot(
                 "magic_number": robot.magic_number,
                 "name": robot.name,
                 "symbol": robot.symbol,
-                "live_status": robot.live_status,
+                "live_status": effective_robot_status(robot, account, now),
                 "live_state_json": r_state,
                 "seq": int(r_state.get("seq") or body.seq or 0),
                 "updated_at_utc": str(r_state.get("updated_at_utc") or body.updated_at_utc or now.isoformat()),
@@ -573,7 +637,8 @@ async def ingest_snapshot(
                 "last_heartbeat_at": now.isoformat(),
             },
         )
-        raw_zones = r_state.get("zones")
+        ea_telemetry = r_state.get("telemetry") if isinstance(r_state.get("telemetry"), dict) else {}
+        raw_zones = r_state.get("zones") or ea_telemetry.get("zones")
         z_sell = z_mean = z_fair = z_buy = 0.0
         z_bar_time = 0
         if isinstance(raw_zones, dict):
@@ -582,12 +647,12 @@ async def ingest_snapshot(
             z_mean = float(raw_zones.get("mean") or 0.0)
             z_fair = float(raw_zones.get("fair") or 0.0)
             z_buy = float(raw_zones.get("buy") or 0.0)
-        elif any(float(r_state.get(k) or 0.0) > 0 for k in ("bb_upper", "bb_mid", "bb_lower")):
+        elif any(float(ea_telemetry.get(k) or r_state.get(k) or 0.0) > 0 for k in ("bb_upper", "bb_mid", "bb_lower")):
             z_bar_time = (int(now.timestamp()) // 300) * 300
-            z_sell = float(r_state.get("bb_upper") or 0.0)
-            z_mean = float(r_state.get("bb_mid") or 0.0)
-            z_fair = float(r_state.get("vwap") or z_mean or 0.0)
-            z_buy = float(r_state.get("bb_lower") or 0.0)
+            z_sell = float(ea_telemetry.get("bb_upper") or r_state.get("bb_upper") or 0.0)
+            z_mean = float(ea_telemetry.get("bb_mid") or r_state.get("bb_mid") or 0.0)
+            z_fair = float(ea_telemetry.get("vwap") or r_state.get("vwap") or z_mean or 0.0)
+            z_buy = float(ea_telemetry.get("bb_lower") or r_state.get("bb_lower") or 0.0)
 
         if z_bar_time > 0 and (z_sell > 0 or z_buy > 0 or z_mean > 0):
             z_tf = str(r_state.get("timeframe") or r_state.get("tf") or "M5")

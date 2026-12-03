@@ -90,6 +90,7 @@ interface OpenPositionRow {
   volume: number;
   open_price: number;
   current_price: number;
+  point?: number;
   sl: number;
   tp: number;
   profit_usd: number;
@@ -501,11 +502,28 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, [loadData, mode]);
 
   // Live `/ws/account` (and `/ws/live`) telemetry updates in portfolio mode (zero polling)
-  useLiveEvents(["snapshot", "robot_state", "robot_telemetry", "trade_event", "breaking_news", "calendar_alert"], (evt) => {
+  useLiveEvents(["snapshot", "account_update", "positions_update", "mt5_zones.update", "robot_state", "robot_telemetry", "trade_event", "breaking_news", "calendar_alert"], (evt) => {
     if (mode !== "portfolio") return;
     const d = (evt.data ?? {}) as Record<string, unknown>;
 
-    if (evt.type === "snapshot") {
+    if (evt.type === "positions_update" || (evt.type === "snapshot" && Array.isArray(d.positions))) {
+      const accountId = String(d.account_id ?? "");
+      if (!accountId) return;
+      setHub((prev) => {
+        if (!prev) return prev;
+        const fromAccount = (d.positions as OpenPositionRow[]).filter(
+          (p) => canonicalMarketSymbol(p.symbol) === canonSym,
+        );
+        const open_positions = [
+          ...(prev.open_positions ?? []).filter((p) => p.account_id !== accountId),
+          ...fromAccount,
+        ];
+        return { ...prev, open_positions,
+          stats: { ...prev.stats, open_positions_count: open_positions.length } };
+      });
+      if (evt.type === "positions_update") return;
+    }
+    if (evt.type === "snapshot" || evt.type === "account_update") {
       const accId = String(d.account_id ?? "");
       if (!accId) return;
       setHub((prev) => {
@@ -593,7 +611,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             ...r,
             symbol: String(d.symbol || r.symbol),
             live_status: String(d.live_status ?? r.live_status ?? "RUNNING"),
-            live_state_json: { ...(r.live_state_json ?? {}), ...incomingState },
+            live_state_json: d.live_state_json && typeof d.live_state_json === "object"
+              ? incomingState : (r.live_state_json ?? {}),
             seq: Number(d.seq ?? incomingState.seq ?? r.seq ?? 0),
             updated_at_utc: String(
               d.updated_at_utc ?? incomingState.updated_at_utc ?? d.last_heartbeat_at ?? r.updated_at_utc ?? "",
@@ -651,6 +670,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   const robots = hub?.robots ?? [];
   const openPositions = hub?.open_positions ?? [];
+  const [heartbeatClock, setHeartbeatClock] = useState(Date.now());
+  useEffect(() => {
+    if (mode !== "portfolio") return;
+    const interval = window.setInterval(() => setHeartbeatClock(Date.now()), 5000);
+    return () => window.clearInterval(interval);
+  }, [mode]);
 
   const activeRobot = useMemo(() => {
     if (robots.length === 0) return null;
@@ -663,8 +688,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   const mt5Zones: Mt5ZoneLevels | null = useMemo(() => {
     if (mode !== "portfolio" || !activeRobot) return null;
+    const heartbeat = Date.parse(activeRobot.last_heartbeat_at ?? "");
+    if (activeRobot.live_status === "OFFLINE" || !Number.isFinite(heartbeat) || heartbeatClock - heartbeat > 60_000) {
+      return null;
+    }
     const st = activeRobot.live_state_json;
-    const zObj = st?.zones && typeof st.zones === "object" ? (st.zones as Record<string, unknown>) : null;
+    const telemetry = st?.telemetry && typeof st.telemetry === "object" ? st.telemetry as Record<string, unknown> : null;
+    const zones = st?.zones ?? telemetry?.zones;
+    const zObj = zones && typeof zones === "object" ? (zones as Record<string, unknown>) : null;
     const sellZone = zObj?.sell != null ? Number(zObj.sell) : extractTelemetryNum(st, "bb_upper");
     const fair = zObj?.fair != null ? Number(zObj.fair) : extractTelemetryNum(st, "vwap");
     const mean = zObj?.mean != null ? Number(zObj.mean) : extractTelemetryNum(st, "bb_mid");
@@ -676,7 +707,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       buyZone: buyZone && buyZone > 0 ? buyZone : null,
       label: activeRobot.name,
     };
-  }, [mode, activeRobot]);
+  }, [mode, activeRobot, heartbeatClock]);
 
   useAiPageContext(
     typeof window !== "undefined" ? window.location.pathname : `/markets/${canonSym}`,
@@ -861,8 +892,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           {
             pageRoute: `/asset/${displayCode}`,
             symbol: displayCode,
-            price: displayPrice ?? 0,
-            changePct,
+            pageContext: { price: displayPrice ?? 0, changePct },
             autoRun: true,
           },
           "chat",
@@ -1397,11 +1427,13 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       const v = tel[k] ?? raw[k];
                       return v !== undefined && v !== null && String(v).trim() !== "" ? String(v) : fb;
                     };
-                    const stUp = String(r.live_status || "RUNNING").toUpperCase();
+                    const lastRobotHeartbeat = Date.parse(r.last_heartbeat_at ?? "");
+                    const stUp = !Number.isFinite(lastRobotHeartbeat) || heartbeatClock - lastRobotHeartbeat > 60_000
+                      ? "OFFLINE" : String(r.live_status || "RUNNING").toUpperCase();
                     const stRu = stUp.includes("OFF")
-                      ? "Отключён"
+                      ? "Офлайн"
                       : stUp.includes("PAUSE") || stUp.includes("STOP")
-                        ? "На паузе"
+                        ? "Остановлен"
                         : stUp.includes("SKIP") || stUp.includes("IDLE")
                           ? "Вне сессии"
                           : "Работает";
@@ -1819,6 +1851,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     render: (p) => (
                       <span className="font-mono tabular-nums text-[var(--text-muted)]">
                         {p.sl > 0 ? formatQuotePrice(p.sl) : "—"} / {p.tp > 0 ? formatQuotePrice(p.tp) : "—"}
+                        {p.point && p.point > 0 ? (
+                          <small className="block text-[9px]">
+                            SL {p.sl > 0 ? Math.round(Math.abs(p.current_price - p.sl) / p.point) : "—"} п. · TP {p.tp > 0 ? Math.round(Math.abs(p.tp - p.current_price) / p.point) : "—"} п.
+                          </small>
+                        ) : null}
                       </span>
                     ),
                   },
@@ -1832,6 +1869,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     render: (p) => (
                       <span className={`font-mono font-semibold tabular-nums ${p.profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
                         {formatSignedUsd(p.profit_usd, privacyMode)}
+                        {p.open_price > 0 ? (
+                          <small className="block text-[9px]">
+                            {((p.current_price / p.open_price - 1) * 100 * (p.side === "SELL" ? -1 : 1)).toFixed(2)}%
+                            {p.point && p.point > 0 ? ` · ${Math.round(Math.abs(p.current_price - p.open_price) / p.point)} п.` : ""}
+                          </small>
+                        ) : null}
                       </span>
                     ),
                   },

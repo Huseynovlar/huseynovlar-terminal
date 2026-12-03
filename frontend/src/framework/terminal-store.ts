@@ -23,6 +23,7 @@ export interface LivePortfolioSnapshot {
   total_balance_usd: number;
   total_equity_usd: number;
   total_floating_pnl_usd: number;
+  pnl_today_usd?: number;
   accounts_count: number;
   open_positions_count: number;
   active_robots_count: number;

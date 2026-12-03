@@ -21,6 +21,7 @@ from app.core.deps import get_current_user, record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
 from app.core.market_ws_hub import market_ws_hub
 from app.core.pagination import Page
+from app.core.robot_status import effective_robot_status
 from app.core.symbols import (
     asset_related_currencies,
     canonical_asset_code,
@@ -1176,6 +1177,7 @@ async def list_assets(
         )
     rows = (await db.execute(stmt)).scalars().all()
     accounts = (await db.execute(select(TradingAccount))).scalars().all()
+    accounts_by_id = {a.id: a for a in accounts}
     robots = (await db.execute(select(Robot))).scalars().all()
     open_positions = (await db.execute(select(OpenPositionLive))).scalars().all()
     now_utc = datetime.now(UTC)
@@ -1229,14 +1231,10 @@ async def list_assets(
         robots_error = 0
         mt5_zone: str | None = None
         for rb in matched_robots:
-            st_u = (rb.live_status or "").upper()
-            stale = (
-                rb.last_heartbeat_at is not None
-                and (now_utc - rb.last_heartbeat_at.replace(tzinfo=UTC)).total_seconds() > 300
-            )
-            if "ERR" in st_u or stale:
+            effective = effective_robot_status(rb, accounts_by_id.get(rb.account_id), now_utc)
+            if effective == "OFFLINE":
                 robots_error += 1
-            elif "PAUS" in st_u or "STOP" in st_u or "BLOCK" in st_u:
+            elif effective == "STOPPED":
                 robots_paused += 1
             else:
                 robots_running += 1
@@ -1600,7 +1598,7 @@ async def get_asset_detail(
                 "version": r.version,
                 "magic_number": r.magic_number,
                 "symbol": r.symbol,
-                "live_status": r.live_status,
+                "live_status": effective_robot_status(r, acc_map.get(r.account_id)),
                 "live_state_json": r.live_state_json or {},
                 "seq": int((r.live_state_json or {}).get("seq") or 0),
                 "updated_at_utc": str(

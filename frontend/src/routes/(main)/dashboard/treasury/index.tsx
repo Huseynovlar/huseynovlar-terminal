@@ -163,7 +163,7 @@ function TreasuryListPage() {
 
   // Zero REST polling — silent updates on /ws/account
   useLiveEvents(
-    ["treasury_update", "snapshot", "trade_event"],
+    ["treasury_update", "trade_event"],
     useCallback(() => {
       void loadReport(true);
     }, [loadReport]),

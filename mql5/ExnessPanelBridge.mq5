@@ -619,7 +619,6 @@ void ConsumeIpcEvents()
    if(trunc_h != INVALID_HANDLE)
       FileClose(trunc_h);
 
-   string now_iso = FormatUtcIso(TimeGMT());
    long   now_msc = CurrentUtcMsc();
 
    for(int i = 0; i < count; i++)
@@ -631,6 +630,11 @@ void ConsumeIpcEvents()
       string ev_type = ExtractJsonStringField(ln, "type");
       string sym     = ExtractJsonStringField(ln, "symbol");
       string payload = ExtractJsonPayloadObject(ln);
+      long event_msc = ExtractJsonLongField(ln, "ts_msc", now_msc);
+      // Old hook builds used broker server time; discard implausible timestamps.
+      if(event_msc > now_msc + 60000 || event_msc < now_msc - 86400000)
+         event_msc = now_msc;
+      string event_iso = FormatUtcIso((datetime)(event_msc / 1000));
       int exec_ms    = (int)ExtractJsonLongField(payload, "execution_ms", 0);
       string status  = "RUNNING";
       if(ev_type == "error")
@@ -645,8 +649,8 @@ void ConsumeIpcEvents()
          "{\"source\":\"ep_ipc\",\"event_type\":\"%s\",\"symbol\":\"%s\",\"updated_at_utc\":\"%s\",\"updated_at_msc\":%I64d,\"telemetry\":%s}",
          EscapeJson(ev_type),
          EscapeJson(sym),
-         now_iso,
-         now_msc,
+         event_iso,
+         event_msc,
          payload
       );
       UpsertIpcState(magic, status, exec_ms, wrapped);
@@ -692,14 +696,20 @@ string BuildRobotStatesJson(const string now_iso, const long now_msc, const ulon
    int ipc_n = ArraySize(g_ipcMagics);
    for(int i = 0; i < ipc_n; i++)
      {
+      // The IPC file can be quiet while the bridge keeps taking snapshots.
+      // Never re-stamp cached EA telemetry as a fresh heartbeat.
+      long ipc_msc = ExtractJsonLongField(g_ipcStateJson[i], "updated_at_msc", 0);
+      if(ipc_msc <= 0 || now_msc - ipc_msc > 60000)
+         continue;
+      string ipc_iso = ExtractJsonStringField(g_ipcStateJson[i], "updated_at_utc");
       if(emitted > 0) items += ",";
       items += StringFormat(
          "{\"magic_number\":%I64d,\"status\":\"%s\",\"execution_ms\":%d,\"updated_at_utc\":\"%s\",\"updated_at_msc\":%I64d,\"seq\":%I64u,\"state_json\":%s}",
          g_ipcMagics[i],
          EscapeJson(g_ipcStatus[i]),
          g_ipcExecMs[i],
-         now_iso,
-         now_msc,
+         ipc_iso,
+         ipc_msc,
          seq,
          g_ipcStateJson[i]
       );
@@ -1015,7 +1025,7 @@ void SendSnapshotAndProcessCommands()
 
       if(emitted_pos > 0) pos_json += ",";
       pos_json += StringFormat(
-         "{\"position_ticket\":%I64u,\"magic_number\":%I64d,\"symbol\":\"%s\",\"side\":\"%s\",\"volume\":%.4f,\"open_price\":%.5f,\"current_price\":%.5f,\"sl\":%.5f,\"tp\":%.5f,\"swap\":%.4f,\"profit\":%.4f,\"mae\":%.4f,\"mfe\":%.4f,\"open_time\":%I64d,\"comment\":\"%s\"}",
+         "{\"position_ticket\":%I64u,\"magic_number\":%I64d,\"symbol\":\"%s\",\"side\":\"%s\",\"volume\":%.4f,\"open_price\":%.5f,\"current_price\":%.5f,\"point\":%.8f,\"sl\":%.5f,\"tp\":%.5f,\"swap\":%.4f,\"profit\":%.4f,\"mae\":%.4f,\"mfe\":%.4f,\"open_time\":%I64d,\"comment\":\"%s\"}",
          ticket,
          PositionGetInteger(POSITION_MAGIC),
          EscapeJson(PositionGetString(POSITION_SYMBOL)),
@@ -1023,6 +1033,7 @@ void SendSnapshotAndProcessCommands()
          PositionGetDouble(POSITION_VOLUME),
          PositionGetDouble(POSITION_PRICE_OPEN),
          PositionGetDouble(POSITION_PRICE_CURRENT),
+         SymbolInfoDouble(PositionGetString(POSITION_SYMBOL), SYMBOL_POINT),
          PositionGetDouble(POSITION_SL),
          PositionGetDouble(POSITION_TP),
          PositionGetDouble(POSITION_SWAP),

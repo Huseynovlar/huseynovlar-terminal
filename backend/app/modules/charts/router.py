@@ -18,6 +18,7 @@ from app.core.database import get_db, get_session_factory
 from app.core.deps import get_current_user
 from app.core.market_ws_hub import market_ws_hub
 from app.core.mt5_zones_store import get_zone_series
+from app.core.robot_status import effective_robot_status
 from app.core.security import decode_token
 from app.core.symbols import canonical_asset_code, expand_symbol_variants, sql_symbol_match
 from app.core.ws_hub import ws_hub
@@ -729,7 +730,9 @@ async def get_chart_markers(
     symbol: str,
     account_id: str | None = None,
     magic_number: int | None = None,
-    limit: int = Query(default=150, ge=10, le=500),
+    limit: int = Query(default=1000, ge=10, le=2000),
+    from_ts: int | None = None,
+    to_ts: int | None = None,
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -741,13 +744,26 @@ async def get_chart_markers(
         select(Deal)
         .where(sql_symbol_match(Deal.symbol, canon), Deal.deal_type.in_([0, 1]))
         .order_by(Deal.time_msc.desc())
-        .limit(limit * 2)
+        .limit(limit * 4)
     )
+    if from_ts is not None:
+        stmt = stmt.where(Deal.time_msc >= from_ts)
+    if to_ts is not None:
+        stmt = stmt.where(Deal.time_msc < to_ts)
     if account_id:
         stmt = stmt.where(Deal.account_id == account_id)
     if magic_number is not None:
         stmt = stmt.where(Deal.magic_number == magic_number)
     deals = list(reversed((await db.execute(stmt)).scalars().all()))
+    pos_keys = {(d.account_id, d.position_id) for d in deals if d.entry_type in (1, 2) and d.position_id}
+    if pos_keys:
+        older_entries = (await db.execute(select(Deal).where(
+            sql_symbol_match(Deal.symbol, canon), Deal.entry_type == 0,
+            Deal.position_id.in_({position_id for _, position_id in pos_keys}),
+        ))).scalars().all()
+        known = {d.id for d in deals}
+        deals.extend(d for d in older_entries if d.id not in known and (d.account_id, d.position_id) in pos_keys)
+        deals.sort(key=lambda d: (d.time_msc, d.mt5_deal_ticket))
 
     # Pair entry -> exit by (account_id, position_id)
     by_pos: dict[tuple[str, int], list[Deal]] = {}
@@ -785,8 +801,10 @@ async def get_chart_markers(
                 "side": side,
                 "volume": first_in.volume,
                 "entry_time": first_in.time_msc // 1000,
+                "entry_time_msc": first_in.time_msc,
                 "entry_price": first_in.price,
                 "exit_time": (last_out.time_msc // 1000) if last_out else None,
+                "exit_time_msc": last_out.time_msc if last_out else None,
                 "exit_price": last_out.price if last_out else None,
                 "pnl_usd": pnl_usd,
             }
@@ -842,6 +860,15 @@ async def get_chart_markers(
     return {
         "symbol": canon,
         "trades": trade_markers[-limit:],
+        "deals": [
+            {"id": d.id, "position_id": d.position_id, "account_id": d.account_id,
+             "mt5_deal_ticket": d.mt5_deal_ticket, "magic_number": d.magic_number,
+             "side": "BUY" if d.deal_type == 0 else "SELL",
+             "entry": "IN" if d.entry_type == 0 else "OUT",
+             "volume": d.volume, "price": d.price, "time_msc": d.time_msc,
+             "net_profit_usd": d.net_profit_usd}
+            for d in deals
+        ],
         "events": event_markers,
     }
 
@@ -1044,18 +1071,33 @@ async def get_asset_chart_bundle(
         pos_stmt = pos_stmt.where(OpenPositionLive.magic_number == magic_number)
     open_positions = (await db.execute(pos_stmt)).scalars().all()
 
-    # 5. Historical entries & exits across all broker symbol variants
-    deals_stmt = (
-        select(Deal)
-        .where(sql_symbol_match(Deal.symbol, code, broker_syms), Deal.deal_type.in_([0, 1]))
-        .order_by(Deal.time_msc.desc())
-        .limit(300)
-    )
+    # Load exits in the actual candle window and their matching entries, even when
+    # an entry precedes the first visible candle. Never cap at the old 300 deals.
+    earliest_ms = int(bars_out[0]["time"] * 1000) if bars_out else 0
+    latest_ms = int(bars_out[-1]["time"] * 1000) if bars_out else 0
+    deals_stmt = select(Deal).where(sql_symbol_match(Deal.symbol, code, broker_syms), Deal.deal_type.in_([0, 1]))
+    if earliest_ms:
+        deals_stmt = deals_stmt.where(Deal.time_msc >= earliest_ms)
+    if latest_ms:
+        deals_stmt = deals_stmt.where(Deal.time_msc < latest_ms + 86_400_000)
+    deals_stmt = deals_stmt.order_by(Deal.time_msc.desc()).limit(2000)
     if account_id:
         deals_stmt = deals_stmt.where(Deal.account_id == account_id)
     if magic_number is not None:
         deals_stmt = deals_stmt.where(Deal.magic_number == magic_number)
     deals = (await db.execute(deals_stmt)).scalars().all()
+    closed_positions = {(d.account_id, d.position_id) for d in deals if d.entry_type in (1, 2) and d.position_id}
+    if closed_positions:
+        entries = (await db.execute(
+            select(Deal).where(
+                sql_symbol_match(Deal.symbol, code, broker_syms),
+                Deal.position_id.in_({position_id for _, position_id in closed_positions}),
+                Deal.entry_type == 0,
+                Deal.deal_type.in_([0, 1]),
+            )
+        )).scalars().all()
+        known = {d.id for d in deals}
+        deals.extend(d for d in entries if d.id not in known and (d.account_id, d.position_id) in closed_positions)
 
     # 6. Saved chart state for current user
     saved_state = (
@@ -1118,6 +1160,7 @@ async def get_asset_chart_bundle(
                 "commission": d.commission,
                 "swap": d.swap,
                 "time_sec": d.time_msc // 1000,
+                "time_msc": d.time_msc,
                 "comment": d.comment,
             }
             for d in deals
@@ -1183,7 +1226,10 @@ async def _authenticate_ws_and_portfolio(
         "total_floating_pnl_usd": round(sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in accounts), 2),
         "accounts_count": len(accounts),
         "open_positions_count": len(open_positions),
-        "active_robots_count": len(robots),
+        "active_robots_count": sum(
+            effective_robot_status(robot, next((a for a in accounts if a.id == robot.account_id), None)) == "RUNNING"
+            for robot in robots
+        ),
     }
 
 

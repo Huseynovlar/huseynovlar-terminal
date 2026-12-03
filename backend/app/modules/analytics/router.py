@@ -24,6 +24,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
 from app.core.pagination import Page
+from app.core.robot_status import effective_robot_status
 from app.core.symbols import sql_symbol_match
 from app.core.ws_hub import ws_hub
 from app.db.models import (
@@ -174,7 +175,7 @@ def _parse_iso_to_msc(value: str | None, *, end_of_day: bool = False) -> int | N
         if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
             dt = datetime.fromisoformat(raw).replace(tzinfo=UTC)
             if end_of_day:
-                dt = dt + timedelta(days=1) - timedelta(milliseconds=1)
+                dt = dt + timedelta(days=1)
             return int(dt.timestamp() * 1000)
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         if dt.tzinfo is None:
@@ -496,8 +497,8 @@ async def get_home_summary(
     for r in robots:
         st = r.live_state_json or {}
         hb = r.last_heartbeat_at
-        age_sec = (now - hb.replace(tzinfo=UTC)).total_seconds() if hb else 999999
-        is_stale = age_sec > 15 or "ERR" in (r.live_status or "").upper()
+        resolved_status = effective_robot_status(r, acc_map.get(r.account_id), now)
+        is_stale = resolved_status == "OFFLINE"
         if is_stale and r.is_active:
             stale_robots_count += 1
         robots_pulse_out.append(
@@ -507,7 +508,7 @@ async def get_home_summary(
                 "name": r.name,
                 "symbol": r.symbol,
                 "magic_number": r.magic_number,
-                "live_status": r.live_status,
+                "live_status": resolved_status,
                 "is_active": r.is_active,
                 "seq": int(st.get("seq") or 0),
                 "updated_at_utc": str(st.get("updated_at_utc") or (hb.isoformat() if hb else "")),
@@ -644,7 +645,7 @@ async def get_analytics_overview(
 
     deal_stmt = select(Deal).where(Deal.entry_type.in_([1, 2]), Deal.deal_type.in_([0, 1]), Deal.time_msc >= from_msc)
     if to_msc is not None:
-        deal_stmt = deal_stmt.where(Deal.time_msc <= to_msc)
+        deal_stmt = deal_stmt.where(Deal.time_msc < to_msc)
     if account_id:
         deal_stmt = deal_stmt.where(Deal.account_id == account_id)
     elif eff_broker or env != "all":
@@ -1045,7 +1046,7 @@ async def list_journal_deals(
     if from_msc is not None:
         stmt = stmt.where(Deal.time_msc >= from_msc)
     if to_msc is not None:
-        stmt = stmt.where(Deal.time_msc <= to_msc)
+        stmt = stmt.where(Deal.time_msc < to_msc)
 
     rows = (await db.execute(stmt)).scalars().all()
     if q and q.strip():
@@ -1200,7 +1201,7 @@ async def list_journal_round_trip_trades(
         close_msc = last_out.time_msc
         if from_msc is not None and close_msc < from_msc:
             return None
-        if to_msc is not None and close_msc > to_msc:
+        if to_msc is not None and close_msc >= to_msc:
             return None
 
         acc = acc_map.get(last_out.account_id)

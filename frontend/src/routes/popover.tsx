@@ -209,13 +209,25 @@ function MenuBarPopoverPage() {
         ws = new WebSocket(wsUrl);
         ws.onmessage = (ev) => {
           try {
-            const msg = JSON.parse(String(ev.data)) as { type?: string; domain?: string };
-            if (
-              msg.type === "account_update" ||
-              msg.type === "trade_event" ||
-              msg.type === "snapshot" ||
-              msg.type === "entity.changed"
-            ) {
+            const msg = JSON.parse(String(ev.data)) as { type?: string; data?: Record<string, unknown>; portfolio?: Record<string, unknown> };
+            const p = msg.portfolio ?? (msg.data?.portfolio as Record<string, unknown> | undefined);
+            if ((msg.type === "account_update" || msg.type === "snapshot") && msg.data) {
+              const d = msg.data;
+              if (config.mode === "live" && p) {
+                setSummary((prev) => ({ ...prev,
+                  total_balance_usd: Number(p.total_balance_usd ?? prev.total_balance_usd),
+                  total_equity_usd: Number(p.total_equity_usd ?? prev.total_equity_usd),
+                  floating_pnl_usd: Number(p.total_floating_pnl_usd ?? prev.floating_pnl_usd),
+                  pnl_today_usd: Number(p.pnl_today_usd ?? prev.pnl_today_usd),
+                }));
+              } else if (config.mode === `account:${String(d.account_id ?? "")}`) {
+                setSummary((prev) => ({ ...prev,
+                  total_balance_usd: Number(d.balance_usd ?? prev.total_balance_usd),
+                  total_equity_usd: Number(d.equity_usd ?? prev.total_equity_usd),
+                  floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.floating_pnl_usd),
+                }));
+              }
+            } else if (msg.type === "trade_event" || msg.type === "entity.changed") {
               void fetchSummary(config.mode);
             }
           } catch {

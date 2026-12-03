@@ -50,7 +50,7 @@ void EP_WriteIpcEvent(const string event_type, const long magic, const string pa
    FileSeek(handle, 0, SEEK_END);
    string line = StringFormat(
       "{\"ts_msc\":%I64d,\"type\":\"%s\",\"magic\":%I64d,\"symbol\":\"%s\",\"payload\":%s}",
-      (long)TimeCurrent() * 1000,
+      (long)TimeGMT() * 1000,
       EP_EscapeJson(event_type),
       magic,
       EP_EscapeJson(_Symbol),

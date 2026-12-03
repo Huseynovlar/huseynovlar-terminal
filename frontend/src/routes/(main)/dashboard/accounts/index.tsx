@@ -297,7 +297,7 @@ function AccountsAndBrokersPage() {
   // Live Zero-Reload updates from /ws/account
   useEffect(() => {
     if (!lastEvent) return;
-    if (lastEvent.type === "snapshot") {
+    if (lastEvent.type === "snapshot" || lastEvent.type === "account_update") {
       const d = lastEvent.data as Record<string, unknown>;
       const accId = String(d.account_id ?? "");
       if (accId) {
@@ -309,6 +309,8 @@ function AccountsAndBrokersPage() {
                   last_balance_usd: Number(d.balance_usd ?? a.last_balance_usd),
                   last_equity_usd: Number(d.equity_usd ?? a.last_equity_usd),
                   last_floating_pnl_usd: Number(d.floating_pnl_usd ?? a.last_floating_pnl_usd),
+                  margin_usd: Number(d.margin_usd ?? a.margin_usd),
+                  free_margin_usd: Number(d.free_margin_usd ?? a.free_margin_usd),
                   last_margin_level: Number(d.margin_level ?? a.last_margin_level),
                   terminal_connected: Boolean(d.terminal_connected ?? a.terminal_connected),
                   algo_trading_enabled: Boolean(d.algo_trading_enabled ?? a.algo_trading_enabled),
@@ -318,6 +320,15 @@ function AccountsAndBrokersPage() {
               : a,
           ),
         );
+        setDetail((prev) => prev?.id === accId ? {
+          ...prev,
+          last_balance_usd: Number(d.balance_usd ?? prev.last_balance_usd),
+          last_equity_usd: Number(d.equity_usd ?? prev.last_equity_usd),
+          last_floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.last_floating_pnl_usd),
+          margin_usd: Number(d.margin_usd ?? prev.margin_usd),
+          free_margin_usd: Number(d.free_margin_usd ?? prev.free_margin_usd),
+          open_positions: Array.isArray(d.positions) ? d.positions as AccountDetailResponse["open_positions"] : prev.open_positions,
+        } : prev);
       }
     } else if (lastEvent.type === "entity.changed") {
       const ent = String((lastEvent.data as Record<string, unknown>)?.entity ?? "");
@@ -697,7 +708,7 @@ function AccountsAndBrokersPage() {
           )}
 
           {/* Accounts Table */}
-          <DataTable<TradingAccountDto>
+          <DataTable<AccountRow>
             tableId="accounts-main"
             data={accounts}
             getRowId={(acc) => acc.id}

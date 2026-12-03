@@ -327,10 +327,11 @@ function RobotsAndBridgesPage() {
               ? {
                   ...r,
                   live_status: String(d.live_status ?? r.live_status),
+                  health_state: d.live_status === "OFFLINE" ? "offline" : d.live_status === "RUNNING" ? "online" : "paused",
                   last_execution_ms: Number(d.last_execution_ms ?? r.last_execution_ms),
                   last_heartbeat_at: nowIso,
                   heartbeat_age_sec: 0,
-                  is_online: true,
+                  is_online: d.live_status !== "OFFLINE",
                   live_state_json: (d.live_state_json as Record<string, unknown>) ?? r.live_state_json,
                 }
               : r,
@@ -362,7 +363,9 @@ function RobotsAndBridgesPage() {
                   account_connected: Boolean(d.terminal_connected ?? true),
                   account_ping_ms: ping || r.account_ping_ms,
                   ...(r.is_bridge || r.robot_type === "BRIDGE"
-                    ? { last_heartbeat_at: nowIso, heartbeat_age_sec: 0, is_online: true }
+                    ? { last_heartbeat_at: nowIso, heartbeat_age_sec: 0,
+                        is_online: Boolean(d.terminal_connected ?? true),
+                        live_status: Boolean(d.terminal_connected ?? true) ? "RUNNING" : "OFFLINE" }
                     : {}),
                 }
               : r,
@@ -525,7 +528,7 @@ function RobotsAndBridgesPage() {
     const openPos = eaOnly.reduce((s, r) => s + (r.stats?.open_positions_count || 0), 0);
     const onlineEas = eaOnly.filter((r) => {
       const age = computeAgeSec(r.last_heartbeat_at, r.heartbeat_age_sec);
-      return age !== null ? age <= 90 : r.is_online;
+      return r.live_status === "RUNNING" && (age !== null ? age <= 60 : r.is_online);
     }).length;
     const onlineBridges = grouped.filter((g) => g.bridgeHealth !== "offline").length;
     return { todayPnl, totalPnl, openPos, onlineEas, onlineBridges };
@@ -1077,6 +1080,7 @@ function RobotsAndBridgesPage() {
                 {/* Trading Robots (EA) Table under this Bridge (hidden when typeFilter === 'bridge') */}
                 {typeFilter !== "bridge" ? (
                   <DataTable
+                    tableId="robots-by-bridge"
                     data={g.eas}
                     getRowId={(r) => r.id}
                     emptyText="Под этим мостом пока нет зарегистрированных торговых роботов (EA)"
@@ -1129,22 +1133,22 @@ function RobotsAndBridgesPage() {
                         sortValue: (r) => r.live_status || "",
                         render: (r) => {
                           const ageSec = computeAgeSec(r.last_heartbeat_at, r.heartbeat_age_sec);
-                          const isOffline = ageSec === null ? !r.is_online : ageSec > 90;
-                          const isStale = !isOffline && ageSec !== null && ageSec > 30;
+                          const isOffline = ageSec === null ? !r.is_online : ageSec > 60 || r.live_status === "OFFLINE";
+                          const isStale = false;
                           const rawLocalized = localizeRobotStatus(r.live_status);
                           const isPaused =
                             !isOffline &&
                             !isStale &&
-                            (["Вне сессии", "Фильтр новостей", "Фильтр спреда", "Пауза"].includes(rawLocalized) ||
+                            (["Вне сессии", "Фильтр новостей", "Фильтр спреда", "Пауза", "Остановлен"].includes(rawLocalized) ||
                               r.health_state === "paused");
                           const statusLabel = isOffline
-                            ? "Офлайн / Упал"
+                            ? "Офлайн"
                             : isStale
                               ? "Задержка"
                               : isPaused
                                 ? rawLocalized
                                 : rawLocalized === "Офлайн"
-                                  ? "Офлайн / Упал"
+                                  ? "Офлайн"
                                   : rawLocalized || "Работает";
                           const statusBadgeClass = isOffline
                             ? "border border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"

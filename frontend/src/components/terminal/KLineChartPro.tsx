@@ -7,6 +7,7 @@ import {
   type KLineData,
   type OverlayMode,
   registerIndicator,
+  registerOverlay,
 } from "klinecharts";
 import {
   Camera,
@@ -51,6 +52,7 @@ import {
 } from "@/framework/use-market-stream";
 import { exportFile } from "@/lib/export-file";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
+import { tradeBarTimestamp } from "./trade-chart-utils";
 
 function getSymbolPricePrecision(sym: string, refPrice?: number | null): number {
   const s = sym.trim().toUpperCase();
@@ -239,12 +241,86 @@ export interface ChartBundleResponse {
   market_stats?: ChartMarketStats;
   deals?: Array<{
     id: string;
+    mt5_deal_ticket?: number;
+    account_id?: string;
+    position_id?: number;
+    volume?: number;
+    magic_number?: number;
     side: string;
     entry: string;
     price: number;
-    time_sec: number;
+    time_sec?: number;
+    time_msc?: number;
     net_profit_usd: number;
   }>;
+  open_positions?: ChartOpenPosition[];
+}
+
+interface ChartOpenPosition {
+  ticket?: number;
+  position_ticket: number;
+  account_id: string;
+  symbol: string;
+  side: string;
+  volume: number;
+  open_price: number;
+  current_price: number;
+  point?: number;
+  sl: number;
+  tp: number;
+  profit_usd: number;
+}
+
+interface PriceBadge {
+  label: string;
+  color: string;
+  background: string;
+  offset: number;
+  dashed: boolean;
+}
+
+let tradeOverlaysRegistered = false;
+function ensureTradeOverlays() {
+  if (tradeOverlaysRegistered) return;
+  tradeOverlaysRegistered = true;
+  registerOverlay<{ up: boolean; description: string }>({
+    name: "mt5TradeArrow",
+    totalStep: 2,
+    createPointFigures: ({ coordinates, overlay }) => {
+      const p = coordinates[0];
+      if (!p) return [];
+      const up = overlay.extendData?.up;
+      return [{ type: "polygon", attrs: { coordinates: [
+        { x: p.x, y: p.y }, { x: p.x - 5, y: p.y + (up ? 9 : -9) },
+        { x: p.x + 5, y: p.y + (up ? 9 : -9) },
+      ] }, styles: { color: up ? "#2563EB" : "#EF4444", borderColor: "#FFFFFF", borderSize: 1 } }];
+    },
+    onMouseEnter: ({ chart, overlay }) => {
+      chart.getDom()?.setAttribute("title", overlay.extendData?.description ?? "");
+    },
+    onMouseLeave: ({ chart }) => { chart.getDom()?.removeAttribute("title"); },
+    performEventPressedMove: () => {},
+  });
+  registerOverlay<PriceBadge>({
+    name: "mt5PriceBadge",
+    totalStep: 2,
+    createPointFigures: ({ coordinates, overlay, bounding }) => {
+      const p = coordinates[0];
+      const d = overlay.extendData;
+      if (!p || !d) return [];
+      const y = p.y + d.offset;
+      const width = Math.max(65, d.label.length * 6.5 + 12);
+      const x = bounding.width - width - 2;
+      return [
+        { type: "line", attrs: { coordinates: [{ x: 0, y: p.y }, { x: bounding.width, y: p.y }] },
+          styles: { color: d.color, size: 1, style: d.dashed ? "dashed" : "solid", dashedValue: [3, 3] } },
+        { type: "rect", attrs: { x, y: y - 9, width, height: 18 },
+          styles: { style: "fill", color: d.background, borderColor: d.color, borderSize: 1, borderRadius: 2 } },
+        { type: "text", attrs: { x: x + 5, y: y + 3, text: d.label },
+          styles: { color: d.color, size: 10, family: "IBM Plex Mono, monospace" } },
+      ];
+    },
+  });
 }
 
 const TIMEFRAMES: ChartTimeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
@@ -441,77 +517,38 @@ function ensureMt5ZonesIndicator() {
         }
       }
 
-      // Compute smooth Bollinger(20, 2.0) + UTC-day VWAP across candles (matching GoldPulse / NasdaqPulse EA)
-      const BB_PERIOD = 20;
-      const BB_MULT = 2.0;
-      let vwapDay = -1;
-      let cumPV = 0;
-      let cumV = 0;
-
       const isSane = (val: number | null | undefined, ref: number): val is number =>
         typeof val === "number" && Number.isFinite(val) && val > 0 && ref > 0 && Math.abs(val - ref) / ref < 0.25;
 
       return dataList.map((bar, idx) => {
         const close = bar.close;
-        // Rolling UTC-day VWAP for FAIR line
-        const dayKey = Math.floor(bar.timestamp / 86_400_000);
-        if (dayKey !== vwapDay) {
-          vwapDay = dayKey;
-          cumPV = 0;
-          cumV = 0;
-        }
-        const typical = (bar.high + bar.low + bar.close) / 3;
-        const vol = bar.volume && bar.volume > 0 ? bar.volume : 1;
-        cumPV += typical * vol;
-        cumV += vol;
-        const calcFair = cumV > 0 ? cumPV / cumV : typical;
-
-        let calcMean: number | undefined;
-        let calcSell: number | undefined;
-        let calcBuy: number | undefined;
-        if (idx >= BB_PERIOD - 1) {
-          let sum = 0;
-          for (let j = idx - BB_PERIOD + 1; j <= idx; j++) {
-            sum += dataList[j]!.close;
-          }
-          const mean = sum / BB_PERIOD;
-          let sq = 0;
-          for (let j = idx - BB_PERIOD + 1; j <= idx; j++) {
-            const d = dataList[j]!.close - mean;
-            sq += d * d;
-          }
-          const sd = Math.sqrt(sq / BB_PERIOD);
-          calcMean = mean;
-          calcSell = mean + BB_MULT * sd;
-          calcBuy = mean - BB_MULT * sd;
-        }
-
-        // Override with exact ep_ipc bar point if available and on matching price scale
+        // Display only values observed in the EA stream. Candles come from a
+        // separate market feed and must never be used to invent EA HUD levels.
         const exact = exactByIdx.get(idx);
         if (exact) {
           return {
-            sell: isSane(exact.sell, close) ? exact.sell : calcSell,
-            fair: isSane(exact.fair, close) ? exact.fair : calcFair,
-            mean: isSane(exact.mean, close) ? exact.mean : calcMean,
-            buy: isSane(exact.buy, close) ? exact.buy : calcBuy,
+            sell: isSane(exact.sell, close) ? exact.sell : undefined,
+            fair: isSane(exact.fair, close) ? exact.fair : undefined,
+            mean: isSane(exact.mean, close) ? exact.mean : undefined,
+            buy: isSane(exact.buy, close) ? exact.buy : undefined,
           };
         }
 
         // Anchor the latest bar to exact robot scalar levels if on matching price scale
         if (idx === dataList.length - 1 && levels) {
           return {
-            sell: isSane(levels.sellZone, close) ? levels.sellZone : calcSell,
-            fair: isSane(levels.fair, close) ? levels.fair : calcFair,
-            mean: isSane(levels.mean, close) ? levels.mean : calcMean,
-            buy: isSane(levels.buyZone, close) ? levels.buyZone : calcBuy,
+            sell: isSane(levels.sellZone, close) ? levels.sellZone : undefined,
+            fair: isSane(levels.fair, close) ? levels.fair : undefined,
+            mean: isSane(levels.mean, close) ? levels.mean : undefined,
+            buy: isSane(levels.buyZone, close) ? levels.buyZone : undefined,
           };
         }
 
         return {
-          sell: calcSell,
-          fair: calcFair,
-          mean: calcMean,
-          buy: calcBuy,
+          sell: undefined,
+          fair: undefined,
+          mean: undefined,
+          buy: undefined,
         };
       });
     },
@@ -600,6 +637,7 @@ export function KLineChartPro({
   const [showMt5Zones, setShowMt5Zones] = useState<boolean>(mode === "portfolio");
   const [showDealMarkers, setShowDealMarkers] = useState<boolean>(mode === "portfolio");
   const [bundleDeals, setBundleDeals] = useState<NonNullable<ChartBundleResponse["deals"]>>([]);
+  const [openPositions, setOpenPositions] = useState<ChartOpenPosition[]>([]);
   const [bundleZoneSeries, setBundleZoneSeries] = useState<Mt5ZonePoint[]>([]);
   const [resolvedSource, setResolvedSource] = useState<string>("");
   const [bundleLatencyMs, setBundleLatencyMs] = useState<number | null>(null);
@@ -607,6 +645,33 @@ export function KLineChartPro({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [scrolledAway, setScrolledAway] = useState(false);
   const dealOverlayIdsRef = useRef<string[]>([]);
+  const priceOverlayIdsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    setBundleDeals([]);
+    setOpenPositions([]);
+  }, [symbol]);
+
+  useLiveEvents(["positions_update", "snapshot", "trade_event"], useCallback((evt) => {
+    if (mode !== "portfolio") return;
+    const d = evt.data ?? {};
+    if (evt.type === "trade_event") {
+      const bars = chartRef.current?.getDataList() ?? [];
+      if (bars.length === 0 || canonicalMarketSymbol(String(d.symbol ?? "")) !== canonicalMarketSymbol(symbol)) return;
+      const qs = new URLSearchParams({ limit: "1000", from_ts: String(bars[0]!.timestamp),
+        to_ts: String(bars[bars.length - 1]!.timestamp + 86_400_000) });
+      void apiRequest<{ deals: NonNullable<ChartBundleResponse["deals"]> }>(
+        `/charts/markers/${encodeURIComponent(symbol)}?${qs}`,
+      ).then((res) => setBundleDeals(res.deals ?? [])).catch(() => {});
+      return;
+    }
+    if (typeof d.account_id !== "string" || !Array.isArray(d.positions)) return;
+    const accountId = d.account_id;
+    setOpenPositions((prev) => [
+      ...prev.filter((p) => p.account_id !== accountId),
+      ...(d.positions as ChartOpenPosition[]).filter((p) => canonicalMarketSymbol(p.symbol) === canonicalMarketSymbol(symbol)),
+    ]);
+  }, [mode, symbol]));
 
   const onBundleLoadedRef = useRef(onBundleLoaded);
   onBundleLoadedRef.current = onBundleLoaded;
@@ -786,6 +851,7 @@ export function KLineChartPro({
     const el = containerRef.current;
     if (!el) return;
     ensureMt5ZonesIndicator();
+    ensureTradeOverlays();
 
     const chart = init(el, {
       styles: buildKLineChartStyles(isDark),
@@ -991,9 +1057,20 @@ export function KLineChartPro({
             chart.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
             setResolvedSource(bundle.market_stats?.provider || bundle.source || "market_ws");
             setBundleLatencyMs(bundle.market_stats?.latency_ms ?? null);
-            setBundleDeals(Array.isArray(bundle.deals) ? bundle.deals : []);
+            setBundleDeals((prev) => {
+              const byId = new Map(prev.map((deal) => [deal.id, deal]));
+              for (const deal of bundle.deals ?? []) byId.set(deal.id, deal);
+              return [...byId.values()];
+            });
+            setOpenPositions(Array.isArray(bundle.open_positions) ? bundle.open_positions : []);
             setBundleZoneSeries(Array.isArray(bundle.mt5_zones_series) ? bundle.mt5_zones_series : []);
             onBundleLoadedRef.current?.(bundle);
+          } else if (Array.isArray(bundle.deals)) {
+            setBundleDeals((prev) => {
+              const byId = new Map(prev.map((deal) => [deal.id, deal]));
+              for (const deal of bundle.deals ?? []) byId.set(deal.id, deal);
+              return [...byId.values()];
+            });
           }
 
           const hasMore = Boolean(bundle.has_more && klineBars.length > 0);
@@ -1052,37 +1129,90 @@ export function KLineChartPro({
     if (mode !== "portfolio" || !showDealMarkers || bundleDeals.length === 0) return;
 
     const createdIds: string[] = [];
-    for (const d of bundleDeals.slice(0, 60)) {
-      if (!d.time_sec || !(d.price > 0)) continue;
+    const bucket = (time: number) => tradeBarTimestamp(time, timeframe);
+    const entries = new Map<string, typeof bundleDeals>();
+    for (const d of bundleDeals) {
+      if (d.entry !== "IN" || !d.position_id) continue;
+      const key = `${d.account_id}:${d.position_id}`;
+      entries.set(key, [...(entries.get(key) ?? []), d]);
+    }
+    for (const d of bundleDeals) {
+      const ms = d.time_msc ?? (d.time_sec ?? 0) * 1000;
+      if (!ms || !(d.price > 0)) continue;
       const isBuy = d.side.toUpperCase() === "BUY";
-      const label = `${isBuy ? "B" : "S"}${d.entry === "OUT" ? "✕" : ""}`;
+      const matchedEntry = entries.get(`${d.account_id}:${d.position_id}`)?.[0];
+      const entryMs = matchedEntry ? (matchedEntry.time_msc ?? (matchedEntry.time_sec ?? 0) * 1000) : ms;
+      const description = `#${d.mt5_deal_ticket ?? d.id} · ${d.side} ${d.volume ?? ""} lot · entry ${matchedEntry?.price ?? d.price} · exit ${d.entry === "OUT" ? d.price : "—"} · ${d.net_profit_usd} USD · ${Math.round((ms - entryMs) / 1000)}s · magic ${d.magic_number ?? 0}`;
       const id = chart.createOverlay({
-        name: "simpleAnnotation",
-        lock: true,
-        points: [{ timestamp: d.time_sec * 1000, value: d.price }],
-        extendData: label,
-        styles: {
-          symbol: {
-            color: isBuy ? "#10B981" : "#F43F5E",
-            size: 6,
-          },
-          text: {
-            color: "#0B0E14",
-            backgroundColor: isBuy ? "#10B981" : "#F43F5E",
-            size: 10,
-            family: "IBM Plex Mono, monospace",
-            borderRadius: 2,
-            paddingLeft: 3,
-            paddingRight: 3,
-            paddingTop: 1,
-            paddingBottom: 1,
-          },
-        },
+        name: "mt5TradeArrow",
+        lock: false,
+        points: [{ timestamp: bucket(ms), value: d.price }],
+        extendData: { up: isBuy, description },
       });
       if (typeof id === "string") createdIds.push(id);
+      if (d.entry === "IN" || !d.position_id) continue;
+      for (const entry of entries.get(`${d.account_id}:${d.position_id}`) ?? []) {
+        if (entry.price <= 0) continue;
+        const line = chart.createOverlay({ name: "straightLine", lock: true,
+          points: [{ timestamp: bucket(entry.time_msc ?? (entry.time_sec ?? 0) * 1000), value: entry.price },
+            { timestamp: bucket(ms), value: d.price }],
+          styles: { line: { color: entry.side === "BUY" ? "#2563EB" : "#EF4444",
+            size: 1, style: "dashed", dashedValue: [3, 3] } },
+        });
+        if (typeof line === "string") createdIds.push(line);
+      }
     }
     dealOverlayIdsRef.current = createdIds;
   }, [mode, showDealMarkers, bundleDeals, timeframe]);
+
+  // Price lines are rebuilt from atomic position snapshots: a close removes all
+  // three levels without retaining ghost overlays or recalculating broker PnL.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    for (const id of priceOverlayIdsRef.current) chart.removeOverlay({ id });
+    priceOverlayIdsRef.current = [];
+    if (mode !== "portfolio") return;
+    const lines: Array<{ value: number; label: string; color: string; dashed: boolean }> = [];
+    for (const p of openPositions) {
+      if (canonicalMarketSymbol(p.symbol) !== canonicalMarketSymbol(symbol)) continue;
+      const precision = getSymbolPricePrecision(symbol, p.open_price);
+      const pnl = `${p.profit_usd >= 0 ? "+" : "-"}$${Math.abs(p.profit_usd).toFixed(2)}`;
+      lines.push({ value: p.open_price, label: `${p.side} ${p.volume.toFixed(2)} @ ${p.open_price.toFixed(precision)} · ${pnl}`,
+        color: p.side === "BUY" ? "#22C55E" : "#EF4444", dashed: false });
+      if (p.sl > 0) lines.push({ value: p.sl, label: `SL ${p.sl.toFixed(precision)}`, color: "#EF4444", dashed: true });
+      if (p.tp > 0) lines.push({ value: p.tp, label: `TP ${p.tp.toFixed(precision)}`, color: "#22C55E", dashed: true });
+    }
+    if (showMt5Zones && mt5Zones) {
+      for (const [label, value, color] of [
+        ["SELL ZONE", mt5Zones.sellZone, "#EF4444"], ["FAIR", mt5Zones.fair, "#F59E0B"],
+        ["MEAN", mt5Zones.mean, "#64748B"], ["BUY ZONE", mt5Zones.buyZone, "#22C55E"],
+      ] as const) {
+        if (value && value > 0) lines.push({ value, label: `${label} ${value.toFixed(getSymbolPricePrecision(symbol, value))}`,
+          color, dashed: label === "FAIR" || label === "MEAN" });
+      }
+    }
+    const livePrice = latestTick?.price ?? lastBarRef.current?.close;
+    const liveCoordinate = livePrice ? chart.convertToPixel({ value: livePrice }, { paneId: "candle_pane" }) : null;
+    const usedY: number[] = liveCoordinate && "y" in liveCoordinate && typeof liveCoordinate.y === "number"
+      ? [liveCoordinate.y] : [];
+    const badgeBackground = containerRef.current
+      ? getComputedStyle(containerRef.current).getPropertyValue("--bg-panel").trim() : "";
+    for (const ln of lines.sort((a, b) => b.value - a.value)) {
+      const coordinate = chart.convertToPixel({ value: ln.value }, { paneId: "candle_pane" });
+      const actualY = "y" in coordinate ? coordinate.y : undefined;
+      let labelY = actualY ?? 0;
+      while (usedY.some((y) => Math.abs(y - labelY) < 19)) labelY += 19;
+      usedY.push(labelY);
+      const id = chart.createOverlay({ name: "mt5PriceBadge", lock: true,
+        points: [{ value: ln.value }], extendData: {
+          label: ln.label, color: ln.color, background: badgeBackground,
+          offset: actualY == null ? 0 : labelY - actualY, dashed: ln.dashed,
+        } });
+      if (typeof id === "string") priceOverlayIdsRef.current.push(id);
+    }
+    return () => { for (const id of priceOverlayIdsRef.current) chart.removeOverlay({ id }); priceOverlayIdsRef.current = []; };
+  }, [mode, openPositions, symbol, mt5Zones, showMt5Zones, isDark, latestTick]);
 
   // Non-destructive live tick merge into KLineChart v10 current bar (never wipes historical candles)
   useEffect(() => {

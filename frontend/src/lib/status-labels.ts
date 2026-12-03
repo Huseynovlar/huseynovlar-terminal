@@ -30,6 +30,7 @@ const ROBOT_STATUS_RU: Record<string, string> = {
   ACTIVE_POSITION: "В позиции",
   ATTACHED: "Подключён",
   PAUSED: "Пауза",
+  STOPPED: "Остановлен",
   "OFF SESSION": "Вне сессии",
   OFF_SESSION: "Вне сессии",
   "NEWS FILTER": "Фильтр новостей",
