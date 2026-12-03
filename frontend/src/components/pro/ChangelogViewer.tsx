@@ -53,8 +53,57 @@ const SECTION_LABELS: Record<
 };
 
 const FALLBACK_CHANGELOG: ChangelogPayload = {
-  current_version: "2.1.2",
+  current_version: "2.1.4",
   releases: [
+    {
+      version: "2.1.4",
+      build: 214,
+      date: "2026-12-02",
+      locales: {
+        ru: {
+          features: [
+            "Полная интеграция нового фирменного логотипа Huseynovlar Terminal (иконки Tauri Desktop, macOS Menu Bar Template Icon, PWA, OpenGraph, UI-знак без фона).",
+          ],
+          improvements: [
+            "Увеличен фирменный знак в левом сайдбаре терминала (28px) с ровным вертикальным выравниванием.",
+            "Синхронизирована единая версия v2.1.4 во всех компонентах (Desktop, Frontend, Backend, установщик macOS .pkg и /download).",
+          ],
+          fixes: [
+            "В macOS .pkg-установщике (welcome.html и conclusion.html) логотип встроен напрямую как адаптивный inline SVG (светлая/тёмная тема) без сломанных картинок.",
+            "Убран обрезанный чёрный квадрат на фоне macOS .pkg-установщика: используется прозрачный знак для светлой и тёмной темы (background / background-darkAqua).",
+          ],
+          security: [],
+        },
+        en: {
+          features: [
+            "Complete integration of the new Huseynovlar Terminal brand mark across Tauri Desktop icons, macOS Menu Bar Template Icon, PWA, OpenGraph, and background-free UI components.",
+          ],
+          improvements: [
+            "Enlarged the brand mark in the left sidebar (28px) with clean vertical alignment.",
+            "Synchronized unified version v2.1.4 across Desktop, Frontend, Backend, macOS .pkg installer, and /download.",
+          ],
+          fixes: [
+            "Embedded the brand logo directly as a theme-adaptive inline SVG in macOS .pkg welcome.html and conclusion.html screens.",
+            "Replaced the clipped black square background in macOS .pkg distribution.xml with crisp transparent light/dark brand marks.",
+          ],
+          security: [],
+        },
+        az: {
+          features: [
+            "Yeni Huseynovlar Terminal brend loqosunun tam inteqrasiyası (Tauri Desktop ikonkaları, macOS Menu Bar Template Icon, PWA, OpenGraph və fonsuz UI nişanı).",
+          ],
+          improvements: [
+            "Sol yan paneldəki brend nişanı böyüdüldü (28px) və mətnlə şaquli hizalandı.",
+            "Bütün komponentlərdə (Desktop, Frontend, Backend, macOS .pkg quraşdırıcı və /download) vahid v2.1.4 versiyası sinxronlaşdırıldı.",
+          ],
+          fixes: [
+            "macOS .pkg quraşdırıcısının welcome.html və conclusion.html ekranlarında loqo birbaşa adaptiv inline SVG kimi əlavə edildi.",
+            "macOS .pkg distribution.xml fonundakı kəsilmiş qara kvadrat şəffaf işıqlı/tünd brend nişanı ilə əvəz olundu.",
+          ],
+          security: [],
+        },
+      },
+    },
     {
       version: "2.1.2",
       build: 212,

@@ -142,9 +142,15 @@ export function AppSidebar({
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton render={<Link to="/dashboard" />}>
-              <AppLogo className="size-5 shrink-0" />
-              <span className="text-sm font-semibold tracking-tight">{APP_CONFIG.name}</span>
+            <SidebarMenuButton
+              size="lg"
+              className="gap-2.5 group-data-[collapsible=icon]:justify-center"
+              render={<Link to="/dashboard" />}
+            >
+              <AppLogo className="h-7! w-[29px]! shrink-0 group-data-[collapsible=icon]:h-6! group-data-[collapsible=icon]:w-[25px]!" />
+              <span className="truncate text-[14px] leading-none font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
+                {APP_CONFIG.name}
+              </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

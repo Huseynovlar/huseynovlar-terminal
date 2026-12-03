@@ -17,23 +17,19 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 RES_DIR="$WORK_DIR/resources"
 mkdir -p "$RES_DIR/ru.lproj" "$RES_DIR/en.lproj" "$RES_DIR/az.lproj" "$RES_DIR/Base.lproj"
 
-cp "$DESKTOP_DIR/installer/installer-mark-light.png" "$RES_DIR/installer-mark-light.png"
-cp "$DESKTOP_DIR/installer/installer-logo-dark.png" "$RES_DIR/installer-logo-dark.png"
-for lproj in ru.lproj en.lproj az.lproj Base.lproj; do
-  cp "$DESKTOP_DIR/installer/installer-mark-light.png" "$RES_DIR/$lproj/installer-mark-light.png"
-  cp "$DESKTOP_DIR/installer/installer-logo-dark.png" "$RES_DIR/$lproj/installer-logo-dark.png"
-done
+cp "$DESKTOP_DIR/installer/installer-bg-light.png" "$RES_DIR/installer-bg-light.png"
+cp "$DESKTOP_DIR/installer/installer-bg-dark.png" "$RES_DIR/installer-bg-dark.png"
 cp "$DESKTOP_DIR/installer/eula/ru.html" "$RES_DIR/ru.lproj/eula.html"
 cp "$DESKTOP_DIR/installer/eula/en.html" "$RES_DIR/en.lproj/eula.html"
 cp "$DESKTOP_DIR/installer/eula/az.html" "$RES_DIR/az.lproj/eula.html"
 
-INSTALLER_HEAD='<meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;line-height:1.5;margin:0;padding:4px 2px;}.brand-header{display:flex;align-items:center;gap:12px;margin-bottom:14px;}.brand-logo-light{display:block;width:44px;height:auto;}.brand-logo-dark{display:none;width:44px;height:44px;border-radius:10px;}@media (prefers-color-scheme:dark){.brand-logo-light{display:none;}.brand-logo-dark{display:block;}}.brand-header h2{margin:0;font-size:18px;line-height:1.25;}</style>'
+INSTALLER_HEAD='<meta charset="UTF-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;line-height:1.5;margin:0;padding:4px 2px;}.brand-header{display:flex;align-items:center;gap:12px;margin-bottom:14px;}.brand-mark{display:block;flex-shrink:0;width:44px;height:42px;color:#0A0A0C;}.brand-mark .h-bar{fill:#0A0A0C;}@media (prefers-color-scheme:dark){.brand-mark{color:#FFFFFF;}.brand-mark .h-bar{fill:#FFFFFF;}}.brand-header h2{margin:0;font-size:18px;line-height:1.25;}</style>'
+BRAND_SVG='<svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 304" width="44" height="42" aria-hidden="true"><rect class="h-bar" x="0" y="0" width="68" height="304" fill="currentColor"/><rect class="h-bar" x="156" y="0" width="68" height="304" fill="currentColor"/><rect class="h-bar" x="68" y="120" width="88" height="64" fill="currentColor"/><rect x="256" y="240" width="64" height="64" fill="#1D4ED8"/></svg>'
 
 cat > "$RES_DIR/ru.lproj/welcome.html" <<HTML
 <!doctype html><html lang="ru"><head>${INSTALLER_HEAD}</head><body>
 <div class="brand-header">
-  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
-  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  ${BRAND_SVG}
   <h2>Добро пожаловать в Huseynovlar Terminal v${VERSION}</h2>
 </div>
 <p>Мастер автоматически установит нативное десктопное приложение Huseynovlar Terminal в папку <b>/Applications («Программы»)</b> без ручного перетаскивания.</p>
@@ -44,8 +40,7 @@ HTML
 cat > "$RES_DIR/en.lproj/welcome.html" <<HTML
 <!doctype html><html lang="en"><head>${INSTALLER_HEAD}</head><body>
 <div class="brand-header">
-  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
-  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  ${BRAND_SVG}
   <h2>Welcome to Huseynovlar Terminal v${VERSION}</h2>
 </div>
 <p>This wizard will automatically install the native Huseynovlar Terminal desktop client into <b>/Applications</b>.</p>
@@ -56,8 +51,7 @@ HTML
 cat > "$RES_DIR/az.lproj/welcome.html" <<HTML
 <!doctype html><html lang="az"><head>${INSTALLER_HEAD}</head><body>
 <div class="brand-header">
-  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
-  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  ${BRAND_SVG}
   <h2>Huseynovlar Terminal v${VERSION} tətbiqinə xoş gəlmisiniz</h2>
 </div>
 <p>Bu quraşdırıcı Huseynovlar Terminal masaüstü tətbiqini avtomatik olaraq <b>/Applications (Proqramlar)</b> qovluğuna quraşdıracaq.</p>
@@ -68,8 +62,7 @@ HTML
 cat > "$RES_DIR/ru.lproj/conclusion.html" <<HTML
 <!doctype html><html lang="ru"><head>${INSTALLER_HEAD}</head><body>
 <div class="brand-header">
-  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
-  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  ${BRAND_SVG}
   <h2>Установка завершена</h2>
 </div>
 <p>Huseynovlar Terminal v${VERSION} установлен в <b>/Applications</b> и запускается автоматически.</p>
@@ -80,8 +73,7 @@ HTML
 cat > "$RES_DIR/en.lproj/conclusion.html" <<HTML
 <!doctype html><html lang="en"><head>${INSTALLER_HEAD}</head><body>
 <div class="brand-header">
-  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
-  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  ${BRAND_SVG}
   <h2>Installation Complete</h2>
 </div>
 <p>Huseynovlar Terminal v${VERSION} has been installed to <b>/Applications</b> and is launching automatically.</p>
@@ -92,8 +84,7 @@ HTML
 cat > "$RES_DIR/az.lproj/conclusion.html" <<HTML
 <!doctype html><html lang="az"><head>${INSTALLER_HEAD}</head><body>
 <div class="brand-header">
-  <img class="brand-logo-light" src="installer-mark-light.png" alt="Huseynovlar Terminal" />
-  <img class="brand-logo-dark" src="installer-logo-dark.png" alt="Huseynovlar Terminal" />
+  ${BRAND_SVG}
   <h2>Quraşdırma tamamlandı</h2>
 </div>
 <p>Huseynovlar Terminal v${VERSION} <b>/Applications</b> qovluğuna quraşdırıldı və avtomatik açılır.</p>

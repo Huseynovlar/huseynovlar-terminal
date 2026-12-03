@@ -94,7 +94,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "Huseynovlar Terminal"
-    app_version: str = "2.1.2"
+    app_version: str = "2.1.4"
     environment: str = Field(default="production", alias="ENVIRONMENT")
 
     terminal_domain: str = Field(default="terminal.huseynovlar.org", alias="TERMINAL_DOMAIN")

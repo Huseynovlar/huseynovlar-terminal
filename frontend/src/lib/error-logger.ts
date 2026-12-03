@@ -1,4 +1,4 @@
-const CLIENT_VERSION = "2.1.2";
+const CLIENT_VERSION = "2.1.4";
 
 export type ErrorLogCategory = "UI Crash" | "API" | "WebSocket" | "Tauri Rust";
 
