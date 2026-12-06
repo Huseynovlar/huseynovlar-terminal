@@ -51,6 +51,7 @@ COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
     ("audit_logs", "diff_json", "JSON NOT NULL DEFAULT '{}'", "JSON NOT NULL DEFAULT '{}'"),
     ("docker_containers", "auto_heal_enabled", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
     ("docker_containers", "watchdog_threshold_sec", "INTEGER NOT NULL DEFAULT 180", "INTEGER NOT NULL DEFAULT 180"),
+    ("balance_operations", "kind_overridden", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
     ("docker_containers", "drop_token_prefix", "VARCHAR(16) NULL", "VARCHAR(16) NULL"),
     ("docker_containers", "drop_token_hash", "VARCHAR(128) NULL", "VARCHAR(128) NULL"),
     ("docker_containers", "drop_token_enc", "TEXT NULL", "TEXT NULL"),

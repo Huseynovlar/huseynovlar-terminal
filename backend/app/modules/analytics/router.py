@@ -1561,6 +1561,8 @@ async def get_treasury_report(
     _internal_keywords = ("allint", "internal", "transfer between", "transfer from", "transfer to", "int. transfer")
 
     def _effective_kind(o: BalanceOperation) -> str:
+        if getattr(o, "kind_overridden", False) and o.op_kind:
+            return o.op_kind
         if o.op_kind == "EXNESS_VAULT":
             return "EXNESS_VAULT"
         if o.op_kind == "INTERNAL_TRANSFER" or o.id in paired_internal_ids:
@@ -1840,6 +1842,45 @@ async def update_treasury_operation(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     op = await db.get(BalanceOperation, op_id)
+    if not op and op_id.startswith("deal-"):
+        deal_id = op_id[5:]
+        bd = await db.get(Deal, deal_id)
+        if bd is not None:
+            existing = (
+                await db.execute(
+                    select(BalanceOperation).where(
+                        BalanceOperation.account_id == bd.account_id,
+                        BalanceOperation.mt5_deal_ticket == int(bd.mt5_deal_ticket or 0),
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
+                op = existing
+            else:
+                acc_ref = await db.get(TradingAccount, bd.account_id)
+                div_ref = acc_ref.currency_divisor if acc_ref and acc_ref.currency_divisor else 1.0
+                raw_amt = (
+                    float(bd.profit or 0.0)
+                    + float(bd.commission or 0.0)
+                    + float(bd.swap or 0.0)
+                    + float(bd.fee or 0.0)
+                )
+                amt_usd = round(raw_amt / div_ref, 4)
+                default_kind = "DEPOSIT" if amt_usd >= 0 else "WITHDRAWAL"
+                op = BalanceOperation(
+                    account_id=bd.account_id,
+                    mt5_deal_ticket=int(bd.mt5_deal_ticket or 0),
+                    op_kind=body.op_kind or default_kind,
+                    amount=round(raw_amt, 4),
+                    amount_usd=amt_usd,
+                    comment=(bd.comment or "MT5 Balance")[:255],
+                    is_manual=False,
+                    kind_overridden=body.op_kind is not None,
+                    notes=bd.notes or "",
+                    time_msc=int(bd.time_msc or 0),
+                )
+                db.add(op)
+                await db.flush()
     if not op:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Treasury operation not found")
     if not op.is_manual and (body.amount is not None or body.comment is not None):
@@ -1855,6 +1896,7 @@ async def update_treasury_operation(
 
     if body.op_kind is not None:
         op.op_kind = body.op_kind
+        op.kind_overridden = True
     if body.amount is not None and op.is_manual:
         op.amount = body.amount
         op.amount_usd = round(body.amount / div, 4)
@@ -1870,9 +1912,13 @@ async def update_treasury_operation(
         resource_type="balance_operation",
         resource_id=op.id,
         ip_address=extract_client_ip(request),
-        details={"op_kind": op.op_kind, "amount_usd": op.amount_usd},
+        details={"op_kind": op.op_kind, "amount_usd": op.amount_usd, "kind_overridden": op.kind_overridden},
     )
     await db.commit()
+    with contextlib.suppress(Exception):
+        from app.core.ws_hub import ws_hub
+
+        await ws_hub.broadcast("treasury_update", {"id": op.id, "op_kind": op.op_kind})
     return _serialize_treasury_op(op, {acc.id: acc} if acc else {})
 
 

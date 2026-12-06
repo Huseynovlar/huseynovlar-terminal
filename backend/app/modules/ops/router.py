@@ -709,6 +709,7 @@ async def list_managed_containers(
     out: list[dict[str, Any]] = []
     seen_reg_ids: set[str] = set()
     seen_node_names: set[tuple[str, str]] = set()
+    seen_node_docker_ids: set[tuple[str, str]] = set()
 
     for snap in snapshots:
         node: DockerNodeConfig = snap["config"]
@@ -721,11 +722,14 @@ async def list_managed_containers(
         for c in snap["raw_containers"]:
             names = c.get("Names") or []
             cname = (names[0] if names else c.get("Id", "")[:12]).lstrip("/")
+            short_did = str(c.get("Id") or "")[:12]
             labels = c.get("Labels") or {}
             ref = _match_db_container_record(registered, node, cname, is_default_node=is_default)
             if not (_is_container_allowed(cname, labels, settings) or ref is not None):
                 continue
             seen_node_names.add((node.id, cname))
+            if short_did:
+                seen_node_docker_ids.add((node.id, short_did))
             if ref is not None:
                 seen_reg_ids.add(ref.id)
             networks = list(((c.get("NetworkSettings") or {}).get("Networks") or {}).keys())
@@ -736,7 +740,7 @@ async def list_managed_containers(
             out.append(
                 {
                     "id": cid,
-                    "docker_id": c.get("Id", "")[:12],
+                    "docker_id": short_did,
                     "name": cname,
                     "container_name": cname,
                     "display_name": ref.display_name if ref else cname,
@@ -784,7 +788,7 @@ async def list_managed_containers(
                 break
         if target_node is not None and ref_node.id != target_node.id:
             continue
-        if (ref_node.id, raw_cname) in seen_node_names:
+        if (ref_node.id, raw_cname) in seen_node_names or (ref_node.id, raw_cname) in seen_node_docker_ids:
             continue
         node_online = node_status_by_id.get(ref_node.id) == "online"
         out.append(
@@ -931,18 +935,37 @@ async def update_container(
     id_or_name: str,
     body: UpdateContainerRequest,
     request: Request,
+    node_id: str | None = Query(default=None),
     user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    ref = await _resolve_container_record(db, id_or_name)
+    nodes = settings.get_docker_nodes()
+    default_node = _default_docker_node(nodes)
+    raw_ident = id_or_name.strip().lstrip("/")
+    inferred_node_id = node_id
+    clean_name = raw_ident
+    for candidate in nodes:
+        if raw_ident.startswith(f"{candidate.id}:"):
+            if not inferred_node_id:
+                inferred_node_id = candidate.id
+            clean_name = raw_ident[len(candidate.id) + 1 :].lstrip("/")
+            break
+
+    node = _resolve_docker_node(settings, inferred_node_id)
+    is_default = node.id == default_node.id
+
+    ref = await _resolve_container_record(db, id_or_name, node=node, is_default_node=is_default)
+    if not ref and clean_name != raw_ident:
+        ref = await _resolve_container_record(db, clean_name, node=node, is_default_node=is_default)
     if not ref:
-        clean_name = id_or_name.strip().lstrip("/")
         if not clean_name:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registered container not found")
+        stored_name = f"{node.id}:{clean_name}" if node.is_remote else clean_name
         ref = DockerContainer(
-            container_name=clean_name,
+            container_name=stored_name,
             display_name=(body.display_name or clean_name).strip(),
-            host_label=(body.host_label or "vps-main").strip() or "vps-main",
+            host_label=(body.host_label or node.id).strip() or node.id,
             is_restart_allowed=body.is_restart_allowed if body.is_restart_allowed is not None else True,
             auto_heal_enabled=body.auto_heal_enabled if body.auto_heal_enabled is not None else False,
             watchdog_threshold_sec=body.watchdog_threshold_sec or 180,
@@ -954,7 +977,7 @@ async def update_container(
     if body.display_name is not None:
         ref.display_name = body.display_name.strip()
     if body.host_label is not None:
-        ref.host_label = body.host_label.strip() or "vps-main"
+        ref.host_label = body.host_label.strip() or node.id
     if body.is_restart_allowed is not None:
         ref.is_restart_allowed = body.is_restart_allowed
     if body.auto_heal_enabled is not None:
@@ -970,6 +993,7 @@ async def update_container(
         resource_id=ref.container_name,
         ip_address=extract_client_ip(request),
         details={
+            "node_id": node.id,
             "display_name": ref.display_name,
             "host_label": ref.host_label,
             "auto_heal_enabled": ref.auto_heal_enabled,
@@ -980,10 +1004,11 @@ async def update_container(
     await db.commit()
     return {
         "id": ref.id,
-        "name": ref.container_name,
+        "name": clean_name,
         "container_name": ref.container_name,
         "display_name": ref.display_name,
         "host_label": ref.host_label,
+        "node_id": node.id,
         "is_restart_allowed": ref.is_restart_allowed,
         "auto_heal_enabled": ref.auto_heal_enabled,
         "watchdog_threshold_sec": ref.watchdog_threshold_sec,

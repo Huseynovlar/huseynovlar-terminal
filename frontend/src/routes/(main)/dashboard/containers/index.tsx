@@ -50,6 +50,7 @@ interface ContainerItem {
   container_name?: string;
   display_name?: string;
   host_label?: string;
+  registered?: boolean;
   node_id?: string;
   node_name?: string;
   is_remote?: boolean;
@@ -294,12 +295,19 @@ function ContainersListPage() {
 
   const toggleAutoHeal = async (c: ContainerItem) => {
     const next = !c.auto_heal_enabled;
+    const cname = c.container_name || c.name;
+    const targetKey = c.registered ? c.id : cname;
+    const nodeQs = c.node_id ? `?node_id=${encodeURIComponent(c.node_id)}` : "";
     try {
-      await apiRequest(`/ops/containers/${encodeURIComponent(c.id || c.name)}`, {
+      await apiRequest(`/ops/containers/${encodeURIComponent(targetKey)}${nodeQs}`, {
         method: "PATCH",
-        body: JSON.stringify({ auto_heal_enabled: next }),
+        body: JSON.stringify({
+          auto_heal_enabled: next,
+          display_name: c.display_name || cname,
+          host_label: c.node_id || c.host_label || "main",
+        }),
       });
-      notify.success("MT5 Watchdog", `${c.display_name || c.name}: Auto-Heal ${next ? "включён" : "выключен"}`);
+      notify.success("MT5 Watchdog", `${c.display_name || cname}: Auto-Heal ${next ? "включён" : "выключен"}`);
       await loadAll(true);
     } catch (err) {
       notify.error("Ошибка", err instanceof Error ? err.message : String(err));
@@ -1556,18 +1564,19 @@ function ContainersListPage() {
                 if (!editTarget) return;
                 setEditSaving(true);
                 try {
-                  const targetKey = editTarget.id || editTarget.container_name || editTarget.name;
-                  const threshold = Math.max(30, Number.parseInt(editWatchdogSec, 10) || 180);
-                  await apiRequest(`/ops/containers/${encodeURIComponent(targetKey)}`, {
+                  const cname = editTarget.container_name || editTarget.name;
+                  const targetKey = editTarget.registered ? editTarget.id : cname;
+                  const editNodeQs = editTarget.node_id ? `?node_id=${encodeURIComponent(editTarget.node_id)}` : "";
+                  const threshold = Math.max(60, Number.parseInt(editWatchdogSec, 10) || 180);
+                  await apiRequest(`/ops/containers/${encodeURIComponent(targetKey)}${editNodeQs}`, {
                     method: "PATCH",
                     body: JSON.stringify({
-                      display_name: editDisplayName.trim() || editTarget.container_name || editTarget.name,
-                      host_label: editHostLabel.trim() || editTarget.node_name || "huseynovlar-main",
+                      display_name: editDisplayName.trim() || cname,
+                      host_label: editHostLabel.trim() || editTarget.node_id || editTarget.node_name || "main",
                       watchdog_threshold_sec: threshold,
                     }),
                   });
                   if (Boolean(editTarget.is_archived) !== editArchived) {
-                    const editNodeQs = editTarget.node_id ? `?node_id=${encodeURIComponent(editTarget.node_id)}` : "";
                     await apiRequest(`/ops/containers/${encodeURIComponent(targetKey)}/archive${editNodeQs}`, {
                       method: "PATCH",
                       body: JSON.stringify({ is_archived: editArchived }),

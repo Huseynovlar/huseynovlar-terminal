@@ -355,6 +355,7 @@ class BalanceOperation(Base):
     amount_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     comment: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     is_manual: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    kind_overridden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     time_msc: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
 

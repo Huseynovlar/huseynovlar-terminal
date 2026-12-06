@@ -364,3 +364,130 @@ async def test_container_ui_status_toggle_and_proxy_exec_denied(
         )
         assert r_den.status_code == 503
         assert "Docker proxy does not allow exec" in r_den.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_autoheal_patch_remote_node_no_duplicates_and_watchdog_safety(
+    client: AsyncClient,
+) -> None:
+    """Enabling AUTOHEAL on a remote container must not create hash-named duplicates; Watchdog enforces cooldown."""
+    import json
+
+    from app.core.watchdog import Mt5Watchdog
+    from app.db.models import DockerContainer
+
+    admin_headers = await _bootstrap_headers(client)
+    remote_nodes_json = json.dumps(
+        [
+            {"id": "main", "name": "Main", "url": "http://docker-proxy:2375", "is_remote": False},
+            {"id": "huseynovlar-xau", "name": "XAU VPS", "url": "http://100.104.183.220:2375", "is_remote": True},
+        ]
+    )
+    cfg = Settings(ENVIRONMENT="test", DOCKER_NODES_JSON=remote_nodes_json)
+
+    # 1. PATCH with container_name + node_id creates canonical 'huseynovlar-xau:mt5-xau' (no hash duplicate)
+    remote_nodes = cfg.get_docker_nodes()
+    with patch.object(Settings, "get_docker_nodes", return_value=remote_nodes):
+        r_patch = await client.patch(
+            "/api/v1/ops/containers/mt5-xau?node_id=huseynovlar-xau",
+            json={"auto_heal_enabled": True, "host_label": "huseynovlar-xau"},
+            headers=admin_headers,
+        )
+        assert r_patch.status_code == 200
+        body = r_patch.json()
+        assert body["container_name"] == "huseynovlar-xau:mt5-xau"
+        assert body["node_id"] == "huseynovlar-xau"
+        assert body["auto_heal_enabled"] is True
+
+        # Second toggle updates the exact same DB row (no duplicate created)
+        r_patch2 = await client.patch(
+            f"/api/v1/ops/containers/{body['id']}?node_id=huseynovlar-xau",
+            json={"auto_heal_enabled": False},
+            headers=admin_headers,
+        )
+        assert r_patch2.status_code == 200
+        assert r_patch2.json()["id"] == body["id"]
+
+    assert db_mod._session_factory is not None
+    async with db_mod._session_factory() as db_session:
+        rows = (await db_session.execute(select(DockerContainer))).scalars().all()
+        assert len(rows) == 1
+        assert rows[0].container_name == "huseynovlar-xau:mt5-xau"
+
+    # 2. Watchdog enforces 600s minimum cooldown between consecutive restarts
+    wd = Mt5Watchdog()
+    assert wd.can_restart("huseynovlar-xau:mt5-xau", max_per_hour=2, min_cooldown_sec=600.0) is True
+    wd.record_restart("huseynovlar-xau:mt5-xau")
+    assert wd.can_restart("huseynovlar-xau:mt5-xau", max_per_hour=2, min_cooldown_sec=600.0) is False
+
+
+@pytest.mark.asyncio
+async def test_treasury_reclassify_deal_and_override_allint_heuristic(
+    client: AsyncClient,
+) -> None:
+    """PATCH /treasury/operations/deal-{id} must materialize BalanceOperation and preserve user op_kind."""
+    from app.db.models import Deal
+
+    admin_headers = await _bootstrap_headers(client)
+    now_msc = int(datetime.now(UTC).timestamp() * 1000)
+
+    assert db_mod._session_factory is not None
+    async with db_mod._session_factory() as db_session:
+        profile = ExnessProfile(name="ExnessTest", short_tag="EXN", color="#2563EB")
+        db_session.add(profile)
+        await db_session.flush()
+        acc = TradingAccount(
+            profile_id=profile.id,
+            name="Main USD",
+            mt5_login="8800111",
+            mt5_server="Exness-MT5Real",
+            currency="USD",
+            currency_divisor=1.0,
+            api_key_hash="hash_tr_1",
+            api_key_prefix="ht_tr1",
+        )
+        db_session.add(acc)
+        await db_session.flush()
+        bd = Deal(
+            account_id=acc.id,
+            mt5_deal_ticket=555001,
+            symbol="",
+            deal_type=2,  # DEAL_TYPE_BALANCE
+            entry_type=0,
+            volume=0.0,
+            price=0.0,
+            profit=250.0,
+            commission=0.0,
+            swap=0.0,
+            fee=0.0,
+            comment="ALLINT internal transfer test",
+            time_msc=now_msc,
+        )
+        db_session.add(bd)
+        await db_session.commit()
+        deal_id = bd.id
+
+    # Before reclassification, ALLINT comment auto-classifies as INTERNAL_TRANSFER
+    r_before = await client.get("/api/v1/analytics/treasury?env=all", headers=admin_headers)
+    assert r_before.status_code == 200
+    op_row = next((x for x in r_before.json()["operations"] if x["id"] == f"deal-{deal_id}"), None)
+    assert op_row is not None
+    assert op_row["effective_kind"] == "INTERNAL_TRANSFER"
+
+    # Reclassify synthetic deal-{id} to DEPOSIT
+    r_patch = await client.patch(
+        f"/api/v1/treasury/operations/deal-{deal_id}",
+        json={"op_kind": "DEPOSIT"},
+        headers=admin_headers,
+    )
+    assert r_patch.status_code == 200
+    assert r_patch.json()["op_kind"] == "DEPOSIT"
+
+    # After reload, manual override must persist as DEPOSIT (not reverted by ALLINT heuristic)
+    r_after = await client.get("/api/v1/analytics/treasury?env=all", headers=admin_headers)
+    assert r_after.status_code == 200
+    ops_after = r_after.json()["operations"]
+    matched = [x for x in ops_after if x.get("mt5_deal_ticket") == 555001]
+    assert len(matched) == 1
+    assert matched[0]["effective_kind"] == "DEPOSIT"
+    assert matched[0]["op_kind"] == "DEPOSIT"

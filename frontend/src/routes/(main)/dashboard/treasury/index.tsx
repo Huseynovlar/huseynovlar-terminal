@@ -193,11 +193,28 @@ function TreasuryListPage() {
     async (op: TreasuryOp, nextKind: string) => {
       setBusyId(op.id);
       try {
-        await apiRequest(`/treasury/operations/${encodeURIComponent(op.id)}`, {
-          method: "PATCH",
-          body: JSON.stringify({ op_kind: nextKind }),
-        });
-        const label = KIND_BADGE[nextKind]?.label ?? nextKind;
+        const updated = await apiRequest<{ id?: string; op_kind?: string }>(
+          `/treasury/operations/${encodeURIComponent(op.id)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ op_kind: nextKind }),
+          },
+        );
+        const effKind = updated?.op_kind || nextKind;
+        const newId = updated?.id || op.id;
+        setReport((prev) =>
+          prev
+            ? {
+                ...prev,
+                operations: prev.operations.map((row) =>
+                  row.id === op.id
+                    ? { ...row, id: newId, op_kind: effKind, effective_kind: effKind }
+                    : row,
+                ),
+              }
+            : prev,
+        );
+        const label = KIND_BADGE[effKind]?.label ?? effKind;
         notify.success("Категория обновлена", `${op.account_name} → ${label}`);
         await loadReport(true);
       } catch (err) {

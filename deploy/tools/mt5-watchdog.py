@@ -29,11 +29,16 @@ def is_weekend_closed() -> bool:
     return wd == 5 or (wd == 4 and now.hour >= 22) or (wd == 6 and now.hour < 22)
 
 
+MIN_COOLDOWN_SEC = int(os.environ.get("WATCHDOG_COOLDOWN_SEC", "600"))
+
+
 def can_restart(cname: str) -> bool:
     now = time.monotonic()
     recent = [t for t in _restarts.get(cname, []) if now - t < 3600]
     _restarts[cname] = recent
-    return len(recent) < MAX_RESTARTS_PER_HOUR
+    if len(recent) >= MAX_RESTARTS_PER_HOUR:
+        return False
+    return not (recent and (now - recent[-1]) < MIN_COOLDOWN_SEC)
 
 
 def fetch_json(path: str) -> list[dict]:
@@ -60,6 +65,10 @@ def run_once() -> None:
 
     for c in containers:
         if not c.get("auto_heal_enabled"):
+            continue
+        if c.get("is_remote"):
+            continue
+        if str(c.get("state") or "").lower() != "running":
             continue
         cname = c.get("container_name") or c.get("name")
         cid = c.get("id")
