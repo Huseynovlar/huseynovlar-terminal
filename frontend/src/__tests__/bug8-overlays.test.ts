@@ -20,7 +20,7 @@ test("zone badges preserve at least 20 pixels spacing independent of input order
 test("freshness follows EA timestamp and missing fields stay missing", () => {
   assert.equal(telemetryAge({ updated_at_msc: 1000 }, 122000), 121);
   assert.equal(telemetryAge({}, 122000), Infinity);
-  assert.match(freshnessLabel(121), /Устарело/);
+  assert.match(freshnessLabel(121), /STALE \(EA\)/);
   assert.match(freshnessLabel(3), /LIVE · 3с/);
   assert.equal(extractTelemetryNum({ telemetry: { balance: null } }, "balance"), null);
   assert.equal(extractTelemetryNum({ telemetry: { balance: 0 } }, "balance"), 0);

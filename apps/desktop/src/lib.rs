@@ -10,7 +10,9 @@ use diagnostics::DiagnosticsState;
 use keep_awake::KeepAwakeState;
 use macos::{
     haptics::HapticsState,
-    touchbar::{apply_touchbar_to_windows, sync_touchbar_lock_state, TouchBarPayload, TouchBarState},
+    touchbar::{
+        apply_touchbar_to_windows, sync_touchbar_lock_state, TouchBarPayload, TouchBarState,
+    },
 };
 use menu::TrayMenuHandles;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -157,8 +159,14 @@ fn set_app_lock_state(app: AppHandle, locked: bool) -> Result<DesktopSessionStat
 }
 
 #[tauri::command]
-fn get_desktop_session_state(state: tauri::State<'_, AppState>) -> Result<DesktopSessionState, String> {
-    state.session.lock().map(|s| s.clone()).map_err(|e| e.to_string())
+fn get_desktop_session_state(
+    state: tauri::State<'_, AppState>,
+) -> Result<DesktopSessionState, String> {
+    state
+        .session
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -275,9 +283,7 @@ fn clear_desktop_session(app: AppHandle) -> Result<(), String> {
         let _ = secure_store::clear_persisted_refresh_token();
     });
     for (label, window) in app.webview_windows() {
-        if label != "main"
-            && (is_terminal_window_label(&label) || label.starts_with("popout-"))
-        {
+        if label != "main" && (is_terminal_window_label(&label) || label.starts_with("popout-")) {
             let _ = window.close();
         } else if label == "pip" || label == "menubar-popover" {
             let _ = window.hide();
@@ -475,7 +481,10 @@ impl Drop for InFlightReset {
     }
 }
 
-pub(crate) fn open_monitor_window_impl(app: AppHandle, route: Option<String>) -> Result<String, String> {
+pub(crate) fn open_monitor_window_impl(
+    app: AppHandle,
+    route: Option<String>,
+) -> Result<String, String> {
     if MONITOR_OPEN_IN_FLIGHT
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -485,7 +494,10 @@ pub(crate) fn open_monitor_window_impl(app: AppHandle, route: Option<String>) ->
     let _in_flight_guard = InFlightReset;
 
     let app_state = app.state::<AppState>();
-    let mut last_open = app_state.last_monitor_open.lock().map_err(|e| e.to_string())?;
+    let mut last_open = app_state
+        .last_monitor_open
+        .lock()
+        .map_err(|e| e.to_string())?;
     if last_open.is_some_and(|at| at.elapsed() < Duration::from_millis(650)) {
         return Err("Window creation already handled".into());
     }
@@ -698,7 +710,9 @@ pub(crate) fn set_pip_window_visible_impl(
             if !APP_IS_EXITING.load(Ordering::SeqCst) {
                 api.prevent_close();
                 let _ = win_for_close.hide();
-                app_for_close.state::<TrayMenuHandles>().set_pip_open(&app_for_close, false);
+                app_for_close
+                    .state::<TrayMenuHandles>()
+                    .set_pip_open(&app_for_close, false);
                 let _ = app_for_close.emit(
                     "desktop:window-visibility-changed",
                     serde_json::json!({ "label": "pip", "visible": false }),
@@ -812,7 +826,12 @@ fn close_menubar_popover(app: AppHandle) -> Result<bool, String> {
 
 /// Broadcasts a ticker selection across all windows participating in the same color sync group.
 #[tauri::command]
-fn broadcast_ticker_group(app: AppHandle, group: String, symbol: String, source_window: String) -> Result<(), String> {
+fn broadcast_ticker_group(
+    app: AppHandle,
+    group: String,
+    symbol: String,
+    source_window: String,
+) -> Result<(), String> {
     if !is_session_unlocked(&app) {
         return Ok(());
     }
@@ -826,7 +845,11 @@ fn broadcast_ticker_group(app: AppHandle, group: String, symbol: String, source_
 /// Shared 6-WSS transport relay: owner window relays incoming frames to monitor/PiP/popover windows.
 /// Strictly checks auth/lock state before relaying sensitive account/market frames.
 #[tauri::command]
-fn relay_ws_event(app: AppHandle, channel: String, payload: serde_json::Value) -> Result<(), String> {
+fn relay_ws_event(
+    app: AppHandle,
+    channel: String,
+    payload: serde_json::Value,
+) -> Result<(), String> {
     let is_sensitive = matches!(
         channel.as_str(),
         "live" | "account" | "market" | "market_batch" | "snapshot"
@@ -991,23 +1014,24 @@ pub fn run() {
             menu::build_system_tray(app)?;
 
             // 3. Global shortcut: Cmd/Ctrl + Shift + Space to toggle main terminal window
-            let shortcut = Shortcut::new(
-                Some(Modifiers::SUPER | Modifiers::SHIFT),
-                Code::Space,
-            );
-            let _ = app.global_shortcut().on_shortcut(shortcut, |app_handle, _sc, ev| {
-                if ev.state == ShortcutState::Pressed {
-                    if let Some(win) = app_handle.get_webview_window("main") {
-                        if win.is_visible().unwrap_or(false) && win.is_focused().unwrap_or(false) {
-                            let _ = win.hide();
-                        } else {
-                            let _ = win.show();
-                            let _ = win.unminimize();
-                            let _ = win.set_focus();
+            let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
+            let _ = app
+                .global_shortcut()
+                .on_shortcut(shortcut, |app_handle, _sc, ev| {
+                    if ev.state == ShortcutState::Pressed {
+                        if let Some(win) = app_handle.get_webview_window("main") {
+                            if win.is_visible().unwrap_or(false)
+                                && win.is_focused().unwrap_or(false)
+                            {
+                                let _ = win.hide();
+                            } else {
+                                let _ = win.show();
+                                let _ = win.unminimize();
+                                let _ = win.set_focus();
+                            }
                         }
                     }
-                }
-            });
+                });
 
             // 4. Close behavior on main window: exit app on last window close unless CLOSE_TO_TRAY is enabled
             if let Some(main_win) = app.get_webview_window("main") {

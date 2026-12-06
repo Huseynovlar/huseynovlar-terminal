@@ -6,12 +6,14 @@ pub fn save_persisted_refresh_token(token: &str) -> Result<(), String> {
     if trimmed.is_empty() {
         return Err("Empty refresh token".to_string());
     }
-    let entry = keyring::Entry::new(SERVICE_NAME, SESSION_REFRESH_KEY).map_err(|e| e.to_string())?;
+    let entry =
+        keyring::Entry::new(SERVICE_NAME, SESSION_REFRESH_KEY).map_err(|e| e.to_string())?;
     entry.set_password(trimmed).map_err(|e| e.to_string())
 }
 
 pub fn load_persisted_refresh_token() -> Result<Option<String>, String> {
-    let entry = keyring::Entry::new(SERVICE_NAME, SESSION_REFRESH_KEY).map_err(|e| e.to_string())?;
+    let entry =
+        keyring::Entry::new(SERVICE_NAME, SESSION_REFRESH_KEY).map_err(|e| e.to_string())?;
     match entry.get_password() {
         Ok(v) if !v.trim().is_empty() => Ok(Some(v)),
         Ok(_) | Err(keyring::Error::NoEntry) => Ok(None),
@@ -20,7 +22,8 @@ pub fn load_persisted_refresh_token() -> Result<Option<String>, String> {
 }
 
 pub fn clear_persisted_refresh_token() -> Result<(), String> {
-    let entry = keyring::Entry::new(SERVICE_NAME, SESSION_REFRESH_KEY).map_err(|e| e.to_string())?;
+    let entry =
+        keyring::Entry::new(SERVICE_NAME, SESSION_REFRESH_KEY).map_err(|e| e.to_string())?;
     match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(e.to_string()),

@@ -208,9 +208,9 @@ pub async fn biometric_sign_challenge(
     tokio::task::spawn_blocking(move || {
         let (_device_id, signing_key) = load_existing_signing_key()?
             .ok_or_else(|| "Touch ID не подключён на этом устройстве".to_string())?;
-        let prompt = reason
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "Подтвердите вход в Huseynovlar Terminal с помощью Touch ID".to_string());
+        let prompt = reason.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+            "Подтвердите вход в Huseynovlar Terminal с помощью Touch ID".to_string()
+        });
         verify_os_biometrics(&prompt)?;
         let signature = signing_key.sign(challenge.as_bytes());
         Ok(B64.encode(signature.to_bytes()))
@@ -279,8 +279,8 @@ pub fn get_desktop_signature_headers(path: Option<String>) -> DesktopSignatureHe
 
     let target_path = path.unwrap_or_else(|| "/api/v1".to_string());
     let payload = format!("tauri-desktop:{version}:{ts}:{target_path}");
-    let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
-        .expect("HMAC can take key of any size");
+    let mut mac =
+        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC can take key of any size");
     mac.update(payload.as_bytes());
     let sig = hex::encode(mac.finalize().into_bytes());
 

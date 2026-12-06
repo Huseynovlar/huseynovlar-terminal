@@ -56,10 +56,7 @@ extern "C" fn touchbar_action_trampoline(action_ptr: *const std::os::raw::c_char
                 "desktop:touchbar-action",
                 serde_json::json!({ "action": action_str, "value": serde_json::Value::Null }),
             );
-            if matches!(
-                action_str.as_str(),
-                "command_bar" | "ai_summary"
-            ) {
+            if matches!(action_str.as_str(), "command_bar" | "ai_summary") {
                 let _ = app.emit(
                     "desktop:menu-action",
                     serde_json::json!({ "action": action_str }),
@@ -166,8 +163,7 @@ pub fn apply_touchbar_to_windows(app: &AppHandle, payload: &TouchBarPayload) {
             payload.timeframe.trim()
         };
 
-        let c_readout =
-            CString::new(readout_display).unwrap_or_else(|_| CString::new("").unwrap());
+        let c_readout = CString::new(readout_display).unwrap_or_else(|_| CString::new("").unwrap());
         let c_tf = CString::new(tf_display).unwrap_or_else(|_| CString::new("H1").unwrap());
 
         for (label, win) in app.webview_windows() {

@@ -242,7 +242,10 @@ impl DiagnosticsState {
         }
         let (dir_opt, pending) = {
             let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            (guard.log_dir.clone(), std::mem::take(&mut guard.pending_sync))
+            (
+                guard.log_dir.clone(),
+                std::mem::take(&mut guard.pending_sync),
+            )
         };
         if let Some(dir) = dir_opt {
             if !pending.is_empty() {
@@ -376,10 +379,7 @@ pub fn read_error_log(
 }
 
 #[tauri::command]
-pub fn clear_error_log(
-    app: AppHandle,
-    state: State<'_, DiagnosticsState>,
-) -> Result<(), String> {
+pub fn clear_error_log(app: AppHandle, state: State<'_, DiagnosticsState>) -> Result<(), String> {
     state.clear(&app);
     Ok(())
 }
