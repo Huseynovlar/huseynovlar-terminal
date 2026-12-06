@@ -1,7 +1,7 @@
 import type * as React from "react";
 
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Clock, ExternalLink, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Clock, TrendingDown, TrendingUp } from "lucide-react";
 
 import { SplitViewInspector } from "@/components/core";
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
@@ -88,6 +88,8 @@ export interface TradeExecutionInspectorProps {
   trade: RoundTripTrade | null;
   onClose: () => void;
   privacyMode?: boolean;
+  /** Hide bottom chart action footer when already inside AssetTerminalView. */
+  hideChartAction?: boolean;
   /** Optional handler when already inside Asset View to focus/scroll chart on this trade. */
   onOpenOnChart?: (trade: RoundTripTrade) => void;
   /** Optional extra sections (e.g., Journal rating/tags/notes editor). */
@@ -99,6 +101,7 @@ export function TradeExecutionInspector({
   trade,
   onClose,
   privacyMode = false,
+  hideChartAction = false,
   onOpenOnChart,
   children,
   className,
@@ -147,10 +150,17 @@ export function TradeExecutionInspector({
       return;
     }
     const sym = canonicalMarketSymbol(trade.symbol) || trade.symbol;
+    const search: Record<string, string> = {
+      tab: "deals",
+      dealId: trade.id,
+    };
+    if (trade.position_id) {
+      search.ticket = String(trade.position_id);
+    }
     void navigate({
-      to: "/dashboard/tickers/$symbol",
+      to: "/assets/$symbol",
       params: { symbol: sym },
-      search: { position: String(trade.position_id || "") } as never,
+      search: search as never,
     });
   };
 
@@ -162,18 +172,19 @@ export function TradeExecutionInspector({
       subtitle={`Pos #${trade.position_id} · ${accountLabel}`}
       badge={isCent ? "USC" : trade.currency || "USD"}
       assetSymbol={canonicalMarketSymbol(trade.symbol) || trade.symbol}
+      hideAssetButton
       className={className}
       footer={
-        <div className="flex items-center justify-between gap-2">
+        hideChartAction ? undefined : (
           <button
             type="button"
             onClick={handleOpenChart}
-            className="ht-pressable inline-flex w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)]/12 px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-blue)] transition-colors hover:bg-[var(--accent-blue)]/20"
+            className="ht-pressable inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
           >
-            <ExternalLink className="size-3.5" />
-            Открыть на графике
+            <span>Показать на графике</span>
+            <ArrowUpRight className="size-3.5 shrink-0" />
           </button>
-        </div>
+        )
       }
     >
       <div className="space-y-3 text-xs">

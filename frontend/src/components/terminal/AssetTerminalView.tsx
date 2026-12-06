@@ -290,7 +290,26 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     overall: string;
     timeframes: Array<{ timeframe: string; bias: string; rsi: number; adx: number; ema_trend: string; supertrend: string }>;
   } | null>(null);
-  const [dockTab, setDockTab] = useState<DockTab>(mode === "portfolio" ? "robots" : "news");
+  const readDealDeepLink = useCallback(() => {
+    if (typeof window === "undefined") {
+      return { tab: "" as string, dealId: "", ticket: "" };
+    }
+    const qs = new URLSearchParams(window.location.search);
+    const tab = (qs.get("tab") || "").trim().toLowerCase();
+    const dealId = (qs.get("dealId") || qs.get("deal_id") || "").trim();
+    const ticket = (qs.get("ticket") || qs.get("position") || "").trim();
+    return { tab, dealId, ticket };
+  }, []);
+
+  const [dockTab, setDockTab] = useState<DockTab>(() => {
+    const { tab, dealId, ticket } = readDealDeepLink();
+    if (dealId || ticket || tab === "deals") return "deals";
+    if (tab === "robots" || tab === "positions" || tab === "news" || tab === "calendar" || tab === "derivatives" || tab === "dividends" || tab === "etf_holdings" || tab === "options") {
+      return tab;
+    }
+    return mode === "portfolio" ? "robots" : "news";
+  });
+  const pendingDealFocusRef = useRef<{ dealId: string; ticket: string; fetchedFallback?: boolean } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switcherQuery, setSwitcherQuery] = useState("");
@@ -299,7 +318,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [deleting, setDeleting] = useState(false);
   const [addingPortfolio, setAddingPortfolio] = useState(false);
   const [inPortfolio, setInPortfolio] = useState(mode === "portfolio");
-  const effectiveMode: "portfolio" | "market" = mode === "portfolio" || inPortfolio ? "portfolio" : "market";
+  const effectiveMode: "portfolio" | "market" =
+    mode === "portfolio" || inPortfolio || deals.length > 0 || Boolean(pendingDealFocusRef.current)
+      ? "portfolio"
+      : "market";
 
   // Load quick switcher options when opened
   useEffect(() => {
@@ -342,12 +364,24 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [aiModel, setAiModel] = useState("");
   const [aiText, setAiText] = useState<string | null>(null);
 
-  // Reset dock tab if mode switches
+  // Reset dock tab & capture deep-link dealId/ticket if mode or symbol changes
   useEffect(() => {
-    setDockTab(mode === "portfolio" ? "robots" : "news");
+    const { tab, dealId, ticket } = readDealDeepLink();
+    if (dealId || ticket) {
+      pendingDealFocusRef.current = { dealId, ticket, fetchedFallback: false };
+      setDockTab("deals");
+      setDockCollapsed(false);
+    } else {
+      pendingDealFocusRef.current = null;
+      if (tab === "deals" || tab === "robots" || tab === "positions" || tab === "news" || tab === "calendar" || tab === "derivatives" || tab === "dividends" || tab === "etf_holdings" || tab === "options") {
+        setDockTab(tab);
+      } else {
+        setDockTab(mode === "portfolio" ? "robots" : "news");
+      }
+    }
     setInPortfolio(mode === "portfolio");
     setDerivativesData(null);
-  }, [mode, canonSym]);
+  }, [mode, canonSym, readDealDeepLink]);
 
   // Lazy-load live derivatives / CFTC COT / US Treasury when tab is active (skip if already hydrated from /bootstrap)
   useEffect(() => {
@@ -690,6 +724,70 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     window.addEventListener("ht:ws-resync", resync);
     return () => window.removeEventListener("ht:ws-resync", resync);
   }, [loadData]);
+
+  // Resolve deep-linked ?tab=deals&dealId=...&ticket=... into right SplitViewInspector + chart focus
+  useEffect(() => {
+    const pending = pendingDealFocusRef.current;
+    if (!pending) return;
+
+    const findMatch = (list: RoundTripTrade[]) =>
+      list.find(
+        (d) =>
+          (pending.dealId && d.id === pending.dealId) ||
+          (pending.ticket && String(d.position_id) === pending.ticket),
+      ) ?? null;
+
+    const localMatch = findMatch(deals);
+    if (localMatch) {
+      pendingDealFocusRef.current = null;
+      setDockTab("deals");
+      setDockCollapsed(false);
+      setSideInspector({ kind: "trade", trade: localMatch });
+      return;
+    }
+
+    if (loadingMeta || dealsLoading || pending.fetchedFallback) return;
+    pending.fetchedFallback = true;
+
+    let active = true;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await apiRequest<{ trades?: RoundTripTrade[]; items?: RoundTripTrade[] }>(
+          `/journal/trades?symbol=${encodeURIComponent(canonSym)}&period=ALL&sort_by=close_time_msc&sort_dir=desc`,
+          { signal: controller.signal },
+        );
+        if (!active) return;
+        const list = Array.isArray(res?.trades) ? res.trades : Array.isArray(res?.items) ? res.items : [];
+        let found = findMatch(list);
+        if (!found && (pending.ticket || pending.dealId)) {
+          const qRes = await apiRequest<{ trades?: RoundTripTrade[]; items?: RoundTripTrade[] }>(
+            `/journal/trades?period=ALL&q=${encodeURIComponent(pending.ticket || pending.dealId)}`,
+            { signal: controller.signal },
+          ).catch(() => ({ trades: [] as RoundTripTrade[], items: [] as RoundTripTrade[] }));
+          if (!active) return;
+          const qList = Array.isArray(qRes?.trades) ? qRes.trades : Array.isArray(qRes?.items) ? qRes.items : [];
+          found = findMatch(qList);
+        }
+        if (found) {
+          pendingDealFocusRef.current = null;
+          setDeals((prev) => (prev.some((x) => x.id === found.id) ? prev : [found, ...prev]));
+          setDockTab("deals");
+          setDockCollapsed(false);
+          setSideInspector({ kind: "trade", trade: found });
+        } else {
+          pendingDealFocusRef.current = null;
+        }
+      } catch {
+        if (active) pendingDealFocusRef.current = null;
+      }
+    })();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [deals, loadingMeta, dealsLoading, canonSym]);
 
   // Live `/ws/account` & `/ws/news` telemetry updates (zero polling — updates tables AND tab counts)
   useLiveEvents(
@@ -1652,6 +1750,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               mode={effectiveMode}
               mt5Zones={mt5Zones}
               mt5ZonesSeries={liveZoneSeries}
+              focusedTrade={sideInspector?.kind === "trade" ? sideInspector.trade : null}
               latestTick={latestTick}
               feedHealth={feedHealth}
               feedProvider={feedProvider}
@@ -1713,7 +1812,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     trade={sideInspector.trade}
                     onClose={() => setSideInspector(null)}
                     privacyMode={privacyMode}
-                    onOpenOnChart={() => setSideInspector(null)}
+                    hideChartAction
                     className="w-full min-w-0 max-w-full border-0"
                   />
                 </div>

@@ -17,7 +17,7 @@ let tradeOverlaysRegistered = false;
 export function ensureTradeOverlays() {
   if (tradeOverlaysRegistered) return;
   tradeOverlaysRegistered = true;
-  registerOverlay<{ isBuy: boolean; period: number }>({
+  registerOverlay<{ isBuy: boolean; period: number; focused?: boolean; dimmed?: boolean; color?: string }>({
     name: "mt5DealSegment",
     totalStep: 3,
     createPointFigures: ({ chart, overlay }) => {
@@ -31,24 +31,47 @@ export function ensureTradeOverlays() {
         ),
       );
       if (coordinates.length !== 2) return [];
+      const ext = overlay.extendData;
+      const isBuy = Boolean(ext?.isBuy);
+      const focused = Boolean(ext?.focused);
+      const dimmed = Boolean(ext?.dimmed);
+      const baseColor = ext?.color ?? (isBuy ? "#3b82f6" : "#ef4444");
+      const dimmedColor = isBuy ? "rgba(59, 130, 246, 0.28)" : "rgba(239, 68, 68, 0.28)";
       return [
         {
           type: "line",
           attrs: { coordinates: [coordinates[0], coordinates[1]] },
-          styles: {
-            style: "dashed",
-            dashedValue: [3, 3],
-            size: 1,
-            color: overlay.extendData?.isBuy ? "#3b82f6" : "#ef4444",
-          },
+          styles: focused
+            ? {
+                style: "solid",
+                size: 2,
+                color: baseColor,
+              }
+            : {
+                style: "dashed",
+                dashedValue: [3, 3],
+                size: 1,
+                color: dimmed ? dimmedColor : baseColor,
+              },
         },
       ];
     },
   });
-  registerOverlay<{ up: boolean; description: string; period: number }>({
+  registerOverlay<{
+    up: boolean;
+    description: string;
+    period: number;
+    focused?: boolean;
+    dimmed?: boolean;
+    color?: string;
+    badgeText?: string;
+    badgeBg?: string;
+    badgeBorder?: string;
+    badgePosition?: "above" | "below";
+  }>({
     name: "mt5TradeArrow",
     totalStep: 2,
-    createPointFigures: ({ chart, overlay }) => {
+    createPointFigures: ({ chart, overlay, bounding }) => {
       const point = overlay.points[0];
       if (!point) return [];
       const p = chart.convertToPixel(
@@ -58,21 +81,67 @@ export function ensureTradeOverlays() {
         },
         { paneId: "candle_pane" },
       ) as { x: number; y: number };
-      if (!p) return [];
-      const up = overlay.extendData?.up;
-      return [
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return [];
+      const ext = overlay.extendData;
+      const up = Boolean(ext?.up);
+      const focused = Boolean(ext?.focused);
+      const dimmed = Boolean(ext?.dimmed);
+      const halfW = focused ? 6 : 5;
+      const arrowH = focused ? 11 : 9;
+      const baseColor = ext?.color ?? (up ? "#3b82f6" : "#ef4444");
+      const dimmedColor = up ? "rgba(59, 130, 246, 0.28)" : "rgba(239, 68, 68, 0.28)";
+      const figures: OverlayFigure[] = [
         {
           type: "polygon",
           attrs: {
             coordinates: [
               { x: p.x, y: p.y },
-              { x: p.x - 5, y: p.y + (up ? 9 : -9) },
-              { x: p.x + 5, y: p.y + (up ? 9 : -9) },
+              { x: p.x - halfW, y: p.y + (up ? arrowH : -arrowH) },
+              { x: p.x + halfW, y: p.y + (up ? arrowH : -arrowH) },
             ],
           },
-          styles: { style: "stroke_fill", color: up ? "#3b82f6" : "#ef4444", borderColor: "#FFFFFF", borderSize: 1 },
+          styles: {
+            style: "stroke_fill",
+            color: dimmed ? dimmedColor : baseColor,
+            borderColor: dimmed ? "rgba(255, 255, 255, 0.3)" : "#FFFFFF",
+            borderSize: focused ? 1.5 : 1,
+          },
         },
       ];
+
+      if (focused && ext?.badgeText) {
+        const pos = ext.badgePosition ?? (up ? "below" : "above");
+        const rawY = p.y + (pos === "below" ? arrowH + 12 : -(arrowH + 12));
+        const clampedY = Math.max(14, Math.min(bounding.height - 14, rawY));
+        const clampedX = Math.max(46, Math.min(bounding.width - 46, p.x));
+        figures.push({
+          type: "text",
+          attrs: {
+            x: clampedX,
+            y: clampedY,
+            text: ext.badgeText,
+            align: "center",
+            baseline: "middle",
+          },
+          styles: {
+            style: "stroke_fill",
+            color: "#FFFFFF",
+            backgroundColor: ext.badgeBg ?? baseColor,
+            borderColor: ext.badgeBorder ?? "#FFFFFF",
+            borderSize: 1,
+            borderRadius: 2,
+            size: 10,
+            weight: 600,
+            family: "IBM Plex Mono, monospace",
+            paddingLeft: 5,
+            paddingRight: 5,
+            paddingTop: 2,
+            paddingBottom: 2,
+          },
+        });
+      }
+
+      return figures;
     },
     onMouseEnter: ({ chart, overlay }) => {
       chart.getDom()?.setAttribute("title", overlay.extendData?.description ?? "");

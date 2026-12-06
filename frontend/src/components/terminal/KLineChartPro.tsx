@@ -400,11 +400,67 @@ function saveIndicators(list: string[]) {
   }
 }
 
+export interface FocusedTradeTarget {
+  id: string;
+  account_id?: string;
+  position_id?: number;
+  side: string;
+  open_time_utc: string;
+  close_time_utc: string;
+  close_time_msc?: number;
+  entry_price: number;
+  exit_price: number;
+  net_pnl_usd: number;
+  currency?: string;
+  volume_lots?: number;
+  magic_number?: number;
+  robot_name?: string;
+}
+
+function sanitizeChartBars(rawBars: ChartBundleResponse["bars"] | undefined): KLineData[] {
+  const byTs = new Map<number, KLineData>();
+  for (const b of rawBars ?? []) {
+    const tsMs = Number(b.time) * 1000;
+    const o = Number(b.open);
+    const h = Number(b.high);
+    const l = Number(b.low);
+    const c = Number(b.close);
+    const v = Number(b.volume ?? 0);
+    if (
+      !Number.isFinite(tsMs) ||
+      tsMs <= 0 ||
+      !Number.isFinite(o) ||
+      !Number.isFinite(h) ||
+      !Number.isFinite(l) ||
+      !Number.isFinite(c) ||
+      o <= 0 ||
+      h <= 0 ||
+      l <= 0 ||
+      c <= 0
+    ) {
+      continue;
+    }
+    const hi = Math.max(h, o, c, l);
+    const lo = Math.min(l, o, c, h);
+    if (lo <= 0) continue;
+    byTs.set(tsMs, {
+      timestamp: tsMs,
+      open: o,
+      high: hi,
+      low: lo,
+      close: c,
+      volume: Number.isFinite(v) && v >= 0 ? v : 0,
+    });
+  }
+  return Array.from(byTs.values()).sort((a, b) => a.timestamp - b.timestamp);
+}
+
 interface KLineChartProProps {
   symbol: string;
   mode: "portfolio" | "market";
   mt5Zones?: Mt5ZoneLevels | null;
   mt5ZonesSeries?: Mt5ZonePoint[];
+  focusedTrade?: FocusedTradeTarget | null;
   latestTick?: MarketTickEvent | null;
   feedHealth: MarketFeedHealth;
   feedProvider: string;
@@ -429,6 +485,7 @@ export function KLineChartPro({
   symbol,
   mode,
   mt5Zones,
+  focusedTrade = null,
   latestTick,
   feedHealth,
   feedProvider,
@@ -454,6 +511,8 @@ export function KLineChartPro({
   const initialBundleRef = useRef<ChartBundleResponse | null>(initialBundle);
   initialBundleRef.current = initialBundle;
   const consumedBootstrapKeyRef = useRef<string>("");
+  const focusedHistoryBarsRef = useRef<KLineData[] | null>(null);
+  const lastFocusedKeyRef = useRef<string>("");
 
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
   const [provider, setProvider] = useState<string>("auto");
@@ -979,6 +1038,14 @@ export function KLineChartPro({
           return;
         }
         const isOlderChunk = type === "forward" && typeof timestamp === "number" && timestamp > 0;
+        if (!isOlderChunk && focusedHistoryBarsRef.current) {
+          const preloaded = focusedHistoryBarsRef.current;
+          focusedHistoryBarsRef.current = null;
+          lastBarRef.current = preloaded.length > 0 ? { ...preloaded[preloaded.length - 1]! } : lastBarRef.current;
+          setLoadingBars(false);
+          callback(preloaded, { forward: true, backward: false });
+          return;
+        }
         if (isOlderChunk) {
           setLoadingOlder(true);
         } else {
@@ -1110,7 +1177,7 @@ export function KLineChartPro({
     };
   }, [symbol, timeframe, provider, autoHealTick, bootstrapLoading]);
 
-  // Render portfolio BUY/SELL deal entry/exit markers on chart in mode="portfolio" (no per-bar deduplication)
+  // Render portfolio BUY/SELL deal entry/exit markers on chart in mode="portfolio" (with focusedTrade highlight & dimming)
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -1119,63 +1186,284 @@ export function KLineChartPro({
     }
     dealOverlayIdsRef.current = [];
 
-    if (mode !== "portfolio" || !showDealMarkers || bundleDeals.length === 0) return;
+    const hasFocus = Boolean(focusedTrade);
+    if (!hasFocus && (mode !== "portfolio" || !showDealMarkers || bundleDeals.length === 0)) return;
 
     const createdIds: string[] = [];
     const period = TF_SECONDS[timeframe] * 1000;
     const prec = getSymbolPricePrecision(symbol, lastBarRef.current?.close);
-    const entries = new Map<string, typeof bundleDeals>();
-    for (const d of bundleDeals) {
-      if (d.entry !== "IN" || !d.position_id) continue;
-      const key = `${d.account_id}:${d.position_id}`;
-      entries.set(key, [...(entries.get(key) ?? []), d]);
+
+    const isFocusedDealRow = (d: NonNullable<ChartBundleResponse["deals"]>[number]) => {
+      if (!focusedTrade) return false;
+      if (d.id === focusedTrade.id) return true;
+      if (
+        focusedTrade.position_id &&
+        d.position_id &&
+        Number(d.position_id) === Number(focusedTrade.position_id) &&
+        (!focusedTrade.account_id || !d.account_id || d.account_id === focusedTrade.account_id)
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    if (mode === "portfolio" && showDealMarkers && bundleDeals.length > 0) {
+      const entries = new Map<string, typeof bundleDeals>();
+      for (const d of bundleDeals) {
+        if (d.entry !== "IN" || !d.position_id) continue;
+        const key = `${d.account_id}:${d.position_id}`;
+        entries.set(key, [...(entries.get(key) ?? []), d]);
+      }
+      for (const d of bundleDeals) {
+        if (hasFocus && isFocusedDealRow(d)) continue;
+        const ms = d.time_msc ?? (d.time_sec ?? 0) * 1000;
+        if (!ms || !(d.price > 0)) continue;
+        const isBuy = d.side.toUpperCase() === "BUY";
+        const matchedEntry = entries.get(`${d.account_id}:${d.position_id}`)?.[0];
+        const entryPx = matchedEntry?.price ?? d.price;
+        const exitPx = d.entry === "OUT" ? d.price : null;
+        const pnlVal = Number(d.net_profit_usd ?? 0);
+        const pnlSign = pnlVal >= 0 ? "+" : "-";
+        const pnlStr = `${pnlSign}$${Math.abs(pnlVal).toFixed(2)}`;
+        const volStr = typeof d.volume === "number" ? `${d.volume.toFixed(2)}L` : "";
+        const timeStr = new Date(ms).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+        const description = [
+          `${d.side.toUpperCase()} ${volStr}`.trim(),
+          exitPx !== null ? `${entryPx.toFixed(prec)} → ${exitPx.toFixed(prec)}` : `Entry ${entryPx.toFixed(prec)}`,
+          d.entry === "OUT" ? `PnL ${pnlStr}` : "Вход",
+          timeStr,
+          d.magic_number ? `Magic #${d.magic_number}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const id = chart.createOverlay({
+          name: "mt5TradeArrow",
+          lock: true,
+          points: [{ timestamp: ms, value: d.price }],
+          extendData: { up: isBuy, description, period, dimmed: hasFocus },
+        });
+        if (typeof id === "string") createdIds.push(id);
+        if (d.entry === "IN" || !d.position_id) continue;
+        for (const entry of entries.get(`${d.account_id}:${d.position_id}`) ?? []) {
+          const eMs = entry.time_msc ?? (entry.time_sec ?? 0) * 1000;
+          if (entry.price <= 0 || eMs > ms) continue;
+          const line = chart.createOverlay({
+            name: "mt5DealSegment",
+            lock: true,
+            points: [
+              { timestamp: eMs, value: entry.price },
+              { timestamp: ms, value: d.price },
+            ],
+            extendData: { isBuy: entry.side.toUpperCase() === "BUY", period, dimmed: hasFocus },
+          });
+          if (typeof line === "string") createdIds.push(line);
+        }
+      }
     }
-    for (const d of bundleDeals) {
-      const ms = d.time_msc ?? (d.time_sec ?? 0) * 1000;
-      if (!ms || !(d.price > 0)) continue;
-      const isBuy = d.side.toUpperCase() === "BUY";
-      const matchedEntry = entries.get(`${d.account_id}:${d.position_id}`)?.[0];
-      const entryPx = matchedEntry?.price ?? d.price;
-      const exitPx = d.entry === "OUT" ? d.price : null;
-      const pnlVal = Number(d.net_profit_usd ?? 0);
-      const pnlSign = pnlVal >= 0 ? "+" : "-";
-      const pnlStr = `${pnlSign}$${Math.abs(pnlVal).toFixed(2)}`;
-      const volStr = typeof d.volume === "number" ? `${d.volume.toFixed(2)}L` : "";
-      const timeStr = new Date(ms).toISOString().replace("T", " ").slice(0, 19) + " UTC";
-      const description = [
-        `${d.side.toUpperCase()} ${volStr}`.trim(),
-        exitPx !== null ? `${entryPx.toFixed(prec)} → ${exitPx.toFixed(prec)}` : `Entry ${entryPx.toFixed(prec)}`,
-        d.entry === "OUT" ? `PnL ${pnlStr}` : "Вход",
-        timeStr,
-        d.magic_number ? `Magic #${d.magic_number}` : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      const id = chart.createOverlay({
-        name: "mt5TradeArrow",
-        lock: true,
-        points: [{ timestamp: ms, value: d.price }],
-        extendData: { up: isBuy, description, period },
-      });
-      if (typeof id === "string") createdIds.push(id);
-      if (d.entry === "IN" || !d.position_id) continue;
-      for (const entry of entries.get(`${d.account_id}:${d.position_id}`) ?? []) {
-        const eMs = entry.time_msc ?? (entry.time_sec ?? 0) * 1000;
-        if (entry.price <= 0 || eMs > ms) continue;
-        const line = chart.createOverlay({
+
+    // Highlighted focused trade: crisp size:2 solid segment + compact IN / OUT labels with price & PnL (incl. USC)
+    if (focusedTrade) {
+      const parsedEntry = Date.parse(focusedTrade.open_time_utc || "");
+      const parsedExit =
+        focusedTrade.close_time_msc && focusedTrade.close_time_msc > 0
+          ? focusedTrade.close_time_msc
+          : Date.parse(focusedTrade.close_time_utc || "");
+      const entryMs = Number.isFinite(parsedEntry) && parsedEntry > 0 ? parsedEntry : parsedExit;
+      const exitMs = Number.isFinite(parsedExit) && parsedExit > 0 ? parsedExit : entryMs;
+      const entryPx = Number(focusedTrade.entry_price || 0);
+      const exitPx = Number(focusedTrade.exit_price || entryPx);
+      const sideUpper = String(focusedTrade.side || "").toUpperCase();
+      const isBuy = sideUpper === "BUY" || sideUpper === "LONG";
+      const netPnl = Number(focusedTrade.net_pnl_usd || 0);
+      const isProfit = netPnl >= 0;
+      const isCent = (focusedTrade.currency || "").toUpperCase() === "USC";
+      const pnlSign = netPnl >= 0 ? "+" : "-";
+      const pnlUsdStr = `${pnlSign}$${Math.abs(netPnl).toFixed(2)}`;
+      const pnlLabel = isCent
+        ? `${pnlUsdStr} · ${pnlSign}${Math.abs(netPnl * 100).toFixed(0)} USC`
+        : pnlUsdStr;
+
+      const entryTimeStr = entryMs > 0 ? `${new Date(entryMs).toISOString().replace("T", " ").slice(0, 19)} UTC` : "";
+      const exitTimeStr = exitMs > 0 ? `${new Date(exitMs).toISOString().replace("T", " ").slice(0, 19)} UTC` : "";
+      const entryColor = isBuy ? "#2563eb" : "#e11d48";
+      const exitColor = isProfit ? "#059669" : "#e11d48";
+
+      if (entryMs > 0 && exitMs > 0 && entryPx > 0 && exitPx > 0) {
+        const segId = chart.createOverlay({
           name: "mt5DealSegment",
           lock: true,
           points: [
-            { timestamp: eMs, value: entry.price },
-            { timestamp: ms, value: d.price },
+            { timestamp: entryMs, value: entryPx },
+            { timestamp: exitMs, value: exitPx },
           ],
-          extendData: { isBuy: entry.side.toUpperCase() === "BUY", period },
+          extendData: { isBuy, period, focused: true, color: entryColor },
         });
-        if (typeof line === "string") createdIds.push(line);
+        if (typeof segId === "string") createdIds.push(segId);
+      }
+
+      if (entryMs > 0 && entryPx > 0) {
+        const inId = chart.createOverlay({
+          name: "mt5TradeArrow",
+          lock: true,
+          points: [{ timestamp: entryMs, value: entryPx }],
+          extendData: {
+            up: isBuy,
+            focused: true,
+            color: entryColor,
+            badgeText: `IN ${entryPx.toFixed(prec)}`,
+            badgeBg: entryColor,
+            badgeBorder: "#FFFFFF",
+            badgePosition: isBuy ? "below" : "above",
+            description: `IN ${isBuy ? "BUY" : "SELL"} ${entryPx.toFixed(prec)} · ${entryTimeStr}`,
+            period,
+          },
+        });
+        if (typeof inId === "string") createdIds.push(inId);
+      }
+
+      if (exitMs > 0 && exitPx > 0) {
+        const outId = chart.createOverlay({
+          name: "mt5TradeArrow",
+          lock: true,
+          points: [{ timestamp: exitMs, value: exitPx }],
+          extendData: {
+            up: !isBuy,
+            focused: true,
+            color: exitColor,
+            badgeText: `OUT ${exitPx.toFixed(prec)} (${pnlLabel})`,
+            badgeBg: exitColor,
+            badgeBorder: "#FFFFFF",
+            badgePosition: isBuy ? "above" : "below",
+            description: `OUT ${exitPx.toFixed(prec)} (${pnlLabel}) · ${exitTimeStr}`,
+            period,
+          },
+        });
+        if (typeof outId === "string") createdIds.push(outId);
       }
     }
+
     dealOverlayIdsRef.current = createdIds;
-  }, [mode, showDealMarkers, bundleDeals, timeframe, symbol]);
+  }, [mode, showDealMarkers, bundleDeals, timeframe, symbol, focusedTrade]);
+
+  // Auto-focus, load historical bars (±30 bars margin), zoom (setBarSpace), and scrollToTimestamp for focusedTrade
+  useEffect(() => {
+    if (!focusedTrade) {
+      lastFocusedKeyRef.current = "";
+      return;
+    }
+    const chart = chartRef.current;
+    if (!chart || loadingBars) return;
+
+    const focusKey = `${focusedTrade.id}:${symbol}:${timeframe}:${provider}`;
+    if (lastFocusedKeyRef.current === focusKey) return;
+    lastFocusedKeyRef.current = focusKey;
+
+    const parsedEntry = Date.parse(focusedTrade.open_time_utc || "");
+    const parsedExit =
+      focusedTrade.close_time_msc && focusedTrade.close_time_msc > 0
+        ? focusedTrade.close_time_msc
+        : Date.parse(focusedTrade.close_time_utc || "");
+    const entryMs = Number.isFinite(parsedEntry) && parsedEntry > 0 ? parsedEntry : parsedExit;
+    const exitMs = Number.isFinite(parsedExit) && parsedExit > 0 ? parsedExit : entryMs;
+    if (!entryMs || !exitMs) return;
+
+    const periodMs = TF_SECONDS[timeframe] * 1000;
+    const minNeededMs = Math.min(entryMs, exitMs) - 30 * periodMs;
+    const maxNeededMs = Math.max(entryMs, exitMs) + 30 * periodMs;
+    const cleanSym = canonicalMarketSymbol(symbol) || symbol.trim().toUpperCase();
+
+    const applyFocusViewport = () => {
+      const c = chartRef.current;
+      if (!c) return;
+      const spanBars = Math.max(1, Math.ceil(Math.abs(exitMs - entryMs) / periodMs));
+      const targetVisibleBars = Math.max(24, Math.min(120, Math.round(spanBars * 2.4 + 24)));
+      const containerW = containerRef.current?.clientWidth || 900;
+      const barSpace = Math.max(4, Math.min(26, Math.floor(Math.max(320, containerW - 84) / targetVisibleBars)));
+      c.setBarSpace(barSpace);
+      const midTs = Math.round((entryMs + exitMs) / 2);
+      c.scrollToTimestamp(midTs, 220);
+      scrolledAwayRef.current = true;
+      setScrolledAway(true);
+      applyCandleYAxisAutoScale(c);
+    };
+
+    const currentBars = chart.getDataList();
+    const earliestLoaded = currentBars.length > 0 ? currentBars[0]!.timestamp : 0;
+
+    if (currentBars.length > 0 && minNeededMs >= earliestLoaded) {
+      window.requestAnimationFrame(applyFocusViewport);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+
+    const loadHistoricalRange = async () => {
+      setLoadingOlder(true);
+      try {
+        const mergedByTs = new Map<number, KLineData>();
+        for (const bar of currentBars) {
+          mergedByTs.set(bar.timestamp, bar);
+        }
+
+        let cursorBeforeSec =
+          earliestLoaded > 0 && earliestLoaded - maxNeededMs > 450 * periodMs
+            ? Math.floor((maxNeededMs + 10 * periodMs) / 1000)
+            : earliestLoaded > 0
+              ? Math.floor(earliestLoaded / 1000)
+              : Math.floor((maxNeededMs + 10 * periodMs) / 1000);
+
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (cancelled) return;
+          const qs = new URLSearchParams({
+            timeframe,
+            source: provider,
+            before: String(cursorBeforeSec),
+            limit: "500",
+          });
+          const res = await apiRequest<ChartBundleResponse>(
+            `/assets/${encodeURIComponent(cleanSym)}/bars?${qs.toString()}`,
+            { signal: controller.signal },
+          );
+          const chunk = sanitizeChartBars(res.bars);
+          if (chunk.length === 0) break;
+          for (const bar of chunk) {
+            mergedByTs.set(bar.timestamp, bar);
+          }
+          const chunkEarliest = chunk[0]!.timestamp;
+          if (chunkEarliest <= minNeededMs) break;
+          const nextBefore = Math.floor(chunkEarliest / 1000);
+          if (nextBefore >= cursorBeforeSec) break;
+          cursorBeforeSec = nextBefore;
+        }
+
+        if (cancelled) return;
+        const merged = Array.from(mergedByTs.values()).sort((a, b) => a.timestamp - b.timestamp);
+        if (merged.length > currentBars.length) {
+          focusedHistoryBarsRef.current = merged;
+          chartRef.current?.resetData();
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+              if (!cancelled) applyFocusViewport();
+            });
+          });
+        } else {
+          applyFocusViewport();
+        }
+      } catch {
+        if (!cancelled) applyFocusViewport();
+      } finally {
+        if (!cancelled) setLoadingOlder(false);
+      }
+    };
+
+    void loadHistoricalRange();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [focusedTrade, loadingBars, symbol, timeframe, provider, applyCandleYAxisAutoScale]);
 
   // Open position entry arrows (only rebuild when positions/deals/timeframe change, never on every price tick)
   useEffect(() => {

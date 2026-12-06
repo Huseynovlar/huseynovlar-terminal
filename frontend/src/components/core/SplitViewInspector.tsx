@@ -13,8 +13,10 @@ export interface SplitViewInspectorProps {
   subtitle?: React.ReactNode;
   badge?: React.ReactNode;
   icon?: React.ReactNode;
-  /** Optional tradable asset ticker. When set, renders explicit "Открыть терминал актива" button. */
+  /** Optional tradable asset ticker. When set, renders explicit "Открыть терминал актива" button unless hideAssetButton is true. */
   assetSymbol?: string | null;
+  /** Hide the default footer "Открыть терминал актива" button while still keeping the header asset icon. */
+  hideAssetButton?: boolean;
   /** Custom label for the asset terminal button. */
   assetButtonLabel?: string;
   headerActions?: React.ReactNode;
@@ -41,6 +43,7 @@ export function SplitViewInspector({
   badge,
   icon,
   assetSymbol,
+  hideAssetButton = false,
   assetButtonLabel = "Открыть терминал актива",
   headerActions,
   footer,
@@ -70,6 +73,7 @@ export function SplitViewInspector({
   if (!open) return null;
 
   const cleanAsset = assetSymbol?.trim().toUpperCase() || "";
+  const showAssetFooterBtn = Boolean(cleanAsset && !hideAssetButton);
 
   return (
     <aside
@@ -131,10 +135,10 @@ export function SplitViewInspector({
       <div className={cn("pro-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3", bodyClassName)}>{children}</div>
 
       {/* Footer / Asset Terminal CTA */}
-      {(footer || cleanAsset) && (
+      {(footer || showAssetFooterBtn) && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
           <div className="flex min-w-0 flex-1 items-center gap-2">{footer}</div>
-          {cleanAsset ? (
+          {showAssetFooterBtn ? (
             <button
               type="button"
               onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: cleanAsset } })}

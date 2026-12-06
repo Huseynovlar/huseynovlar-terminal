@@ -55,6 +55,7 @@ import { Route as mainDashboardProfileRouteRouteImport } from './routes/(main)/d
 import { Route as mainDashboardRolesRouteRouteImport } from './routes/(main)/dashboard/roles/route'
 import { Route as mainDashboardTreemapRouteRouteImport } from './routes/(main)/dashboard/treemap/route'
 import { Route as mainTerminalAssetSymbolRouteImport } from './routes/(main)/_terminal/asset.$symbol'
+import { Route as mainTerminalAssetsSymbolRouteImport } from './routes/(main)/_terminal/assets.$symbol'
 import { Route as mainTerminalMarketsIndexRouteImport } from './routes/(main)/_terminal/markets.index'
 import { Route as mainTerminalMarketsSymbolRouteImport } from './routes/(main)/_terminal/markets.$symbol'
 import { Route as mainTerminalPortfolioIndexRouteImport } from './routes/(main)/_terminal/portfolio.index'
@@ -365,6 +366,12 @@ const mainTerminalAssetSymbolRoute = mainTerminalAssetSymbolRouteImport.update({
   path: '/asset/$symbol',
   getParentRoute: () => mainTerminalRoute,
 } as any)
+const mainTerminalAssetsSymbolRoute =
+  mainTerminalAssetsSymbolRouteImport.update({
+    id: '/assets/$symbol',
+    path: '/assets/$symbol',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
 const mainTerminalMarketsIndexRoute =
   mainTerminalMarketsIndexRouteImport.update({
     id: '/markets/',
@@ -820,6 +827,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/': typeof mainDashboardIndexRoute
   '/auth/v2/login': typeof mainAuthV2LoginRouteRoute
   '/asset/$symbol': typeof mainTerminalAssetSymbolRoute
+  '/assets/$symbol': typeof mainTerminalAssetsSymbolRoute
   '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
   '/settings/about': typeof mainTerminalSettingsAboutRoute
@@ -936,6 +944,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof mainDashboardIndexRoute
   '/auth/v2/login': typeof mainAuthV2LoginRouteRoute
   '/asset/$symbol': typeof mainTerminalAssetSymbolRoute
+  '/assets/$symbol': typeof mainTerminalAssetsSymbolRoute
   '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
   '/settings/about': typeof mainTerminalSettingsAboutRoute
@@ -1055,6 +1064,7 @@ export interface FileRoutesById {
   '/(main)/dashboard/': typeof mainDashboardIndexRoute
   '/(main)/auth/v2/login': typeof mainAuthV2LoginRouteRoute
   '/(main)/_terminal/asset/$symbol': typeof mainTerminalAssetSymbolRoute
+  '/(main)/_terminal/assets/$symbol': typeof mainTerminalAssetsSymbolRoute
   '/(main)/_terminal/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/(main)/_terminal/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
   '/(main)/_terminal/settings/about': typeof mainTerminalSettingsAboutRoute
@@ -1174,6 +1184,7 @@ export interface FileRouteTypes {
     | '/dashboard/'
     | '/auth/v2/login'
     | '/asset/$symbol'
+    | '/assets/$symbol'
     | '/markets/$symbol'
     | '/portfolio/$code'
     | '/settings/about'
@@ -1290,6 +1301,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/auth/v2/login'
     | '/asset/$symbol'
+    | '/assets/$symbol'
     | '/markets/$symbol'
     | '/portfolio/$code'
     | '/settings/about'
@@ -1408,6 +1420,7 @@ export interface FileRouteTypes {
     | '/(main)/dashboard/'
     | '/(main)/auth/v2/login'
     | '/(main)/_terminal/asset/$symbol'
+    | '/(main)/_terminal/assets/$symbol'
     | '/(main)/_terminal/markets/$symbol'
     | '/(main)/_terminal/portfolio/$code'
     | '/(main)/_terminal/settings/about'
@@ -1812,6 +1825,13 @@ declare module '@tanstack/react-router' {
       path: '/asset/$symbol'
       fullPath: '/asset/$symbol'
       preLoaderRoute: typeof mainTerminalAssetSymbolRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/assets/$symbol': {
+      id: '/(main)/_terminal/assets/$symbol'
+      path: '/assets/$symbol'
+      fullPath: '/assets/$symbol'
+      preLoaderRoute: typeof mainTerminalAssetsSymbolRouteImport
       parentRoute: typeof mainTerminalRoute
     }
     '/(main)/_terminal/markets/': {
@@ -2502,6 +2522,7 @@ interface mainTerminalRouteChildren {
   mainTerminalTreasuryRoute: typeof mainTerminalTreasuryRoute
   mainTerminalValuationRoute: typeof mainTerminalValuationRoute
   mainTerminalAssetSymbolRoute: typeof mainTerminalAssetSymbolRoute
+  mainTerminalAssetsSymbolRoute: typeof mainTerminalAssetsSymbolRoute
   mainTerminalMarketsSymbolRoute: typeof mainTerminalMarketsSymbolRoute
   mainTerminalPortfolioCodeRoute: typeof mainTerminalPortfolioCodeRoute
   mainTerminalSettingsAboutRoute: typeof mainTerminalSettingsAboutRoute
@@ -2538,6 +2559,7 @@ const mainTerminalRouteChildren: mainTerminalRouteChildren = {
   mainTerminalTreasuryRoute: mainTerminalTreasuryRoute,
   mainTerminalValuationRoute: mainTerminalValuationRoute,
   mainTerminalAssetSymbolRoute: mainTerminalAssetSymbolRoute,
+  mainTerminalAssetsSymbolRoute: mainTerminalAssetsSymbolRoute,
   mainTerminalMarketsSymbolRoute: mainTerminalMarketsSymbolRoute,
   mainTerminalPortfolioCodeRoute: mainTerminalPortfolioCodeRoute,
   mainTerminalSettingsAboutRoute: mainTerminalSettingsAboutRoute,
