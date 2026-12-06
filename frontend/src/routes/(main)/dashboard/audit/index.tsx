@@ -9,6 +9,7 @@ import {
   DropSelect,
   PageHeader,
   SegmentedTabs,
+  SplitViewInspector,
 } from "@/components/core";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { notify } from "@/components/ui/toast";
@@ -36,6 +37,9 @@ interface AuditEntry {
   status?: string;
   client_type?: string;
   ip_address?: string;
+  user_agent?: string;
+  details?: Record<string, unknown>;
+  diff_json?: Record<string, unknown>;
   created_at?: string;
 }
 
@@ -47,6 +51,7 @@ function AllLogsAndAuditPage() {
   const [rows, setRows] = useState<AuditEntry[]>([]);
   const [loginRows, setLoginRows] = useState<AuditEntry[]>([]);
   const [errorRows, setErrorRows] = useState<ErrorLogEntry[]>(() => getErrorLogEntries());
+  const [selectedEntry, setSelectedEntry] = useState<AuditEntry | null>(null);
   const [q, setQ] = useState("");
   const [verificationFilter, setVerificationFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -367,70 +372,156 @@ function AllLogsAndAuditPage() {
           }
         />
       ) : (
-        <>
-          <DataTable
-            tableId={`all_logs_${activeTab}`}
-            data={activeTab === "logins" ? loginRows : rows}
-            columns={auditColumns}
-            getRowId={(r) => r.id}
-            loading={loading}
-            selectable={false}
-            emptyText="Записи не найдены"
-            toolbarLeft={
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative w-64 max-w-full">
-                  <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-muted)]" />
-                  <input
-                    type="text"
-                    value={q}
-                    onChange={(e) => {
-                      setQ(e.target.value);
-                      setPage(1);
-                    }}
-                    placeholder="Поиск по пользователю, действию, IP…"
-                    className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-                  />
+        <div className={selectedEntry ? "grid grid-cols-1 gap-3 lg:grid-cols-12" : "space-y-3"}>
+          <div className={selectedEntry ? "min-w-0 space-y-3 lg:col-span-7" : "space-y-3"}>
+            <DataTable
+              tableId={`all_logs_${activeTab}`}
+              data={activeTab === "logins" ? loginRows : rows}
+              columns={auditColumns}
+              getRowId={(r) => r.id}
+              loading={loading}
+              selectable={false}
+              emptyText="Записи не найдены"
+              onRowClick={(r) => setSelectedEntry(r)}
+              toolbarLeft={
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-64 max-w-full">
+                    <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-muted)]" />
+                    <input
+                      type="text"
+                      value={q}
+                      onChange={(e) => {
+                        setQ(e.target.value);
+                        setPage(1);
+                      }}
+                      placeholder="Поиск по пользователю, действию, IP…"
+                      className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                    />
+                  </div>
+                  {activeTab === "audit" ? (
+                    <>
+                      <div className="w-40">
+                        <DropSelect
+                          value={verificationFilter}
+                          onValueChange={(v) => {
+                            setVerificationFilter(v);
+                            setPage(1);
+                          }}
+                          options={[
+                            { value: "", label: "Метод: Все" },
+                            { value: "Touch ID", label: "Touch ID" },
+                            { value: "2FA TOTP", label: "2FA TOTP" },
+                            { value: "Password", label: "Password" },
+                          ]}
+                          className="h-7 text-[11px]"
+                        />
+                      </div>
+                      <div className="w-36">
+                        <DropSelect
+                          value={statusFilter}
+                          onValueChange={(v) => {
+                            setStatusFilter(v);
+                            setPage(1);
+                          }}
+                          options={[
+                            { value: "", label: "Статус: Все" },
+                            { value: "Успешно", label: "Успешно" },
+                            { value: "Отклонено", label: "Отклонено" },
+                          ]}
+                          className="h-7 text-[11px]"
+                        />
+                      </div>
+                    </>
+                  ) : null}
                 </div>
-                {activeTab === "audit" ? (
-                  <>
-                    <div className="w-40">
-                      <DropSelect
-                        value={verificationFilter}
-                        onValueChange={(v) => {
-                          setVerificationFilter(v);
-                          setPage(1);
-                        }}
-                        options={[
-                          { value: "", label: "Метод: Все" },
-                          { value: "Touch ID", label: "Touch ID" },
-                          { value: "2FA TOTP", label: "2FA TOTP" },
-                          { value: "Password", label: "Password" },
-                        ]}
-                        className="h-7 text-[11px]"
-                      />
+              }
+            />
+            <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+          </div>
+
+          {selectedEntry ? (
+            <div className="min-w-0 lg:col-span-5">
+              <SplitViewInspector
+                open={Boolean(selectedEntry)}
+                onClose={() => setSelectedEntry(null)}
+                title={selectedEntry.action_label?.[language] || selectedEntry.action_label?.ru || selectedEntry.action}
+                subtitle={selectedEntry.created_at ? formatTerminalDateTime(selectedEntry.created_at) : undefined}
+                badge={selectedEntry.status || "Успешно"}
+                icon={<ShieldCheck className="size-3.5 text-[var(--accent-blue)]" />}
+              >
+                <div className="space-y-3 text-[11.5px]">
+                  <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Пользователь</span>
+                      <span className="font-medium text-[var(--text-primary)]">
+                        {selectedEntry.user_name || selectedEntry.username || "System"}
+                      </span>
                     </div>
-                    <div className="w-36">
-                      <DropSelect
-                        value={statusFilter}
-                        onValueChange={(v) => {
-                          setStatusFilter(v);
-                          setPage(1);
-                        }}
-                        options={[
-                          { value: "", label: "Статус: Все" },
-                          { value: "Успешно", label: "Успешно" },
-                          { value: "Отклонено", label: "Отклонено" },
-                        ]}
-                        className="h-7 text-[11px]"
-                      />
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Действие</span>
+                      <span className="font-mono text-[11px] text-[var(--text-primary)]">{selectedEntry.action}</span>
                     </div>
-                  </>
-                ) : null}
-              </div>
-            }
-          />
-          <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
-        </>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">IP-адрес</span>
+                      <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                        {selectedEntry.ip_address || "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Клиент / Метод</span>
+                      <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                        {selectedEntry.client_type || "Сайт"} · {selectedEntry.verification_method || "Password"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Объект</span>
+                      <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                        {selectedEntry.target_entity ||
+                          [selectedEntry.resource_type, selectedEntry.resource_id].filter(Boolean).join(" · ") ||
+                          "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Время (UTC)</span>
+                      <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+                        {selectedEntry.created_at ? formatTerminalDateTime(selectedEntry.created_at) : "—"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {selectedEntry.user_agent ||
+                  (selectedEntry.details && typeof selectedEntry.details.user_agent === "string") ? (
+                    <div className="space-y-1">
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        User-Agent
+                      </div>
+                      <div className="break-all rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                        {selectedEntry.user_agent || String(selectedEntry.details?.user_agent || "")}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-1">
+                    <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Payload / Детали события
+                    </div>
+                    <pre className="max-h-72 overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[10.5px] text-[var(--text-primary)]">
+                      {JSON.stringify(
+                        selectedEntry.details && Object.keys(selectedEntry.details).length > 0
+                          ? selectedEntry.details
+                          : selectedEntry.diff_json && Object.keys(selectedEntry.diff_json).length > 0
+                            ? selectedEntry.diff_json
+                            : { id: selectedEntry.id, action: selectedEntry.action },
+                        null,
+                        2,
+                      )}
+                    </pre>
+                  </div>
+                </div>
+              </SplitViewInspector>
+            </div>
+          ) : null}
+        </div>
       )}
     </div>
   );

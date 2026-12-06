@@ -16,8 +16,11 @@
             "Подгрузка исторических свечей при прокрутке влево (before_ts + DB fallback), чип источника с именем MT5-счёта, порядок Auto → MT5 Exness и сохранение тикового буфера при переключении."
           ],
           "fixes": [
-            "Исправлено динамическое переключение macOS Apple Touch Bar на странице просмотра актива: NSTouchBar теперь обновляется по всей цепочке AppKit responder chain (WKWebView firstResponder, contentView, NSWindow, NSApp), работает для маршрутов /assets/:symbol и /portfolio/:id и мгновенно возвращается в общий режим при выходе.",
-            "Починены отображение вкладки «Сделки» в AssetTerminalView, гидратация списков роботов/новостей/позиций через bootstrap и убрана лишняя плашка «Рынок закрыт» на тиковом графике."
+            "Разрешены все 60 кастомных Rust-команд в Desktop Capabilities (ACL) для удалённого домена terminal.huseynovlar.org (устранены ошибки not allowed by ACL для get_window_link_group, desktop_*_refresh_token, set_app_lock_state и др.) + добавлен автотест в cargo test.",
+            "Исправлено выделение текста Cmd+A / Ctrl+A в полях ввода (<input>, <textarea>, contenteditable) через нативный Edit → Выделить всё и защиту от перехвата select_all_rows.",
+            "Страница «О приложении / Обновление» теперь читает локальную версию строго из бинарника десктопа (get_app_version), отделяя её от доступной версии на сервере.",
+            "Починены: точный табличный скелетон источников данных в «Настройках», сброс бейджа «изменено» у Lock Screen в «Горячих клавишах», вкладка «Активные сессии», кликабельный «Журнал аудита» с <SplitViewInspector />, зацикливание «Назад» в «Истории входов», убран дубль сессий в «Безопасности и 2FA» и дубль кнопки «Левая панель» в «Командной консоли».",
+            "На «Инфраструктуре MT5» системные логи растянуты на 100% ширины, починена задержка моста ExnessPanelBridge в ms, все таблицы кликабельны с <SplitViewInspector />, ускорена загрузка (кэш 4с + параллельный сбор), добавлена кнопка «Редактировать» для локальных и удалённых NetBird-контейнеров."
           ],
           "security": []
         },
@@ -31,8 +34,11 @@
             "Historical bar loading on scroll-left (before_ts + DB fallback), MT5 account name chip, Auto → MT5 Exness provider order, and tick buffer preservation on source switch."
           ],
           "fixes": [
-            "Fixed dynamic macOS Apple Touch Bar switching on AssetTerminalView: NSTouchBar now updates across the full AppKit responder chain (WKWebView firstResponder, contentView, NSWindow, NSApp), supports both /assets/:symbol and /portfolio/:id routes, and resets to general mode immediately on exit.",
-            "Fixed Deals tab hydration in AssetTerminalView, bootstrap session loading for robots/news/positions, and removed redundant closed-market badge on the tick chart."
+            "Authorized all 60 custom Rust commands in Desktop Capabilities ACL for terminal.huseynovlar.org (eliminating not allowed by ACL errors for get_window_link_group, desktop_*_refresh_token, set_app_lock_state, etc.) and added a cargo test guard.",
+            "Fixed Cmd+A / Ctrl+A inside inputs, textareas, and contenteditable fields using native Edit → Select All without stealing focus for table row selection.",
+            "About & Updates now reads the installed desktop version strictly from the local binary (get_app_version), separated from the remote latest.json version.",
+            "Fixed Settings Data Sources table skeleton, Lock Screen Modified badge reset in Hotkeys, Active Sessions visibility, clickable Audit Log with SplitViewInspector, Login History Back loop, and removed duplicate sessions/sidebar buttons.",
+            "MT5 Infrastructure: full-width System Logs, real bridge latency in ms, clickable tables with SplitViewInspector, faster loading (4s cache + parallel fetch), and Edit modal for local & NetBird remote containers."
           ],
           "security": []
         },
@@ -46,8 +52,8 @@
             "Sola sürüşdürərkən tarixi şamların yüklənməsi (before_ts), MT5 hesab adı nişanı və mənbə dəyişərkən tik buferinin qorunması."
           ],
           "fixes": [
-            "AssetTerminalView səhifəsində dinamik macOS Apple Touch Bar keçidi düzəldildi: NSTouchBar artıq bütün AppKit responder zəncirində (WKWebView firstResponder, contentView, NSWindow, NSApp) yenilənir və çıxışda ümumi rejimə qayıdır.",
-            "AssetTerminalView-da «Əməliyyatlar» cədvəlinin yüklənməsi, bootstrap sessiyası və tik qrafikində artıq «Bazar bağlıdır» nişanı düzəldildi."
+            "terminal.huseynovlar.org üçün Desktop Capabilities (ACL) daxilində bütün 60 Rust əmrinə icazə verildi və cargo test yoxlaması əlavə edildi.",
+            "Daxiletmə sahələrində Cmd+A / Ctrl+A mətn seçimi, «Tətbiq haqqında» lokal versiya oxunması, Lock Screen qaynar düyməsinin sıfırlanması, Aktiv sessiyalar, Audit jurnalı SplitViewInspector və MT5 İnfrastruktur cədvəlləri düzəldildi."
           ],
           "security": []
         }

@@ -7,8 +7,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  PanelLeftClose,
-  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Pin,
@@ -166,7 +164,6 @@ function ConsolePage() {
   const [macroCommandsText, setMacroCommandsText] = useState("STATUS\nROBOTS\nCOMEX");
 
   const [refOpen, setRefOpen] = useState(true);
-  const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [refQuery, setRefQuery] = useState("");
   const [clearBeforeRun, setClearBeforeRun] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -408,19 +405,6 @@ function ConsolePage() {
             >
               <Download className="size-3.5" />
               <span>Экспорт MD</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const trigger = document.querySelector<HTMLButtonElement>('[data-sidebar="trigger"]');
-                trigger?.click();
-                setLeftCollapsed((v) => !v);
-              }}
-              title="Свернуть / развернуть левую панель"
-              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
-            >
-              {leftCollapsed ? <PanelLeftOpen className="size-3.5" /> : <PanelLeftClose className="size-3.5" />}
-              <span>Левая панель</span>
             </button>
             <button
               type="button"

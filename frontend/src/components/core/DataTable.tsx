@@ -479,8 +479,16 @@ function DataTableInner<T>({
 
   // Keyboard shortcuts scoped to focused table: Cmd/Ctrl+A, ↑/↓, Enter, Space (Quick Look), Cmd/Ctrl+C, Esc
   const handleContainerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    const targetEl = e.target as HTMLElement | null;
+    const tag = targetEl?.tagName;
+    if (
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      targetEl?.isContentEditable ||
+      Boolean(targetEl?.closest?.('[contenteditable="true"]'))
+    ) {
+      return;
+    }
 
     if (selectable && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
       e.preventDefault();

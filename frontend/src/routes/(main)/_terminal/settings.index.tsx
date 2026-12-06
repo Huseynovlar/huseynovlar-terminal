@@ -813,31 +813,41 @@ function SettingsHubPage() {
                   </AsyncButton>
                 </div>
 
-                {/* Skeleton Grid while loading providers (zero (0) flash) */}
+                {/* Exact 1-to-1 Grouped Table Skeleton while loading providers (CLS = 0) */}
                 {loadingMarketKeys && marketKeys.length === 0 ? (
                   <div className="space-y-3" aria-hidden="true">
-                    <div className="flex flex-wrap items-center gap-3 rounded-[4px] bg-[var(--bg-canvas)] px-3 py-2">
+                    {/* Summary strip matching loaded Live Connectivity Summary Strip */}
+                    <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
                       <div className="h-3 w-24 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
                       <div className="h-3 w-24 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                      <div className="h-3 w-28 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                      <div className="h-3 w-32 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
                     </div>
-                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                      {Array.from({ length: 8 }).map((_, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between gap-3 rounded-[4px] bg-[var(--bg-canvas)] px-3 py-2.5"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <div className="size-2.5 rounded-full bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                            <div className="space-y-1.5">
-                              <div className="h-3 w-28 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                              <div className="h-2.5 w-40 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                    {[
+                      { id: "sk-crypto", rows: 3, titleW: "w-52" },
+                      { id: "sk-market", rows: 4, titleW: "w-48" },
+                      { id: "sk-macro", rows: 4, titleW: "w-56" },
+                    ].map((grp) => (
+                      <div key={grp.id} className="space-y-1.5">
+                        <div className={`h-3 ${grp.titleW} rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar`} />
+                        <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                          {Array.from({ length: grp.rows }).map((_, idx) => (
+                            <div key={idx} className="flex items-center justify-between gap-2 px-3 py-2">
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <div className="size-2 shrink-0 rounded-full bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <div className="h-3.5 w-32 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                                    <div className="h-3.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                                  </div>
+                                  <div className="h-2.5 w-52 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                                </div>
+                              </div>
+                              <div className="h-5 w-20 shrink-0 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
                             </div>
-                          </div>
-                          <div className="h-5 w-16 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                          ))}
                         </div>
-                      ))}
-                    </div>
+                      </div>
+                    ))}
                   </div>
                 ) : null}
 

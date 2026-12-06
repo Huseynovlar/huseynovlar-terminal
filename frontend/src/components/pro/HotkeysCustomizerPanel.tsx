@@ -10,6 +10,7 @@ import {
   findHotkeyConflict,
   formatHotkeyLabel,
   getEffectiveCombo,
+  isCustomHotkey,
   isForbiddenCombo,
   isHotkeyDisabled,
   isMacOS,
@@ -156,7 +157,7 @@ export function HotkeysCustomizerPanel() {
                   const disabled = isHotkeyDisabled(item.id, customHotkeys);
                   const eff = getEffectiveCombo(item.id, customHotkeys);
                   const isRec = recordingId === item.id;
-                  const isCustom = Boolean(customHotkeys[item.id]) && !disabled && customHotkeys[item.id] !== item.defaultCombo;
+                  const isCustom = !disabled && isCustomHotkey(item.id, customHotkeys, mac);
                   return (
                     <tr key={item.id} className={`hover:bg-[var(--bg-elevated)] ${disabled ? "opacity-55" : ""}`}>
                       <td className="px-3 py-2 text-[var(--text-primary)]">

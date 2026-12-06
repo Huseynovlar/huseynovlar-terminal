@@ -63,12 +63,15 @@ function DownloadDesktopPage() {
   const handleCheckUpdate = async () => {
     setChecking(true);
     try {
+      const { compareSemver, getInstalledDesktopVersion } = await import("@/services/tauriBridge");
+      const localVer = (await getInstalledDesktopVersion()) ?? APP_CONFIG.version.replace(/^v/i, "");
       const info = await checkDesktopUpdate();
-      if (info && info.version.replace(/^v/, "") !== APP_CONFIG.version.replace(/^v/, "")) {
-        notify.info("Доступно обновление", `v${info.version}`);
+      const targetVer = info?.version?.replace(/^v/i, "") ?? version.replace(/^v/i, "");
+      if (compareSemver(localVer, targetVer) < 0) {
+        notify.info("Доступно обновление", `v${localVer} → v${targetVer}`);
         window.dispatchEvent(new CustomEvent("ht:check-updates"));
       } else {
-        notify.success("Обновлений нет", `Установлена актуальная версия v${APP_CONFIG.version}`);
+        notify.success("Обновлений нет", `Установлена актуальная версия v${localVer}`);
       }
     } catch (err) {
       notify.error("Ошибка проверки обновлений", err instanceof Error ? err.message : String(err));

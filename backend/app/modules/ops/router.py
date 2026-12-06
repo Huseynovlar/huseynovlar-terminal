@@ -504,13 +504,26 @@ async def _collect_docker_node_snapshot(
         }
 
 
+_DOCKER_NODES_CACHE_TTL_SEC = 4.0
+_DOCKER_NODES_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
 async def _collect_all_docker_nodes(
     settings: Settings,
     *,
     local_host_metrics: dict[str, Any] | None = None,
+    use_cache: bool = True,
 ) -> list[dict[str, Any]]:
-    """Query all configured Docker nodes concurrently without letting a failed node block others."""
+    """Query all configured Docker nodes concurrently with short 4s cache and 2.5s remote timeout."""
     nodes = settings.get_docker_nodes()
+    cache_key = "|".join(f"{n.id}:{n.url}" for n in nodes)
+    now_mono = time.monotonic()
+    allow_cache = use_cache and getattr(settings, "environment", "") != "test"
+    if allow_cache:
+        cached = _DOCKER_NODES_CACHE.get(cache_key)
+        if cached and (now_mono - cached[0]) < _DOCKER_NODES_CACHE_TTL_SEC:
+            return cached[1]
+
     results = await asyncio.gather(
         *(_collect_docker_node_snapshot(n, local_host_metrics=local_host_metrics) for n in nodes),
         return_exceptions=True,
@@ -541,6 +554,8 @@ async def _collect_all_docker_nodes(
             )
         else:
             snapshots.append(res)
+    if use_cache:
+        _DOCKER_NODES_CACHE[cache_key] = (time.monotonic(), snapshots)
     return snapshots
 
 
@@ -921,7 +936,20 @@ async def update_container(
 ) -> dict[str, Any]:
     ref = await _resolve_container_record(db, id_or_name)
     if not ref:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registered container not found")
+        clean_name = id_or_name.strip().lstrip("/")
+        if not clean_name:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registered container not found")
+        ref = DockerContainer(
+            container_name=clean_name,
+            display_name=(body.display_name or clean_name).strip(),
+            host_label=(body.host_label or "vps-main").strip() or "vps-main",
+            is_restart_allowed=body.is_restart_allowed if body.is_restart_allowed is not None else True,
+            auto_heal_enabled=body.auto_heal_enabled if body.auto_heal_enabled is not None else False,
+            watchdog_threshold_sec=body.watchdog_threshold_sec or 180,
+            last_status="running",
+        )
+        db.add(ref)
+        await db.flush()
 
     if body.display_name is not None:
         ref.display_name = body.display_name.strip()
@@ -941,7 +969,12 @@ async def update_container(
         resource_type="docker_container",
         resource_id=ref.container_name,
         ip_address=extract_client_ip(request),
-        details={"auto_heal_enabled": ref.auto_heal_enabled, "watchdog_threshold_sec": ref.watchdog_threshold_sec},
+        details={
+            "display_name": ref.display_name,
+            "host_label": ref.host_label,
+            "auto_heal_enabled": ref.auto_heal_enabled,
+            "watchdog_threshold_sec": ref.watchdog_threshold_sec,
+        },
         request=request,
     )
     await db.commit()
@@ -2213,6 +2246,11 @@ async def get_infrastructure_overview(
 ) -> dict[str, Any]:
     """Unified 4-tile Infrastructure & MT5 Service Hub snapshot (fixes empty containers bug #9)."""
     now = datetime.now(UTC)
+    probe_started = time.perf_counter()
+
+    # Kick off multi-node Docker stats collection concurrently while DB queries run
+    host_metrics = _read_host_metrics()
+    docker_task = asyncio.create_task(_collect_all_docker_nodes(settings, local_host_metrics=host_metrics))
 
     # 1. Tile: ExnessPanelBridge.mq5 (v2.33+) status & active MT5 charts/IPC streams
     accounts = (await db.execute(select(TradingAccount))).scalars().all()
@@ -2224,8 +2262,14 @@ async def get_infrastructure_overview(
             hb = a.last_heartbeat_at if a.last_heartbeat_at.tzinfo else a.last_heartbeat_at.replace(tzinfo=UTC)
             if latest_hb is None or hb > latest_hb:
                 latest_hb = hb
+    for r in robots:
+        r_hb = getattr(r, "last_heartbeat_at", None) or getattr(r, "updated_at", None)
+        if r_hb:
+            hb = r_hb if r_hb.tzinfo else r_hb.replace(tzinfo=UTC)
+            if latest_hb is None or hb > latest_hb:
+                latest_hb = hb
 
-    age_sec = (now - latest_hb).total_seconds() if latest_hb else 999999.0
+    age_sec = max(0.0, (now - latest_hb).total_seconds()) if latest_hb else 999999.0
     bridge_status = "CONNECTED" if age_sec <= 30 else ("STALE" if age_sec <= 180 else "OFFLINE")
     ipc_streams = [
         {
@@ -2247,9 +2291,8 @@ async def get_infrastructure_overview(
         for r in robots[:20]
     ]
 
-    # 2. Tile: Active Docker Containers & Core Workers (multi-node parallel aggregation)
-    host_metrics = _read_host_metrics()
-    snapshots = await _collect_all_docker_nodes(settings, local_host_metrics=host_metrics)
+    # 2. Tile: Active Docker Containers & Core Workers (await concurrent task)
+    snapshots = await docker_task
     nodes_summary = [snap["node"] for snap in snapshots]
     default_node = _default_docker_node([snap["config"] for snap in snapshots])
 
@@ -2436,9 +2479,14 @@ async def get_infrastructure_overview(
         )
     logs.sort(key=lambda x: x["timestamp_utc"], reverse=True)
 
-    latency_ms = (
-        int(min(999, age_sec * 1000)) if latest_hb and age_sec < 5 else (18 if bridge_status == "CONNECTED" else None)
-    )
+    probe_rtt_ms = max(1, int(round((time.perf_counter() - probe_started) * 1000.0)))
+    if latest_hb is not None and age_sec < 60.0:
+        # Sub-minute heartbeat age gives real bridge-to-server delivery delta (clamped to realistic ms)
+        latency_ms = max(1, int(min(9999, round(age_sec * 1000.0)))) if age_sec < 5.0 else probe_rtt_ms
+    elif latest_hb is not None:
+        latency_ms = max(probe_rtt_ms, int(min(9999, round(age_sec * 1000.0))))
+    else:
+        latency_ms = probe_rtt_ms
 
     return {
         "updated_at_utc": now.isoformat(),

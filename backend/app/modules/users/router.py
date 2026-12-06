@@ -214,8 +214,10 @@ async def get_user_detail(
             "active_sessions": [
                 {
                     "id": s.id,
+                    "user_id": s.user_id,
                     "ip_address": s.ip_address,
                     "user_agent": s.user_agent,
+                    "client_type": "Приложение" if (s.client_platform or "web") == "app" else "Сайт",
                     "created_at": s.created_at.isoformat(),
                     "expires_at": s.expires_at.isoformat(),
                 }

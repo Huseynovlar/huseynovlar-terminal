@@ -7,7 +7,9 @@ import { notify } from "@/components/ui/toast";
 import { APP_CONFIG } from "@/config/app-config";
 import {
   checkDesktopUpdate,
+  compareSemver,
   getCloseToTray,
+  getInstalledDesktopVersion,
   isTauriDesktop,
   listenTauriEvent,
   setCloseToTray,
@@ -34,6 +36,7 @@ function detectUserOs(): "macos" | "windows" | "linux" {
 
 export function DesktopDownloadPanel() {
   const [manifest, setManifest] = useState<ReleaseManifest>({ version: APP_CONFIG.version });
+  const [installedVersion, setInstalledVersion] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [closeToTray, setCloseToTrayState] = useState(false);
   const [keepAwake, setKeepAwakeState] = useState(false);
@@ -42,6 +45,10 @@ export function DesktopDownloadPanel() {
 
   useEffect(() => {
     if (!inDesktop) return;
+    let active = true;
+    void getInstalledDesktopVersion().then((ver) => {
+      if (active) setInstalledVersion(ver ?? APP_CONFIG.version.replace(/^v/i, ""));
+    });
     void getCloseToTray().then(setCloseToTrayState);
     let unlisten: (() => void) | undefined;
     void listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
@@ -52,6 +59,7 @@ export function DesktopDownloadPanel() {
       unlisten = fn;
     });
     return () => {
+      active = false;
       unlisten?.();
     };
   }, [inDesktop]);
@@ -67,7 +75,8 @@ export function DesktopDownloadPanel() {
       });
   }, []);
 
-  const version = manifest.version || APP_CONFIG.version;
+  const version = (manifest.version || APP_CONFIG.version).replace(/^v/i, "");
+  const hasUpdate = Boolean(inDesktop && installedVersion && compareSemver(installedVersion, version) < 0);
   const dl = manifest.downloads ?? {
     macos_pkg: `/downloads/Huseynovlar.Terminal_${version}_aarch64.pkg`,
     windows_nsis: `/downloads/Huseynovlar.Terminal_${version}_x64-setup.exe`,
@@ -81,11 +90,14 @@ export function DesktopDownloadPanel() {
   const handleCheckUpdate = async () => {
     setChecking(true);
     try {
+      const localVer = (await getInstalledDesktopVersion()) ?? installedVersion ?? APP_CONFIG.version.replace(/^v/i, "");
+      setInstalledVersion(localVer);
       const info = await checkDesktopUpdate();
-      if (info && info.version.replace(/^v/, "") !== APP_CONFIG.version.replace(/^v/, "")) {
+      const targetVer = info?.version?.replace(/^v/i, "") ?? version;
+      if (compareSemver(localVer, targetVer) < 0) {
         window.dispatchEvent(new CustomEvent("ht:check-updates"));
       } else {
-        notify.success("Обновлений нет", `Установлена актуальная версия v${APP_CONFIG.version}`);
+        notify.success("Обновлений нет", `Установлена актуальная версия v${localVer}`);
       }
     } catch (err) {
       notify.error("Ошибка проверки", err instanceof Error ? err.message : String(err));
@@ -137,11 +149,17 @@ export function DesktopDownloadPanel() {
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--accent-blue)]">
-            v{version}
+            Доступна v{version}
           </span>
           {inDesktop ? (
-            <span className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--bull)]">
-              <CheckCircle2 className="size-3" /> Установлена версия v{APP_CONFIG.version}
+            <span
+              className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                hasUpdate
+                  ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
+                  : "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+              }`}
+            >
+              <CheckCircle2 className="size-3" /> Установлена v{installedVersion ?? "…"}
             </span>
           ) : null}
         </div>
@@ -151,7 +169,9 @@ export function DesktopDownloadPanel() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
             <div className="text-[12px] text-[var(--text-secondary)]">
-              Вы используете нативный клиент Huseynovlar Terminal v{APP_CONFIG.version}.
+              {hasUpdate
+                ? `Установлена v${installedVersion} · доступна v${version}`
+                : `Вы используете нативный клиент Huseynovlar Terminal v${installedVersion ?? "…"}.`}
             </div>
             <button
               type="button"
@@ -160,7 +180,9 @@ export function DesktopDownloadPanel() {
               className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-medium text-white disabled:opacity-55"
             >
               <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
-              <span>{checking ? "Проверка…" : "Проверить обновления"}</span>
+              <span>
+                {checking ? "Проверка…" : hasUpdate ? `Обновить до v${version}` : "Проверить обновления"}
+              </span>
             </button>
           </div>
 

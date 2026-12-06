@@ -7,6 +7,7 @@ import {
   Copy,
   FileUp,
   KeyRound,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -129,6 +130,22 @@ function ContainersListPage() {
   const { require2FA, twoFactorModal } = useRequire2FA();
 
   const [showArchivedContainers, setShowArchivedContainers] = useState(false);
+
+  // Edit container modal (alias / host group / watchdog / archive)
+  const [editTarget, setEditTarget] = useState<ContainerItem | null>(null);
+  const [editDisplayName, setEditDisplayName] = useState("");
+  const [editHostLabel, setEditHostLabel] = useState("");
+  const [editWatchdogSec, setEditWatchdogSec] = useState("180");
+  const [editArchived, setEditArchived] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+
+  const openEditModal = (c: ContainerItem) => {
+    setEditTarget(c);
+    setEditDisplayName(c.display_name || c.container_name || c.name);
+    setEditHostLabel(c.host_label || c.node_name || "huseynovlar-main");
+    setEditWatchdogSec(String(c.watchdog_threshold_sec || 180));
+    setEditArchived(Boolean(c.is_archived));
+  };
 
   const loadAll = useCallback(
     async (silent = false) => {
@@ -560,6 +577,14 @@ function ContainersListPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(selectedContainer)}
+                    className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                  >
+                    <Pencil className="size-3" />
+                    Редактировать
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1115,6 +1140,15 @@ function ContainersListPage() {
                     <div className="inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
+                        onClick={() => openEditModal(c)}
+                        title="Редактировать контейнер"
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                      >
+                        <Pencil className="size-3" />
+                        Редактировать
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           setDropTarget(c);
                           setDropTab("system");
@@ -1491,6 +1525,120 @@ function ContainersListPage() {
               </button>
             </div>
           )}
+        </div>
+      </TerminalModal>
+
+      <TerminalModal
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title={`Редактировать контейнер · ${editTarget?.container_name || editTarget?.name || ""}`}
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={editSaving}
+              onClick={() => setEditTarget(null)}
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={editSaving}
+              onClick={async () => {
+                if (!editTarget) return;
+                setEditSaving(true);
+                try {
+                  const targetKey = editTarget.id || editTarget.container_name || editTarget.name;
+                  const threshold = Math.max(30, Number.parseInt(editWatchdogSec, 10) || 180);
+                  await apiRequest(`/ops/containers/${encodeURIComponent(targetKey)}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({
+                      display_name: editDisplayName.trim() || editTarget.container_name || editTarget.name,
+                      host_label: editHostLabel.trim() || editTarget.node_name || "huseynovlar-main",
+                      watchdog_threshold_sec: threshold,
+                    }),
+                  });
+                  if (Boolean(editTarget.is_archived) !== editArchived) {
+                    await apiRequest(`/ops/containers/${encodeURIComponent(targetKey)}/archive`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ is_archived: editArchived }),
+                    }).catch(() => undefined);
+                  }
+                  notify.success("Контейнер обновлён", editDisplayName.trim() || targetKey);
+                  setEditTarget(null);
+                  await loadAll(true);
+                } catch (err) {
+                  notify.error("Ошибка сохранения", err instanceof Error ? err.message : String(err));
+                } finally {
+                  setEditSaving(false);
+                }
+              }}
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
+            >
+              {editSaving ? "Сохранение…" : "Сохранить"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          {editTarget?.is_remote ? (
+            <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
+              <DockerNodeBadge
+                nodeId={editTarget.node_id}
+                nodeName={editTarget.node_name || editTarget.host_label}
+                isRemote={editTarget.is_remote}
+                location={editTarget.node_location}
+              />
+              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                Удалённая нода NetBird ({editTarget.node_name || editTarget.node_id})
+              </span>
+            </div>
+          ) : null}
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-[var(--text-secondary)]">Алиас / Название</label>
+            <input
+              type="text"
+              value={editDisplayName}
+              onChange={(e) => setEditDisplayName(e.target.value)}
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              placeholder="Например, MT5 XAU Prime"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-[var(--text-secondary)]">Группа / Нода (Host Label)</label>
+            <input
+              type="text"
+              value={editHostLabel}
+              onChange={(e) => setEditHostLabel(e.target.value)}
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              placeholder="huseynovlar-main"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-[var(--text-secondary)]">Порог Watchdog (сек)</label>
+            <input
+              type="number"
+              min={30}
+              max={3600}
+              value={editWatchdogSec}
+              onChange={(e) => setEditWatchdogSec(e.target.value)}
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs tabular-nums text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+            <div>
+              <div className="font-medium text-[var(--text-primary)]">Архивировать контейнер</div>
+              <div className="text-[10.5px] text-[var(--text-muted)]">Скрыть из активного списка по умолчанию</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={editArchived}
+              onChange={(e) => setEditArchived(e.target.checked)}
+              className="size-4 accent-[var(--accent-blue)]"
+            />
+          </label>
         </div>
       </TerminalModal>
 

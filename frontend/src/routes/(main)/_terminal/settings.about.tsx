@@ -1,14 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, Monitor, RefreshCw } from "lucide-react";
+import { ArrowUpCircle, CheckCircle2, Monitor, RefreshCw } from "lucide-react";
 
 import { AppLogo } from "@/components/app-logo";
 import { PageHeader } from "@/components/core";
 import { ChangelogViewer } from "@/components/pro/ChangelogViewer";
 import { notify } from "@/components/ui/toast";
 import { APP_CONFIG } from "@/config/app-config";
-import { checkDesktopUpdate, isTauriDesktop } from "@/services/tauriBridge";
+import {
+  checkDesktopUpdate,
+  compareSemver,
+  getInstalledDesktopVersion,
+  isTauriDesktop,
+} from "@/services/tauriBridge";
 
 export const Route = createFileRoute("/(main)/_terminal/settings/about")({
   component: AboutAppPage,
@@ -16,20 +21,59 @@ export const Route = createFileRoute("/(main)/_terminal/settings/about")({
 
 function AboutAppPage() {
   const isDesktop = isTauriDesktop();
+  const [installedVersion, setInstalledVersion] = useState<string | null>(
+    isDesktop ? null : APP_CONFIG.version.replace(/^v/i, ""),
+  );
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (isDesktop) {
+      void getInstalledDesktopVersion().then((ver) => {
+        if (active) setInstalledVersion(ver ?? APP_CONFIG.version.replace(/^v/i, ""));
+      });
+    }
+    fetch("/downloads/latest.json", { cache: "no-store" })
+      .then((res) =>
+        res.ok
+          ? res.json()
+          : fetch("/api/v1/pro/releases/latest.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      )
+      .then((data) => {
+        if (active && data?.version) {
+          setLatestVersion(String(data.version).replace(/^v/i, ""));
+        }
+      })
+      .catch(() => {
+        // Ignore network errors on passive manifest check
+      });
+    return () => {
+      active = false;
+    };
+  }, [isDesktop]);
+
+  const currentVer = installedVersion ?? (isDesktop ? "…" : APP_CONFIG.version.replace(/^v/i, ""));
+  const hasUpdate = Boolean(
+    isDesktop && installedVersion && latestVersion && compareSemver(installedVersion, latestVersion) < 0,
+  );
 
   const handleCheckUpdate = async () => {
     setChecking(true);
     setUpdateStatus(null);
     try {
+      const localVer = (await getInstalledDesktopVersion()) ?? installedVersion ?? APP_CONFIG.version.replace(/^v/i, "");
+      setInstalledVersion(localVer);
       const info = await checkDesktopUpdate();
-      if (info && info.version.replace(/^v/, "") !== APP_CONFIG.version.replace(/^v/, "")) {
-        setUpdateStatus(`Доступна версия v${info.version}`);
+      const remoteVer = info?.version?.replace(/^v/i, "") ?? latestVersion;
+      if (remoteVer) setLatestVersion(remoteVer);
+      if (remoteVer && compareSemver(localVer, remoteVer) < 0) {
+        setUpdateStatus(`Доступна версия v${remoteVer} (установлена v${localVer})`);
         window.dispatchEvent(new CustomEvent("ht:check-updates"));
       } else {
-        setUpdateStatus(`Установлена актуальная версия v${APP_CONFIG.version}`);
-        notify.success("Обновлений нет", `Версия v${APP_CONFIG.version} актуальна`);
+        setUpdateStatus(`Установлена актуальная версия v${localVer}`);
+        notify.success("Обновлений нет", `Версия v${localVer} актуальна`);
       }
     } catch (err) {
       setUpdateStatus("Не удалось проверить обновления");
@@ -41,7 +85,7 @@ function AboutAppPage() {
 
   return (
     <div className="space-y-3">
-      <PageHeader showBack backTo="/settings" title="О приложении" badge={`v${APP_CONFIG.version}`} />
+      <PageHeader showBack backTo="/settings" title="О приложении" badge={`v${currentVer}`} />
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-5">
@@ -55,9 +99,21 @@ function AboutAppPage() {
 
           <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px]">
             <div className="flex items-center justify-between px-3 py-2">
-              <span className="text-[var(--text-muted)]">Версия</span>
-              <span className="font-mono font-semibold text-[var(--text-primary)]">v{APP_CONFIG.version}</span>
+              <span className="text-[var(--text-muted)]">Текущая установленная версия</span>
+              <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">v{currentVer}</span>
             </div>
+            {latestVersion ? (
+              <div className="flex items-center justify-between px-3 py-2">
+                <span className="text-[var(--text-muted)]">Доступная версия</span>
+                <span
+                  className={`font-mono font-semibold tabular-nums ${
+                    hasUpdate ? "text-[var(--accent-blue)]" : "text-[var(--bull)]"
+                  }`}
+                >
+                  v{latestVersion}
+                </span>
+              </div>
+            ) : null}
             <div className="flex items-center justify-between px-3 py-2">
               <span className="text-[var(--text-muted)]">Тип клиента</span>
               <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--text-primary)]">
@@ -73,15 +129,35 @@ function AboutAppPage() {
 
           {isDesktop ? (
             <div className="space-y-2 pt-1">
-              <button
-                type="button"
-                disabled={checking}
-                onClick={() => void handleCheckUpdate()}
-                className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
-              >
-                <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
-                <span>{checking ? "Проверка обновлений…" : "Проверить обновления"}</span>
-              </button>
+              {hasUpdate && latestVersion ? (
+                <div className="space-y-2 rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] p-2.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-[var(--text-primary)]">Доступно обновление</span>
+                    <span className="font-mono tabular-nums text-[var(--accent-blue)]">
+                      v{installedVersion} → v{latestVersion}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={checking}
+                    onClick={() => void handleCheckUpdate()}
+                    className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
+                  >
+                    <ArrowUpCircle className="size-3.5" />
+                    <span>Обновить до v{latestVersion}</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={checking}
+                  onClick={() => void handleCheckUpdate()}
+                  className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
+                >
+                  <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
+                  <span>{checking ? "Проверка обновлений…" : "Проверить обновления"}</span>
+                </button>
+              )}
               {updateStatus ? (
                 <div className="flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
                   <CheckCircle2 className="size-3.5 text-[var(--bull)]" />

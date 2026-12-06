@@ -110,6 +110,18 @@ export function trackRouteTransition(pathname: string, searchStr = ""): void {
     return;
   }
 
+  // If transitioning directly to the previous entry in stack (e.g., via Back or parent link),
+  // unwind instead of pushing a cycle that causes Back -> Back loops.
+  if (stack.length >= 2) {
+    const prevPath = stack[stack.length - 2]!.split("?")[0];
+    if (prevPath === pathname) {
+      stack.pop();
+      stack[stack.length - 1] = fullUrl;
+      writeNavStack(stack);
+      return;
+    }
+  }
+
   stack.push(fullUrl);
   writeNavStack(stack);
 }
@@ -145,7 +157,10 @@ export function useHasInAppOrigin(): boolean {
 }
 
 export function navigateBackWithState(
-  router: { history: { back: () => void }; navigate: (opts: { to: never; search?: never }) => Promise<void> | void },
+  router: {
+    history: { back: () => void };
+    navigate: (opts: { to: never; search?: never; replace?: boolean }) => Promise<void> | void;
+  },
   fallbackPath = "/dashboard",
 ): void {
   const origin = getInAppOriginUrl();
@@ -164,18 +179,15 @@ export function navigateBackWithState(
     void router.navigate({
       to: (originPath || fallbackPath) as never,
       search: (Object.keys(mergedParams).length > 0 ? mergedParams : undefined) as never,
+      replace: true,
     });
-    return;
-  }
-  if (typeof window !== "undefined" && window.history.length > 1) {
-    _backNavFlag = true;
-    router.history.back();
     return;
   }
   const saved = readSavedRouteFilters(fallbackPath);
   void router.navigate({
     to: fallbackPath as never,
     search: (Object.keys(saved).length > 0 ? saved : undefined) as never,
+    replace: true,
   });
 }
 

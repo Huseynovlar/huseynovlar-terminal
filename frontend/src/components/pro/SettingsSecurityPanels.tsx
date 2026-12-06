@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, History, LogOut, Shield, Trash2, Users } from "lucide-react";
 
-import { DataTable, DropSelect, UserAvatar } from "@/components/core";
+import { DataTable, DropSelect, SplitViewInspector, UserAvatar } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
@@ -29,6 +29,7 @@ interface SessionRow {
   avatar_url?: string | null;
   ip_address?: string;
   user_agent?: string;
+  client_type?: string;
   created_at?: string;
   is_current?: boolean;
 }
@@ -48,10 +49,18 @@ interface AuditRow {
   id: string;
   user_id?: string;
   username?: string;
+  user_name?: string;
   action: string;
+  action_label?: Record<string, string>;
   resource_type?: string;
   resource_id?: string;
+  verification_method?: string;
+  status?: string;
+  client_type?: string;
   ip_address?: string;
+  user_agent?: string;
+  details?: Record<string, unknown>;
+  diff_json?: Record<string, unknown>;
   created_at: string;
 }
 
@@ -65,13 +74,14 @@ export function SettingsSecurityPanels() {
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [userFilter, setUserFilter] = useState<string>("all");
   const [selectedUser, setSelectedUser] = useState<UserRow | null>(null);
+  const [selectedAudit, setSelectedAudit] = useState<AuditRow | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const [uRes, sRes, lRes, aRes] = await Promise.allSettled([
         apiRequest<{ items?: UserRow[] } | UserRow[]>("/users?page=1&page_size=100"),
-        apiRequest<{ items?: SessionRow[] } | SessionRow[]>("/auth/sessions"),
+        apiRequest<{ items?: SessionRow[] } | SessionRow[]>("/auth/sessions?scope=all"),
         apiRequest<{ items?: LoginHistoryRow[] } | LoginHistoryRow[]>("/auth/login-history?page=1&page_size=50"),
         apiRequest<{ items?: AuditRow[] } | AuditRow[]>("/audit?page=1&page_size=80"),
       ]);
@@ -544,73 +554,164 @@ export function SettingsSecurityPanels() {
         />
       )}
 
-      {/* Audit Log (100% width DataTable) */}
+      {/* Audit Log (Clickable rows + Unified SplitViewInspector) */}
       {subTab === "audit" && (
-        <DataTable
-          tableId="settings-audit-log-v2"
-          data={filteredAudit}
-          loading={loading}
-          getRowId={(a) => a.id}
-          selectable={false}
-          searchable
-          searchPlaceholder="Поиск по журналу аудита…"
-          enableColumnManager={false}
-          columns={[
-            {
-              id: "created_at",
-              header: "Время (UTC)",
-              sortable: true,
-              accessor: (a) => a.created_at,
-              render: (a) => (
-                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
-                  {formatTerminalDateTime(a.created_at)}
-                </span>
-              ),
-            },
-            {
-              id: "user",
-              header: "Пользователь",
-              sortable: true,
-              accessor: (a) => resolveUser(a.user_id, a.username).name,
-              render: (a) => {
-                const u = resolveUser(a.user_id, a.username);
-                return (
-                  <div className="flex items-center gap-2">
-                    <UserAvatar name={u.name} username={u.username} avatarUrl={u.avatarUrl} size="xs" />
-                    <span className="font-medium text-[var(--text-primary)]">{u.name}</span>
+        <div className={selectedAudit ? "grid grid-cols-1 gap-3 lg:grid-cols-12" : "w-full"}>
+          <div className={selectedAudit ? "min-w-0 lg:col-span-7" : "w-full"}>
+            <DataTable
+              tableId="settings-audit-log-v2"
+              data={filteredAudit}
+              loading={loading}
+              getRowId={(a) => a.id}
+              selectable={false}
+              searchable
+              searchPlaceholder="Поиск по журналу аудита…"
+              enableColumnManager={false}
+              onRowClick={(a) => setSelectedAudit(a)}
+              columns={[
+                {
+                  id: "created_at",
+                  header: "Время (UTC)",
+                  sortable: true,
+                  accessor: (a) => a.created_at,
+                  render: (a) => (
+                    <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                      {formatTerminalDateTime(a.created_at)}
+                    </span>
+                  ),
+                },
+                {
+                  id: "user",
+                  header: "Пользователь",
+                  sortable: true,
+                  accessor: (a) => resolveUser(a.user_id, a.username || a.user_name).name,
+                  render: (a) => {
+                    const u = resolveUser(a.user_id, a.username || a.user_name);
+                    return (
+                      <div className="flex items-center gap-2">
+                        <UserAvatar name={u.name} username={u.username} avatarUrl={u.avatarUrl} size="xs" />
+                        <span className="font-medium text-[var(--text-primary)]">{u.name}</span>
+                      </div>
+                    );
+                  },
+                },
+                {
+                  id: "action",
+                  header: "Действие",
+                  sortable: true,
+                  accessor: (a) => a.action,
+                  render: (a) => (
+                    <span className="font-mono text-[11px] font-semibold text-[var(--text-primary)]">
+                      {a.action_label?.ru || a.action}
+                    </span>
+                  ),
+                },
+                {
+                  id: "resource",
+                  header: "Объект",
+                  sortable: true,
+                  accessor: (a) => `${a.resource_type || ""} ${a.resource_id || ""}`,
+                  render: (a) => (
+                    <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                      {a.resource_type || "—"}
+                      {a.resource_id ? ` · ${a.resource_id.slice(0, 14)}` : ""}
+                    </span>
+                  ),
+                },
+                {
+                  id: "ip_address",
+                  header: "IP-адрес",
+                  align: "right",
+                  sortable: true,
+                  accessor: (a) => a.ip_address || "",
+                  render: (a) => <span className="font-mono text-[11px] text-[var(--text-muted)]">{a.ip_address || "—"}</span>,
+                },
+              ]}
+            />
+          </div>
+
+          {selectedAudit ? (
+            <div className="min-w-0 lg:col-span-5">
+              <SplitViewInspector
+                open={Boolean(selectedAudit)}
+                onClose={() => setSelectedAudit(null)}
+                title={selectedAudit.action_label?.ru || selectedAudit.action}
+                subtitle={formatTerminalDateTime(selectedAudit.created_at)}
+                badge={selectedAudit.status || "Успешно"}
+                icon={<Shield className="size-3.5 text-[var(--accent-blue)]" />}
+              >
+                <div className="space-y-3 text-[11.5px]">
+                  <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Пользователь</span>
+                      <span className="font-medium text-[var(--text-primary)]">
+                        {resolveUser(selectedAudit.user_id, selectedAudit.username || selectedAudit.user_name).name}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Код действия</span>
+                      <span className="font-mono text-[11px] text-[var(--text-primary)]">{selectedAudit.action}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">IP-адрес</span>
+                      <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                        {selectedAudit.ip_address || "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Клиент / Метод</span>
+                      <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                        {selectedAudit.client_type || "Сайт"} · {selectedAudit.verification_method || "Password"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Объект</span>
+                      <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                        {selectedAudit.resource_type || "—"}
+                        {selectedAudit.resource_id ? ` · ${selectedAudit.resource_id}` : ""}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="text-[var(--text-muted)]">Время (UTC)</span>
+                      <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+                        {formatTerminalDateTime(selectedAudit.created_at)}
+                      </span>
+                    </div>
                   </div>
-                );
-              },
-            },
-            {
-              id: "action",
-              header: "Действие",
-              sortable: true,
-              accessor: (a) => a.action,
-              render: (a) => <span className="font-mono text-[11px] font-semibold text-[var(--text-primary)]">{a.action}</span>,
-            },
-            {
-              id: "resource",
-              header: "Объект",
-              sortable: true,
-              accessor: (a) => `${a.resource_type || ""} ${a.resource_id || ""}`,
-              render: (a) => (
-                <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-                  {a.resource_type || "—"}
-                  {a.resource_id ? ` · ${a.resource_id.slice(0, 14)}` : ""}
-                </span>
-              ),
-            },
-            {
-              id: "ip_address",
-              header: "IP-адрес",
-              align: "right",
-              sortable: true,
-              accessor: (a) => a.ip_address || "",
-              render: (a) => <span className="font-mono text-[11px] text-[var(--text-muted)]">{a.ip_address || "—"}</span>,
-            },
-          ]}
-        />
+
+                  {selectedAudit.user_agent ||
+                  (selectedAudit.details && typeof selectedAudit.details.user_agent === "string") ? (
+                    <div className="space-y-1">
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        User-Agent
+                      </div>
+                      <div className="break-all rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                        {selectedAudit.user_agent || String(selectedAudit.details?.user_agent || "")}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-1">
+                    <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Payload / Детали события
+                    </div>
+                    <pre className="max-h-72 overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[10.5px] text-[var(--text-primary)]">
+                      {JSON.stringify(
+                        selectedAudit.details && Object.keys(selectedAudit.details).length > 0
+                          ? selectedAudit.details
+                          : selectedAudit.diff_json && Object.keys(selectedAudit.diff_json).length > 0
+                            ? selectedAudit.diff_json
+                            : { id: selectedAudit.id, action: selectedAudit.action },
+                        null,
+                        2,
+                      )}
+                    </pre>
+                  </div>
+                </div>
+              </SplitViewInspector>
+            </div>
+          ) : null}
+        </div>
       )}
     </div>
   );

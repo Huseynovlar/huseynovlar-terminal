@@ -1176,3 +1176,118 @@ pub fn run() {
         }
     });
 }
+
+#[cfg(test)]
+mod acl_tests {
+    use std::collections::HashSet;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn extract_invoke_handler_commands(lib_rs: &str) -> Vec<String> {
+        let marker = "tauri::generate_handler![";
+        let start = lib_rs
+            .find(marker)
+            .expect("tauri::generate_handler![ not found in src/lib.rs")
+            + marker.len();
+        let rest = &lib_rs[start..];
+        let end = rest
+            .find("])")
+            .expect("closing ]) of tauri::generate_handler! not found");
+        rest[..end]
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or("").trim())
+            .filter(|line| !line.is_empty())
+            .map(|line| line.trim_end_matches(',').trim())
+            .filter(|line| !line.is_empty())
+            .map(|entry| entry.rsplit("::").next().unwrap_or(entry).to_string())
+            .collect()
+    }
+
+    fn extract_build_rs_commands(build_rs: &str) -> HashSet<String> {
+        let marker = "commands(&[";
+        let start = build_rs
+            .find(marker)
+            .expect("commands(&[ not found in build.rs")
+            + marker.len();
+        let rest = &build_rs[start..];
+        let end = rest.find("])").expect("closing ]) of commands(&[ not found");
+        rest[..end]
+            .lines()
+            .filter_map(|line| {
+                let trimmed = line.split("//").next().unwrap_or("").trim().trim_end_matches(',');
+                trimmed
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .map(|s| s.to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_invoke_handler_command_is_allowed_in_build_and_capabilities() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let lib_rs = fs::read_to_string(manifest_dir.join("src/lib.rs"))
+            .expect("failed to read src/lib.rs");
+        let build_rs = fs::read_to_string(manifest_dir.join("build.rs"))
+            .expect("failed to read build.rs");
+        let cap_json = fs::read_to_string(manifest_dir.join("capabilities/desktop.json"))
+            .expect("failed to read capabilities/desktop.json");
+
+        let cap_val: serde_json::Value =
+            serde_json::from_str(&cap_json).expect("invalid capabilities/desktop.json");
+
+        let remote_urls: Vec<String> = cap_val
+            .get("remote")
+            .and_then(|r| r.get("urls"))
+            .and_then(|u| u.as_array())
+            .expect("remote.urls missing in capabilities/desktop.json")
+            .iter()
+            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+            .collect();
+        assert!(
+            remote_urls
+                .iter()
+                .any(|u| u.starts_with("https://terminal.huseynovlar.org")),
+            "capabilities/desktop.json must allow https://terminal.huseynovlar.org/*"
+        );
+
+        let permissions: HashSet<String> = cap_val
+            .get("permissions")
+            .and_then(|p| p.as_array())
+            .expect("permissions missing in capabilities/desktop.json")
+            .iter()
+            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+            .collect();
+
+        let build_commands = extract_build_rs_commands(&build_rs);
+        let handler_commands = extract_invoke_handler_commands(&lib_rs);
+        assert!(
+            !handler_commands.is_empty(),
+            "expected non-empty invoke_handler commands"
+        );
+
+        let mut missing_in_build = Vec::new();
+        let mut missing_in_cap = Vec::new();
+        for cmd in &handler_commands {
+            if !build_commands.contains(cmd) {
+                missing_in_build.push(cmd.clone());
+            }
+            let perm = format!("allow-{}", cmd.replace('_', "-"));
+            if !permissions.contains(&perm) {
+                missing_in_cap.push(format!("{cmd} ({perm})"));
+            }
+        }
+
+        assert!(
+            missing_in_build.is_empty(),
+            "Commands in invoke_handler missing from build.rs AppManifest: {:?}",
+            missing_in_build
+        );
+        assert!(
+            missing_in_cap.is_empty(),
+            "Commands in invoke_handler missing from capabilities/desktop.json: {:?}",
+            missing_in_cap
+        );
+    }
+}
+

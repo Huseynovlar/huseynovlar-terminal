@@ -365,12 +365,13 @@ pub fn build_app_menu(app: &App) -> tauri::Result<Menu<Wry>> {
     let edit_cut = PredefinedMenuItem::cut(app, Some("Вырезать"))?;
     let edit_copy = PredefinedMenuItem::copy(app, Some("Копировать"))?;
     let edit_paste = PredefinedMenuItem::paste(app, Some("Вставить"))?;
-    let edit_select_all = MenuItem::with_id(
+    let edit_select_all = PredefinedMenuItem::select_all(app, Some("Выделить всё"))?;
+    let edit_select_all_rows = MenuItem::with_id(
         app,
         "menu:action:select_all_rows",
         "Выделить все строки таблицы",
         false,
-        Some("CmdOrCtrl+A"),
+        None::<&str>,
     )?;
     let edit_find = MenuItem::with_id(
         app,
@@ -390,7 +391,7 @@ pub fn build_app_menu(app: &App) -> tauri::Result<Menu<Wry>> {
     for it in [
         &edit_undo,
         &edit_redo,
-        &edit_select_all,
+        &edit_select_all_rows,
         &edit_find,
         &edit_cmd,
     ] {
@@ -409,6 +410,7 @@ pub fn build_app_menu(app: &App) -> tauri::Result<Menu<Wry>> {
             &edit_copy,
             &edit_paste,
             &edit_select_all,
+            &edit_select_all_rows,
             &PredefinedMenuItem::separator(app)?,
             &edit_find,
             &edit_cmd,

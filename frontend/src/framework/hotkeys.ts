@@ -102,7 +102,7 @@ export const DEFAULT_HOTKEY_ACTIONS: HotkeyActionDef[] = [
   { id: "action.calc", group: "Действия", label: "Калькулятор риска и лота", defaultCombo: "Alt+C", customizable: true },
 
   // Безопасность
-  { id: "screen.lock", group: "Безопасность", label: "Заблокировать экран (Lock Screen)", defaultCombo: "Alt+Shift+L", customizable: true },
+  { id: "screen.lock", group: "Безопасность", label: "Заблокировать экран (Lock Screen)", defaultCombo: "Mod+Shift+L", customizable: true },
   { id: "tauri.keep_awake", group: "Безопасность", label: "Вкл/Выкл «Не гасить экран» (Keep Awake)", defaultCombo: "Alt+L", customizable: true },
 ];
 
@@ -131,6 +131,54 @@ export function normalizeKeyName(key: string): string {
   if (key === " ") return "Space";
   if (key.length === 1) return key.toUpperCase();
   return key;
+}
+
+export function normalizeHotkeyCombo(combo: string): string {
+  if (!combo) return "";
+  if (combo === DISABLED_HOTKEY) return DISABLED_HOTKEY;
+  const rawParts = combo
+    .split("+")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  let hasMod = false;
+  let hasCtrl = false;
+  let hasAlt = false;
+  let hasShift = false;
+  let mainKey = "";
+  for (const part of rawParts) {
+    const low = part.toLowerCase();
+    if (low === "mod" || low === "cmd" || low === "command" || low === "meta" || low === "cmdorctrl") {
+      hasMod = true;
+    } else if (low === "ctrl" || low === "control") {
+      hasCtrl = true;
+    } else if (low === "alt" || low === "opt" || low === "option") {
+      hasAlt = true;
+    } else if (low === "shift") {
+      hasShift = true;
+    } else {
+      mainKey = normalizeKeyName(part);
+    }
+  }
+  const out: string[] = [];
+  if (hasMod) out.push("Mod");
+  if (hasCtrl) out.push("Ctrl");
+  if (hasAlt) out.push("Alt");
+  if (hasShift) out.push("Shift");
+  if (mainKey) out.push(mainKey);
+  return out.join("+");
+}
+
+export function isCustomHotkey(
+  actionId: string,
+  customHotkeys: Record<string, string>,
+  mac = isMacOS(),
+): boolean {
+  const custom = customHotkeys[actionId];
+  if (!custom || custom === DISABLED_HOTKEY) return false;
+  const def = DEFAULT_HOTKEY_ACTIONS.find((a) => a.id === actionId);
+  if (!def) return false;
+  const expectedDefault = !mac && def.winCombo ? def.winCombo : def.defaultCombo;
+  return normalizeHotkeyCombo(custom).toLowerCase() !== normalizeHotkeyCombo(expectedDefault).toLowerCase();
 }
 
 export function eventToCombo(e: KeyboardEvent): string | null {

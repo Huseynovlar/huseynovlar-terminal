@@ -559,6 +559,36 @@ export function DesktopRuntimeBridge({
             case "export_pdf":
               window.print();
               break;
+            case "select_all_rows": {
+              const active = document.activeElement as HTMLElement | null;
+              const isEditable =
+                active instanceof HTMLInputElement ||
+                active instanceof HTMLTextAreaElement ||
+                Boolean(
+                  active &&
+                    (active.isContentEditable ||
+                      active.getAttribute("contenteditable") === "true" ||
+                      active.closest?.('[contenteditable="true"]')),
+                );
+              if (isEditable && active) {
+                if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+                  active.select();
+                } else {
+                  try {
+                    const sel = window.getSelection();
+                    const range = document.createRange();
+                    range.selectNodeContents(active);
+                    sel?.removeAllRanges();
+                    sel?.addRange(range);
+                  } catch {
+                    document.execCommand("selectAll");
+                  }
+                }
+                break;
+              }
+              window.dispatchEvent(new CustomEvent("ht:desktop-action", { detail: { action } }));
+              break;
+            }
             default:
               window.dispatchEvent(new CustomEvent("ht:desktop-action", { detail: { action } }));
               break;

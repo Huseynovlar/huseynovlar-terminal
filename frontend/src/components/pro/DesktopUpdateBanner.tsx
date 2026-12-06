@@ -6,7 +6,13 @@ import { TerminalModal } from "@/components/core";
 import { ChangelogViewer } from "@/components/pro/ChangelogViewer";
 import { notify } from "@/components/ui/toast";
 import { APP_CONFIG } from "@/config/app-config";
-import { checkDesktopUpdate, isTauriDesktop, type DesktopUpdateInfo } from "@/services/tauriBridge";
+import {
+  checkDesktopUpdate,
+  compareSemver,
+  getInstalledDesktopVersion,
+  isTauriDesktop,
+  type DesktopUpdateInfo,
+} from "@/services/tauriBridge";
 
 /**
  * Compact Header update badge (`↑ Обновление vX.Y.Z`) rendered ONLY when a newer desktop
@@ -24,13 +30,14 @@ export function DesktopUpdateBanner() {
     let cancelled = false;
 
     const runCheck = async (notifyIfUpToDate = false) => {
-      const info = await checkDesktopUpdate();
+      const [localVer, info] = await Promise.all([getInstalledDesktopVersion(), checkDesktopUpdate()]);
       if (cancelled) return;
-      if (info && info.version.replace(/^v/, "") !== APP_CONFIG.version.replace(/^v/, "")) {
+      const installed = localVer ?? APP_CONFIG.version.replace(/^v/i, "");
+      if (info && compareSemver(installed, info.version) < 0) {
         setUpdate(info);
         if (notifyIfUpToDate) setModalOpen(true);
       } else if (notifyIfUpToDate) {
-        notify.success("Обновлений нет", `Установлена актуальная версия v${APP_CONFIG.version}`);
+        notify.success("Обновлений нет", `Установлена актуальная версия v${installed}`);
       }
     };
 

@@ -891,13 +891,58 @@ export async function saveExportedFileNative(filename: string, bytes: Uint8Array
   }
 }
 
+export function compareSemver(a: string, b: string): number {
+  const parse = (v: string) =>
+    v
+      .trim()
+      .replace(/^v/i, "")
+      .split("-")[0]
+      .split(".")
+      .map((part) => {
+        const n = Number.parseInt(part, 10);
+        return Number.isFinite(n) ? n : 0;
+      });
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const va = pa[i] ?? 0;
+    const vb = pb[i] ?? 0;
+    if (va < vb) return -1;
+    if (va > vb) return 1;
+  }
+  return 0;
+}
+
+export async function getInstalledDesktopVersion(): Promise<string | null> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return null;
+  try {
+    const ver = await invoke<string>("get_app_version");
+    if (typeof ver === "string" && ver.trim()) {
+      return ver.trim().replace(/^v/i, "");
+    }
+  } catch {
+    // Fallback to Tauri core app version plugin
+  }
+  try {
+    const ver = await invoke<string>("plugin:app|version");
+    if (typeof ver === "string" && ver.trim()) {
+      return ver.trim().replace(/^v/i, "");
+    }
+  } catch {
+    // Not available
+  }
+  return null;
+}
+
 export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo | null> {
   const invoke = getTauriInvoke();
   if (!invoke) return null;
   try {
     const res = await invoke<{ version?: string; body?: string; date?: string } | null>("plugin:updater|check");
     if (res && res.version) {
-      return { version: res.version, notes: res.body ?? "", pubDate: res.date };
+      return { version: res.version.replace(/^v/i, ""), notes: res.body ?? "", pubDate: res.date };
     }
     return null;
   } catch {

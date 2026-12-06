@@ -53,10 +53,10 @@ const SECTION_LABELS: Record<
 };
 
 const FALLBACK_CHANGELOG: ChangelogPayload = {
-  current_version: "2.1.6",
+  current_version: "2.1.7",
   releases: [
     {
-      version: "2.1.6",
+      version: "2.1.7",
       build: 216,
       date: "2026-12-06",
       locales: {

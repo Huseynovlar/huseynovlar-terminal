@@ -1179,30 +1179,34 @@ async def lookup_ip_geolocation(
 @router.get("/sessions")
 async def list_active_sessions(
     request: Request,
+    scope: str | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
-    """List active non-revoked, non-expired sessions with is_current flag."""
+    """List active non-revoked, non-expired sessions with user metadata and is_current flag."""
     current_sid = _resolve_current_sid(request, settings)
     now = datetime.now(UTC)
 
-    rows = (
-        (
-            await db.execute(
-                select(UserSession)
-                .where(UserSession.user_id == user.id, UserSession.revoked.is_(False))
-                .order_by(UserSession.created_at.desc())
-            )
-        )
-        .scalars()
-        .all()
+    include_all = scope == "all" and (user.role or "").upper() == "ADMIN"
+    stmt = (
+        select(UserSession, User.username, User.display_name)
+        .outerjoin(User, User.id == UserSession.user_id)
+        .where(UserSession.revoked.is_(False))
+        .order_by(UserSession.created_at.desc())
     )
+    if not include_all:
+        stmt = stmt.where(UserSession.user_id == user.id)
 
-    return page.apply([
+    rows = (await db.execute(stmt)).all()
+
+    items: list[dict[str, Any]] = [
         {
             "id": s.id,
+            "user_id": s.user_id,
+            "username": uname or (user.username if s.user_id == user.id else ""),
+            "display_name": dname or uname or (user.display_name or user.username if s.user_id == user.id else ""),
             "ip_address": s.ip_address,
             "user_agent": s.user_agent,
             "client_platform": s.client_platform or "web",
@@ -1212,9 +1216,39 @@ async def list_active_sessions(
             "created_at": s.created_at.isoformat(),
             "expires_at": s.expires_at.isoformat(),
         }
-        for s in rows
+        for s, uname, dname in rows
         if _as_utc(s.expires_at) > now
-    ])
+    ]
+
+    # Ensure the authenticated caller's current session is always represented even if no UserSession row exists yet
+    has_current_for_user = any(item["user_id"] == user.id for item in items)
+    if not has_current_for_user:
+        ua = request.headers.get("user-agent", "")
+        is_app = bool(request.headers.get("x-app-signature")) or "tauri" in ua.lower()
+        items.insert(
+            0,
+            {
+                "id": current_sid or f"current-{user.id}",
+                "user_id": user.id,
+                "username": user.username,
+                "display_name": user.display_name or user.username,
+                "ip_address": extract_client_ip(request),
+                "user_agent": ua,
+                "client_platform": "app" if is_app else "web",
+                "client_type": "Приложение" if is_app else "Сайт",
+                "app_version": request.headers.get("x-app-version", ""),
+                "is_current": True,
+                "created_at": now.isoformat(),
+                "expires_at": (now + timedelta(days=7)).isoformat(),
+            },
+        )
+    elif current_sid and not any(item["is_current"] for item in items):
+        for item in items:
+            if item["user_id"] == user.id:
+                item["is_current"] = True
+                break
+
+    return page.apply(items)
 
 
 @router.get("/sessions/{session_id}")
