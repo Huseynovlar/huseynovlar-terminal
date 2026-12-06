@@ -650,19 +650,6 @@ function DataTableInner<T>({
     }
   };
 
-  if (loading) {
-    return (
-      <TableSkeleton
-        rows={Math.max(5, skeletonRows)}
-        columns={Math.max(4, Math.min(orderedVisibleColumns.length, 8))}
-        showFilterBar={false}
-        showAvatar={false}
-        borderless
-        className={className}
-      />
-    );
-  }
-
   const rowHeightClass = prefs.density === "compact" ? "h-7" : "h-9";
 
   const rowHandlersRef = React.useRef({
@@ -809,6 +796,19 @@ function DataTableInner<T>({
     }
     return map;
   }, [selectable, orderedVisibleColumns, prefs.pinnedIds, prefs.widths]);
+
+  if (loading) {
+    return (
+      <TableSkeleton
+        rows={Math.max(5, skeletonRows)}
+        columns={Math.max(4, Math.min(orderedVisibleColumns.length, 8))}
+        showFilterBar={false}
+        showAvatar={false}
+        borderless
+        className={className}
+      />
+    );
+  }
 
   return (
     <div
