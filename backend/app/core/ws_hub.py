@@ -141,6 +141,9 @@ class LiveWebSocketHub:
             self._connections.discard(ws)
             self._conn_channels.pop(ws, None)
             self._conn_market_symbols.pop(ws, None)
+            prov_map = getattr(self, "_conn_market_providers", None)
+            if prov_map is not None:
+                prov_map.pop(ws, None)
 
     async def send_heartbeat(self, ws: WebSocket) -> bool:
         now = datetime.now(UTC)
@@ -286,6 +289,7 @@ class LiveWebSocketHub:
             ch = str(parsed.get("channel") or "").strip().lower()
             channels_list = parsed.get("channels") if isinstance(parsed.get("channels"), list) else []
             sym = str(parsed.get("symbol") or "").strip().upper()
+            req_provider = str(parsed.get("provider") or "").strip().lower()
             async with self._lock:
                 if ch:
                     self._conn_channels.setdefault(ws, set()).add(ch)
@@ -295,6 +299,11 @@ class LiveWebSocketHub:
                         self._conn_channels.setdefault(ws, set()).add(c)
                 if sym:
                     self._conn_market_symbols.setdefault(ws, set()).add(sym)
+                    prov_map = getattr(self, "_conn_market_providers", None)
+                    if prov_map is None:
+                        prov_map = {}
+                        self._conn_market_providers = prov_map
+                    prov_map.setdefault(ws, {})[sym] = req_provider
             if sym:
                 with contextlib.suppress(Exception):
                     from app.modules.mt5_feed.router import mt5_feed_manager
@@ -310,6 +319,9 @@ class LiveWebSocketHub:
             async with self._lock:
                 if sym and ws in self._conn_market_symbols:
                     self._conn_market_symbols[ws].discard(sym)
+                    prov_map = getattr(self, "_conn_market_providers", None)
+                    if prov_map is not None and ws in prov_map:
+                        prov_map[ws].pop(sym, None)
                     still_subscribed = any(sym in syms for syms in self._conn_market_symbols.values())
                 if not sym and ch and ws in self._conn_channels:
                     self._conn_channels[ws].discard(ch)
@@ -383,9 +395,6 @@ class LiveWebSocketHub:
         if channels is not None and evt_ch not in channels:
             return False
         if event_type in ("tick", "orderbook", "bar_update", "liquidation"):
-            # Never stream MT5 bridge ticks to dedicated /ws/market subscribers
-            if channels is not None and str(data.get("source") or "") == "mt5_live":
-                return False
             # Strictly deliver ONLY to clients explicitly subscribed to this symbol (zero all-market flood on /ws/live)
             syms = self._conn_market_symbols.get(ws)
             if not syms:
@@ -393,6 +402,13 @@ class LiveWebSocketHub:
             ev_sym = str(data.get("symbol") or data.get("asset_code") or "").strip().upper()
             if not ev_sym or ev_sym not in syms:
                 return False
+            # Keep MT5 bridge ticks (`mt5_live`) isolated from non-MT5 /ws/market views,
+            # while allowing them when the subscriber explicitly selected MT5 Exness.
+            if channels is not None and str(data.get("source") or "") == "mt5_live":
+                prov_map = getattr(self, "_conn_market_providers", None) or {}
+                req_prov = str((prov_map.get(ws) or {}).get(ev_sym) or "").lower()
+                if not (req_prov.startswith("mt5") or req_prov == "exness"):
+                    return False
         return True
 
     async def _fanout_local(self, payload: dict[str, Any]) -> None:

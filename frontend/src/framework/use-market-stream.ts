@@ -155,6 +155,12 @@ export function useMarketStream({
       unsubSymbol();
       unsubStatus();
     };
+  }, [canonSym]);
+
+  // Update server-side provider hint without tearing down symbol subscription (prevents MT5 DOM unsubscribe race)
+  useEffect(() => {
+    if (typeof window === "undefined" || !canonSym) return;
+    marketWsHub.updateProviderHint(canonSym, selectedProvider);
   }, [canonSym, selectedProvider]);
 
   return { health, provider, latencyMs };

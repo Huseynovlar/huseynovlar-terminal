@@ -263,6 +263,8 @@ class MT5FeedManager:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if not canon:
             return
+        if ws_hub.has_market_subscriber(canon):
+            return
         self._subscribed_dom.discard(canon)
         if self._ws is not None:
             await self._send_json({"type": "unsubscribe_dom", "symbol": canon})

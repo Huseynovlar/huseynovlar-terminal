@@ -1193,14 +1193,14 @@ async def list_robots(
             await db.execute(
                 select(
                     OpenPositionLive.account_id,
-                    func.coalesce(OpenPositionLive.magic_number, 0).label("magic"),
+                    OpenPositionLive.magic_number,
                     func.count(OpenPositionLive.id),
                     func.coalesce(func.sum(func.coalesce(OpenPositionLive.volume, 0.0)), 0.0),
                     func.coalesce(func.sum(pos_pnl_expr), 0.0),
                 )
                 .join(TradingAccount, TradingAccount.id == OpenPositionLive.account_id)
                 .where(OpenPositionLive.account_id.in_(row_acc_ids))
-                .group_by(OpenPositionLive.account_id, func.coalesce(OpenPositionLive.magic_number, 0))
+                .group_by(OpenPositionLive.account_id, OpenPositionLive.magic_number)
             )
         ).all()
         for p_acc, p_magic, p_cnt, p_vol, p_flt in pos_rows:
@@ -1233,7 +1233,7 @@ async def list_robots(
             await db.execute(
                 select(
                     Deal.account_id,
-                    func.coalesce(Deal.magic_number, 0).label("magic"),
+                    Deal.magic_number,
                     func.count(Deal.id),
                     func.coalesce(func.sum(net_expr), 0.0),
                     func.coalesce(func.sum(case((Deal.time_msc >= start_today_msc, net_expr), else_=0.0)), 0.0),
@@ -1250,7 +1250,7 @@ async def list_robots(
                     ~comment_u.contains("INTERNAL"),
                     ~comment_u.contains("TRANSFER"),
                 )
-                .group_by(Deal.account_id, func.coalesce(Deal.magic_number, 0))
+                .group_by(Deal.account_id, Deal.magic_number)
             )
         ).all()
         for d_acc, d_magic, d_cnt, d_total, d_today, d_gwin, d_gloss, d_wins in deal_rows:

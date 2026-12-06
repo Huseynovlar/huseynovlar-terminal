@@ -711,6 +711,27 @@ class MarketWsMultiplexer {
     };
   }
 
+  updateProviderHint(rawSymbol: string, provider?: string): void {
+    const sym = canonicalMarketSymbol(rawSymbol);
+    if (!sym) return;
+    const normProv = provider?.trim() || undefined;
+    // Update stored provider on matching refCounts so reconnects restore the latest provider
+    for (const sub of this.refCounts.values()) {
+      if (sub.symbol === sym) {
+        sub.provider = normProv;
+      }
+    }
+    if (isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner()) return;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.sendJson({
+        type: "subscribe",
+        channel: "market",
+        symbol: sym,
+        ...(normProv ? { provider: normProv } : {}),
+      });
+    }
+  }
+
   subscribeStatus(listener: StatusSubscriber): () => void {
     this.statusListeners.add(listener);
     try {
