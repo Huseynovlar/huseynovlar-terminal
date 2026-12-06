@@ -13,6 +13,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  DOCKER_BUILDKIT: "1"
+  COMPOSE_DOCKER_CLI_BUILD: "1"
   DEPLOY_HOST: 100.104.116.58
   DEPLOY_USER: deploy-bot
 
@@ -51,12 +53,18 @@ jobs:
           npm ci
           npm run build
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker-container
+          driver-opts: network=huseynovlar-terminal_panel_egress
+
       - name: Build Docker images
         run: |
           TAG="${GITHUB_SHA:0:12}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-          docker build --network=huseynovlar-terminal_panel_egress -f backend/Dockerfile -t "huseynovlar-terminal-backend:$TAG" .
-          docker build --network=huseynovlar-terminal_panel_egress -f frontend/Dockerfile -t "huseynovlar-terminal-frontend:$TAG" .
+          docker buildx build --load -f backend/Dockerfile -t "huseynovlar-terminal-backend:$TAG" .
+          docker buildx build --load -f frontend/Dockerfile -t "huseynovlar-terminal-frontend:$TAG" .
 
       - name: Create release bundle (images + compose + configs + mql5)
         run: |
