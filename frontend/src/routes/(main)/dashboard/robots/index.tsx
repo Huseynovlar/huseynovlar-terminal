@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
-import * as echarts from "echarts";
+import * as echarts from "@/lib/echarts";
 import {
   AlertOctagon,
   Archive,
@@ -184,8 +184,18 @@ function RobotsAndBridgesPage() {
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
-    return () => window.clearInterval(id);
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      setNowSec(Math.floor(Date.now() / 1000));
+    }, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") setNowSec(Math.floor(Date.now() / 1000));
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   const [brokers, setBrokers] = useState<BrokerItem[]>([]);

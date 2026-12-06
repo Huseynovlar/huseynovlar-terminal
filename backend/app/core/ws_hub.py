@@ -196,14 +196,28 @@ class LiveWebSocketHub:
             import httpx
 
             client_host = ws.client.host if ws.client else "127.0.0.1"
-            transport = httpx.ASGITransport(app=ws.app, client=(client_host, 0))
-            async with httpx.AsyncClient(transport=transport, base_url="http://ws.internal") as client:
-                resp = await client.request(
-                    method=method,
-                    url=raw_path,
-                    headers=req_headers,
-                    content=content_bytes,
-                )
+            rpc_key = (id(ws.app), client_host)
+            rpc_clients = getattr(self, "_rpc_clients", None)
+            if rpc_clients is None:
+                rpc_clients = {}
+                self._rpc_clients = rpc_clients
+            client = rpc_clients.get(rpc_key)
+            if client is None or getattr(client, "is_closed", False):
+                if len(rpc_clients) >= 32:
+                    old_key = next(iter(rpc_clients))
+                    old_client = rpc_clients.pop(old_key, None)
+                    if old_client is not None:
+                        with contextlib.suppress(Exception):
+                            await old_client.aclose()
+                transport = httpx.ASGITransport(app=ws.app, client=(client_host, 0))
+                client = httpx.AsyncClient(transport=transport, base_url="http://ws.internal")
+                rpc_clients[rpc_key] = client
+            resp = await client.request(
+                method=method,
+                url=raw_path,
+                headers=req_headers,
+                content=content_bytes,
+            )
 
             out_headers = {
                 k.lower(): v

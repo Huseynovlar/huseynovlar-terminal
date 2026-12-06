@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import * as echarts from "echarts";
+import * as echarts from "@/lib/echarts";
 
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";

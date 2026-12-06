@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import * as echarts from "echarts";
+import * as echarts from "@/lib/echarts";
 
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 

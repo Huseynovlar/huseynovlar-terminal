@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import * as echarts from "echarts";
+import * as echarts from "@/lib/echarts";
 import { AlertTriangle, CheckCircle2, Layers, ShieldAlert, Upload } from "lucide-react";
 
 import { ChartSkeleton, TerminalModal } from "@/components/core";

@@ -201,7 +201,23 @@ def _resolve_docker_node(settings: Settings, node_id: str | None) -> DockerNodeC
     )
 
 
-def _build_docker_client(node: DockerNodeConfig, *, timeout_sec: float | None = None) -> httpx.AsyncClient:
+class _BorrowedHttpClient:
+    """Async context manager that lends a pooled Keep-Alive httpx.AsyncClient without closing it on exit."""
+
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self._client = client
+
+    async def __aenter__(self) -> httpx.AsyncClient:
+        return self._client
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+_DOCKER_HTTP_POOL: dict[tuple[int, str, float], httpx.AsyncClient] = {}
+
+
+def _build_docker_client(node: DockerNodeConfig, *, timeout_sec: float | None = None) -> Any:
     eff_timeout = timeout_sec if timeout_sec is not None else (
         _REMOTE_NODE_TIMEOUT_SEC if node.is_remote else _LOCAL_NODE_TIMEOUT_SEC
     )
@@ -211,7 +227,25 @@ def _build_docker_client(node: DockerNodeConfig, *, timeout_sec: float | None = 
         socket_path = url[len("unix://") :] or "/var/run/docker.sock"
         transport = httpx.AsyncHTTPTransport(uds=socket_path)
         return httpx.AsyncClient(transport=transport, base_url="http://docker", timeout=timeout)
-    return httpx.AsyncClient(base_url=url.rstrip("/"), timeout=timeout)
+
+    base_url = url.rstrip("/")
+    try:
+        loop_id = id(asyncio.get_running_loop())
+    except RuntimeError:
+        return httpx.AsyncClient(base_url=base_url, timeout=timeout)
+
+    pool_key = (loop_id, base_url, round(eff_timeout, 2))
+    client = _DOCKER_HTTP_POOL.get(pool_key)
+    if client is None or client.is_closed:
+        if len(_DOCKER_HTTP_POOL) >= 32:
+            _DOCKER_HTTP_POOL.clear()
+        client = httpx.AsyncClient(
+            base_url=base_url,
+            timeout=timeout,
+            limits=httpx.Limits(max_connections=24, max_keepalive_connections=12, keepalive_expiry=30.0),
+        )
+        _DOCKER_HTTP_POOL[pool_key] = client
+    return _BorrowedHttpClient(client)
 
 
 def _format_node_error(exc: BaseException, timeout_sec: float) -> str:
@@ -1189,6 +1223,7 @@ async def control_managed_container(
             detail=f"Docker node '{node.name}' unreachable: {exc}",
         ) from exc
 
+    _DOCKER_NODES_CACHE.clear()
     if db_ref:
         db_ref.last_status = "exited" if action == "stop" else "running"
 

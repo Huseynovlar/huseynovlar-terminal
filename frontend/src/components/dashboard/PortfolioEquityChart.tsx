@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import * as echarts from "echarts";
+import * as echarts from "@/lib/echarts";
 
 import { formatPct, formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";

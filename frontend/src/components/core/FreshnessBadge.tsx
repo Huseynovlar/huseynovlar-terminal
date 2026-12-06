@@ -82,8 +82,18 @@ export const LastUpdatedMeta: React.FC<LastUpdatedMetaProps> = ({ updatedAt, cla
   const [nowMs, setNowMs] = React.useState(() => Date.now());
 
   React.useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
-    return () => window.clearInterval(id);
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      setNowMs(Date.now());
+    }, 15_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") setNowMs(Date.now());
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   if (!updatedAt) return null;

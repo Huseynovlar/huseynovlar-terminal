@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { Link } from "@tanstack/react-router";
-import * as echarts from "echarts";
+import * as echarts from "@/lib/echarts";
 import { Plus } from "lucide-react";
 
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";

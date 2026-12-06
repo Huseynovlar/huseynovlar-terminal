@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import * as echarts from "echarts";
+import * as echarts from "@/lib/echarts";
 import { Maximize2, Minimize2, RotateCcw } from "lucide-react";
 
 import { ChartSkeleton } from "@/components/core";

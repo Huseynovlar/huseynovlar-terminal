@@ -13,17 +13,25 @@ export function useUtcClock(intervalMs = 1000): Date {
     if (typeof window === "undefined") return;
     let intervalId: number | undefined;
 
-    const tick = () => setNow(new Date());
+    const tick = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      setNow(new Date());
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") setNow(new Date());
+    };
     const delayToNextSecond = intervalMs === 1000 ? 1000 - (Date.now() % 1000) : intervalMs;
 
     const timeoutId = window.setTimeout(() => {
       tick();
       intervalId = window.setInterval(tick, intervalMs);
     }, delayToNextSecond);
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       window.clearTimeout(timeoutId);
       if (intervalId !== undefined) window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [intervalMs]);
 

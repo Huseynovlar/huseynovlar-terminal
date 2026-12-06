@@ -57,7 +57,7 @@ function emitVersionManifestPlugin(): Plugin {
   };
 }
 
-const config = defineConfig({
+const config = defineConfig(({ mode }) => ({
   define: {
     __APP_BUILD_ID__: JSON.stringify(BUILD_META.build_id),
     __APP_BUILT_AT__: JSON.stringify(BUILD_META.built_at),
@@ -100,19 +100,23 @@ const config = defineConfig({
   },
   plugins: [
     emitVersionManifestPlugin(),
-    devtools({
-      injectSource: {
-        enabled: true,
-        ignore: {
-          components: ["FullCalendar"],
-        },
-      },
-    }),
+    ...(mode === "development"
+      ? [
+          devtools({
+            injectSource: {
+              enabled: true,
+              ignore: {
+                components: ["FullCalendar"],
+              },
+            },
+          }),
+        ]
+      : []),
     tailwindcss(),
     tanstackStart(),
     nitro(),
     viteReact(),
   ],
-});
+}));
 
 export default config;

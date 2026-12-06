@@ -1655,43 +1655,59 @@ async def get_market_rolling_windows(
     items: dict[str, dict[str, Any]] = {}
     missing_syms: list[str] = []
 
-    for sym in raw_list:
+    bars_by_sym: dict[str, list[tuple[float, float | None, float | None]]] = {}
+    if raw_list:
         try:
-            bars = (
-                (
-                    await db.execute(
-                        select(MarketBar)
-                        .where(MarketBar.symbol == sym, MarketBar.timeframe == "H1")
-                        .order_by(MarketBar.bar_time.desc())
-                        .limit(24)
-                    )
-                )
-                .scalars()
-                .all()
-            )
+            from sqlalchemy import func as sa_func
 
-            if len(bars) >= 2:
-                ordered = list(reversed(bars))
-                closes = [float(b.close) for b in ordered if b.close and float(b.close) > 0]
-                if len(closes) >= 2:
-                    first_px = closes[0]
-                    last_px = closes[-1]
-                    change_pct = ((last_px - first_px) / first_px * 100.0) if first_px > 0 else 0.0
-                    highs = [float(b.high) for b in ordered if b.high is not None] or closes
-                    lows = [float(b.low) for b in ordered if b.low is not None] or closes
-                    items[sym] = {
-                        "symbol": sym,
-                        "price": round(last_px, 6),
-                        "change_24h_pct": round(change_pct, 4),
-                        "high_24h": round(max(highs), 6),
-                        "low_24h": round(min(lows), 6),
-                        "sparkline_24h": closes,
-                        "source": "market_bars",
-                    }
-                    continue
+            ranked = (
+                select(
+                    MarketBar.symbol.label("symbol"),
+                    MarketBar.bar_time.label("bar_time"),
+                    MarketBar.close.label("close"),
+                    MarketBar.high.label("high"),
+                    MarketBar.low.label("low"),
+                    sa_func.row_number()
+                    .over(partition_by=MarketBar.symbol, order_by=MarketBar.bar_time.desc())
+                    .label("rn"),
+                )
+                .where(MarketBar.symbol.in_(raw_list), MarketBar.timeframe == "H1")
+                .subquery()
+            )
+            rows = (
+                await db.execute(
+                    select(ranked.c.symbol, ranked.c.close, ranked.c.high, ranked.c.low)
+                    .where(ranked.c.rn <= 24)
+                    .order_by(ranked.c.symbol.asc(), ranked.c.bar_time.asc())
+                )
+            ).all()
+            for row_sym, row_close, row_high, row_low in rows:
+                bars_by_sym.setdefault(str(row_sym), []).append((float(row_close or 0.0), row_high, row_low))
         except Exception:
             with contextlib.suppress(Exception):
                 await db.rollback()
+            bars_by_sym = {}
+
+    for sym in raw_list:
+        sym_bars = bars_by_sym.get(sym) or []
+        if len(sym_bars) >= 2:
+            closes = [c for c, _h, _l in sym_bars if c > 0]
+            if len(closes) >= 2:
+                first_px = closes[0]
+                last_px = closes[-1]
+                change_pct = ((last_px - first_px) / first_px * 100.0) if first_px > 0 else 0.0
+                highs = [float(h) for _c, h, _l in sym_bars if h is not None] or closes
+                lows = [float(lo) for _c, _h, lo in sym_bars if lo is not None] or closes
+                items[sym] = {
+                    "symbol": sym,
+                    "price": round(last_px, 6),
+                    "change_24h_pct": round(change_pct, 4),
+                    "high_24h": round(max(highs), 6),
+                    "low_24h": round(min(lows), 6),
+                    "sparkline_24h": closes,
+                    "source": "market_bars",
+                }
+                continue
         missing_syms.append(sym)
 
     # Fetch missing symbols from MarketCache or live providers in parallel (cached 120s)

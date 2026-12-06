@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
-import * as echarts from "echarts";
+import * as echarts from "@/lib/echarts";
 
 import { getChartPalette, getResolvedThemeMode } from "@/lib/chart-theme";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";

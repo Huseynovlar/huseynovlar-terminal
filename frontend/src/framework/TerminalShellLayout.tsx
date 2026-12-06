@@ -358,7 +358,10 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
         }
       };
       void checkWindows();
-      pollTimer = window.setInterval(() => void checkWindows(), 5000);
+      pollTimer = window.setInterval(() => {
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        void checkWindows();
+      }, 5000);
     }
 
     return () => {
