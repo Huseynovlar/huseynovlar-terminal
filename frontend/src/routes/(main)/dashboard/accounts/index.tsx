@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Activity,
+  Archive,
+  ArchiveRestore,
   Building2,
   Check,
   ChevronDown,
@@ -21,6 +23,7 @@ import {
 import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
 import { PortfolioOptionsRiskStrip } from "@/components/pro/PortfolioOptionsRiskStrip";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
+import { TradeExecutionInspector, type RoundTripTrade } from "@/components/terminal/TradeExecutionInspector";
 import {
   ConfirmDialog,
   DataTable,
@@ -83,6 +86,7 @@ interface AccountRow {
   open_positions_count: number;
   open_volume_lots: number;
   robots_count?: number;
+  is_archived?: boolean;
 }
 
 export type TradingAccountItem = AccountRow;
@@ -236,11 +240,16 @@ function AccountsAndBrokersPage() {
 
   const envMode = useTerminalStore((s) => s.envMode);
 
+  const [showArchivedAccounts, setShowArchivedAccounts] = useState(false);
+  const [accountTrades, setAccountTrades] = useState<RoundTripTrade[]>([]);
+  const [selectedTrade, setSelectedTrade] = useState<RoundTripTrade | null>(null);
+
   const loadAccounts = useCallback(async () => {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
       qs.set("env", envMode);
+      qs.set("include_archived", "true");
       if (brokerFilter) qs.set("broker", brokerFilter);
       if (search.trim()) qs.set("q", search.trim());
       const res = await apiRequest<AccountRow[]>(`/accounts?${qs.toString()}`);
@@ -252,13 +261,39 @@ function AccountsAndBrokersPage() {
     }
   }, [brokerFilter, envMode, search]);
 
+  const handleArchiveAccount = useCallback(
+    async (acc: AccountRow, isArchived: boolean) => {
+      try {
+        await apiRequest(`/accounts/${acc.id}/archive`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_archived: isArchived }),
+        });
+        notify.success(isArchived ? "Счёт перенесён в архив" : "Счёт восстановлен из архива");
+        if (isArchived && selectedId === acc.id) setSelectedId(null);
+        await loadAccounts();
+      } catch {
+        notify.error("Не удалось изменить статус архива");
+      }
+    },
+    [loadAccounts, selectedId],
+  );
+
   const loadDetail = useCallback(async (accId: string) => {
     setDetailLoading(true);
+    setSelectedTrade(null);
     try {
-      const res = await apiRequest<AccountDetailResponse>(`/accounts/${accId}`);
+      const [res, tradesRes] = await Promise.all([
+        apiRequest<AccountDetailResponse>(`/accounts/${accId}`),
+        apiRequest<{ items?: RoundTripTrade[] } | RoundTripTrade[]>(`/journal/trades?account_id=${accId}&limit=100`).catch(
+          () => ({ items: [] }),
+        ),
+      ]);
       setDetail(res);
+      const tItems = Array.isArray(tradesRes) ? tradesRes : Array.isArray(tradesRes?.items) ? tradesRes.items : [];
+      setAccountTrades(tItems);
     } catch {
       setDetail(null);
+      setAccountTrades([]);
     } finally {
       setDetailLoading(false);
     }
@@ -348,14 +383,18 @@ function AccountsAndBrokersPage() {
     }
   });
 
+  const activeAccounts = useMemo(() => accounts.filter((a) => !a.is_archived), [accounts]);
+  const archivedAccounts = useMemo(() => accounts.filter((a) => Boolean(a.is_archived)), [accounts]);
+  const visibleAccounts = showArchivedAccounts ? archivedAccounts : activeAccounts;
+
   const totals = useMemo(() => {
-    const balance = accounts.reduce((s, a) => s + (a.last_balance_usd || 0), 0);
-    const equity = accounts.reduce((s, a) => s + (a.last_equity_usd || 0), 0);
-    const floating = accounts.reduce((s, a) => s + (a.last_floating_pnl_usd || 0), 0);
-    const openPos = accounts.reduce((s, a) => s + (a.open_positions_count || 0), 0);
-    const online = accounts.filter((a) => a.terminal_connected).length;
+    const balance = activeAccounts.reduce((s, a) => s + (a.last_balance_usd || 0), 0);
+    const equity = activeAccounts.reduce((s, a) => s + (a.last_equity_usd || 0), 0);
+    const floating = activeAccounts.reduce((s, a) => s + (a.last_floating_pnl_usd || 0), 0);
+    const openPos = activeAccounts.reduce((s, a) => s + (a.open_positions_count || 0), 0);
+    const online = activeAccounts.filter((a) => a.terminal_connected).length;
     return { balance, equity, floating, openPos, online };
-  }, [accounts]);
+  }, [activeAccounts]);
 
   const handleSaveBroker = async () => {
     if (!brokerForm.name.trim()) {
@@ -705,7 +744,7 @@ function AccountsAndBrokersPage() {
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
                 <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Мосты MT5 онлайн</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--bull)] tabular-nums">
-                  {totals.online} / {accounts.length}
+                  {totals.online} / {activeAccounts.length}
                 </div>
               </div>
             </div>
@@ -714,12 +753,39 @@ function AccountsAndBrokersPage() {
           {/* Accounts Table */}
           <DataTable<AccountRow>
             tableId="accounts-main"
-            data={accounts}
+            data={visibleAccounts}
             getRowId={(acc) => acc.id}
             loading={loading && accounts.length === 0}
             skeletonRows={5}
-            emptyText="Нет счетов по выбранному фильтру"
+            emptyText={showArchivedAccounts ? "Архив счетов пуст" : "Нет счетов по выбранному фильтру"}
             searchable={false}
+            toolbarLeft={
+              <div className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setShowArchivedAccounts(false)}
+                  className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
+                    !showArchivedAccounts
+                      ? "bg-[var(--accent-blue)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Активные ({activeAccounts.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowArchivedAccounts(true)}
+                  className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2.5 font-medium transition-colors ${
+                    showArchivedAccounts
+                      ? "bg-[var(--accent-blue)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Archive className="size-3" />
+                  <span>Архив ({archivedAccounts.length})</span>
+                </button>
+              </div>
+            }
             onRowClick={(acc) => setSelectedId(selectedId === acc.id ? null : acc.id)}
             rowClassName={(acc) => (selectedId === acc.id ? "bg-[var(--bg-elevated)]" : "")}
             columns={[
@@ -877,6 +943,25 @@ function AccountsAndBrokersPage() {
                     >
                       <Pencil className="size-3.5" />
                     </button>
+                    {acc.is_archived ? (
+                      <button
+                        type="button"
+                        title="Восстановить из архива"
+                        onClick={() => void handleArchiveAccount(acc, false)}
+                        className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bull)] hover:bg-[var(--bull-bg)]"
+                      >
+                        <ArchiveRestore className="size-3.5" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        title="В архив / Отключить"
+                        onClick={() => void handleArchiveAccount(acc, true)}
+                        className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                      >
+                        <Archive className="size-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       title="Удалить счёт"
@@ -1059,55 +1144,112 @@ function AccountsAndBrokersPage() {
                   </table>
                 </div>
               ) : detail && detailTab === "closed" ? (
-                <div className="max-h-[300px] overflow-auto">
-                  <table className="w-full border-collapse text-xs">
-                    <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
-                      <tr>
-                        <th className="px-2.5 py-1.5 text-left">Время (UTC)</th>
-                        <th className="px-2.5 py-1.5 text-left">Символ</th>
-                        <th className="px-2.5 py-1.5 text-left">Сторона</th>
-                        <th className="px-2.5 py-1.5 text-right">Лот</th>
-                        <th className="px-2.5 py-1.5 text-right">Цена</th>
-                        <th className="px-2.5 py-1.5 text-right">Комиссия/Своп ($)</th>
-                        <th className="px-2.5 py-1.5 text-right">Net PnL ($)</th>
-                        <th className="px-2.5 py-1.5 text-right">Magic</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
-                      {detail.closed_deals.length === 0 ? (
+                <div className="flex flex-col gap-2 lg:flex-row">
+                  <div className="max-h-[340px] flex-1 overflow-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
                         <tr>
-                          <td colSpan={8} className="px-3 py-4 text-center font-sans text-[var(--text-muted)]">
-                            История закрытых сделок пуста
-                          </td>
+                          <th className="px-2.5 py-1.5 text-left">Время (UTC)</th>
+                          <th className="px-2.5 py-1.5 text-left">Символ</th>
+                          <th className="px-2.5 py-1.5 text-left">Сторона</th>
+                          <th className="px-2.5 py-1.5 text-right">Лот</th>
+                          <th className="px-2.5 py-1.5 text-right">Цена</th>
+                          <th className="px-2.5 py-1.5 text-right">Комиссия/Своп ($)</th>
+                          <th className="px-2.5 py-1.5 text-right">Net PnL ($)</th>
+                          <th className="px-2.5 py-1.5 text-right">Magic</th>
                         </tr>
-                      ) : (
-                        detail.closed_deals.map((d) => (
-                          <tr key={d.id}>
-                            <td className="px-2.5 py-1.5 text-[var(--text-muted)]">
-                              {new Date(d.time_msc).toISOString().slice(0, 19).replace("T", " ")}
-                            </td>
-                            <td className="px-2.5 py-1.5 font-semibold text-[var(--text-primary)]">{d.symbol}</td>
-                            <td className="px-2.5 py-1.5">{d.side}</td>
-                            <td className="px-2.5 py-1.5 text-right">{d.volume.toFixed(2)}</td>
-                            <td className="px-2.5 py-1.5 text-right">{d.price}</td>
-                            <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
-                              {fmtSignedUsd(d.commission_usd + d.swap_usd)}
-                            </td>
-                            <td
-                              className={`px-2.5 py-1.5 text-right font-semibold ${
-                                d.net_profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                              }`}
-                            >
-                              {fmtSignedUsd(d.net_profit_usd)}
-                            </td>
-                            <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
-                              {d.magic_number > 0 ? `#${d.magic_number}` : "Ручная"}
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
+                        {detail.closed_deals.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="px-3 py-4 text-center font-sans text-[var(--text-muted)]">
+                              История закрытых сделок пуста
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                        ) : (
+                          detail.closed_deals.map((d) => {
+                            const matchedTrade =
+                              accountTrades.find(
+                                (t) =>
+                                  t.id === d.id ||
+                                  (Math.abs(t.close_time_msc - d.time_msc) < 2000 &&
+                                    t.symbol === d.symbol &&
+                                    Math.abs(t.net_pnl_usd - d.net_profit_usd) < 0.05),
+                              ) ?? null;
+                            const fallbackTrade: RoundTripTrade = matchedTrade ?? {
+                              id: d.id,
+                              account_id: detail.id,
+                              account_name: detail.name,
+                              account_login: detail.mt5_login,
+                              broker_id: detail.broker_id,
+                              broker_name: detail.broker_name,
+                              account_display: detail.display_label,
+                              currency: detail.currency,
+                              position_id: d.mt5_deal_ticket,
+                              symbol: d.symbol,
+                              side: d.side === "BUY" ? "LONG" : "SHORT",
+                              open_time_utc: new Date(d.time_msc).toISOString(),
+                              close_time_utc: new Date(d.time_msc).toISOString(),
+                              close_time_msc: d.time_msc,
+                              duration_sec: 0,
+                              volume_lots: d.volume,
+                              entry_price: d.price,
+                              exit_price: d.price,
+                              gross_pnl_usd: d.net_profit_usd - d.commission_usd - d.swap_usd,
+                              commission_usd: d.commission_usd,
+                              swap_usd: d.swap_usd,
+                              commission_swap_usd: d.commission_usd + d.swap_usd,
+                              net_pnl_usd: d.net_profit_usd,
+                              magic_number: d.magic_number,
+                              robot_name:
+                                detail.robots.find((r) => r.magic_number === d.magic_number)?.name ||
+                                (d.magic_number > 0 ? `EA #${d.magic_number}` : "Ручная"),
+                              notes: "",
+                              tags: [],
+                              rating: null,
+                              comment: d.comment || "",
+                            };
+                            const isSelected = selectedTrade?.id === fallbackTrade.id;
+                            return (
+                              <tr
+                                key={d.id}
+                                onClick={() => setSelectedTrade(isSelected ? null : fallbackTrade)}
+                                className={`cursor-pointer transition-colors hover:bg-[var(--bg-elevated)] ${
+                                  isSelected ? "bg-[var(--bg-elevated)]" : ""
+                                }`}
+                              >
+                                <td className="px-2.5 py-1.5 text-[var(--text-muted)]">
+                                  {new Date(d.time_msc).toISOString().slice(0, 19).replace("T", " ")}
+                                </td>
+                                <td className="px-2.5 py-1.5 font-semibold text-[var(--text-primary)]">{d.symbol}</td>
+                                <td className="px-2.5 py-1.5">{d.side}</td>
+                                <td className="px-2.5 py-1.5 text-right">{d.volume.toFixed(2)}</td>
+                                <td className="px-2.5 py-1.5 text-right">{d.price}</td>
+                                <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
+                                  {fmtSignedUsd(d.commission_usd + d.swap_usd)}
+                                </td>
+                                <td
+                                  className={`px-2.5 py-1.5 text-right font-semibold ${
+                                    d.net_profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                                  }`}
+                                >
+                                  {fmtSignedUsd(d.net_profit_usd)}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
+                                  {d.magic_number > 0 ? `#${d.magic_number}` : "Ручная"}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  {selectedTrade ? (
+                    <div className="w-full shrink-0 lg:w-[360px]">
+                      <TradeExecutionInspector trade={selectedTrade} onClose={() => setSelectedTrade(null)} />
+                    </div>
+                  ) : null}
                 </div>
               ) : detail && detailTab === "robots" ? (
                 <div className="overflow-x-auto">

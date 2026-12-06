@@ -290,7 +290,11 @@ async def get_home_summary(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
-    acc_stmt = select(TradingAccount).order_by(TradingAccount.created_at.asc())
+    acc_stmt = (
+        select(TradingAccount)
+        .where(TradingAccount.is_archived.is_(False))
+        .order_by(TradingAccount.created_at.asc())
+    )
     if env == "live":
         acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(False))
     elif env == "demo":
@@ -299,7 +303,13 @@ async def get_home_summary(
     acc_map = {a.id: a for a in accounts}
     acc_ids = list(acc_map.keys())
     all_robots = (
-        (await db.execute(select(Robot).where(Robot.account_id.in_(acc_ids)).order_by(Robot.created_at.asc())))
+        (
+            await db.execute(
+                select(Robot)
+                .where(Robot.account_id.in_(acc_ids), Robot.is_archived.is_(False))
+                .order_by(Robot.created_at.asc())
+            )
+        )
         .scalars()
         .all()
         if acc_ids
@@ -630,6 +640,7 @@ async def get_analytics_overview(
     eff_broker = broker_id or broker
     accounts = list(all_accounts)
     if not account_id:
+        accounts = [a for a in accounts if not getattr(a, "is_archived", False)]
         if env == "live":
             accounts = [a for a in accounts if not a.is_demo]
         elif env == "demo":
@@ -1488,6 +1499,7 @@ async def get_treasury_report(
     eff_broker = broker_id or broker
     acc_stmt = select(TradingAccount)
     if not account_id:
+        acc_stmt = acc_stmt.where(TradingAccount.is_archived.is_(False))
         if env == "live":
             acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(False))
         elif env == "demo":

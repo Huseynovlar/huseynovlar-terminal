@@ -2332,12 +2332,21 @@ class WalletCreateRequest(BaseModel):
 async def list_onchain_wallets(
     sort: str = Query(default="timestamp_utc", pattern="^(timestamp_utc|tx_type|wallet_label|usd_value)$"),
     dir: str = Query(default="desc", pattern="^(asc|desc)$"),
+    include_archived: bool = Query(default=False),
+    archived_only: bool = Query(default=False),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Read-only On-Chain Treasury Wallets + Live Gas/Fee Monitor + SELF_TRANSFER tx classification."""
-    saved = await _load_user_wallets(db, user.id)
-    own_addrs = {str(w["address"]) for w in saved}
+    all_saved = await _load_user_wallets(db, user.id)
+    archived_count = sum(1 for w in all_saved if bool(w.get("is_archived", False)))
+    if archived_only:
+        saved = [w for w in all_saved if bool(w.get("is_archived", False))]
+    elif include_archived:
+        saved = all_saved
+    else:
+        saved = [w for w in all_saved if not bool(w.get("is_archived", False))]
+    own_addrs = {str(w["address"]) for w in all_saved}
     px_map = {"BTC": 92000.0, "ETH": 3250.0, "SOL": 215.0}
 
     btc_sat_vb = 8
@@ -2357,10 +2366,15 @@ async def list_onchain_wallets(
 
     wallets_out: list[dict[str, Any]] = []
     txs_out: list[dict[str, Any]] = []
+    saved_by_id = {str(w.get("id")): w for w in saved}
     for res in results:
         if isinstance(res, tuple):
-            wallets_out.append(res[0])
-            txs_out.extend(res[1])
+            w_row = dict(res[0])
+            src_w = saved_by_id.get(str(w_row.get("id") or ""))
+            w_row["is_archived"] = bool(src_w.get("is_archived", False)) if src_w else False
+            wallets_out.append(w_row)
+            if not w_row["is_archived"]:
+                txs_out.extend(res[1])
 
     rev = dir == "desc"
     if sort == "usd_value":
@@ -2372,8 +2386,9 @@ async def list_onchain_wallets(
     else:
         txs_out.sort(key=lambda x: str(x.get("timestamp_utc") or ""), reverse=rev)
 
-    total_usd = round(sum(w["usd_value"] for w in wallets_out), 2)
-    stable_total = round(sum(w["stable_usd"] for w in wallets_out), 2)
+    active_wallets = [w for w in wallets_out if not w.get("is_archived", False)]
+    total_usd = round(sum(w["usd_value"] for w in active_wallets), 2)
+    stable_total = round(sum(w["stable_usd"] for w in active_wallets), 2)
     stable_pct = round((stable_total / total_usd) * 100.0, 1) if total_usd > 0 else 0.0
 
     return {
@@ -2381,11 +2396,13 @@ async def list_onchain_wallets(
         "sort": sort,
         "dir": dir,
         "total_usd": total_usd,
+        "archived_count": archived_count,
         "summary": {
             "total_usd": total_usd,
             "stablecoins_pct": stable_pct,
             "crypto_pct": round(100.0 - stable_pct, 1) if total_usd > 0 else 0.0,
-            "wallet_count": len(wallets_out),
+            "wallet_count": len(active_wallets),
+            "archived_count": archived_count,
         },
         "gas_monitor": {
             "btc_sat_vb": btc_sat_vb,
@@ -2415,11 +2432,37 @@ async def add_onchain_wallet(
             "label": body.label.strip(),
             "network": body.network.upper(),
             "address": addr,
+            "is_archived": False,
             "created_at_utc": datetime.now(UTC).isoformat(),
         }
     )
     await _save_user_wallets(db, user.id, saved)
-    return await list_onchain_wallets(user, db)
+    return await list_onchain_wallets(user=user, db=db)
+
+
+class WalletArchiveRequest(BaseModel):
+    is_archived: bool = True
+
+
+@router.patch("/wallets/{wallet_id}/archive")
+@router.patch("/onchain/wallets/{wallet_id}/archive")
+async def archive_onchain_wallet(
+    wallet_id: str,
+    body: WalletArchiveRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    saved = await _load_user_wallets(db, user.id)
+    found = False
+    for w in saved:
+        if w.get("id") == wallet_id:
+            w["is_archived"] = bool(body.is_archived)
+            found = True
+            break
+    if not found:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Кошелёк не найден")
+    await _save_user_wallets(db, user.id, saved)
+    return await list_onchain_wallets(include_archived=True, user=user, db=db)
 
 
 @router.delete("/wallets/{wallet_id}")
@@ -2431,7 +2474,7 @@ async def delete_onchain_wallet(
     saved = await _load_user_wallets(db, user.id)
     nxt = [w for w in saved if w.get("id") != wallet_id]
     await _save_user_wallets(db, user.id, nxt)
-    return await list_onchain_wallets(user, db)
+    return await list_onchain_wallets(user=user, db=db)
 
 
 # ---------------------------------------------------------------------------

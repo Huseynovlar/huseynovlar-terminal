@@ -83,7 +83,44 @@ COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
     ("manual_positions", "expiration_date", "VARCHAR(16) NOT NULL DEFAULT ''", "VARCHAR(16) NOT NULL DEFAULT ''"),
     ("manual_positions", "multiplier", "DOUBLE PRECISION NOT NULL DEFAULT 1.0", "REAL NOT NULL DEFAULT 1.0"),
     ("manual_positions", "avg_premium", "DOUBLE PRECISION NOT NULL DEFAULT 0.0", "REAL NOT NULL DEFAULT 0.0"),
+    # v2.1.6 Universal Archive flag (BUG-11)
+    ("exness_profiles", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("docker_containers", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("trading_accounts", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("robots", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("manual_portfolios", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
 ]
+
+DEAD_RSS_URLS = (
+    "https://www.kitco.com/rss/category/commodities/gold",
+    "https://finance.yahoo.com/news/rssindex",
+)
+
+DEAD_RSS_SOURCES_CLEANUP_PG_SQL = """
+UPDATE news_sources
+SET is_enabled = FALSE
+WHERE is_enabled = TRUE
+  AND (
+      url IN (
+          'https://www.kitco.com/rss/category/commodities/gold',
+          'https://finance.yahoo.com/news/rssindex'
+      )
+      OR LOWER(TRIM(name)) IN ('kitco gold news', 'yahoo finance global')
+  )
+"""
+
+DEAD_RSS_SOURCES_CLEANUP_SQLITE_SQL = """
+UPDATE news_sources
+SET is_enabled = 0
+WHERE is_enabled = 1
+  AND (
+      url IN (
+          'https://www.kitco.com/rss/category/commodities/gold',
+          'https://finance.yahoo.com/news/rssindex'
+      )
+      OR LOWER(TRIM(name)) IN ('kitco gold news', 'yahoo finance global')
+  )
+"""
 
 PHANTOM_ROBOTS_CLEANUP_SQL = """
 DELETE FROM robots
@@ -133,6 +170,9 @@ async def reconcile_schema(engine: AsyncEngine) -> None:
             if res.rowcount:
                 logger.info("schema_sync: cleaned up %d phantom robot rows", res.rowcount)
             await conn.execute(text(PG_ROBOTS_CHECK_SQL))
+            rss_res = await conn.execute(text(DEAD_RSS_SOURCES_CLEANUP_PG_SQL))
+            if rss_res.rowcount:
+                logger.info("schema_sync: deactivated %d dead 404 RSS sources", rss_res.rowcount)
         elif dialect == "sqlite":
             table_cols_cache: dict[str, set[str]] = {}
             for table_name, col_name, _pg_ddl, sqlite_ddl in COLUMN_MIGRATIONS:
@@ -144,5 +184,8 @@ async def reconcile_schema(engine: AsyncEngine) -> None:
                     await conn.execute(text(stmt))
                     table_cols_cache[table_name].add(col_name)
             await conn.execute(text(PHANTOM_ROBOTS_CLEANUP_SQL))
+            rss_res = await conn.execute(text(DEAD_RSS_SOURCES_CLEANUP_SQLITE_SQL))
+            if rss_res.rowcount:
+                logger.info("schema_sync: deactivated %d dead 404 RSS sources", rss_res.rowcount)
         else:
             logger.warning("schema_sync: unsupported dialect %s; ran create_all only", dialect)

@@ -152,6 +152,7 @@ class ExnessProfile(Base):
     external_api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     external_api_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     external_gateway_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     accounts: Mapped[list[TradingAccount]] = relationship(back_populates="profile", cascade="all, delete-orphan")
@@ -176,6 +177,7 @@ class DockerContainer(Base):
     drop_token_hash: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     drop_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_status: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
@@ -229,6 +231,7 @@ class TradingAccount(Base):
     leverage: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     # Ingestion auth: SHA-256 hash + optional Fernet-encrypted copy for Setup Wizard .set pre-fill
     api_key_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -280,6 +283,7 @@ class Robot(Base):
     last_execution_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     account: Mapped[TradingAccount] = relationship(back_populates="robots")
@@ -711,6 +715,7 @@ class ManualPortfolio(Base):
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_sync_status: Mapped[str] = mapped_column(String(24), nullable=False, default="idle")  # idle | ok | error
     last_sync_error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 

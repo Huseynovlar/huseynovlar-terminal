@@ -4,6 +4,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import * as echarts from "echarts";
 import {
   AlertOctagon,
+  Archive,
+  ArchiveRestore,
   Bot,
   Check,
   Copy,
@@ -95,6 +97,7 @@ interface RobotRow {
   heartbeat_age_sec?: number | null;
   is_online: boolean;
   is_active: boolean;
+  is_archived?: boolean;
   stats: {
     open_positions_count: number;
     open_volume_lots: number;
@@ -251,10 +254,12 @@ function RobotsAndBridgesPage() {
     }
   }, [envMode]);
 
+  const [showArchived, setShowArchived] = useState(false);
+
   const loadRobots = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ include_bridges: "true", env: envMode });
+      const qs = new URLSearchParams({ include_bridges: "true", include_archived: "true", env: envMode });
       if (brokerFilter) qs.set("broker", brokerFilter);
       if (accountFilter) qs.set("account_id", accountFilter);
       if (search.trim()) qs.set("q", search.trim());
@@ -266,6 +271,21 @@ function RobotsAndBridgesPage() {
       setLoading(false);
     }
   }, [brokerFilter, accountFilter, envMode, search]);
+
+  const handleArchiveRobot = useCallback(
+    async (robot: RobotRow, isArchived: boolean) => {
+      try {
+        await apiRequest(`/robots/${robot.id}/archive`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_archived: isArchived }),
+        });
+        await loadRobots();
+      } catch {
+        // ignore
+      }
+    },
+    [loadRobots],
+  );
 
   const loadDetail = useCallback(async (id: string) => {
     setDetailLoading(true);
@@ -459,6 +479,9 @@ function RobotsAndBridgesPage() {
     [nowSec],
   );
 
+  const activeRobots = useMemo(() => robots.filter((r) => !r.is_archived), [robots]);
+  const archivedRobots = useMemo(() => robots.filter((r) => Boolean(r.is_archived)), [robots]);
+
   // Group EAs under their Account + Bridge (always include all active MT5 accounts so Bridges are never hidden)
   const grouped = useMemo(() => {
     const byAcc = new Map<string, { account?: AccountItem; bridge?: RobotRow; eas: RobotRow[] }>();
@@ -471,11 +494,11 @@ function RobotsAndBridgesPage() {
           (acc.name || "").toLowerCase().includes(qLow) ||
           (acc.mt5_login || "").toLowerCase().includes(qLow) ||
           (acc.broker_name || "").toLowerCase().includes(qLow);
-        if (!matchesAcc && !robots.some((r) => r.account_id === acc.id)) continue;
+        if (!matchesAcc && !activeRobots.some((r) => r.account_id === acc.id)) continue;
       }
       byAcc.set(acc.id, { account: acc, eas: [] });
     }
-    for (const r of robots) {
+    for (const r of activeRobots) {
       const entry = byAcc.get(r.account_id) ?? {
         account: accounts.find((a) => a.id === r.account_id),
         eas: [],
@@ -522,9 +545,9 @@ function RobotsAndBridgesPage() {
         if (typeFilter === "ea") return g.eas.length > 0;
         return true;
       });
-  }, [robots, accounts, brokerFilter, accountFilter, search, typeFilter, computeAgeSec]);
+  }, [activeRobots, accounts, brokerFilter, accountFilter, search, typeFilter, computeAgeSec]);
 
-  const eaOnly = useMemo(() => robots.filter((r) => !r.is_bridge && r.robot_type !== "BRIDGE"), [robots]);
+  const eaOnly = useMemo(() => activeRobots.filter((r) => !r.is_bridge && r.robot_type !== "BRIDGE"), [activeRobots]);
   const bridgesOnly = useMemo(() => grouped, [grouped]);
 
   const totals = useMemo(() => {
@@ -870,11 +893,12 @@ function RobotsAndBridgesPage() {
                 key={opt.id}
                 type="button"
                 onClick={() => {
+                  setShowArchived(false);
                   setTypeFilter(opt.id);
                   setParam("type", opt.id === "all" ? "" : opt.id);
                 }}
                 className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
-                  typeFilter === opt.id
+                  !showArchived && typeFilter === opt.id
                     ? "bg-[var(--accent-blue)] text-white"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
@@ -882,6 +906,18 @@ function RobotsAndBridgesPage() {
                 {opt.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setShowArchived(true)}
+              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2.5 font-medium transition-colors ${
+                showArchived
+                  ? "bg-[var(--accent-blue)] text-white"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Archive className="size-3" />
+              <span>Архив ({archivedRobots.length})</span>
+            </button>
           </div>
 
           <div className="w-[170px]">
@@ -975,6 +1011,74 @@ function RobotsAndBridgesPage() {
           <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
             <TableSkeleton rows={6} columns={9} borderless showFilterBar={false} />
           </div>
+        ) : showArchived ? (
+          <DataTable
+            tableId="robots-archived"
+            data={archivedRobots}
+            getRowId={(r) => r.id}
+            emptyText="Архив пуст — архивированные роботы и мосты появятся здесь и полностью исключаются из уведомлений."
+            toolbarLeft={
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <Archive className="size-3.5 text-[var(--text-muted)]" />
+                <span>Архив роботов и мостов ({archivedRobots.length})</span>
+              </span>
+            }
+            columns={[
+              {
+                id: "name",
+                header: "Название",
+                sortable: true,
+                sortValue: (r) => r.name,
+                render: (r) => (
+                  <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                    {r.is_bridge || r.robot_type === "BRIDGE" ? (
+                      <Radio className="size-3.5 text-[var(--text-muted)]" />
+                    ) : (
+                      <Bot className="size-3.5 text-[var(--text-muted)]" />
+                    )}
+                    <span>{r.name}</span>
+                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 font-mono text-[9px] uppercase text-[var(--text-muted)]">
+                      {r.is_bridge || r.robot_type === "BRIDGE" ? "Мост" : "EA"}
+                    </span>
+                  </div>
+                ),
+              },
+              {
+                id: "account",
+                header: "Счёт",
+                render: (r) => <span className="font-mono text-[11px] text-[var(--text-secondary)]">{r.account_display}</span>,
+              },
+              {
+                id: "symbol",
+                header: "Символ",
+                render: (r) => <span className="font-mono text-[11px] text-[var(--text-secondary)]">{r.symbol || "—"}</span>,
+              },
+              {
+                id: "actions",
+                header: "Действия",
+                align: "right",
+                render: (r) => (
+                  <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => void handleArchiveRobot(r, false)}
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--bull)] hover:border-[var(--bull)]"
+                    >
+                      <ArchiveRestore className="size-3" /> Восстановить
+                    </button>
+                    <button
+                      type="button"
+                      title="Удалить навсегда"
+                      onClick={() => setDeleteTarget(r)}
+                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                ),
+              },
+            ]}
+          />
         ) : grouped.length === 0 ? (
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-8 text-center text-xs text-[var(--text-muted)]">
             Роботы и мосты не найдены. Нажмите «Добавить Робот / Мост», чтобы зарегистрировать Мост MT5 или торговый EA.
@@ -1002,88 +1106,103 @@ function RobotsAndBridgesPage() {
                   ? `Задержка · пинг ${g.pingMs}ms · ${bridgeAgeLabel}`
                   : `Офлайн / Упал · ${bridgeAgeLabel}`;
 
-            return (
+            const bridgeToolbarLeft = (
               <div
-                key={g.accountId}
-                className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+                onContextMenu={(e) => {
+                  if (g.bridge) ctxMenu.openMenu(e, buildContextMenuItems("bridge", g.bridge), g.bridge.name);
+                }}
+                className="flex flex-wrap items-center gap-2"
               >
-                {/* Bridge / Account Group Header */}
-                <div
-                  onContextMenu={(e) => {
-                    if (g.bridge) ctxMenu.openMenu(e, buildContextMenuItems("bridge", g.bridge), g.bridge.name);
-                  }}
-                  className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+                <Radio
+                  className={`size-3.5 ${
+                    g.bridgeHealth === "online"
+                      ? "text-[var(--bull)]"
+                      : g.bridgeHealth === "stale"
+                        ? "text-orange-500"
+                        : "text-[var(--bear)]"
+                  }`}
+                />
+                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                  Мост (Bridge)
+                </span>
+                <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
+                  {g.bridge?.name || `Мост #${g.login || g.displayLabel}`}
+                </span>
+                <span className="font-mono text-[11px] text-[var(--text-secondary)]">{g.displayLabel}</span>
+                <span
+                  className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${bridgeStatusClass}`}
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Radio
-                      className={`size-3.5 ${
-                        g.bridgeHealth === "online"
-                          ? "text-[var(--bull)]"
-                          : g.bridgeHealth === "stale"
-                            ? "text-orange-500"
-                            : "text-[var(--bear)]"
-                      }`}
-                    />
-                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
-                      Мост (Bridge)
-                    </span>
-                    <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
-                      {g.bridge?.name || `Мост #${g.login || g.displayLabel}`}
-                    </span>
-                    <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-                      {g.displayLabel}
-                    </span>
-                    <span className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${bridgeStatusClass}`}>
-                      {bridgeStatusText}
-                    </span>
-                    {g.seq > 0 ? (
-                      <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
-                        seq {g.seq}
-                      </span>
-                    ) : null}
-                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                      → EA: {g.eas.length}
-                    </span>
-                  </div>
+                  {bridgeStatusText}
+                </span>
+                {g.seq > 0 ? (
+                  <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">seq {g.seq}</span>
+                ) : null}
+                <span className="font-mono text-[11px] text-[var(--text-muted)]">→ EA: {g.eas.length}</span>
+              </div>
+            );
 
-                  {/* 1-Click 2FA Bridge Actions: Show Key / Download .set (UTF-16LE) / Rotate Key */}
-                  <div className="flex flex-wrap items-center gap-1">
+            const bridgeToolbarRight = (
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setTwoFaAction({ kind: "reveal", accountId: g.accountId, accountLogin: g.login })}
+                  className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                >
+                  <KeyRound className="size-3" /> Показать ключ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTwoFaAction({ kind: "download_set", accountId: g.accountId, accountLogin: g.login })}
+                  className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--border-strong)]"
+                >
+                  <Download className="size-3" /> Скачать .set для MT5
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTwoFaAction({ kind: "rotate", accountId: g.accountId, accountLogin: g.login })}
+                  className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-amber)] hover:border-[var(--border-strong)]"
+                >
+                  <RefreshCw className="size-3" /> Перевыпустить
+                </button>
+                {g.bridge ? (
+                  <>
                     <button
                       type="button"
-                      onClick={() => setTwoFaAction({ kind: "reveal", accountId: g.accountId, accountLogin: g.login })}
-                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                      title="Редактировать Мост"
+                      onClick={() => openEditModal(g.bridge!)}
+                      className="inline-flex h-7 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     >
-                      <KeyRound className="size-3" /> Показать ключ
+                      <Pencil className="size-3" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTwoFaAction({ kind: "download_set", accountId: g.accountId, accountLogin: g.login })}
-                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--border-strong)]"
+                      title="В архив / Отключить мост"
+                      onClick={() => void handleArchiveRobot(g.bridge!, true)}
+                      className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     >
-                      <Download className="size-3" /> Скачать .set для MT5
+                      <Archive className="size-3" /> В архив
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTwoFaAction({ kind: "rotate", accountId: g.accountId, accountLogin: g.login })}
-                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-amber)] hover:border-[var(--border-strong)]"
+                      title="Удалить мост"
+                      onClick={() => setDeleteTarget(g.bridge!)}
+                      className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--bear)] hover:border-[var(--bear)]"
                     >
-                      <RefreshCw className="size-3" /> Перевыпустить
+                      <Trash2 className="size-3" /> Удалить мост
                     </button>
-                    {g.bridge ? (
-                      <button
-                        type="button"
-                        title="Редактировать Мост"
-                        onClick={() => openEditModal(g.bridge!)}
-                        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      >
-                        <Pencil className="size-3" />
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
+                  </>
+                ) : null}
+              </div>
+            );
 
-                {/* Trading Robots (EA) Table under this Bridge (hidden when typeFilter === 'bridge') */}
-                {typeFilter !== "bridge" ? (
+            return (
+              <div key={g.accountId}>
+                {typeFilter === "bridge" ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+                    {bridgeToolbarLeft}
+                    {bridgeToolbarRight}
+                  </div>
+                ) : (
                   <DataTable
                     tableId="robots-by-bridge"
                     data={g.eas}
@@ -1092,6 +1211,8 @@ function RobotsAndBridgesPage() {
                     onRowClick={(r) => setSelectedId(selectedId === r.id ? null : r.id)}
                     getRowContextMenu={(r) => buildContextMenuItems("ea", r)}
                     rowClassName={(r) => (selectedId === r.id ? "bg-[var(--bg-elevated)]" : "")}
+                    toolbarLeft={bridgeToolbarLeft}
+                    toolbarRight={bridgeToolbarRight}
                     columns={[
                       {
                         id: "name",
@@ -1276,6 +1397,14 @@ function RobotsAndBridgesPage() {
                             </button>
                             <button
                               type="button"
+                              title="В архив / Отключить"
+                              onClick={() => void handleArchiveRobot(r, true)}
+                              className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                            >
+                              <Archive className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               title="Удалить"
                               onClick={() => setDeleteTarget(r)}
                               className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
@@ -1287,7 +1416,7 @@ function RobotsAndBridgesPage() {
                       },
                     ]}
                   />
-                ) : null}
+                )}
               </div>
             );
           })
@@ -1577,9 +1706,19 @@ function RobotsAndBridgesPage() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        title="Удалить запись?"
-        description={`Удалить «${deleteTarget?.name ?? ""}»? История сделок в Журнале сохранится.`}
-        confirmLabel="Удалить"
+        title={
+          deleteTarget?.is_bridge || deleteTarget?.robot_type === "BRIDGE"
+            ? "Удалить мост MT5?"
+            : "Удалить запись?"
+        }
+        description={
+          deleteTarget?.is_bridge || deleteTarget?.robot_type === "BRIDGE"
+            ? `Удалить мост «${deleteTarget?.name ?? ""}»? Привязанные торговые роботы (EA) потеряют телеметрию до повторного подключения моста. История сделок в Журнале сохранится.`
+            : `Удалить «${deleteTarget?.name ?? ""}»? История сделок в Журнале сохранится.`
+        }
+        confirmLabel={
+          deleteTarget?.is_bridge || deleteTarget?.robot_type === "BRIDGE" ? "Удалить мост" : "Удалить"
+        }
         destructive
         onConfirm={handleDeleteRobot}
       />

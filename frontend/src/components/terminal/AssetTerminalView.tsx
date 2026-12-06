@@ -105,6 +105,9 @@ interface NewsRow {
   verified_source_count?: number;
   published_at: string;
   url?: string;
+  summary?: string;
+  content?: string;
+  asset_tags?: string[];
 }
 
 interface CalendarRow {
@@ -116,7 +119,17 @@ interface CalendarRow {
   forecast?: string;
   previous?: string;
   event_time: string;
+  description?: string;
+  country?: string;
 }
+
+type AssetSideInspector =
+  | { kind: "robot"; robotId: string }
+  | { kind: "position"; position: OpenPositionRow }
+  | { kind: "trade"; trade: RoundTripTrade }
+  | { kind: "news"; item: NewsRow }
+  | { kind: "calendar"; event: CalendarRow }
+  | null;
 
 interface AssetHubDetail {
   id: string;
@@ -202,7 +215,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [hub, setHub] = useState<AssetHubDetail | null>(null);
   const [tickerMeta, setTickerMeta] = useState<MarketTickerMeta | null>(null);
   const [deals, setDeals] = useState<RoundTripTrade[]>([]);
-  const [inspectedTrade, setInspectedTrade] = useState<RoundTripTrade | null>(null);
   const [marketNews, setMarketNews] = useState<NewsRow[]>([]);
   const [marketCalendar, setMarketCalendar] = useState<CalendarRow[]>([]);
   const [marketStats, setMarketStats] = useState<ChartMarketStats | null>(null);
@@ -247,8 +259,23 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   // UI controls
   const [selectedRobotId, setSelectedRobotId] = useState<string | null>(null);
-  const [inspectedRobotId, setInspectedRobotId] = useState<string | null>(null);
+  const [sideInspector, setSideInspector] = useState<AssetSideInspector>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
+
+  useEffect(() => {
+    setSideInspector(null);
+  }, [canonSym]);
+
+  useEffect(() => {
+    if (!sideInspector) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSideInspector(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sideInspector]);
   const [epIpcOpen, setEpIpcOpen] = useState(false);
   const [mtfConfluence, setMtfConfluence] = useState<{
     overall: string;
@@ -503,10 +530,29 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     return () => window.removeEventListener("ht:ws-resync", resync);
   }, [loadData]);
 
-  // Live `/ws/account` (and `/ws/live`) telemetry updates in portfolio mode (zero polling)
-  useLiveEvents(["snapshot", "account_update", "positions_update", "position_tick", "mt5_zones.update", "robot_state", "robot_telemetry", "ea_telemetry_update", "trade_event", "breaking_news", "calendar_alert"], (evt) => {
-    if (mode !== "portfolio") return;
-    const d = (evt.data ?? {}) as Record<string, unknown>;
+  // Live `/ws/account` & `/ws/news` telemetry updates (zero polling — updates tables AND tab counts)
+  useLiveEvents(
+    [
+      "snapshot",
+      "account_update",
+      "positions_update",
+      "position_tick",
+      "mt5_zones.update",
+      "robot_state",
+      "robot_telemetry",
+      "ea_telemetry_update",
+      "trade_event",
+      "breaking_news",
+      "calendar_alert",
+      "entity.changed",
+    ],
+    (evt) => {
+      if (evt.type === "breaking_news" || evt.type === "calendar_alert") {
+        void loadData();
+        return;
+      }
+      if (mode !== "portfolio") return;
+      const d = (evt.data ?? {}) as Record<string, unknown>;
 
     if (evt.type === "position_tick") {
       const accountId = String(d.account_id ?? "");
@@ -669,7 +715,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       return;
     }
 
-    if (evt.type === "trade_event" || evt.type === "breaking_news") {
+    if (evt.type === "trade_event" || evt.type === "entity.changed") {
       void loadData();
     }
   });
@@ -1465,19 +1511,283 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         </div>
       }
       sidePane={
-        <MicrostructurePanel
-          symbol={displayCode}
-          initialPrice={displayPrice}
-          latestTick={latestTick}
-          latestOrderbook={latestOrderbook}
-          liquidations={liquidations}
-          feedHealth={feedHealth}
-          feedProvider={feedProvider}
-          feedLatencyMs={feedLatencyMs}
-          activeProvider={selectedProvider || undefined}
-          sourceSwitchKey={sourceSwitchKey}
-          sourceSwitching={sourceSwitching}
-        />
+        sideInspector ? (
+          <div className="flex h-full min-h-0 flex-col bg-[var(--bg-panel)]">
+            {sideInspector.kind === "trade" ? (
+              <div className="flex h-full min-h-0 flex-col">
+                <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2">
+                  <button
+                    type="button"
+                    onClick={() => setSideInspector(null)}
+                    className="inline-flex items-center gap-1 rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                  >
+                    <ArrowLeft className="size-3" />
+                    <span>Стакан и тики</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSideInspector(null)}
+                    title="Закрыть (Esc)"
+                    className="rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+                <div className="pro-scroll min-h-0 flex-1 overflow-auto">
+                  <TradeExecutionInspector
+                    trade={sideInspector.trade}
+                    onClose={() => setSideInspector(null)}
+                    privacyMode={privacyMode}
+                    onOpenOnChart={() => setSideInspector(null)}
+                    className="w-full border-0"
+                  />
+                </div>
+              </div>
+            ) : sideInspector.kind === "robot" ? (
+              (() => {
+                const inspected = robots.find((r) => r.id === sideInspector.robotId) ?? null;
+                if (!inspected) return null;
+                const iFields = telemetryFields(inspected.live_state_json);
+                const iVer = formatCleanVersion(iFields.version ?? inspected.version);
+                const iTf = formatCleanTimeframe(iFields.timeframe ?? inspected.timeframe);
+                const iAge = telemetryAge(inspected.live_state_json, heartbeatClock);
+                return (
+                  <SplitViewInspector
+                    open
+                    onClose={() => setSideInspector(null)}
+                    title={[inspected.program_name || inspected.name, iVer].filter(Boolean).join(" ")}
+                    subtitle={[
+                      [inspected.symbol, iTf].filter(Boolean).join(" "),
+                      `Magic #${inspected.magic_number}`,
+                      inspected.account_login ? `MT5 #${inspected.account_login}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    badge={freshnessLabel(iAge)}
+                    headerActions={
+                      <button
+                        type="button"
+                        onClick={() => setSideInspector(null)}
+                        className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <ArrowLeft className="size-3" /> Стакан и тики
+                      </button>
+                    }
+                    className="h-full w-full border-0"
+                  >
+                    <RobotHud r={inspected} now={heartbeatClock} />
+                  </SplitViewInspector>
+                );
+              })()
+            ) : sideInspector.kind === "position" ? (
+              (() => {
+                const p = sideInspector.position;
+                const isBuy = String(p.side || "").toUpperCase() === "BUY";
+                const delta = p.open_price > 0 ? (p.current_price - p.open_price) * (isBuy ? 1 : -1) : 0;
+                const deltaPct = p.open_price > 0 ? (delta / p.open_price) * 100 : 0;
+                return (
+                  <SplitViewInspector
+                    open
+                    onClose={() => setSideInspector(null)}
+                    title={`${p.side} ${p.symbol} · ${p.volume.toFixed(2)} лот`}
+                    subtitle={`Тикет #${p.position_ticket} · ${p.account_name || "MT5"}`}
+                    badge={formatSignedUsd(p.profit_usd, privacyMode)}
+                    headerActions={
+                      <button
+                        type="button"
+                        onClick={() => setSideInspector(null)}
+                        className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <ArrowLeft className="size-3" /> Стакан и тики
+                      </button>
+                    }
+                    className="h-full w-full border-0"
+                  >
+                    <div className="space-y-2.5 p-2 text-xs">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Цена входа</div>
+                          <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                            {formatTradePrice(p.open_price)}
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Текущая цена</div>
+                          <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                            {formatTradePrice(p.current_price)}
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Stop Loss</div>
+                          <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--bear)]">
+                            {p.sl > 0 ? formatTradePrice(p.sl) : "—"}
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Take Profit</div>
+                          <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--bull)]">
+                            {p.tp > 0 ? formatTradePrice(p.tp) : "—"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 space-y-1.5 font-mono text-[11px] tabular-nums">
+                        <div className="flex justify-between">
+                          <span className="font-sans text-[var(--text-muted)]">Плавающий PnL</span>
+                          <span className={p.profit_usd >= 0 ? "font-semibold text-[var(--bull)]" : "font-semibold text-[var(--bear)]"}>
+                            {formatSignedUsd(p.profit_usd, privacyMode)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="font-sans text-[var(--text-muted)]">Дельта цены</span>
+                          <span className={delta >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                            {delta >= 0 ? "+" : ""}
+                            {delta.toFixed(3)} ({deltaPct >= 0 ? "+" : ""}
+                            {deltaPct.toFixed(2)}%)
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="font-sans text-[var(--text-muted)]">Открыта</span>
+                          <span className="text-[var(--text-secondary)]">
+                            {p.open_time ? formatTerminalDateTime(new Date(p.open_time * 1000).toISOString()) : "—"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="font-sans text-[var(--text-muted)]">Счёт / Magic</span>
+                          <span className="text-[var(--text-secondary)]">
+                            {p.account_name} · {p.magic_number > 0 ? `#${p.magic_number}` : "Ручная"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </SplitViewInspector>
+                );
+              })()
+            ) : sideInspector.kind === "news" ? (
+              (() => {
+                const n = sideInspector.item;
+                const s = (n.sentiment || "neutral").toLowerCase();
+                const isBull = s.includes("bull") || s.includes("pos");
+                const isBear = s.includes("bear") || s.includes("neg");
+                return (
+                  <SplitViewInspector
+                    open
+                    onClose={() => setSideInspector(null)}
+                    title={n.source || "Новость"}
+                    subtitle={formatTerminalDateTime(n.published_at)}
+                    badge={isBull ? "БЫЧИЙ" : isBear ? "МЕДВЕЖИЙ" : "НЕЙТРАЛЬНЫЙ"}
+                    headerActions={
+                      <button
+                        type="button"
+                        onClick={() => setSideInspector(null)}
+                        className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <ArrowLeft className="size-3" /> Стакан и тики
+                      </button>
+                    }
+                    className="h-full w-full border-0"
+                  >
+                    <div className="space-y-3 p-2.5 text-xs">
+                      <h3 className="text-[13px] font-semibold leading-snug text-[var(--text-primary)]">
+                        {n.title}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                          Влияние: {n.is_breaking ? "ВАЖНО" : (n.impact_score ?? 5) >= 7 ? "ВАЖНО" : "СРЕДНЕ"}
+                        </span>
+                        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-blue)]">
+                          Актив: {displayCode}
+                        </span>
+                      </div>
+                      {n.summary || n.content ? (
+                        <p className="select-text whitespace-pre-wrap text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                          {n.summary || n.content}
+                        </p>
+                      ) : (
+                        <p className="text-[11.5px] text-[var(--text-muted)]">
+                          Краткая сводка недоступна — откройте первоисточник для полного текста.
+                        </p>
+                      )}
+                      {n.url ? (
+                        <a
+                          href={n.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] hover:opacity-90"
+                        >
+                          Открыть первоисточник →
+                        </a>
+                      ) : null}
+                    </div>
+                  </SplitViewInspector>
+                );
+              })()
+            ) : (
+              (() => {
+                const ev = sideInspector.event;
+                return (
+                  <SplitViewInspector
+                    open
+                    onClose={() => setSideInspector(null)}
+                    title={ev.title}
+                    subtitle={`${ev.currency} · ${formatTerminalDateTime(ev.event_time)}`}
+                    badge={String(ev.impact || "Medium").toUpperCase()}
+                    headerActions={
+                      <button
+                        type="button"
+                        onClick={() => setSideInspector(null)}
+                        className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <ArrowLeft className="size-3" /> Стакан и тики
+                      </button>
+                    }
+                    className="h-full w-full border-0"
+                  >
+                    <div className="space-y-3 p-2.5 text-xs">
+                      <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Факт</div>
+                          <div className="mt-0.5 text-sm font-semibold text-[var(--text-primary)]">
+                            {ev.actual || "—"}
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Прогноз</div>
+                          <div className="mt-0.5 text-sm font-semibold text-[var(--text-secondary)]">
+                            {ev.forecast || "—"}
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Пред.</div>
+                          <div className="mt-0.5 text-sm font-semibold text-[var(--text-muted)]">
+                            {ev.previous || "—"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                        {ev.description ||
+                          `Макроэкономическое событие (${ev.currency}), влияющее на волатильность ${displayCode}.`}
+                      </div>
+                    </div>
+                  </SplitViewInspector>
+                );
+              })()
+            )}
+          </div>
+        ) : (
+          <MicrostructurePanel
+            symbol={displayCode}
+            initialPrice={displayPrice}
+            latestTick={latestTick}
+            latestOrderbook={latestOrderbook}
+            liquidations={liquidations}
+            feedHealth={feedHealth}
+            feedProvider={feedProvider}
+            feedLatencyMs={feedLatencyMs}
+            activeProvider={selectedProvider || undefined}
+            sourceSwitchKey={sourceSwitchKey}
+            sourceSwitching={sourceSwitching}
+          />
+        )
       }
       strip={null}
       bottomDock={
@@ -1518,23 +1828,27 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         {!dockCollapsed ? (
           <div className="pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
             {dockTab === "robots" && mode === "portfolio" ? (
-              <div className="flex h-full min-h-0 gap-2">
-                <div className="min-w-0 flex-1">
-                  <DataTable
-                    tableId="asset-robots-v1"
-                    data={robots}
-                    loading={loadingMeta}
-                    skeletonRows={4}
-                    getRowId={(r) => r.id}
-                    selectable={false}
-                    enableColumnManager={false}
-                    enableExport={false}
-                    emptyText={`Нет подключённых роботов для ${displayCode}`}
-                    onRowClick={(r) => {
-                      setSelectedRobotId(r.id);
-                      setInspectedRobotId((prev) => (prev === r.id ? null : r.id));
-                    }}
-                    columns={[
+              <DataTable
+                tableId="asset-robots-v1"
+                data={robots}
+                loading={loadingMeta}
+                skeletonRows={4}
+                getRowId={(r) => r.id}
+                selectable={false}
+                enableColumnManager={false}
+                enableExport={false}
+                paginate
+                emptyText={`Нет подключённых роботов для ${displayCode}`}
+                rowClassName={(r) =>
+                  sideInspector?.kind === "robot" && sideInspector.robotId === r.id ? "bg-[var(--bg-elevated)]" : ""
+                }
+                onRowClick={(r) => {
+                  setSelectedRobotId(r.id);
+                  setSideInspector((prev) =>
+                    prev?.kind === "robot" && prev.robotId === r.id ? null : { kind: "robot", robotId: r.id },
+                  );
+                }}
+                columns={[
                       {
                         id: "name",
                         header: "Робот MT5 / Статус",
@@ -1676,35 +1990,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         },
                       },
                     ]}
-                  />
-                </div>
-                {(() => {
-                  const inspected = inspectedRobotId ? robots.find((r) => r.id === inspectedRobotId) ?? null : null;
-                  if (!inspected) return null;
-                  const iFields = telemetryFields(inspected.live_state_json);
-                  const iVer = formatCleanVersion(iFields.version ?? inspected.version);
-                  const iTf = formatCleanTimeframe(iFields.timeframe ?? inspected.timeframe);
-                  const iAge = telemetryAge(inspected.live_state_json, heartbeatClock);
-                  return (
-                    <SplitViewInspector
-                      open={Boolean(inspected)}
-                      onClose={() => setInspectedRobotId(null)}
-                      title={[inspected.program_name || inspected.name, iVer].filter(Boolean).join(" ")}
-                      subtitle={[
-                        [inspected.symbol, iTf].filter(Boolean).join(" "),
-                        `Magic #${inspected.magic_number}`,
-                        inspected.account_login ? `MT5 #${inspected.account_login}` : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                      badge={freshnessLabel(iAge)}
-                      width={440}
-                    >
-                      <RobotHud r={inspected} now={heartbeatClock} />
-                    </SplitViewInspector>
-                  );
-                })()}
-              </div>
+              />
             ) : dockTab === "positions" && mode === "portfolio" ? (
               <DataTable
                 tableId="asset-positions-v1"
@@ -1716,8 +2002,21 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 enableColumnManager={false}
                 enableExport={false}
                 searchable
+                paginate
                 searchPlaceholder="Поиск по позициям…"
                 emptyText={`Нет открытых позиций по ${displayCode}`}
+                rowClassName={(p) =>
+                  sideInspector?.kind === "position" && sideInspector.position.position_ticket === p.position_ticket
+                    ? "bg-[var(--bg-elevated)]"
+                    : ""
+                }
+                onRowClick={(p) =>
+                  setSideInspector((prev) =>
+                    prev?.kind === "position" && prev.position.position_ticket === p.position_ticket
+                      ? null
+                      : { kind: "position", position: p },
+                  )
+                }
                 columns={[
                   {
                     id: "position_ticket",
@@ -1815,23 +2114,28 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 ]}
               />
             ) : dockTab === "deals" && mode === "portfolio" ? (
-              <div className={inspectedTrade ? "grid h-full min-h-0 grid-cols-1 gap-2 xl:grid-cols-12" : "h-full min-h-0"}>
-                <div className={inspectedTrade ? "min-h-0 xl:col-span-8" : "h-full min-h-0"}>
-                  <DataTable<RoundTripTrade>
-                    tableId="asset-deals-v2"
-                    data={deals}
-                    loading={loadingMeta}
-                    skeletonRows={5}
-                    getRowId={(d) => d.id}
-                    selectable={false}
-                    enableColumnManager={false}
-                    enableExport={false}
-                    searchable
-                    searchPlaceholder="Поиск по сделкам…"
-                    emptyText={`История сделок по ${displayCode} пуста`}
-                    onRowClick={(d) => setInspectedTrade(d)}
-                    rowClassName={(d) => (inspectedTrade?.id === d.id ? "bg-[var(--bg-elevated)]" : "")}
-                    columns={[
+              <DataTable<RoundTripTrade>
+                tableId="asset-deals-v2"
+                data={deals}
+                loading={loadingMeta}
+                skeletonRows={5}
+                getRowId={(d) => d.id}
+                selectable={false}
+                enableColumnManager={false}
+                enableExport={false}
+                searchable
+                paginate
+                searchPlaceholder="Поиск по сделкам…"
+                emptyText={`История сделок по ${displayCode} пуста`}
+                onRowClick={(d) =>
+                  setSideInspector((prev) =>
+                    prev?.kind === "trade" && prev.trade.id === d.id ? null : { kind: "trade", trade: d },
+                  )
+                }
+                rowClassName={(d) =>
+                  sideInspector?.kind === "trade" && sideInspector.trade.id === d.id ? "bg-[var(--bg-elevated)]" : ""
+                }
+                columns={[
                       {
                         id: "position_id",
                         header: "ID",
@@ -1974,21 +2278,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         ),
                       },
                     ]}
-                  />
-                </div>
-                {inspectedTrade ? (
-                  <TradeExecutionInspector
-                    trade={inspectedTrade}
-                    onClose={() => setInspectedTrade(null)}
-                    privacyMode={privacyMode}
-                    onOpenOnChart={() => {
-                      setInspectedTrade(null);
-                      setDockCollapsed(true);
-                    }}
-                    className="w-full xl:col-span-4 lg:w-full"
-                  />
-                ) : null}
-              </div>
+              />
             ) : dockTab === "news" ? (
               <DataTable
                 tableId="asset-news-v2"
@@ -2000,14 +2290,17 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 enableColumnManager={false}
                 enableExport={false}
                 searchable
+                paginate
                 searchPlaceholder="Поиск по новостям…"
                 emptyText={`Нет свежих новостей по ${displayCode}`}
-                onRowClick={(n) => {
-                  void navigate({
-                    to: "/news" as never,
-                    search: { selected: n.id } as never,
-                  });
-                }}
+                rowClassName={(n) =>
+                  sideInspector?.kind === "news" && sideInspector.item.id === n.id ? "bg-[var(--bg-elevated)]" : ""
+                }
+                onRowClick={(n) =>
+                  setSideInspector((prev) =>
+                    prev?.kind === "news" && prev.item.id === n.id ? null : { kind: "news", item: n },
+                  )
+                }
                 columns={
                   [
                     {
@@ -2105,13 +2398,16 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 enableColumnManager={false}
                 enableExport={false}
                 searchable
+                paginate
                 searchPlaceholder="Поиск по календарю…"
                 emptyText="Ближайших макрособытий не найдено"
+                rowClassName={(ev) =>
+                  sideInspector?.kind === "calendar" && sideInspector.event.id === ev.id ? "bg-[var(--bg-elevated)]" : ""
+                }
                 onRowClick={(ev) =>
-                  void navigate({
-                    to: "/calendars" as never,
-                    search: { selected: ev.id, tab: "macro" } as never,
-                  })
+                  setSideInspector((prev) =>
+                    prev?.kind === "calendar" && prev.event.id === ev.id ? null : { kind: "calendar", event: ev },
+                  )
                 }
                 columns={
                   [
@@ -2236,29 +2532,29 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 }
               />
             ) : dockTab === "derivatives" ? (
-              <div className="flex flex-col gap-3 px-2 py-2 font-sans">
+              <div className="flex flex-col gap-2 px-1.5 py-1.5 font-sans">
                 {/* Clean Header with Full (Non-Truncated) Source Badges & Report Date */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                    <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                       Деривативы и позиционирование — {displayCode}
                     </span>
                     {derivativesData?.cot?.report_date ? (
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                         Отчёт от {derivativesData.cot.report_date}
                       </span>
                     ) : derivativesData?.treasury?.[0]?.date ? (
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                         Данные от {derivativesData.treasury[0].date}
                       </span>
                     ) : null}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
                     {derivativesData ? (
                       (derivativesData.sources?.length ? derivativesData.sources : ["CFTC COT", "U.S. Treasury"]).map((src) => (
                         <span
                           key={src}
-                          className="whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--text-secondary)]"
+                          className="whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]"
                         >
                           {src}
                         </span>
@@ -2273,19 +2569,19 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   <TableSkeleton rows={5} columns={4} showFilterBar={false} showAvatar={false} borderless />
                 ) : derivativesData.kind === "crypto" ? (
                   /* CRYPTO DERIVATIVES (Binance Futures / Deribit) */
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="text-[12px] text-[var(--text-secondary)]">Funding Rate (8ч)</div>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="text-[11px] text-[var(--text-muted)]">Funding Rate (8ч)</div>
                         <div
-                          className="mt-1 font-mono text-[20px] font-semibold leading-tight tabular-nums"
+                          className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
                           style={{ color: (derivativesData.metrics.funding_rate_pct ?? 0) >= 0 ? "var(--bull)" : "var(--bear)" }}
                         >
                           {derivativesData.metrics.funding_rate_pct !== undefined
                             ? `${derivativesData.metrics.funding_rate_pct >= 0 ? "+" : ""}${derivativesData.metrics.funding_rate_pct.toFixed(4)}%`
                             : "—"}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">
                           {(derivativesData.metrics.funding_rate_pct ?? 0) > 0
                             ? "Лонги платят шортам"
                             : (derivativesData.metrics.funding_rate_pct ?? 0) < 0
@@ -2294,22 +2590,22 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="text-[12px] text-[var(--text-secondary)]">Открытый интерес (OI)</div>
-                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="text-[11px] text-[var(--text-muted)]">Открытый интерес (OI)</div>
+                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                           {derivativesData.metrics.open_interest
                             ? formatDynamicVolume(derivativesData.metrics.open_interest)
                             : "—"}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
                           Mark: {formatQuotePrice(derivativesData.metrics.mark_price)}
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="text-[12px] text-[var(--text-secondary)]">Long / Short Ratio</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="text-[11px] text-[var(--text-muted)]">Long / Short Ratio</div>
                         <div
-                          className="mt-1 font-mono text-[20px] font-semibold leading-tight tabular-nums"
+                          className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
                           style={{
                             color:
                               (derivativesData.metrics.long_short_ratio ?? 1) >= 1
@@ -2321,50 +2617,50 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             ? derivativesData.metrics.long_short_ratio.toFixed(2)
                             : "—"}
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
                           {derivativesData.metrics.long_account_pct
                             ? `L ${derivativesData.metrics.long_account_pct.toFixed(1)}% / S ${(derivativesData.metrics.short_account_pct ?? 0).toFixed(1)}%`
                             : "Аккаунты Binance 1ч"}
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="text-[12px] text-[var(--text-secondary)]">Ликвидации (лента)</div>
-                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--accent-amber)] tabular-nums">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="text-[11px] text-[var(--text-muted)]">Ликвидации (лента)</div>
+                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--accent-amber)] tabular-nums">
                           {liquidations.length > 0
                             ? `$${formatDynamicVolume(liquidations.reduce((s, l) => s + (l.usd_value || 0), 0))}`
                             : "$0"}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">
                           {liquidations.length} событий в сессии
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="text-[12px] text-[var(--text-secondary)]">Deribit IV / HV</div>
-                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="text-[11px] text-[var(--text-muted)]">Deribit IV / HV</div>
+                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                           {derivativesData.metrics.deribit_hv_pct
                             ? `${derivativesData.metrics.deribit_hv_pct.toFixed(1)}%`
                             : "—"}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
                           Index: {formatQuotePrice(derivativesData.metrics.index_price)}
                         </div>
                       </div>
                     </div>
 
                     {derivativesData.metrics.long_account_pct ? (
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="mb-1.5 flex items-center justify-between text-[12px]">
-                          <span className="font-medium text-[var(--bull)]">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="mb-1 flex items-center justify-between text-[11px]">
+                          <span className="font-mono font-medium text-[var(--bull)] tabular-nums">
                             Long {derivativesData.metrics.long_account_pct.toFixed(1)}%
                           </span>
-                          <span className="text-[11px] text-[var(--text-muted)]">Баланс позиций Binance Futures</span>
-                          <span className="font-medium text-[var(--bear)]">
+                          <span className="text-[10.5px] text-[var(--text-muted)]">Баланс позиций Binance Futures</span>
+                          <span className="font-mono font-medium text-[var(--bear)] tabular-nums">
                             Short {(derivativesData.metrics.short_account_pct ?? 100 - derivativesData.metrics.long_account_pct).toFixed(1)}%
                           </span>
                         </div>
-                        <div className="flex h-2.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+                        <div className="flex h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
                           <div
                             className="h-full bg-[var(--bull)]"
                             style={{ width: `${Math.min(100, Math.max(0, derivativesData.metrics.long_account_pct))}%` }}
@@ -2379,12 +2675,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   </div>
                 ) : derivativesData.kind === "equity" ? (
                   /* US EQUITIES & ETFs OPTIONS METRICS */
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="text-[12px] text-[var(--text-secondary)]">Put / Call Ratio</div>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="text-[11px] text-[var(--text-muted)]">Put / Call Ratio</div>
                         <div
-                          className="mt-1 font-mono text-[20px] font-semibold leading-tight tabular-nums"
+                          className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
                           style={{
                             color:
                               (derivativesData.metrics.put_call_ratio ?? 0) > 1
@@ -2398,59 +2694,59 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             ? derivativesData.metrics.put_call_ratio.toFixed(2)
                             : "—"}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">
                           {(derivativesData.metrics.put_call_ratio ?? 0) > 1
                             ? "Перевес защитных путов"
                             : "Бычий опционный настрой"}
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="text-[12px] text-[var(--text-secondary)]">Implied Volatility (IV)</div>
-                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="text-[11px] text-[var(--text-muted)]">Implied Volatility (IV)</div>
+                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                           {derivativesData.metrics.iv_pct ? `${derivativesData.metrics.iv_pct.toFixed(1)}%` : "—"}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">Средняя IV цепочки</div>
+                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Средняя IV цепочки</div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="text-[12px] text-[var(--text-secondary)]">Объём опционов</div>
-                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="text-[11px] text-[var(--text-muted)]">Объём опционов</div>
+                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                           {derivativesData.metrics.options_volume
                             ? formatDynamicVolume(derivativesData.metrics.options_volume)
                             : "—"}
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
                           OI: {derivativesData.metrics.options_oi ? formatDynamicVolume(derivativesData.metrics.options_oi) : "—"}
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                        <div className="text-[12px] text-[var(--text-secondary)]">Max Pain</div>
-                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--accent-amber)] tabular-nums">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                        <div className="text-[11px] text-[var(--text-muted)]">Max Pain</div>
+                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--accent-amber)] tabular-nums">
                           {derivativesData.metrics.max_pain ? `$${derivativesData.metrics.max_pain.toFixed(2)}` : "—"}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">Уровень экспирации</div>
+                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Уровень экспирации</div>
                       </div>
                     </div>
                   </div>
                 ) : (
                   /* COMMODITIES / FX / INDICES: CFTC COT + U.S. TREASURY YIELDS */
-                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                  <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
                     {/* CFTC COT Positioning Block */}
-                    <div className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 lg:col-span-7">
+                    <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 lg:col-span-7">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                          <div className="text-[12px] font-semibold text-[var(--text-primary)]">
                             CFTC COT — Позиционирование крупных игроков
                           </div>
                           {derivativesData.cot?.market ? (
-                            <div className="text-[11px] text-[var(--text-muted)]">{derivativesData.cot.market}</div>
+                            <div className="text-[10.5px] text-[var(--text-muted)]">{derivativesData.cot.market}</div>
                           ) : null}
                         </div>
                         {derivativesData.cot ? (
                           <span
-                            className="rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold"
+                            className="rounded-[2px] border px-1.5 py-0.5 text-[10px] font-semibold"
                             style={{
                               borderColor:
                                 derivativesData.cot.noncomm_net >= 0 ? "var(--bull)" : "var(--bear)",
@@ -2480,45 +2776,45 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           };
                           return (
                             <>
-                              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                                  <div className="text-[11.5px] text-[var(--text-secondary)]">Нетто фондов</div>
+                              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+                                  <div className="text-[10.5px] text-[var(--text-muted)]">Нетто фондов</div>
                                   <div
-                                    className="mt-0.5 font-mono text-[19px] font-semibold leading-tight tabular-nums"
+                                    className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
                                     style={{ color: cot.noncomm_net >= 0 ? "var(--bull)" : "var(--bear)" }}
                                   >
                                     {cot.noncomm_net >= 0 ? "+" : ""}
                                     {cot.noncomm_net.toLocaleString("en-US")}
                                   </div>
-                                  <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">Managed Money</div>
+                                  <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Managed Money</div>
                                 </div>
 
-                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                                  <div className="text-[11.5px] text-[var(--text-secondary)]">Нетто хеджеров</div>
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+                                  <div className="text-[10.5px] text-[var(--text-muted)]">Нетто хеджеров</div>
                                   <div
-                                    className="mt-0.5 font-mono text-[19px] font-semibold leading-tight tabular-nums"
+                                    className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
                                     style={{ color: cot.comm_net >= 0 ? "var(--bull)" : "var(--bear)" }}
                                   >
                                     {cot.comm_net >= 0 ? "+" : ""}
                                     {cot.comm_net.toLocaleString("en-US")}
                                   </div>
-                                  <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">Commercials</div>
+                                  <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Commercials</div>
                                 </div>
 
-                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                                  <div className="text-[11.5px] text-[var(--text-secondary)]">Открытый интерес</div>
-                                  <div className="mt-0.5 font-mono text-[19px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+                                  <div className="text-[10.5px] text-[var(--text-muted)]">Открытый интерес</div>
+                                  <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                                     {cot.open_interest.toLocaleString("en-US")}
                                   </div>
-                                  <div className="mt-0.5 font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                                  <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
                                     OI Δ: {fmtDelta(cot.oi_change)}
                                   </div>
                                 </div>
 
-                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                                  <div className="text-[11.5px] text-[var(--text-secondary)]">Изм. за неделю Δ</div>
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+                                  <div className="text-[10.5px] text-[var(--text-muted)]">Изм. за неделю Δ</div>
                                   <div
-                                    className="mt-0.5 font-mono text-[19px] font-semibold leading-tight tabular-nums"
+                                    className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
                                     style={{
                                       color:
                                         (cot.noncomm_net_change ?? 0) >= 0 ? "var(--bull)" : "var(--bear)",
@@ -2526,24 +2822,24 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                                   >
                                     {fmtDelta(cot.noncomm_net_change)}
                                   </div>
-                                  <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">Фонды (WoW)</div>
+                                  <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Фонды (WoW)</div>
                                 </div>
                               </div>
 
                               {/* Visual Long vs Short Balance Bar */}
-                              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                                <div className="mb-1.5 flex items-center justify-between font-mono text-[11.5px] tabular-nums">
+                              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+                                <div className="mb-1 flex items-center justify-between font-mono text-[10.5px] tabular-nums">
                                   <span className="font-semibold text-[var(--bull)]">
                                     Long {longPct.toFixed(1)}% ({cot.noncomm_long.toLocaleString("en-US")} контр.)
                                   </span>
-                                  <span className="font-sans text-[11px] text-[var(--text-muted)]">
+                                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
                                     Баланс фондов Long vs Short
                                   </span>
                                   <span className="font-semibold text-[var(--bear)]">
                                     Short {shortPct.toFixed(1)}% ({cot.noncomm_short.toLocaleString("en-US")} контр.)
                                   </span>
                                 </div>
-                                <div className="flex h-3 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+                                <div className="flex h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
                                   <div
                                     className="h-full bg-[var(--bull)]"
                                     style={{ width: `${longPct}%` }}
@@ -2558,19 +2854,19 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           );
                         })()
                       ) : (
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[12px] text-[var(--text-muted)]">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-[11.5px] text-[var(--text-muted)]">
                           Отчёт CFTC COT недоступен для инструмента {displayCode}.
                         </div>
                       )}
                     </div>
 
                     {/* U.S. Treasury Yields Block */}
-                    <div className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 lg:col-span-5">
+                    <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 lg:col-span-5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                           Доходности казначейства США
                         </span>
-                        <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">
                           U.S. Treasury
                         </span>
                       </div>
@@ -2595,12 +2891,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                                 {derivativesData.treasury.slice(0, 4).map((t) => (
                                   <div
                                     key={t.security}
-                                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-2"
+                                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5"
                                   >
-                                    <span className="text-[12px] text-[var(--text-secondary)]">
+                                    <span className="text-[11px] text-[var(--text-secondary)]">
                                       {t.security}
                                     </span>
-                                    <span className="font-mono text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
+                                    <span className="font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums">
                                       {t.rate_pct.toFixed(2)}%
                                     </span>
                                   </div>
@@ -2608,10 +2904,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                               </div>
 
                               {spread !== null ? (
-                                <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[12px]">
+                                <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-[11px]">
                                   <span className="text-[var(--text-secondary)]">Спред Bonds − Bills</span>
                                   <span
-                                    className="font-mono text-[14px] font-semibold tabular-nums"
+                                    className="font-mono text-[13px] font-semibold tabular-nums"
                                     style={{ color: spread >= 0 ? "var(--bull)" : "var(--bear)" }}
                                   >
                                     {spread >= 0 ? "+" : ""}
@@ -2620,14 +2916,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                                 </div>
                               ) : null}
 
-                              <p className="text-[11.5px] leading-snug text-[var(--text-muted)]">
+                              <p className="text-[11px] leading-snug text-[var(--text-muted)]">
                                 {impactNote}
                               </p>
                             </>
                           );
                         })()
                       ) : (
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[12px] text-[var(--text-muted)]">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-[11.5px] text-[var(--text-muted)]">
                           Нет свежих данных по доходностям казначейства США.
                         </div>
                       )}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Copy, ExternalLink, Fuel, Plus, ShieldCheck, Trash2, Wallet } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, ExternalLink, Fuel, Plus, ShieldCheck, Trash2, Wallet } from "lucide-react";
 
 import {
   DataTable,
@@ -30,6 +30,7 @@ export interface OnchainWalletRow {
   stable_usd: number;
   last_activity_utc: string;
   explorer_url: string;
+  is_archived?: boolean;
 }
 
 export interface OnchainTxRow {
@@ -107,11 +108,13 @@ export function OnchainWalletsPanel({
     dir: readUrlParam("tx_dir", "desc") === "asc" ? "asc" : "desc",
   }));
 
+  const [showArchivedWallets, setShowArchivedWallets] = useState(false);
+
   const loadWallets = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const qs = new URLSearchParams({ sort: sortState.field, dir: sortState.dir });
+        const qs = new URLSearchParams({ sort: sortState.field, dir: sortState.dir, include_archived: "true" });
         const res = await apiRequest<OnchainWalletsResponse>(`/institutional/wallets?${qs.toString()}`);
         setData(res);
         onSummaryChange?.(res.summary.total_usd);
@@ -122,6 +125,23 @@ export function OnchainWalletsPanel({
       }
     },
     [onSummaryChange, sortState.field, sortState.dir],
+  );
+
+  const handleArchiveWallet = useCallback(
+    async (id: string, isArchived: boolean) => {
+      try {
+        const res = await apiRequest<OnchainWalletsResponse>(`/institutional/wallets/${id}/archive`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_archived: isArchived }),
+        });
+        setData(res);
+        onSummaryChange?.(res.summary.total_usd);
+        notify.success(isArchived ? "Кошелёк перенесён в архив" : "Кошелёк восстановлен");
+      } catch (err) {
+        notify.error("Ошибка архивации", err instanceof Error ? err.message : String(err));
+      }
+    },
+    [onSummaryChange],
   );
 
   useEffect(() => {
@@ -277,6 +297,31 @@ export function OnchainWalletsPanel({
             >
               <ExternalLink className="size-3.5" />
             </a>
+            {w.is_archived ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleArchiveWallet(w.id, false);
+                }}
+                className="text-[var(--bull)] hover:opacity-80"
+                title="Восстановить из архива"
+              >
+                <ArchiveRestore className="size-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleArchiveWallet(w.id, true);
+                }}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                title="В архив / Отключить"
+              >
+                <Archive className="size-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => {
@@ -292,7 +337,7 @@ export function OnchainWalletsPanel({
         ),
       },
     ],
-    [handleDeleteWallet],
+    [handleArchiveWallet, handleDeleteWallet],
   );
 
   const txColumns = useMemo<DataTableColumn<OnchainTxRow>[]>(
@@ -494,19 +539,50 @@ export function OnchainWalletsPanel({
       {/* Tracked Wallets (<DataTable />) */}
       <DataTable<OnchainWalletRow>
         tableId="treasury-onchain-wallets"
-        data={data.wallets}
+        data={data.wallets.filter((w) => (showArchivedWallets ? Boolean(w.is_archived) : !w.is_archived))}
         columns={walletColumns}
         getRowId={(w) => w.id}
         loading={loading}
         skeletonRows={4}
-        emptyText="Нет добавленных кошельков. Добавьте публичный адрес BTC / ETH / TRON / SOL выше."
+        emptyText={
+          showArchivedWallets
+            ? "Архив кошельков пуст."
+            : "Нет добавленных кошельков. Добавьте публичный адрес BTC / ETH / TRON / SOL выше."
+        }
         enableExport
         exportFilename="onchain_wallets"
         toolbarLeft={
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-            <Wallet className="size-3.5 text-[var(--accent-blue)]" />
-            Отслеживаемые кошельки ({data.wallets.length})
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+              <Wallet className="size-3.5 text-[var(--accent-blue)]" />
+              Отслеживаемые кошельки ({data.wallets.filter((w) => !w.is_archived).length})
+            </span>
+            <div className="inline-flex h-6 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => setShowArchivedWallets(false)}
+                className={`h-5 rounded-[2px] px-2 font-medium transition-colors ${
+                  !showArchivedWallets
+                    ? "bg-[var(--accent-blue)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Активные ({data.wallets.filter((w) => !w.is_archived).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowArchivedWallets(true)}
+                className={`inline-flex h-5 items-center gap-1 rounded-[2px] px-2 font-medium transition-colors ${
+                  showArchivedWallets
+                    ? "bg-[var(--accent-blue)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Archive className="size-2.5" />
+                <span>Архив ({data.wallets.filter((w) => Boolean(w.is_archived)).length})</span>
+              </button>
+            </div>
+          </div>
         }
       />
 

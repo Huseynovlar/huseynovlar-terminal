@@ -3,11 +3,11 @@
 
 rules:
   - code: heartbeat_offline
-    name: MT5 Terminal Offline
+    name: MT5 Terminal / Robot Offline
     severity: critical
     enabled: true
-    threshold_sec: 45
-    cooldown_sec: 300
+    threshold_sec: 120
+    cooldown_sec: 21600
 
   - code: drawdown_warning
     name: Account Drawdown Warning

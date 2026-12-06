@@ -384,7 +384,7 @@ async def test_worker_alert_rules_and_telegram_webhook_delivery():
         ALERTS_BOT_WEBHOOK_SECRET="super-secret-webhook-key",
     )
 
-    now = datetime.now(UTC)
+    now = datetime(2026, 12, 9, 14, 0, tzinfo=UTC)  # Wednesday (market open)
     async with sf() as db:
         prof = ExnessProfile(name="Worker PA")
         db.add(prof)
@@ -399,7 +399,7 @@ async def test_worker_alert_rules_and_telegram_webhook_delivery():
             currency_divisor=1.0,
             api_key_prefix="htk_test",
             api_key_hash="hash_worker_test",
-            last_seen_at=now - timedelta(seconds=120),  # triggers heartbeat_offline (>45s)
+            last_seen_at=now - timedelta(seconds=180),  # triggers heartbeat_offline (>120s grace)
             last_balance=1000.0,
             last_equity=850.0,  # 15% drawdown -> triggers drawdown_critical (>10%)
             last_margin_level=180.0,  # <300% -> triggers low_margin_level
@@ -437,8 +437,8 @@ async def test_worker_alert_rules_and_telegram_webhook_delivery():
         cooldowns: dict[str, float] = {}
 
         with patch("httpx.AsyncClient.post", new=mock_post):
-            fired = await evaluate_alert_rules(db, settings, cooldowns)
-            fired_second = await evaluate_alert_rules(db, settings, cooldowns)
+            fired = await evaluate_alert_rules(db, settings, cooldowns, now_utc=now)
+            fired_second = await evaluate_alert_rules(db, settings, cooldowns, now_utc=now)
 
         fired_codes = {f["rule"] for f in fired}
         assert {

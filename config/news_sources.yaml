@@ -61,20 +61,6 @@ rss_feeds:
     poll_interval_sec: 300
 
   # --- Gold & Commodities (XAUUSD primary + fallbacks) ---
-  - id: kitco_gold
-    name: Kitco Gold News
-    domain: kitco.com
-    url: https://www.kitco.com/rss/category/commodities/gold
-    category: commodities
-    priority: high
-    verified: true
-    is_verified: true
-    is_enabled: true
-    trust_tier: tier_1
-    default_assets: [XAUUSD]
-    asset_tags: [XAUUSD]
-    poll_interval_sec: 120
-
   - id: investing_commodities
     name: Investing.com Commodities
     domain: investing.com
@@ -160,20 +146,6 @@ rss_feeds:
     default_assets: [XAUUSD, USTEC, SPX]
     asset_tags: [XAUUSD, USTEC, SPX]
     poll_interval_sec: 120
-
-  - id: yahoo_finance_top
-    name: Yahoo Finance Global
-    domain: finance.yahoo.com
-    url: https://finance.yahoo.com/news/rssindex
-    category: global_markets
-    priority: medium
-    verified: true
-    is_verified: true
-    is_enabled: true
-    trust_tier: tier_2
-    default_assets: [USTEC, SPX, XAUUSD]
-    asset_tags: [USTEC, SPX, XAUUSD]
-    poll_interval_sec: 180
 
   # --- Digital Assets / Crypto ---
   - id: coindesk_crypto

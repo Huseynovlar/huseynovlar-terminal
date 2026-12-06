@@ -281,13 +281,55 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
   }, [tokenReady, setScreenLocked]);
 
   const [syncingColdBoot, setSyncingColdBoot] = useState<boolean>(() => Boolean(cachedUser));
-  const [tickerGroup, setTickerGroup] = useState<"none" | "blue" | "green" | "amber" | "purple">("none");
+  const [tickerGroup, setTickerGroup] = useState<"none" | "blue" | "green" | "amber" | "purple">(() => {
+    if (typeof window === "undefined") return "none";
+    const saved = window.sessionStorage.getItem("ht_window_link_group_v1");
+    if (saved === "blue" || saved === "green" || saved === "amber" || saved === "purple") return saved;
+    return "none";
+  });
+  const [linkMenuOpen, setLinkMenuOpen] = useState(false);
   const [openWindowsCount, setOpenWindowsCount] = useState<number>(1);
 
+  const applyWindowLinkGroup = (next: "none" | "blue" | "green" | "amber" | "purple") => {
+    setTickerGroup(next);
+    setLinkMenuOpen(false);
+    try {
+      window.sessionStorage.setItem("ht_window_link_group_v1", next);
+    } catch {
+      // ignore
+    }
+    if (isTauriDesktop()) {
+      void import("@/services/tauriBridge").then((b) => b.setWindowLinkGroup(next));
+    }
+    window.dispatchEvent(new CustomEvent("ht:ticker-group-changed", { detail: { group: next } }));
+  };
+
   useEffect(() => {
+    if (isTauriDesktop()) {
+      void import("@/services/tauriBridge")
+        .then((b) => b.getWindowLinkGroup())
+        .then((grp) => {
+          if (grp && grp !== "none") {
+            setTickerGroup(grp);
+            try {
+              window.sessionStorage.setItem("ht_window_link_group_v1", grp);
+            } catch {
+              // ignore
+            }
+          }
+        })
+        .catch(() => {});
+    }
     const onGroupChange = (e: Event) => {
       const grp = (e as CustomEvent<{ group?: "none" | "blue" | "green" | "amber" | "purple" }>).detail?.group;
-      if (grp) setTickerGroup(grp);
+      if (grp) {
+        setTickerGroup(grp);
+        try {
+          window.sessionStorage.setItem("ht_window_link_group_v1", grp);
+        } catch {
+          // ignore
+        }
+      }
     };
     const onWinCount = (e: Event) => {
       const cnt = (e as CustomEvent<{ count?: number }>).detail?.count;
@@ -341,7 +383,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     purple: "#8B5CF6",
   };
   const GROUP_LABELS: Record<"none" | "blue" | "green" | "amber" | "purple", string> = {
-    none: "Нет",
+    none: "Отвязано",
     blue: "Синий",
     green: "Зелёный",
     amber: "Оранжевый",
@@ -523,23 +565,53 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   <span className="font-mono text-[10px] text-[var(--text-muted)]">Синхронизация…</span>
                 ) : null}
                 <DesktopUpdateBanner />
-                {isTauriDesktop() && openWindowsCount >= 2 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = CYCLE_GROUPS[(CYCLE_GROUPS.indexOf(tickerGroup) + 1) % CYCLE_GROUPS.length];
-                      setTickerGroup(next);
-                      window.dispatchEvent(new CustomEvent("ht:ticker-group-changed", { detail: { group: next } }));
-                    }}
-                    title={`Синхронизация тикера между окнами: группа ${GROUP_LABELS[tickerGroup]}`}
-                    className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-                  >
-                    <Link2 className="size-3.5" />
-                    <span
-                      className="size-2 rounded-full"
-                      style={{ backgroundColor: GROUP_COLORS[tickerGroup] }}
-                    />
-                  </button>
+                {isTauriDesktop() && openWindowsCount >= 1 ? (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setLinkMenuOpen((v) => !v)}
+                      title={`Синхронизирует выбранный актив между окнами одного цвета (${GROUP_LABELS[tickerGroup]})`}
+                      className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    >
+                      <Link2 className="size-3.5" />
+                      <span
+                        className="size-2 rounded-full"
+                        style={{ backgroundColor: GROUP_COLORS[tickerGroup] }}
+                      />
+                    </button>
+                    {linkMenuOpen ? (
+                      <div className="absolute right-0 top-8 z-[9999] w-56 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1.5">
+                        <div className="border-b border-[var(--border-subtle)] px-2 pb-1.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                          Синхронизирует выбранный актив между окнами одного цвета
+                        </div>
+                        <div className="mt-1 flex flex-col gap-0.5">
+                          {CYCLE_GROUPS.map((grp) => (
+                            <button
+                              key={grp}
+                              type="button"
+                              onClick={() => applyWindowLinkGroup(grp)}
+                              className={`flex items-center justify-between rounded-[3px] px-2 py-1 text-left text-[11.5px] transition-colors ${
+                                tickerGroup === grp
+                                  ? "bg-[var(--bg-elevated)] font-semibold text-[var(--text-primary)]"
+                                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <span
+                                  className="size-2.5 rounded-full"
+                                  style={{ backgroundColor: GROUP_COLORS[grp] }}
+                                />
+                                <span>{GROUP_LABELS[grp]}</span>
+                              </span>
+                              {tickerGroup === grp ? (
+                                <span className="font-mono text-[10px] text-[var(--accent-blue)]">✓</span>
+                              ) : null}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
                 {focusMode ? (
                   <button

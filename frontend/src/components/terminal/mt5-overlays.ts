@@ -93,7 +93,7 @@ export function ensureTradeOverlays() {
           y: (chart.convertToPixel({ value: d.value }, { paneId: "candle_pane" }) as { y: number }).y,
         }))
         .filter(({ y }) => Number.isFinite(y) && y >= 10 && y <= bounding.height - 10);
-      const labels = separateLabels(rows.map(({ y }) => y), 20);
+      const labels = separateLabels(rows.map(({ y }) => y), 16);
       const figures: OverlayFigure[] = [];
       rows.forEach(({ d, y }, i) => {
         figures.push({
@@ -113,7 +113,7 @@ export function ensureTradeOverlays() {
         });
         figures.push({
           type: "text",
-          attrs: { x: bounding.width - 4, y: labels[i], text: d.label, align: "right", baseline: "middle" },
+          attrs: { x: bounding.width - 3, y: labels[i], text: d.label, align: "right", baseline: "middle" },
           styles: {
             style: "stroke_fill",
             color: d.textColor ?? d.color,
@@ -121,13 +121,13 @@ export function ensureTradeOverlays() {
             borderColor: d.borderColor ?? d.color,
             borderSize: 1,
             borderRadius: 2,
-            size: 11,
+            size: 10,
             weight: 600,
             family: "IBM Plex Mono, monospace",
-            paddingLeft: 6,
-            paddingRight: 6,
-            paddingTop: 3,
-            paddingBottom: 3,
+            paddingLeft: 4,
+            paddingRight: 4,
+            paddingTop: 1.5,
+            paddingBottom: 1.5,
           },
         });
       });

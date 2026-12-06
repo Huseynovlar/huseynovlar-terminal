@@ -414,18 +414,23 @@ def _source_matches_provider(source: str, provider: str | None) -> bool:
 @router.get("/charts/ticks/{symbol}")
 async def get_symbol_recent_ticks(
     symbol: str,
-    limit: int = Query(default=140, ge=10, le=500),
+    limit: int = Query(default=250, ge=10, le=500),
     market_only: bool = Query(default=False),
     provider: str | None = Query(default=None),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return rolling live Bid/Ask ticks + latest L2 orderbook + server-computed spread."""
+    """Return rolling live Bid/Ask ticks (up to 250) + latest L2 orderbook + server-computed spread.
+
+    On closed markets / weekends, fills from mt5-market-feeder `get_ticks` (last session)
+    or falls back to last session M1 bars so the tick chart is never empty.
+    """
     canon = canonical_asset_code(symbol) or symbol.strip().upper()
     norm_provider = (provider or "").strip().lower()
+    is_auto = not norm_provider or norm_provider == "auto"
     wants_mt5 = norm_provider.startswith("mt5") or norm_provider == "exness"
     live_ticks = market_ws_hub.get_recent_ticks(canon, limit=limit)
-    if norm_provider and norm_provider != "auto":
+    if norm_provider and not is_auto:
         live_ticks = [t for t in live_ticks if _source_matches_provider(str(t.get("source") or ""), norm_provider)]
     elif market_only:
         live_ticks = [t for t in live_ticks if str(t.get("source") or "") != "mt5_live"]
@@ -434,39 +439,40 @@ async def get_symbol_recent_ticks(
     if (
         ob
         and norm_provider
-        and norm_provider != "auto"
+        and not is_auto
         and not _source_matches_provider(str(ob.get("source") or ""), norm_provider)
     ):
         ob = None
 
-    allow_mt5_fallback = wants_mt5 or (not norm_provider and not market_only)
+    market_closed_session = False
+    allow_mt5_fallback = wants_mt5 or is_auto
     if allow_mt5_fallback:
         with contextlib.suppress(Exception):
             from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_ticks
 
             if mt5_feed_manager.is_connected():
                 await mt5_feed_manager.subscribe_dom(canon)
-                if len(live_ticks) < 24:
-                    mt5_ticks = await request_mt5_ticks(canon, limit=limit, timeout=3.0)
+                if len(live_ticks) < limit:
+                    mt5_ticks = await request_mt5_ticks(canon, limit=limit, timeout=3.5)
                     if mt5_ticks:
                         cutoff_ms = (
-                            live_ticks[0]["ts_ms"]
+                            int(live_ticks[0]["ts_ms"])
                             if live_ticks
                             else int(datetime.now(UTC).timestamp() * 1000) + 1
                         )
                         older_mt5 = [t for t in mt5_ticks if int(t.get("ts_ms") or 0) < cutoff_ms]
                         live_ticks = (older_mt5 + live_ticks)[-limit:]
 
-    if len(live_ticks) < 24:
+    if len(live_ticks) < min(limit, 60):
         seed_bars: list[dict[str, Any]] = []
-        if not market_only and (not norm_provider or wants_mt5):
+        if is_auto or wants_mt5:
             bars_db = (
                 (
                     await db.execute(
                         select(MarketBar)
                         .where(sql_symbol_match(MarketBar.symbol, canon), MarketBar.timeframe.in_(["M1", "M5"]))
                         .order_by(MarketBar.bar_time.desc())
-                        .limit(30)
+                        .limit(80)
                     )
                 )
                 .scalars()
@@ -482,13 +488,21 @@ async def get_symbol_recent_ticks(
                 }
                 for b in reversed(bars_db)
             ]
-        if len(seed_bars) < 12:
+        if len(seed_bars) < 20:
             with contextlib.suppress(Exception):
-                y = await fetch_yahoo_chart(canon, "M1")
-                seed_bars = list(y.get("bars") or [])[-30:]
+                y = await fetch_yahoo_chart(canon, "M1", provider=provider or "auto")
+                seed_bars = list(y.get("bars") or [])[-80:]
+        if len(seed_bars) < 12:
+            for tf_try in ("M1", "M5", "M15", "H1"):
+                cached_row = await db.get(MarketCache, f"chart_bars:{canon}:{tf_try}")
+                if cached_row and isinstance(cached_row.payload_json, dict) and cached_row.payload_json.get("bars"):
+                    seed_bars = list(cached_row.payload_json["bars"])[-80:]
+                    break
 
         if seed_bars:
-            cutoff_ms = live_ticks[0]["ts_ms"] if live_ticks else int(datetime.now(UTC).timestamp() * 1000) + 1
+            cutoff_ms = (
+                int(live_ticks[0]["ts_ms"]) if live_ticks else int(datetime.now(UTC).timestamp() * 1000) + 1
+            )
             synth: list[dict[str, Any]] = []
             prev_p = float(seed_bars[0]["open"])
             for b in seed_bars:
@@ -515,7 +529,15 @@ async def get_symbol_recent_ticks(
                         }
                     )
                     prev_p = mid_p
-            live_ticks = (synth + live_ticks)[-limit:]
+            if synth:
+                live_ticks = (synth + live_ticks)[-limit:]
+                market_closed_session = True
+
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    if live_ticks:
+        last_ts = int(live_ticks[-1].get("ts_ms") or 0)
+        if last_ts > 0 and (now_ms - last_ts) > 120_000:
+            market_closed_session = True
 
     spread_usd = 0.0
     spread_bps = 0.0
@@ -541,6 +563,7 @@ async def get_symbol_recent_ticks(
         "orderbook": ob,
         "spread_usd": spread_usd,
         "spread_bps": spread_bps,
+        "market_closed_session": market_closed_session,
     }
 
 
@@ -992,13 +1015,30 @@ async def get_asset_chart_bundle(
                 }
         mt5_bars = [mt5_by_time[t] for t in sorted(mt5_by_time.keys())][-limit:]
 
-    # 2. Direct market data history (strictly used when market_only=True or to backfill multi-day history)
+    # 2. Direct market data history (when market_only=True, live MT5 feeder is active, or DB bars are stale)
     bars_out = mt5_bars
     source = "mt5_live" if mt5_bars else "market_history"
     ydata_meta: dict[str, Any] = {}
     min_history_bars = min(limit, 320)
     explicit_provider = (provider or "auto").strip().lower() not in ("", "auto")
-    if market_only or before is not None or explicit_provider or len(mt5_bars) < min_history_bars:
+    mt5_feeder_active = False
+    with contextlib.suppress(Exception):
+        from app.modules.mt5_feed.router import mt5_feed_manager
+
+        mt5_feeder_active = mt5_feed_manager.is_connected()
+    tf_sec_map = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "D1": 86400, "W1": 604800}
+    tf_sec = tf_sec_map.get(timeframe, 300)
+    db_bars_stale = bool(
+        mt5_bars and (int(datetime.now(UTC).timestamp()) - int(mt5_bars[-1]["time"])) > tf_sec * 2
+    )
+    if (
+        market_only
+        or before is not None
+        or explicit_provider
+        or mt5_feeder_active
+        or db_bars_stale
+        or len(mt5_bars) < min_history_bars
+    ):
         try:
             ydata = await fetch_yahoo_chart(code, timeframe, provider=provider, before_ts=before)
             ydata_meta = ydata
@@ -1014,10 +1054,18 @@ async def get_asset_chart_bundle(
                 for ub in (ydata.get("bars") or [])
                 if ub.get("time") and ub.get("close") and (before is None or int(ub["time"]) < int(before))
             ]
-            if market_only or before is not None or explicit_provider or not mt5_bars:
+            ydata_source = str(ydata.get("source") or "market_history")
+            prefer_upstream = (
+                market_only
+                or before is not None
+                or explicit_provider
+                or not mt5_bars
+                or ydata_source.startswith("mt5")
+            )
+            if prefer_upstream and up_raw:
                 dedup_up: dict[int, dict[str, Any]] = {ub["time"]: ub for ub in up_raw}
                 bars_out = [dedup_up[t] for t in sorted(dedup_up.keys())][-limit:]
-                source = str(ydata.get("source") or "market_history")
+                source = ydata_source
             elif up_raw:
                 first_mt5 = mt5_bars[0]
                 older = [ub for ub in up_raw if ub["time"] < first_mt5["time"]]

@@ -166,25 +166,30 @@ pub fn apply_touchbar_to_windows(app: &AppHandle, payload: &TouchBarPayload) {
         let c_readout = CString::new(readout_display).unwrap_or_else(|_| CString::new("").unwrap());
         let c_tf = CString::new(tf_display).unwrap_or_else(|_| CString::new("H1").unwrap());
 
-        for (label, win) in app.webview_windows() {
-            if label == "main" || label.starts_with("monitor-") || label.starts_with("window-") {
-                if let Ok(ptr) = win.ns_window() {
-                    if !ptr.is_null() {
-                        unsafe {
-                            ht_touchbar_update(
-                                ptr,
-                                mode_code,
-                                c_readout.as_ptr(),
-                                c_tf.as_ptr(),
-                                if payload.in_watchlist { 1 } else { 0 },
-                                if payload.privacy_mode { 1 } else { 0 },
-                                touchbar_action_trampoline,
-                            );
+        let app_for_main = app.clone();
+        let in_watchlist_flag = if payload.in_watchlist { 1 } else { 0 };
+        let privacy_flag = if payload.privacy_mode { 1 } else { 0 };
+        let _ = app.run_on_main_thread(move || {
+            for (label, win) in app_for_main.webview_windows() {
+                if label == "main" || label.starts_with("monitor-") || label.starts_with("window-") {
+                    if let Ok(ptr) = win.ns_window() {
+                        if !ptr.is_null() {
+                            unsafe {
+                                ht_touchbar_update(
+                                    ptr,
+                                    mode_code,
+                                    c_readout.as_ptr(),
+                                    c_tf.as_ptr(),
+                                    in_watchlist_flag,
+                                    privacy_flag,
+                                    touchbar_action_trampoline,
+                                );
+                            }
                         }
                     }
                 }
             }
-        }
+        });
     }
 
     #[cfg(not(target_os = "macos"))]

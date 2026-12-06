@@ -1,6 +1,73 @@
 {
-  "current_version": "2.1.5",
+  "current_version": "2.1.6",
   "releases": [
+    {
+      "version": "2.1.6",
+      "build": 216,
+      "date": "2026-12-06",
+      "locales": {
+        "ru": {
+          "features": [
+            "Единая система «Архив» (is_archived) для торговых счетов, внешних счетов, кошельков, роботов, мостов и контейнеров с вкладкой «Архив (N)» и полным исключением архивных сущностей из балансов, Watchdog и уведомлений.",
+            "Полноразмерный правый инспектор в AssetTerminalView: клик по любой строке нижних вкладок открывает детали на месте DOM и тикового графика с возвратом по кнопке и Esc.",
+            "Пагинация (25 / 50 / 100) и живое WSS-обновление данных и счётчиков во всех нижних вкладках AssetTerminalView, а также единый инспектор сделок на /accounts и /assets/:symbol."
+          ],
+          "improvements": [
+            "На /robots кнопка «Столбцы» перенесена в верхнюю шапку моста рядом с редактированием, добавлены действия «В архив / Отключить» и «Удалить мост».",
+            "Увеличен правый отступ графика, сделаны компактные плашки зон/позиций и приведена к строгому Anti-AI Pro стилю вкладка «Деривативы / COT».",
+            "Удалены мёртвые 404 RSS-источники (Kitco Gold News и Yahoo Finance Global) из сидов и БД."
+          ],
+          "fixes": [
+            "Починен пустой тиковый график на закрытом рынке (загружаются последние 250 тиков прошлой сессии с подписью «Рынок закрыт · последняя сессия») и устранён скачок живой свечи при первом открытии актива.",
+            "Исправлен спам Telegram «робот офлайн»: state-transition ONLINE → OFFLINE после grace 120с, cooldown 6ч, уведомление о восстановлении и подавление в выходные.",
+            "Починена цветовая синхронизация тикеров между окнами с сохранением таймфрейма и динамическое обновление macOS Touch Bar в главном потоке."
+          ],
+          "security": [
+            "При холодном запуске десктопа с восстановленной из Keychain сессией сразу открывается Lock Screen (Touch ID / пароль блокировки) с корректным вызовом set_app_lock_state(false) после разблокировки."
+          ]
+        },
+        "en": {
+          "features": [
+            "Unified Archive (is_archived) across trading accounts, external portfolios, wallets, robots, bridges, and containers with Archive (N) tabs and full exclusion from balances, Watchdog, and alerts.",
+            "Full-height right-column SplitViewInspector in AssetTerminalView replacing DOM & Tick Chart on clicking any bottom-tab row (with return button & Esc).",
+            "Compact pagination (25 / 50 / 100) and live WSS updates for data and tab counts across all AssetTerminalView bottom tabs, plus unified TradeExecutionInspector on /accounts."
+          ],
+          "improvements": [
+            "Moved Columns button into the top bridge header row on /robots and added Archive & Delete Bridge actions.",
+            "Increased chart right offset, made right-side zone/position pills compact, and aligned Derivatives / COT tab to strict Anti-AI Pro UI tokens.",
+            "Removed dead 404 RSS feeds (Kitco Gold News and Yahoo Finance Global) from seeds and database."
+          ],
+          "fixes": [
+            "Fixed empty tick chart on closed market/weekends (fills last 250 session ticks with closed-session badge) and eliminated initial candle jump on first asset open.",
+            "Eliminated Telegram offline spam via ONLINE → OFFLINE state-transition (120s grace, 6h cooldown, recovery alert, and weekend suppression).",
+            "Fixed cross-window color ticker linking preserving timeframe and main-thread dynamic macOS Touch Bar updates."
+          ],
+          "security": [
+            "Cold-start Keychain session restore now opens directly on LockScreenOverlay (Touch ID / lock password) and resets set_app_lock_state(false) upon unlock."
+          ]
+        },
+        "az": {
+          "features": [
+            "Ticarət hesabları, xarici portfellər, cüzdanlar, robotlar, körpülər və konteynerlər üçün vahid Arxiv (is_archived) sistemi.",
+            "AssetTerminalView-da alt cədvəllərdə sətrə kliklədikdə sağ sütunda tam hündürlüklü inspektor DOM və tik qrafikinin yerində açılır.",
+            "25 / 50 / 100 səhifələmə, canlı WSS sayğaclar və /accounts səhifəsində vahid əməliyyat inspektoru."
+          ],
+          "improvements": [
+            "/robots səhifəsində «Sütunlar» düyməsi körpü başlığına köçürüldü, Arxiv və Körpünü Sil əlavə edildi.",
+            "Qrafikin sağ boşluğu artırıldı, zona nişanları yığcamlaşdırıldı və Derivativlər/COT üslubu yeniləndi.",
+            "Ölü 404 RSS mənbələri (Kitco Gold News və Yahoo Finance Global) silindi."
+          ],
+          "fixes": [
+            "Bağlı bazarda tik qrafiki (son 250 tik) və ilk açılışda şam sıçrayışı düzəldildi.",
+            "Telegram oflayn spamı aradan qaldırıldı (120s grace, 6 saat cooldown, bərpa və həftəsonu susdurma).",
+            "Pəncərələr arası rəngli tiker sinxronizasiyası və dinamik macOS Touch Bar düzəldildi."
+          ],
+          "security": [
+            "Keychain-dən bərpa olunan sessiya ilə soyuq başlanğıcda dərhal Lock Screen (Touch ID / şifrə) açılır."
+          ]
+        }
+      }
+    },
     {
       "version": "2.1.5",
       "build": 215,

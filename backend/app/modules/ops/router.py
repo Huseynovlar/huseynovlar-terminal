@@ -406,6 +406,8 @@ async def register_mt5_container(
 @router.get("/containers")
 async def list_managed_containers(
     q: str | None = Query(default=None),
+    include_archived: bool = Query(default=False),
+    archived_only: bool = Query(default=False),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -505,6 +507,7 @@ async def list_managed_containers(
                 "connected_to_ingest": "exness_mt5_ingest" in networks,
                 "docker_reachable": docker_reachable,
                 "linked_accounts": linked_by_cid.get(ref.id, []) if ref else [],
+                "is_archived": bool(getattr(ref, "is_archived", False)) if ref else False,
             }
         )
 
@@ -541,6 +544,7 @@ async def list_managed_containers(
                     "connected_to_ingest": False,
                     "docker_reachable": docker_reachable,
                     "linked_accounts": linked_by_cid.get(ref.id, []),
+                    "is_archived": bool(getattr(ref, "is_archived", False)),
                 }
             )
     for item in out:
@@ -549,6 +553,11 @@ async def list_managed_containers(
         item["drop_install_cmd"] = (
             f"curl -fsSL https://{settings.terminal_domain}/downloads/tools/install-docker-drop.sh | bash"
         )
+
+    if archived_only:
+        out = [item for item in out if bool(item.get("is_archived", False))]
+    elif not include_archived:
+        out = [item for item in out if not bool(item.get("is_archived", False))]
 
     if q and q.strip():
         needle = q.strip().lower()
@@ -673,6 +682,55 @@ async def update_container(
         "auto_heal_enabled": ref.auto_heal_enabled,
         "watchdog_threshold_sec": ref.watchdog_threshold_sec,
         "last_status": ref.last_status,
+        "is_archived": bool(getattr(ref, "is_archived", False)),
+    }
+
+
+class ContainerArchiveRequest(BaseModel):
+    is_archived: bool = True
+
+
+@router.patch("/containers/{id_or_name}/archive")
+async def archive_container(
+    id_or_name: str,
+    body: ContainerArchiveRequest,
+    request: Request,
+    user: User = Depends(require_operator),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    ref = await _resolve_container_record(db, id_or_name)
+    if not ref:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registered container not found")
+    ref.is_archived = bool(body.is_archived)
+    if ref.is_archived:
+        ref.auto_heal_enabled = False
+    await record_audit(
+        db,
+        action="container.archived" if ref.is_archived else "container.restored",
+        user_id=user.id,
+        resource_type="docker_container",
+        resource_id=ref.container_name,
+        ip_address=extract_client_ip(request),
+        details={"is_archived": ref.is_archived},
+        request=request,
+    )
+    await db.commit()
+    from app.core.ws_hub import ws_hub
+
+    await ws_hub.broadcast_entity_changed(
+        "container", "updated", ref.id, {"id": ref.id, "is_archived": ref.is_archived}
+    )
+    return {
+        "id": ref.id,
+        "name": ref.container_name,
+        "container_name": ref.container_name,
+        "display_name": ref.display_name,
+        "host_label": ref.host_label,
+        "is_restart_allowed": ref.is_restart_allowed,
+        "auto_heal_enabled": ref.auto_heal_enabled,
+        "watchdog_threshold_sec": ref.watchdog_threshold_sec,
+        "last_status": ref.last_status,
+        "is_archived": ref.is_archived,
     }
 
 

@@ -60,7 +60,14 @@ class Mt5Watchdog:
         factory = get_session_factory()
         async with factory() as db:
             containers = (
-                (await db.execute(select(DockerContainer).where(DockerContainer.auto_heal_enabled.is_(True))))
+                (
+                    await db.execute(
+                        select(DockerContainer).where(
+                            DockerContainer.auto_heal_enabled.is_(True),
+                            DockerContainer.is_archived.is_(False),
+                        )
+                    )
+                )
                 .scalars()
                 .all()
             )
@@ -76,6 +83,7 @@ class Mt5Watchdog:
                         select(TradingAccount).where(
                             TradingAccount.container_id.in_(container_ids),
                             TradingAccount.is_active.is_(True),
+                            TradingAccount.is_archived.is_(False),
                         )
                     )
                 )

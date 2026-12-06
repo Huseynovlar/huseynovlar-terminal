@@ -2,6 +2,8 @@ import { type DragEvent, useCallback, useEffect, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
+  Archive,
+  ArchiveRestore,
   Copy,
   FileUp,
   KeyRound,
@@ -105,11 +107,15 @@ function ContainersListPage() {
 
   const { require2FA, twoFactorModal } = useRequire2FA();
 
+  const [showArchivedContainers, setShowArchivedContainers] = useState(false);
+
   const loadAll = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const qs = search.trim() ? `?q=${encodeURIComponent(search.trim())}` : "";
+        const params = new URLSearchParams({ include_archived: "true" });
+        if (search.trim()) params.set("q", search.trim());
+        const qs = `?${params.toString()}`;
         const [cRes, aList] = await Promise.all([
           apiRequestPaged<ContainerItem>(`/ops/containers${qs}`, 1, 100).catch(() => ({
             items: [] as ContainerItem[],
@@ -780,13 +786,45 @@ function ContainersListPage() {
 
           <DataTable<ContainerItem>
             tableId="docker_containers_management"
-            data={containers}
+            data={containers.filter((c) => {
+              const archived = Boolean((c as ContainerItem & { is_archived?: boolean }).is_archived);
+              return showArchivedContainers ? archived : !archived;
+            })}
             loading={loading && containers.length === 0}
             skeletonRows={5}
             selectable={false}
             enableColumnManager
             enableExport
-            emptyText="Контейнеры MT5 не зарегистрированы"
+            emptyText={showArchivedContainers ? "Архив контейнеров пуст" : "Контейнеры MT5 не зарегистрированы"}
+            toolbarLeft={
+              <div className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setShowArchivedContainers(false)}
+                  className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
+                    !showArchivedContainers
+                      ? "bg-[var(--accent-blue)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Активные ({containers.filter((c) => !(c as ContainerItem & { is_archived?: boolean }).is_archived).length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowArchivedContainers(true)}
+                  className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2.5 font-medium transition-colors ${
+                    showArchivedContainers
+                      ? "bg-[var(--accent-blue)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Archive className="size-3" />
+                  <span>
+                    Архив ({containers.filter((c) => Boolean((c as ContainerItem & { is_archived?: boolean }).is_archived)).length})
+                  </span>
+                </button>
+              </div>
+            }
             getRowId={(c) => c.id || c.container_name || c.name}
             onRowClick={(c) => setSelectedName(c.container_name || c.name)}
             columns={[
@@ -1032,6 +1070,39 @@ function ContainersListPage() {
                         <Terminal className="size-3" />
                         Логи
                       </button>
+                      {(c as ContainerItem & { is_archived?: boolean }).is_archived ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiRequest(`/ops/containers/${encodeURIComponent(c.id || cname)}/archive`, {
+                              method: "PATCH",
+                              body: JSON.stringify({ is_archived: false }),
+                            });
+                            notify.success("Контейнер восстановлен из архива");
+                            void loadAll(true);
+                          }}
+                          className="rounded-[3px] p-1 text-[var(--bull)] hover:bg-[var(--bull-bg)]"
+                          title="Восстановить из архива"
+                        >
+                          <ArchiveRestore className="size-3.5" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiRequest(`/ops/containers/${encodeURIComponent(c.id || cname)}/archive`, {
+                              method: "PATCH",
+                              body: JSON.stringify({ is_archived: true }),
+                            });
+                            notify.success("Контейнер перенесён в архив");
+                            void loadAll(true);
+                          }}
+                          className="rounded-[3px] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          title="В архив / Отключить"
+                        >
+                          <Archive className="size-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(c)}

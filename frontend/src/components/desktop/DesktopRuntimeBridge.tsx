@@ -10,6 +10,7 @@ import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { installGlobalErrorHandlers, recordSystemBreadcrumb } from "@/lib/error-logger";
 import {
+  broadcastTickerGroup,
   isTauriDesktop,
   getDesktopWindowLabel,
   listenTauriEvent,
@@ -35,7 +36,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 function extractAssetSymbolFromPath(pathname: string): string | null {
-  const m = pathname.match(/^\/(?:asset|markets|portfolio|tickers)\/([^/?#]+)/i);
+  const m = pathname.match(/^\/(?:dashboard\/)?(?:assets?|markets|portfolio|tickers)\/([^/?#]+)/i);
   if (!m?.[1]) return null;
   const sym = decodeURIComponent(m[1]).trim().toUpperCase();
   if (!sym || sym === "INDEX" || sym === "OVERVIEW" || sym === "CATALOG") return null;
@@ -391,7 +392,22 @@ export function DesktopRuntimeBridge({
       equity_text: eqText,
       wss_connected: wsConnected,
     });
-  }, [screenLocked, soundEnabled, privacyMode, totalEquityUsd, wsConnected, routeAssetSymbol, assetCtx]);
+  }, [screenLocked, soundEnabled, privacyMode, totalEquityUsd, wsConnected, routeAssetSymbol, assetCtx, location.pathname]);
+
+  // 7b. Color Ticker Linking: broadcast active symbol when opening/switching an asset in a linked window
+  const lastLinkedSymbolRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isTauriDesktop() || !routeAssetSymbol || screenLocked) return;
+    if (lastLinkedSymbolRef.current === routeAssetSymbol) {
+      lastLinkedSymbolRef.current = null;
+      return;
+    }
+    const curGroup = (window.sessionStorage.getItem("ht_window_link_group_v1") || "none") as TickerSyncGroup;
+    if (!curGroup || curGroup === "none") return;
+    void getDesktopWindowLabel()
+      .then((lbl) => broadcastTickerGroup(curGroup, routeAssetSymbol, lbl))
+      .catch(() => {});
+  }, [routeAssetSymbol, screenLocked]);
 
   // 8. Subscribe to Tauri Backend Events (Tray sync, Native macOS Menu, Wake-from-Sleep, Deep Links, Touch Bar)
   useEffect(() => {
@@ -445,6 +461,37 @@ export function DesktopRuntimeBridge({
           if (disposed) return;
           if (evt?.group) {
             onTickerGroupChange?.(evt.group);
+          }
+        }),
+      );
+
+      unlisteners.push(
+        await listenTauriEvent<{
+          group?: TickerSyncGroup;
+          symbol?: string;
+          sourceWindow?: string;
+          source?: string;
+        }>("desktop:link-symbol-changed", (evt) => {
+          if (disposed || !evt?.symbol || !evt?.group || evt.group === "none") return;
+          const myLabel = mainWindow ? "main" : window.name || "";
+          const src = evt.sourceWindow || evt.source || "";
+          if (src && myLabel && src === myLabel) return;
+          const myGroup = (window.sessionStorage.getItem("ht_window_link_group_v1") || "none") as TickerSyncGroup;
+          if (myGroup !== evt.group) return;
+          const nextSym = evt.symbol.trim().toUpperCase();
+          if (!nextSym) return;
+          lastLinkedSymbolRef.current = nextSym;
+          window.dispatchEvent(new CustomEvent("ht:linked-symbol-changed", { detail: { symbol: nextSym, group: evt.group } }));
+          const p = window.location.pathname;
+          if (/^\/(?:dashboard\/)?(?:assets?|markets|portfolio|tickers)\//i.test(p)) {
+            const prefix = p.startsWith("/portfolio/")
+              ? "/portfolio/"
+              : p.startsWith("/markets/")
+                ? "/markets/"
+                : "/asset/";
+            if (extractAssetSymbolFromPath(p) !== nextSym) {
+              void navigate({ to: `${prefix}${encodeURIComponent(nextSym)}` as never });
+            }
           }
         }),
       );

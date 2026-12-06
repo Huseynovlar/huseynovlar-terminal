@@ -15,6 +15,7 @@ use macos::{
     },
 };
 use menu::TrayMenuHandles;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -60,6 +61,7 @@ struct AppState {
     session: Mutex<DesktopSessionState>,
     last_monitor_open: Mutex<Option<Instant>>,
     transport_owner: Mutex<String>,
+    window_link_groups: Mutex<HashMap<String, String>>,
 }
 
 impl Default for AppState {
@@ -68,6 +70,7 @@ impl Default for AppState {
             session: Mutex::new(DesktopSessionState::default()),
             last_monitor_open: Mutex::new(None),
             transport_owner: Mutex::new("main".to_string()),
+            window_link_groups: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -214,6 +217,27 @@ fn set_desktop_session_token(app: AppHandle, token: String) -> Result<(), String
     };
     sync_native_shell_for_session(&app, &snapshot);
     Ok(())
+}
+
+#[tauri::command]
+fn restore_locked_desktop_session(
+    app: AppHandle,
+    token: String,
+) -> Result<DesktopSessionState, String> {
+    if token.is_empty() {
+        return Err("Empty session token".into());
+    }
+    let snapshot = {
+        let state = app.state::<AppState>();
+        let mut session = state.session.lock().map_err(|e| e.to_string())?;
+        session.token = Some(token);
+        session.authenticated = true;
+        session.is_locked = true;
+        session.revision += 1;
+        session.clone()
+    };
+    sync_native_shell_for_session(&app, &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -824,6 +848,35 @@ fn close_menubar_popover(app: AppHandle) -> Result<bool, String> {
     Ok(false)
 }
 
+#[tauri::command]
+fn set_window_link_group(
+    window: WebviewWindow,
+    group: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    let clean = group.trim().to_lowercase();
+    let norm = match clean.as_str() {
+        "red" | "blue" | "green" | "yellow" | "amber" | "purple" | "orange" => clean,
+        _ => "none".to_string(),
+    };
+    let mut map = state.window_link_groups.lock().map_err(|e| e.to_string())?;
+    map.insert(window.label().to_string(), norm.clone());
+    Ok(norm)
+}
+
+#[tauri::command]
+fn get_window_link_group(
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> String {
+    state
+        .window_link_groups
+        .lock()
+        .ok()
+        .and_then(|map| map.get(window.label()).cloned())
+        .unwrap_or_else(|| "none".to_string())
+}
+
 /// Broadcasts a ticker selection across all windows participating in the same color sync group.
 #[tauri::command]
 fn broadcast_ticker_group(
@@ -835,11 +888,15 @@ fn broadcast_ticker_group(
     if !is_session_unlocked(&app) {
         return Ok(());
     }
-    app.emit(
-        "desktop:ticker-group-sync",
-        serde_json::json!({ "group": group, "symbol": symbol, "source": source_window }),
-    )
-    .map_err(|e| e.to_string())
+    let payload = serde_json::json!({
+        "group": group,
+        "symbol": symbol,
+        "sourceWindow": source_window,
+        "source": source_window,
+    });
+    let _ = app.emit("desktop:link-symbol-changed", payload.clone());
+    app.emit("desktop:ticker-group-sync", payload)
+        .map_err(|e| e.to_string())
 }
 
 /// Shared 6-WSS transport relay: owner window relays incoming frames to monitor/PiP/popover windows.
@@ -1072,7 +1129,10 @@ pub fn run() {
             focus_main_window,
             set_app_lock_state,
             set_desktop_session_token,
+            restore_locked_desktop_session,
             set_desktop_session_locked,
+            set_window_link_group,
+            get_window_link_group,
             unlock_desktop_session,
             set_desktop_privacy_mode,
             clear_desktop_session,

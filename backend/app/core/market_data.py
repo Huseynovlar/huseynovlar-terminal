@@ -1577,8 +1577,6 @@ async def fetch_chart_with_fallback(
 
         if not mt5_feed_manager.is_connected():
             return None
-        if pref not in ("mt5_exness", "mt5") and not mt5_feed_manager.is_fresh():
-            return None
         canon = canonical_asset_code(yahoo_sym) or yahoo_sym.strip().upper()
         bars_mt5 = await request_mt5_bars(canon, timeframe=timeframe, limit=400, timeout=5.0)
         if not bars_mt5:

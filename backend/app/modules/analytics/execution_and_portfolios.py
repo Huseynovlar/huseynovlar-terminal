@@ -580,8 +580,13 @@ def _serialize_external_portfolio(
         "last_sync_error": getattr(p, "last_sync_error", "") or "",
         "positions_count": len(pos_out),
         "positions": pos_out,
+        "is_archived": bool(getattr(p, "is_archived", False)),
         "created_at": p.created_at.isoformat(),
     }
+
+
+class ExternalPortfolioArchiveRequest(BaseModel):
+    is_archived: bool = True
 
 
 class ExternalConnectorConnectRequest(BaseModel):
@@ -602,10 +607,16 @@ class ExternalConnectorConnectRequest(BaseModel):
 @ext_router.get("/portfolio/external")
 async def list_external_portfolios(
     env: str = Query(default="all", pattern="^(live|demo|all)$"),
+    include_archived: bool = Query(default=False),
+    archived_only: bool = Query(default=False),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     stmt = select(ManualPortfolio).where(ManualPortfolio.user_id == user.id).order_by(ManualPortfolio.created_at.asc())
+    if archived_only:
+        stmt = stmt.where(ManualPortfolio.is_archived.is_(True))
+    elif not include_archived:
+        stmt = stmt.where(ManualPortfolio.is_archived.is_(False))
     if env == "live":
         stmt = stmt.where(ManualPortfolio.portfolio_type != "DEMO", ManualPortfolio.kind != "PAPER")
     elif env == "demo":
@@ -758,6 +769,29 @@ async def trigger_external_portfolio_sync(
     cashflows = (await db.execute(select(ManualCashflow).where(ManualCashflow.portfolio_id == p.id))).scalars().all()
     out = _serialize_external_portfolio(p, positions, cashflows)
     out["sync_result"] = res
+    return out
+
+
+@ext_router.patch("/portfolio/external/{portfolio_id}/archive")
+async def archive_external_portfolio(
+    portfolio_id: str,
+    body: ExternalPortfolioArchiveRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    p = await db.get(ManualPortfolio, portfolio_id)
+    if not p or p.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Портфель не найден")
+    p.is_archived = bool(body.is_archived)
+    if p.is_archived:
+        p.auto_sync_enabled = False
+    await db.commit()
+    positions = (await db.execute(select(ManualPosition).where(ManualPosition.portfolio_id == p.id))).scalars().all()
+    cashflows = (await db.execute(select(ManualCashflow).where(ManualCashflow.portfolio_id == p.id))).scalars().all()
+    out = _serialize_external_portfolio(p, positions, cashflows)
+    await ws_hub.broadcast_entity_changed(
+        "external_portfolio", "updated", portfolio_id, {"id": portfolio_id, "is_archived": p.is_archived}
+    )
     return out
 
 

@@ -82,6 +82,11 @@ export async function syncDesktopToken(token: string): Promise<void> {
   await invokeLogged<void>("set_desktop_session_token", { token });
 }
 
+export async function restoreLockedDesktopSession(token: string): Promise<DesktopSessionState | null> {
+  if (!isTauriDesktop()) return null;
+  return invokeLogged<DesktopSessionState>("restore_locked_desktop_session", { token });
+}
+
 export async function setAppLockState(locked: boolean): Promise<DesktopSessionState | null> {
   if (!isTauriDesktop()) return null;
   return invokeLogged<DesktopSessionState>("set_app_lock_state", { locked });
@@ -719,6 +724,30 @@ export async function setPipWindowVisible(visible: boolean, symbol?: string): Pr
   } catch (err) {
     logTauriInvokeError("set_pip_window_visible", err);
     return false;
+  }
+}
+
+export async function setWindowLinkGroup(group: TickerSyncGroup): Promise<TickerSyncGroup> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return group;
+  try {
+    const res = await invoke<string>("set_window_link_group", { group });
+    return (res as TickerSyncGroup) || group;
+  } catch (err) {
+    logTauriInvokeError("set_window_link_group", err);
+    return group;
+  }
+}
+
+export async function getWindowLinkGroup(): Promise<TickerSyncGroup> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return "none";
+  try {
+    const res = await invoke<string>("get_window_link_group");
+    return (res as TickerSyncGroup) || "none";
+  } catch (err) {
+    logTauriInvokeError("get_window_link_group", err);
+    return "none";
   }
 }
 

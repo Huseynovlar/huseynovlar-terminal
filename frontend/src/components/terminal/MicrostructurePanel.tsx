@@ -43,6 +43,7 @@ interface TicksApiResponse {
   } | null;
   spread_usd?: number;
   spread_bps?: number;
+  market_closed_session?: boolean;
 }
 
 export function formatDynamicVolume(qty: number): string {
@@ -109,6 +110,7 @@ export function MicrostructurePanel({
   const [tickWindow, setTickWindow] = useState<10 | 50 | 100 | 250>(50);
   const [hasTicks, setHasTicks] = useState(false);
   const [loadingHydrate, setLoadingHydrate] = useState(true);
+  const [marketClosedSession, setMarketClosedSession] = useState(false);
 
   const [rawBids, setRawBids] = useState<Array<[number, number]>>([]);
   const [rawAsks, setRawAsks] = useState<Array<[number, number]>>([]);
@@ -135,6 +137,7 @@ export function MicrostructurePanel({
     const reqId = ++hydrateReqIdRef.current;
 
     setLoadingHydrate(true);
+    setMarketClosedSession(false);
     setRawBids([]);
     setRawAsks([]);
     setTapeRows([]);
@@ -144,15 +147,14 @@ export function MicrostructurePanel({
     hasL2Ref.current = false;
     dirtyRef.current = true;
 
-    const normProvider = (activeProvider || "").trim();
-    const wantsMt5 = normProvider.toLowerCase().startsWith("mt5") || normProvider.toLowerCase() === "exness";
+    const normProvider = (activeProvider || "auto").trim();
+    const isAuto = !normProvider || normProvider.toLowerCase() === "auto";
+    const wantsMt5 = isAuto || normProvider.toLowerCase().startsWith("mt5") || normProvider.toLowerCase() === "exness";
     const qs = new URLSearchParams({
       limit: "250",
       market_only: wantsMt5 ? "false" : "true",
+      provider: isAuto ? "auto" : normProvider,
     });
-    if (normProvider && normProvider !== "auto") {
-      qs.set("provider", normProvider);
-    }
 
     apiRequest<TicksApiResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?${qs.toString()}`, {
       signal: controller.signal,
@@ -162,7 +164,8 @@ export function MicrostructurePanel({
         const list = Array.isArray(res.ticks) ? res.ticks : [];
         const hydrated: TickPoint[] = [];
         for (const item of list) {
-          if (item.source && !sourceMatchesProvider(item.source, normProvider)) continue;
+          const isHistoryFallback = item.source === "history_seed" || item.source === "mt5_history";
+          if (item.source && !isHistoryFallback && !sourceMatchesProvider(item.source, normProvider)) continue;
           const bid = Number(item.bid ?? item.price ?? 0);
           const ask = Number(item.ask ?? bid);
           if (!(bid > 0)) continue;
@@ -173,6 +176,9 @@ export function MicrostructurePanel({
             side: item.side === "sell" ? "sell" : "buy",
             qty: Number(item.bid_size ?? 1),
           });
+        }
+        if (typeof res.market_closed_session === "boolean") {
+          setMarketClosedSession(res.market_closed_session);
         }
         if (hydrated.length > 0 && ticksRef.current.length === 0) {
           ticksRef.current = hydrated.slice(-300);
@@ -245,6 +251,7 @@ export function MicrostructurePanel({
   // Append real-time tick from /ws/market — strictly filtered to activeProvider
   useEffect(() => {
     if (!latestTick || !sourceMatchesProvider(latestTick.source, activeProvider)) return;
+    setMarketClosedSession(false);
     const pt: TickPoint = {
       ts: latestTick.ts_ms,
       bid: latestTick.bid,
@@ -739,6 +746,11 @@ export function MicrostructurePanel({
             <span className="text-[11px] font-medium text-[var(--text-primary)]">Тиковый график</span>
             <span className="text-[10px] font-semibold text-[var(--bull)]">Bid</span>
             <span className="text-[10px] font-semibold text-[var(--bear)]">Ask</span>
+            {marketClosedSession ? (
+              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[9.5px] font-medium text-[var(--text-muted)]">
+                Рынок закрыт · последняя сессия
+              </span>
+            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-0.5 tabular-nums">
             {([10, 50, 100, 250] as const).map((w) => (

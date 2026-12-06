@@ -4,15 +4,13 @@ import { authApi, clearAccessToken, getAccessToken, setAccessToken } from "@/fra
 import { useTerminalStore } from "@/framework/terminal-store";
 import { desktopTransportCoordinator } from "@/services/desktopTransportCoordinator";
 import {
-  biometricHasKey,
   focusMainWindow,
-  getCachedBiometricEnrolled,
   getDesktopRefreshToken,
   getDesktopSessionState,
   getDesktopWindowLabel,
   isTauriDesktop,
   listenTauriEvent,
-  setAppLockState,
+  restoreLockedDesktopSession,
   syncDesktopToken,
   type DesktopSessionState,
 } from "@/services/tauriBridge";
@@ -70,15 +68,15 @@ export function DesktopSessionGate({ children }: { children: ReactNode }) {
         if (!persisted) return null;
         const freshToken = await authApi.refresh();
         if (!freshToken) return null;
-        await syncDesktopToken(freshToken);
-        const bioEnrolled = getCachedBiometricEnrolled() || (await biometricHasKey().catch(() => false));
-        const lockOnStartup =
-          bioEnrolled ||
-          (typeof window !== "undefined" && window.localStorage.getItem("ht_lock_on_startup") === "1");
-        if (lockOnStartup) {
-          const lockedState = await setAppLockState(true).catch(() => null);
+        // Cold-start App Lock (BUG-11 7.1): always open directly onto LockScreenOverlay (Touch ID / password)
+        // when restoring a persisted Keychain session, unless explicitly disabled.
+        const lockDisabled =
+          typeof window !== "undefined" && window.localStorage.getItem("ht_lock_on_startup") === "0";
+        if (!lockDisabled) {
+          const lockedState = await restoreLockedDesktopSession(freshToken).catch(() => null);
           if (lockedState) return lockedState;
         }
+        await syncDesktopToken(freshToken);
         return await getDesktopSessionState().catch(() => null);
       } catch {
         return null;

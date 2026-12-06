@@ -23,8 +23,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.database import build_engine, get_session_factory
 from app.core.http_pool import close_shared_http_client, get_shared_http_client
+from app.core.watchdog import is_weekend_market_closed
 from app.core.ws_hub import ws_hub
-from app.db.models import BalanceOperation, Deal, EconomicEvent, Robot, TradingAccount
+from app.db.models import BalanceOperation, Deal, EconomicEvent, MarketCache, Robot, TradingAccount
 from app.db.schema_sync import reconcile_schema
 from app.modules.charts.router import refresh_macro_quotes
 from app.modules.intelligence.router import (
@@ -35,6 +36,69 @@ from app.modules.intelligence.router import (
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [worker] %(levelname)s %(message)s")
 logger = logging.getLogger("terminal.worker")
+
+OFFLINE_ALERT_STATE_KEY = "alert:offline_state"
+DEFAULT_OFFLINE_GRACE_SEC = 120.0
+DEFAULT_OFFLINE_COOLDOWN_SEC = 21600.0  # 6 hours
+
+_CRYPTO_TOKENS = (
+    "BTC",
+    "ETH",
+    "SOL",
+    "XRP",
+    "BNB",
+    "DOGE",
+    "ADA",
+    "AVAX",
+    "TON",
+    "LTC",
+    "DOT",
+    "LINK",
+    "MATIC",
+    "POL",
+    "TRX",
+    "SHIB",
+    "UNI",
+    "ATOM",
+    "NEAR",
+    "APT",
+    "ARB",
+    "OP",
+    "SUI",
+    "PEPE",
+    "USDT",
+    "USDC",
+    "CRYPTO",
+)
+
+
+def is_crypto_symbol(symbol: str | None) -> bool:
+    """Return True if the trading symbol is a 24/7 cryptocurrency pair."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return False
+    return any(tok in sym for tok in _CRYPTO_TOKENS)
+
+
+async def _load_offline_alert_state(db: AsyncSession) -> dict[str, dict[str, Any]]:
+    row = await db.get(MarketCache, OFFLINE_ALERT_STATE_KEY)
+    if row and isinstance(row.payload_json, dict):
+        entities = row.payload_json.get("entities")
+        if isinstance(entities, dict):
+            return dict(entities)
+    return {}
+
+
+async def _save_offline_alert_state(db: AsyncSession, entities: dict[str, dict[str, Any]]) -> None:
+    now = datetime.now(UTC)
+    row = await db.get(MarketCache, OFFLINE_ALERT_STATE_KEY)
+    payload = {"entities": entities, "updated_at": now.isoformat()}
+    if row is None:
+        db.add(MarketCache(cache_key=OFFLINE_ALERT_STATE_KEY, payload_json=payload, updated_at=now))
+    else:
+        row.payload_json = payload
+        row.updated_at = now
+    await db.commit()
 
 
 async def send_telegram_webhook(
@@ -141,6 +205,8 @@ async def evaluate_alert_rules(
     db: AsyncSession,
     settings: Settings,
     cooldown_state: dict[str, float],
+    *,
+    now_utc: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Evaluate `config/alerts.default.yaml` rules against live accounts, robots, treasury & calendar."""
     cfg = settings.load_yaml_config("alerts.default.yaml")
@@ -148,16 +214,59 @@ async def evaluate_alert_rules(
     if not rules:
         return []
 
-    now = datetime.now(UTC)
+    now = now_utc or datetime.now(UTC)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
     now_ts = time.monotonic()
+    now_epoch = now.timestamp()
+    weekend_closed = is_weekend_market_closed(now)
     fired: list[dict[str, Any]] = []
 
-    accounts = (await db.execute(select(TradingAccount).where(TradingAccount.is_active.is_(True)))).scalars().all()
-    robots = (await db.execute(select(Robot).where(Robot.is_active.is_(True)))).scalars().all()
+    accounts = (
+        (
+            await db.execute(
+                select(TradingAccount).where(
+                    TradingAccount.is_active.is_(True),
+                    TradingAccount.is_archived.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    active_acc_map = {a.id: a for a in accounts}
+    all_robots = (
+        (
+            await db.execute(
+                select(Robot).where(
+                    Robot.is_active.is_(True),
+                    Robot.is_archived.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # Exclude robots belonging to archived/inactive accounts or archived bridges
+    archived_bridge_accounts = {
+        r.account_id
+        for r in (await db.execute(select(Robot).where(Robot.is_archived.is_(True)))).scalars().all()
+        if (r.robot_type or "").upper() == "BRIDGE"
+    }
+    robots = [
+        r
+        for r in all_robots
+        if r.account_id in active_acc_map and r.account_id not in archived_bridge_accounts
+    ]
+    robots_by_account: dict[str, list[Robot]] = {}
+    for r in robots:
+        robots_by_account.setdefault(r.account_id, []).append(r)
 
-    async def _emit(
+    offline_state = await _load_offline_alert_state(db)
+    offline_state_dirty = False
+
+    async def _dispatch_alert(
         rule_code: str,
-        entity_key: str,
         title: str,
         message: str,
         severity: str,
@@ -166,12 +275,6 @@ async def evaluate_alert_rules(
         symbol: str | None = None,
         account_login: str | None = None,
     ) -> None:
-        rule = rules.get(rule_code)
-        if not rule:
-            return
-        cooldown = int(rule.get("cooldown_sec") or 300)
-        if not _can_fire(cooldown_state, f"{rule_code}:{entity_key}", cooldown, now_ts):
-            return
         alert_obj = {
             "rule": rule_code,
             "title": title,
@@ -193,25 +296,121 @@ async def evaluate_alert_rules(
             metadata={"rule": rule_code},
         )
 
+    async def _emit(
+        rule_code: str,
+        entity_key: str,
+        title: str,
+        message: str,
+        severity: str,
+        *,
+        event_type: str = "alert",
+        symbol: str | None = None,
+        account_login: str | None = None,
+    ) -> None:
+        rule = rules.get(rule_code)
+        if not rule:
+            return
+        cooldown = int(rule.get("cooldown_sec") or 300)
+        if not _can_fire(cooldown_state, f"{rule_code}:{entity_key}", cooldown, now_ts):
+            return
+        await _dispatch_alert(
+            rule_code,
+            title,
+            message,
+            severity,
+            event_type=event_type,
+            symbol=symbol,
+            account_login=account_login,
+        )
+
+    async def _process_offline_transition(
+        *,
+        entity_key: str,
+        is_offline: bool,
+        offline_title: str,
+        offline_message: str,
+        recovery_title: str,
+        recovery_message: str,
+        reminder_cooldown_sec: float,
+        symbol: str | None = None,
+        account_login: str | None = None,
+    ) -> None:
+        nonlocal offline_state_dirty
+        prev = offline_state.get(entity_key) or {}
+        prev_status = str(prev.get("status") or "ONLINE").upper()
+        last_notified = float(prev.get("last_notified_at") or 0.0)
+
+        if is_offline:
+            if prev_status != "OFFLINE":
+                # Strict state transition: ONLINE -> OFFLINE (1 alert per incident)
+                offline_state[entity_key] = {"status": "OFFLINE", "last_notified_at": now_epoch}
+                offline_state_dirty = True
+                await _dispatch_alert(
+                    "heartbeat_offline",
+                    offline_title,
+                    offline_message,
+                    "critical",
+                    symbol=symbol,
+                    account_login=account_login,
+                )
+            elif (now_epoch - last_notified) >= reminder_cooldown_sec:
+                # Periodic reminder strictly bounded by cooldown (default 6h / 21600s)
+                offline_state[entity_key] = {"status": "OFFLINE", "last_notified_at": now_epoch}
+                offline_state_dirty = True
+                await _dispatch_alert(
+                    "heartbeat_offline",
+                    offline_title,
+                    offline_message,
+                    "critical",
+                    symbol=symbol,
+                    account_login=account_login,
+                )
+        else:
+            if prev_status == "OFFLINE":
+                # Strict state transition: OFFLINE -> ONLINE (1 compact recovery alert)
+                offline_state[entity_key] = {"status": "ONLINE", "last_notified_at": now_epoch}
+                offline_state_dirty = True
+                await _dispatch_alert(
+                    "heartbeat_recovered",
+                    recovery_title,
+                    recovery_message,
+                    "info",
+                    symbol=symbol,
+                    account_login=account_login,
+                )
+            elif prev_status != "ONLINE":
+                offline_state[entity_key] = {"status": "ONLINE", "last_notified_at": last_notified}
+                offline_state_dirty = True
+
+    hb_rule = rules.get("heartbeat_offline")
+    grace_sec = max(DEFAULT_OFFLINE_GRACE_SEC, float((hb_rule or {}).get("threshold_sec") or DEFAULT_OFFLINE_GRACE_SEC))
+    reminder_cooldown_sec = float((hb_rule or {}).get("cooldown_sec") or DEFAULT_OFFLINE_COOLDOWN_SEC)
+
     for acc in accounts:
         div = acc.currency_divisor or 1.0
         bal_usd = acc.last_balance / div
         eq_usd = acc.last_equity / div
 
-        # 1. Heartbeat offline
-        if "heartbeat_offline" in rules and acc.last_seen_at is not None:
-            last_seen = acc.last_seen_at
-            if last_seen.tzinfo is None:
-                last_seen = last_seen.replace(tzinfo=UTC)
-            age_sec = (now - last_seen).total_seconds()
-            threshold = float(rules["heartbeat_offline"].get("threshold_sec", 45))
-            if age_sec > threshold:
-                await _emit(
-                    "heartbeat_offline",
-                    acc.id,
-                    f"MT5 Offline: {acc.name}",
-                    f"Account {acc.mt5_login} has not reported for {int(age_sec)}s (threshold {int(threshold)}s).",
-                    "critical",
+        # 1. Heartbeat offline (state-transition + 120s grace + 6h cooldown + weekend suppression)
+        if hb_rule and acc.last_seen_at is not None:
+            acc_robots = robots_by_account.get(acc.id, [])
+            acc_has_crypto = any(is_crypto_symbol(r.symbol) for r in acc_robots)
+            if not (weekend_closed and not acc_has_crypto):
+                last_seen = acc.last_heartbeat_at or acc.last_seen_at
+                if last_seen.tzinfo is None:
+                    last_seen = last_seen.replace(tzinfo=UTC)
+                age_sec = (now - last_seen).total_seconds()
+                await _process_offline_transition(
+                    entity_key=f"account:{acc.id}",
+                    is_offline=age_sec > grace_sec,
+                    offline_title=f"MT5 Офлайн: {acc.name}",
+                    offline_message=(
+                        f"Счёт {acc.mt5_login} не присылает heartbeat {int(age_sec)}с "
+                        f"(порог {int(grace_sec)}с)."
+                    ),
+                    recovery_title=f"MT5 Восстановлен: {acc.name}",
+                    recovery_message=f"Счёт {acc.mt5_login} снова онлайн.",
+                    reminder_cooldown_sec=reminder_cooldown_sec,
                     account_login=acc.mt5_login,
                 )
 
@@ -263,18 +462,45 @@ async def evaluate_alert_rules(
                 account_login=acc.mt5_login,
             )
 
-    # 5. Robot error state
-    if "robot_error_state" in rules:
-        for r in robots:
-            if (r.live_status or "").upper() in {"ERROR", "CRASHED", "HALTED", "STOPPED_ERROR"}:
-                await _emit(
-                    "robot_error_state",
-                    r.id,
-                    f"Robot Error: {r.name}",
-                    f"Robot {r.name} (Magic #{r.magic_number}, {r.symbol}) reported status {r.live_status}.",
-                    "critical",
-                    symbol=r.symbol,
-                )
+    # 5. Robot heartbeat offline & error state (with weekend & archive suppression)
+    for r in robots:
+        acc = active_acc_map.get(r.account_id)
+        if hb_rule and r.last_heartbeat_at is not None and not (weekend_closed and not is_crypto_symbol(r.symbol)):
+            hb = r.last_heartbeat_at
+            if hb.tzinfo is None:
+                hb = hb.replace(tzinfo=UTC)
+            age_sec = (now - hb).total_seconds()
+            await _process_offline_transition(
+                entity_key=f"robot:{r.id}",
+                is_offline=age_sec > grace_sec,
+                offline_title=f"Робот офлайн: {r.name}",
+                offline_message=(
+                    f"Робот {r.name} ({r.symbol or '—'}, Magic #{r.magic_number}) "
+                    f"не присылает heartbeat {int(age_sec)}с (порог {int(grace_sec)}с)."
+                ),
+                recovery_title=f"Робот восстановлен: {r.name}",
+                recovery_message=f"Робот {r.name} ({r.symbol or '—'}) снова онлайн.",
+                reminder_cooldown_sec=reminder_cooldown_sec,
+                symbol=r.symbol or None,
+                account_login=acc.mt5_login if acc else None,
+            )
+
+        if (
+            "robot_error_state" in rules
+            and (r.live_status or "").upper() in {"ERROR", "CRASHED", "HALTED", "STOPPED_ERROR"}
+            and not (weekend_closed and not is_crypto_symbol(r.symbol))
+        ):
+            await _emit(
+                "robot_error_state",
+                r.id,
+                f"Robot Error: {r.name}",
+                f"Robot {r.name} (Magic #{r.magic_number}, {r.symbol}) reported status {r.live_status}.",
+                "critical",
+                symbol=r.symbol,
+            )
+
+    if offline_state_dirty:
+        await _save_offline_alert_state(db, offline_state)
 
     # 6. High-impact economic calendar countdown
     if "high_impact_news_soon" in rules:

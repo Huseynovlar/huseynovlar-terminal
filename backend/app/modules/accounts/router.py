@@ -84,6 +84,11 @@ class AccountUpdate(BaseModel):
     leverage: int | None = Field(default=None, ge=0)
     is_demo: bool | None = None
     is_active: bool | None = None
+    is_archived: bool | None = None
+
+
+class ArchiveToggle(BaseModel):
+    is_archived: bool = True
 
 
 class RobotCreate(BaseModel):
@@ -133,6 +138,7 @@ class RobotUpdate(BaseModel):
     params_json: dict[str, Any] | None = None
     live_status: str | None = Field(default=None, max_length=64)
     is_active: bool | None = None
+    is_archived: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -232,6 +238,7 @@ def _serialize_profile(
         "external_secret_mask": "••••••Ed25519" if p.external_api_secret_enc else None,
         "external_gateway_url": p.external_gateway_url or "",
         "accounts_count": accounts_count,
+        "is_archived": bool(getattr(p, "is_archived", False)),
         "created_at": p.created_at.isoformat(),
     }
 
@@ -278,6 +285,7 @@ def _serialize_account(
         "leverage": a.leverage,
         "is_demo": a.is_demo,
         "is_active": a.is_active,
+        "is_archived": bool(getattr(a, "is_archived", False)),
         "api_key_prefix": a.api_key_prefix,
         "has_encrypted_key": bool(a.api_key_enc),
         "algo_trading_enabled": a.algo_trading_enabled,
@@ -436,6 +444,7 @@ def _serialize_robot(
         "heartbeat_age_sec": heartbeat_age_sec,
         "is_online": is_online,
         "is_active": r.is_active,
+        "is_archived": bool(getattr(r, "is_archived", False)),
         "stats": stats
         or {
             "open_positions_count": 0,
@@ -458,16 +467,55 @@ def _serialize_robot(
 
 @router.get("/profiles")
 async def list_exness_profiles(
+    include_archived: bool = Query(default=False),
+    archived_only: bool = Query(default=False),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
-    rows = (await db.execute(select(ExnessProfile).order_by(ExnessProfile.created_at.asc()))).scalars().all()
+    stmt = select(ExnessProfile).order_by(ExnessProfile.created_at.asc())
+    if archived_only:
+        stmt = stmt.where(ExnessProfile.is_archived.is_(True))
+    elif not include_archived:
+        stmt = stmt.where(ExnessProfile.is_archived.is_(False))
+    rows = (await db.execute(stmt)).scalars().all()
     counts_q = await db.execute(
-        select(TradingAccount.profile_id, func.count(TradingAccount.id)).group_by(TradingAccount.profile_id)
+        select(TradingAccount.profile_id, func.count(TradingAccount.id))
+        .where(TradingAccount.is_archived.is_(False))
+        .group_by(TradingAccount.profile_id)
     )
     counts = {pid: int(cnt) for pid, cnt in counts_q.all()}
     return page.apply([_serialize_profile(p, accounts_count=counts.get(p.id, 0)) for p in rows])
+
+
+@router.patch("/profiles/{profile_id}/archive")
+async def archive_exness_profile(
+    profile_id: str,
+    body: ArchiveToggle,
+    request: Request,
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    profile = await db.get(ExnessProfile, profile_id)
+    if not profile:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Брокер не найден")
+    profile.is_archived = bool(body.is_archived)
+    await record_audit(
+        db,
+        action="profile.archived" if profile.is_archived else "profile.restored",
+        user_id=user.id,
+        resource_type="exness_profile",
+        resource_id=profile.id,
+        ip_address=extract_client_ip(request),
+        details={"name": profile.name, "is_archived": profile.is_archived},
+    )
+    await db.commit()
+    out = _serialize_profile(profile, master_key=settings.vault_master_key)
+    await ws_hub.broadcast_entity_changed(
+        "profile", "updated", profile.id, {"id": profile.id, "is_archived": profile.is_archived}
+    )
+    return out
 
 
 @router.post("/profiles", status_code=status.HTTP_201_CREATED)
@@ -744,12 +792,18 @@ async def list_accounts(
     broker_id: str | None = Query(default=None),
     asset_id: str | None = None,
     env: str = Query(default="all", pattern="^(live|demo|all)$"),
+    include_archived: bool = Query(default=False),
+    archived_only: bool = Query(default=False),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
     stmt = select(TradingAccount).order_by(TradingAccount.created_at.asc())
+    if archived_only:
+        stmt = stmt.where(TradingAccount.is_archived.is_(True))
+    elif not include_archived:
+        stmt = stmt.where(TradingAccount.is_archived.is_(False))
     if env == "live":
         stmt = stmt.where(TradingAccount.is_demo.is_(False))
     elif env == "demo":
@@ -769,7 +823,7 @@ async def list_accounts(
             | TradingAccount.platform.ilike(pat)
         )
     rows = (await db.execute(stmt)).scalars().all()
-    all_robots = (await db.execute(select(Robot))).scalars().all()
+    all_robots = (await db.execute(select(Robot).where(Robot.is_archived.is_(False)))).scalars().all()
     rc_map: dict[str, int] = {}
     for r in all_robots:
         if not _is_bridge_robot(r):
@@ -806,7 +860,11 @@ async def get_accounts_summary(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Live accounts summary for Menu Bar Popover & KPI headers (strictly above /accounts/{id_or_login})."""
-    stmt = select(TradingAccount).where(TradingAccount.is_active.is_(True)).order_by(TradingAccount.created_at.asc())
+    stmt = (
+        select(TradingAccount)
+        .where(TradingAccount.is_active.is_(True), TradingAccount.is_archived.is_(False))
+        .order_by(TradingAccount.created_at.asc())
+    )
     if account_id:
         stmt = stmt.where(TradingAccount.id == account_id)
     elif env == "live":
@@ -893,7 +951,11 @@ async def get_accounts_summary(
 
     active_robots_count = 0
     if acc_ids:
-        all_robots = (await db.execute(select(Robot).where(Robot.account_id.in_(acc_ids)))).scalars().all()
+        all_robots = (
+            (await db.execute(select(Robot).where(Robot.account_id.in_(acc_ids), Robot.is_archived.is_(False))))
+            .scalars()
+            .all()
+        )
         active_robots_count = sum(1 for r in all_robots if not _is_bridge_robot(r) and r.is_active)
 
     return {
@@ -1000,6 +1062,8 @@ async def list_robots(
     env: str = Query(default="all", pattern="^(live|demo|all)$"),
     include_bridges: bool = Query(default=True),
     robot_type: str | None = Query(default=None, pattern="^(all|bridge|ea|ALL|BRIDGE|EA)$"),
+    include_archived: bool = Query(default=False),
+    archived_only: bool = Query(default=False),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     page: Page = Depends(),
@@ -1014,6 +1078,10 @@ async def list_robots(
     brokers = {b.id: b for b in (await db.execute(select(ExnessProfile))).scalars().all()}
 
     stmt = select(Robot).order_by(Robot.created_at.asc())
+    if archived_only:
+        stmt = stmt.where(Robot.is_archived.is_(True))
+    elif not include_archived:
+        stmt = stmt.where(Robot.is_archived.is_(False))
     if env in {"live", "demo"}:
         env_acc_ids = list(accounts.keys())
         if not env_acc_ids:
@@ -1372,6 +1440,10 @@ async def update_robot(
         robot.live_status = body.live_status.strip()
     if body.is_active is not None:
         robot.is_active = body.is_active
+    if body.is_archived is not None:
+        robot.is_archived = body.is_archived
+        if body.is_archived:
+            robot.is_active = False
 
     await record_audit(
         db,
@@ -1387,6 +1459,39 @@ async def update_robot(
     broker = await db.get(ExnessProfile, account.profile_id) if account else None
     out = _serialize_robot(robot, account, broker=broker)
     await ws_hub.broadcast_entity_changed("robot", "updated", robot.id, {"id": robot.id})
+    return out
+
+
+@router.patch("/robots/{robot_id}/archive")
+@router.patch("/accounts/robots/{robot_id}/archive")
+async def archive_robot(
+    robot_id: str,
+    body: ArchiveToggle,
+    request: Request,
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    robot = await db.get(Robot, robot_id)
+    if not robot:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Robot not found")
+    robot.is_archived = bool(body.is_archived)
+    robot.is_active = not robot.is_archived
+    await record_audit(
+        db,
+        action="robot.archived" if robot.is_archived else "robot.restored",
+        user_id=user.id,
+        resource_type="robot",
+        resource_id=robot.id,
+        ip_address=extract_client_ip(request),
+        details={"name": robot.name, "robot_type": robot.robot_type, "is_archived": robot.is_archived},
+    )
+    await db.commit()
+    account = await db.get(TradingAccount, robot.account_id)
+    broker = await db.get(ExnessProfile, account.profile_id) if account else None
+    out = _serialize_robot(robot, account, broker=broker)
+    await ws_hub.broadcast_entity_changed(
+        "robot", "updated", robot.id, {"id": robot.id, "is_archived": robot.is_archived}
+    )
     return out
 
 
@@ -1628,6 +1733,10 @@ async def update_account(
         account.is_demo = body.is_demo
     if body.is_active is not None:
         account.is_active = body.is_active
+    if body.is_archived is not None:
+        account.is_archived = body.is_archived
+        if body.is_archived:
+            account.is_active = False
 
     await record_audit(
         db,
@@ -1642,6 +1751,38 @@ async def update_account(
     profile = await db.get(ExnessProfile, account.profile_id)
     out = _serialize_account(account, profile=profile)
     await ws_hub.broadcast_entity_changed("account", "updated", account.id, {"id": account.id})
+    return out
+
+
+@router.patch("/accounts/{id_or_login}/archive")
+async def archive_account(
+    id_or_login: str,
+    body: ArchiveToggle,
+    request: Request,
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    account = await _resolve_account(db, id_or_login)
+    if not account:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+    account.is_archived = bool(body.is_archived)
+    account.is_active = not account.is_archived
+    await record_audit(
+        db,
+        action="account.archived" if account.is_archived else "account.restored",
+        user_id=user.id,
+        resource_type="trading_account",
+        resource_id=account.id,
+        ip_address=extract_client_ip(request),
+        details={"mt5_login": account.mt5_login, "is_archived": account.is_archived},
+    )
+    await db.commit()
+    profile = await db.get(ExnessProfile, account.profile_id)
+    out = _serialize_account(account, profile=profile, master_key=settings.vault_master_key)
+    await ws_hub.broadcast_entity_changed(
+        "account", "updated", account.id, {"id": account.id, "is_archived": account.is_archived}
+    )
     return out
 
 

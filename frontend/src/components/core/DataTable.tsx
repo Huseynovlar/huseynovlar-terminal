@@ -118,6 +118,9 @@ export interface DataTableProps<T> {
   toolbarLeft?: React.ReactNode;
   toolbarRight?: React.ReactNode;
   maxHeight?: number | string;
+  /** Compact client-side pagination (25 / 50 / 100 rows per page) */
+  paginate?: boolean;
+  defaultPageSize?: 25 | 50 | 100;
   className?: string;
 }
 
@@ -324,6 +327,8 @@ function DataTableInner<T>({
   toolbarLeft,
   toolbarRight,
   maxHeight,
+  paginate = false,
+  defaultPageSize = 25,
   className,
 }: DataTableProps<T>) {
   const safeData = React.useMemo(() => (Array.isArray(data) ? data : []), [data]);
@@ -418,9 +423,24 @@ function DataTableInner<T>({
     });
   }, [filteredData, safeColumns, activeSort, serverSort]);
 
+  const [pageSize, setPageSize] = React.useState<25 | 50 | 100>(defaultPageSize);
+  const [pageIdx, setPageIdx] = React.useState(0);
+  const totalCount = sortedRows.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const safePageIdx = Math.min(pageIdx, totalPages - 1);
+  React.useEffect(() => {
+    if (pageIdx !== safePageIdx) setPageIdx(safePageIdx);
+  }, [pageIdx, safePageIdx]);
+
+  const displayedRows = React.useMemo(() => {
+    if (!paginate) return sortedRows;
+    const start = safePageIdx * pageSize;
+    return sortedRows.slice(start, start + pageSize);
+  }, [paginate, sortedRows, safePageIdx, pageSize]);
+
   const rowIds = React.useMemo(
-    () => (Array.isArray(sortedRows) ? sortedRows : []).map((row, idx) => getRowId(row, idx)),
-    [sortedRows, getRowId],
+    () => (Array.isArray(displayedRows) ? displayedRows : []).map((row, idx) => getRowId(row, idx)),
+    [displayedRows, getRowId],
   );
 
   const commitSelection = React.useCallback(
@@ -1073,11 +1093,11 @@ function DataTableInner<T>({
               const estRowH = prefs.density === "compact" ? 28 : 36;
               const overscan = 12;
               const startIdx = virtualize ? Math.max(0, Math.floor(virtualScrollTop / estRowH) - overscan) : 0;
-              const visibleCount = virtualize ? Math.ceil(virtualViewportH / estRowH) + overscan * 2 : sortedRows.length;
-              const endIdx = virtualize ? Math.min(sortedRows.length, startIdx + visibleCount) : sortedRows.length;
+              const visibleCount = virtualize ? Math.ceil(virtualViewportH / estRowH) + overscan * 2 : displayedRows.length;
+              const endIdx = virtualize ? Math.min(displayedRows.length, startIdx + visibleCount) : displayedRows.length;
               const topPad = virtualize ? startIdx * estRowH : 0;
-              const bottomPad = virtualize ? Math.max(0, (sortedRows.length - endIdx) * estRowH) : 0;
-              const visibleSlice = virtualize ? sortedRows.slice(startIdx, endIdx) : sortedRows;
+              const bottomPad = virtualize ? Math.max(0, (displayedRows.length - endIdx) * estRowH) : 0;
+              const visibleSlice = virtualize ? displayedRows.slice(startIdx, endIdx) : displayedRows;
 
               return (
                 <>
@@ -1120,6 +1140,56 @@ function DataTableInner<T>({
           </tbody>
         </table>
       </div>
+
+      {paginate && totalCount > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] text-[var(--text-muted)]">
+          <span className="font-mono tabular-nums">
+            Показано {safePageIdx * pageSize + 1}–{Math.min(totalCount, (safePageIdx + 1) * pageSize)} из {totalCount}
+          </span>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex items-center gap-0.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-0.5 font-mono text-[10px]">
+              {([25, 50, 100] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => {
+                    setPageSize(sz);
+                    setPageIdx(0);
+                  }}
+                  className={`rounded-[2px] px-1.5 py-0.5 tabular-nums transition-colors ${
+                    pageSize === sz
+                      ? "bg-[var(--accent-blue)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {sz}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex items-center gap-1 font-mono tabular-nums">
+              <button
+                type="button"
+                disabled={safePageIdx <= 0}
+                onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
+                className="h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
+              >
+                ←
+              </button>
+              <span className="px-1 text-[10.5px]">
+                {safePageIdx + 1} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePageIdx >= totalPages - 1}
+                onClick={() => setPageIdx((p) => Math.min(totalPages - 1, p + 1))}
+                className="h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
+              >
+                →
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Column Manager Modal (100% opaque <TerminalModal>) */}
       <TerminalModal

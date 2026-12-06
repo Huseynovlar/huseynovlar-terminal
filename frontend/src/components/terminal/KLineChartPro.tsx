@@ -439,6 +439,8 @@ export function KLineChartPro({
   const scrolledAwayRef = useRef<boolean>(false);
   const yAutoPausedRef = useRef<boolean>(false);
   const lastBarRef = useRef<KLineData | null>(null);
+  const autoHealKeyRef = useRef<string>("");
+  const [autoHealTick, setAutoHealTick] = useState(0);
   const overlayStackRef = useRef<string[]>([]);
   const redoStackRef = useRef<Array<{ name: string; points: unknown[] }>>([]);
   const onProviderChangeRef = useRef(onProviderChange);
@@ -757,7 +759,7 @@ export function KLineChartPro({
     chart.setTimezone("UTC");
 
     // Smart Auto-Follow: keep 8-12 empty bars on the right edge
-    chart.setOffsetRightDistance(96);
+    chart.setOffsetRightDistance(128);
     chart.setMaxOffsetRightDistance(160);
     chart.setMaxOffsetLeftDistance(80);
 
@@ -1009,7 +1011,7 @@ export function KLineChartPro({
       controller.abort();
       liveCallbackRef.current = null;
     };
-  }, [symbol, timeframe, provider]);
+  }, [symbol, timeframe, provider, autoHealTick]);
 
   // Render portfolio BUY/SELL deal entry/exit markers on chart in mode="portfolio" (no per-bar deduplication)
   useEffect(() => {
@@ -1219,12 +1221,12 @@ export function KLineChartPro({
     const hiddenStale: string[] = [];
     if (showMt5Zones && mt5Zones) {
       const zoneEntries = [
-        ["SELL ZONE", mt5Zones.sellZone, "#f43f5e", "rgba(45, 18, 25, 0.92)", "#fda4af", "#9f1239", "#fff1f2", []],
-        ["FAIR", mt5Zones.fair, "#eab308", "rgba(43, 34, 13, 0.92)", "#fde047", "#854d0e", "#fefce8", []],
-        ["MEAN", mt5Zones.mean, "#94a3b8", "rgba(30, 38, 51, 0.92)", "#e2e8f0", "#334155", "#f1f5f9", [4, 4]],
-        ["BUY ZONE", mt5Zones.buyZone, "#10b981", "rgba(15, 41, 34, 0.92)", "#6ee7b7", "#065f46", "#ecfdf5", []],
-        ["BUY TRIG", mt5Zones.buyTrig, "#f59e0b", "rgba(46, 31, 13, 0.92)", "#fcd34d", "#92400e", "#fffbeb", [6, 4]],
-        ["SELL TRIG", mt5Zones.sellTrig, "#f59e0b", "rgba(46, 31, 13, 0.92)", "#fcd34d", "#92400e", "#fffbeb", [6, 4]],
+        ["SELL", mt5Zones.sellZone, "#f43f5e", "rgba(45, 18, 25, 0.85)", "#fda4af", "#9f1239", "rgba(255, 241, 242, 0.88)", []],
+        ["FAIR", mt5Zones.fair, "#eab308", "rgba(43, 34, 13, 0.85)", "#fde047", "#854d0e", "rgba(254, 252, 232, 0.88)", []],
+        ["MEAN", mt5Zones.mean, "#94a3b8", "rgba(30, 38, 51, 0.85)", "#e2e8f0", "#334155", "rgba(241, 245, 249, 0.88)", [4, 4]],
+        ["BUY", mt5Zones.buyZone, "#10b981", "rgba(15, 41, 34, 0.85)", "#6ee7b7", "#065f46", "rgba(236, 253, 245, 0.88)", []],
+        ["B-TRIG", mt5Zones.buyTrig, "#f59e0b", "rgba(46, 31, 13, 0.85)", "#fcd34d", "#92400e", "rgba(255, 251, 235, 0.88)", [6, 4]],
+        ["S-TRIG", mt5Zones.sellTrig, "#f59e0b", "rgba(46, 31, 13, 0.85)", "#fcd34d", "#92400e", "rgba(255, 251, 235, 0.88)", [6, 4]],
       ] as const;
 
       for (const [label, value, color, darkBg, darkText, lightText, lightZoneBg, dash] of zoneEntries) {
@@ -1310,6 +1312,17 @@ export function KLineChartPro({
     if (!Number.isFinite(tickMs) || tickMs <= 0) return;
     const tfMs = TF_SECONDS[timeframe] * 1000;
     const bucketMs = Math.floor(tickMs / tfMs) * tfMs;
+
+    // Auto-consistency check (BUG-11 6.1): if first live tick is >2x TF newer than last loaded bar
+    // or abnormally detached (>1.5%) from last bar close, trigger 1 silent refetch from active live provider.
+    const curStreamKey = `${canonicalMarketSymbol(symbol)}::${timeframe}::${provider}`;
+    const hasTimeGap = bucketMs - prev.timestamp > 2 * tfMs;
+    const hasPriceGap = prev.close > 0 && Math.abs(price - prev.close) / prev.close > 0.015;
+    if ((hasTimeGap || hasPriceGap) && autoHealKeyRef.current !== curStreamKey) {
+      autoHealKeyRef.current = curStreamKey;
+      setAutoHealTick((n) => n + 1);
+      return;
+    }
 
     // Ignore stale ticks older than the last candle's bucket start
     if (bucketMs < prev.timestamp) return;

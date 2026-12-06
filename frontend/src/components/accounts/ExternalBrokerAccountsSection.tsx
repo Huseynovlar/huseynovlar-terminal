@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { Link2, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Link2, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 
 import {
   ConfirmDialog,
@@ -64,7 +64,8 @@ function fmtUsd(v: number): string {
 export function ExternalBrokerAccountsSection() {
   const envMode = useTerminalStore((s) => s.envMode);
 
-  const [items, setItems] = useState<ExternalAccountItem[]>([]);
+  const [items, setItems] = useState<Array<ExternalAccountItem & { is_archived?: boolean }>>([]);
+  const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ExternalAccountItem | null>(null);
@@ -88,7 +89,9 @@ export function ExternalBrokerAccountsSection() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest<ExternalAccountItem[]>(`/portfolio/external?env=${encodeURIComponent(envMode)}`);
+      const res = await apiRequest<Array<ExternalAccountItem & { is_archived?: boolean }>>(
+        `/portfolio/external?env=${encodeURIComponent(envMode)}&include_archived=true`,
+      );
       setItems(Array.isArray(res) ? res : []);
     } catch {
       setItems([]);
@@ -96,6 +99,19 @@ export function ExternalBrokerAccountsSection() {
       setLoading(false);
     }
   }, [envMode]);
+
+  const handleArchive = async (item: ExternalAccountItem, isArchived: boolean) => {
+    try {
+      await apiRequest(`/portfolio/external/${item.id}/archive`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_archived: isArchived }),
+      });
+      notify.success(isArchived ? "Внешний счёт перенесён в архив" : "Внешний счёт восстановлен");
+      await load();
+    } catch (e) {
+      notify.error("Ошибка архивации", e instanceof Error ? e.message : String(e));
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -236,19 +252,43 @@ export function ExternalBrokerAccountsSection() {
     }
   };
 
-  const totalExtUsd = items.reduce((s, it) => s + (it.total_value_usd || it.market_value_usd || 0), 0);
+  const activeItems = items.filter((it) => !it.is_archived);
+  const archivedItems = items.filter((it) => Boolean(it.is_archived));
+  const visibleItems = showArchived ? archivedItems : activeItems;
+  const totalExtUsd = activeItems.reduce((s, it) => s + (it.total_value_usd || it.market_value_usd || 0), 0);
 
   return (
     <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link2 className="size-3.5 text-[var(--accent-blue)]" />
           <span className="text-xs font-semibold text-[var(--text-primary)]">
             Внешние брокерские и крипто-счета (Read-Only API Auto-Sync)
           </span>
           <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
-            {items.length} · Итого: {fmtUsd(totalExtUsd)}
+            {activeItems.length} · Итого: {fmtUsd(totalExtUsd)}
           </span>
+          <div className="inline-flex h-6 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+            <button
+              type="button"
+              onClick={() => setShowArchived(false)}
+              className={`h-5 rounded-[2px] px-2 font-medium transition-colors ${
+                !showArchived ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              Активные ({activeItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowArchived(true)}
+              className={`inline-flex h-5 items-center gap-1 rounded-[2px] px-2 font-medium transition-colors ${
+                showArchived ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Archive className="size-2.5" />
+              <span>Архив ({archivedItems.length})</span>
+            </button>
+          </div>
         </div>
         <button
           type="button"
@@ -263,10 +303,11 @@ export function ExternalBrokerAccountsSection() {
         </button>
       </div>
 
-      {!loading && items.length === 0 ? (
+      {!loading && visibleItems.length === 0 ? (
         <div className="px-3 py-5 text-center text-xs text-[var(--text-muted)]">
-          Нет подключённых внешних счетов (IBKR Flex, Alpaca, Binance, Bybit, OKX). Нажмите «Подключить внешний счёт» —
-          позиции автоматически появятся в «Моём портфеле», «Диверсификации (Look-Through)» и «Дивидендах».
+          {showArchived
+            ? "Архив внешних счетов пуст."
+            : "Нет подключённых внешних счетов (IBKR Flex, Alpaca, Binance, Bybit, OKX). Нажмите «Подключить внешний счёт» — позиции автоматически появятся в «Моём портфеле», «Диверсификации (Look-Through)» и «Дивидендах»."}
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -285,7 +326,7 @@ export function ExternalBrokerAccountsSection() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {items.map((it) => {
+              {visibleItems.map((it) => {
                 const canSync = ["IBKR", "ALPACA", "DERIBIT", "BINANCE", "BYBIT", "OKX"].includes(it.provider) && it.has_credentials;
                 const statusBadge = !canSync
                   ? { label: "Ручной / CSV", cls: "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]" }
@@ -353,6 +394,25 @@ export function ExternalBrokerAccountsSection() {
                             Синхронизировать сейчас
                           </button>
                         ) : null}
+                        {it.is_archived ? (
+                          <button
+                            type="button"
+                            title="Восстановить из архива"
+                            onClick={() => void handleArchive(it, false)}
+                            className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bull)] hover:bg-[var(--bull-bg)]"
+                          >
+                            <ArchiveRestore className="size-3.5" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            title="В архив / Отключить"
+                            onClick={() => void handleArchive(it, true)}
+                            className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                          >
+                            <Archive className="size-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           title="Удалить внешний счёт"

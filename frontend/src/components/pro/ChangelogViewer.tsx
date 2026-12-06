@@ -53,8 +53,66 @@ const SECTION_LABELS: Record<
 };
 
 const FALLBACK_CHANGELOG: ChangelogPayload = {
-  current_version: "2.1.5",
+  current_version: "2.1.6",
   releases: [
+    {
+      version: "2.1.6",
+      build: 216,
+      date: "2026-12-06",
+      locales: {
+        ru: {
+          features: [
+            "Единая система «Архив» для счетов, внешних счетов, кошельков, роботов, мостов и контейнеров с полным исключением из балансов, Watchdog и уведомлений.",
+            "Полноразмерный правый инспектор, пагинация 25/50/100 и живые WSS-счётчики в AssetTerminalView.",
+          ],
+          improvements: [
+            "На /robots кнопка «Столбцы» перенесена в шапку моста; добавлены «В архив» и «Удалить мост».",
+            "Увеличен правый отступ графика, компактные плашки зон/позиций и обновлённый стиль «Деривативы / COT».",
+          ],
+          fixes: [
+            "Починен тиковый график на закрытом рынке (250 тиков), стартовый скачок свечи и спам Telegram «робот офлайн».",
+            "Цветовая синхронизация тикеров между окнами и динамический macOS Touch Bar в главном потоке.",
+          ],
+          security: [
+            "Десктоп: при холодном запуске с сохранённой сессией сразу открывается Lock Screen (Touch ID / пароль).",
+          ],
+        },
+        en: {
+          features: [
+            "Unified Archive across accounts, external portfolios, wallets, robots, bridges, and containers.",
+            "Full-height right-column inspector, 25/50/100 pagination, and live WSS tab counts in AssetTerminalView.",
+          ],
+          improvements: [
+            "Moved Columns button into bridge header on /robots; added Archive and Delete Bridge actions.",
+            "Increased chart right offset, compact zone pills, and strict Anti-AI Pro Derivatives / COT styling.",
+          ],
+          fixes: [
+            "Fixed closed-market tick chart (250 ticks), initial candle jump, and Telegram offline spam.",
+            "Fixed cross-window color ticker linking and main-thread dynamic macOS Touch Bar.",
+          ],
+          security: [
+            "Desktop: cold-start Lock Screen (Touch ID / password) on restored Keychain session.",
+          ],
+        },
+        az: {
+          features: [
+            "Hesablar, xarici portfellər, cüzdanlar, robotlar, körpülər və konteynerlər üçün vahid Arxiv.",
+            "AssetTerminalView-da tam hündürlüklü sağ inspektor, 25/50/100 səhifələmə və canlı WSS sayğaclar.",
+          ],
+          improvements: [
+            "/robots səhifəsində «Sütunlar» düyməsi körpü başlığına köçürüldü.",
+            "Qrafikin sağ boşluğu artırıldı və Derivativlər/COT üslubu yeniləndi.",
+          ],
+          fixes: [
+            "Bağlı bazarda tik qrafiki (250 tik), başlanğıc şam sıçrayışı və Telegram oflayn spamı düzəldildi.",
+            "Pəncərələr arası rəngli tiker sinxronizasiyası və dinamik macOS Touch Bar düzəldildi.",
+          ],
+          security: [
+            "Masaüstü: başlanğıcda Lock Screen (Touch ID / şifrə) açılır.",
+          ],
+        },
+      },
+    },
     {
       version: "2.1.5",
       build: 215,
