@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -950,31 +950,37 @@ async def get_accounts_summary(
             }
         )
 
-    # Realized PnL since 00:00 UTC (excluding ALLINT internal transfers)
+    # Realized PnL since 00:00 UTC (excluding ALLINT / INTERNAL_TRANSFER) via SQL GROUP BY
     now_utc = datetime.now(UTC)
     start_today_msc = int(now_utc.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
     today_realized_usd = 0.0
     if acc_ids:
-        today_deals = (
-            (
-                await db.execute(
-                    select(Deal).where(
-                        Deal.account_id.in_(acc_ids),
-                        Deal.time_msc >= start_today_msc,
-                    )
+        comment_upper = func.upper(func.coalesce(Deal.comment, ""))
+        today_rows = (
+            await db.execute(
+                select(
+                    Deal.account_id,
+                    func.coalesce(
+                        func.sum(
+                            func.coalesce(Deal.profit, 0.0)
+                            + func.coalesce(Deal.commission, 0.0)
+                            + func.coalesce(Deal.swap, 0.0)
+                        ),
+                        0.0,
+                    ),
                 )
+                .where(
+                    Deal.account_id.in_(acc_ids),
+                    Deal.time_msc >= start_today_msc,
+                    ~comment_upper.contains("ALLINT"),
+                )
+                .group_by(Deal.account_id)
             )
-            .scalars()
-            .all()
-        )
-        for d in today_deals:
-            comment_u = (d.comment or "").upper()
-            if "ALLINT" in comment_u or (d.entry or "").upper() == "INTERNAL_TRANSFER":
-                continue
-            acc = acc_map.get(d.account_id)
+        ).all()
+        for acc_id_row, net_raw in today_rows:
+            acc = acc_map.get(acc_id_row)
             div = (acc.currency_divisor or (100.0 if (acc.currency or "").upper() == "USC" else 1.0)) if acc else 1.0
-            net_raw = float(d.profit or 0.0) + float(d.commission or 0.0) + float(d.swap or 0.0)
-            today_realized_usd += net_raw / div
+            today_realized_usd += float(net_raw or 0.0) / div
 
     pnl_today_usd = round(today_realized_usd + floating_pnl_usd, 2)
     day_start_balance = max(0.01, total_balance_usd - today_realized_usd)
@@ -982,12 +988,14 @@ async def get_accounts_summary(
 
     open_positions_count = 0
     if acc_ids:
-        open_positions = (
-            (await db.execute(select(OpenPositionLive).where(OpenPositionLive.account_id.in_(acc_ids))))
-            .scalars()
-            .all()
+        open_positions_count = int(
+            (
+                await db.execute(
+                    select(func.count(OpenPositionLive.id)).where(OpenPositionLive.account_id.in_(acc_ids))
+                )
+            ).scalar_one()
+            or 0
         )
-        open_positions_count = len(open_positions)
 
     active_robots_count = 0
     if acc_ids:
@@ -1166,59 +1174,118 @@ async def list_robots(
     else:
         rows = raw_rows if include_bridges else [r for r in raw_rows if not _is_bridge_robot(r)]
 
-    # Pre-aggregate open positions and closed trading deals per (account_id, magic_number)
-    open_positions = (await db.execute(select(OpenPositionLive))).scalars().all()
-    pos_by_key: dict[tuple[str, int], list[OpenPositionLive]] = {}
-    for p in open_positions:
-        pos_by_key.setdefault((p.account_id, int(p.magic_number or 0)), []).append(p)
+    # Pre-aggregate open positions and closed trading deals per (account_id, magic_number) in SQL
+    row_acc_ids = list({r.account_id for r in rows})
+    pos_stats_by_key: dict[tuple[str, int], tuple[int, float, float]] = {}
+    if row_acc_ids:
+        pos_div_expr = case(
+            (TradingAccount.currency_divisor > 0, TradingAccount.currency_divisor),
+            else_=1.0,
+        )
+        pos_pnl_expr = case(
+            (
+                (OpenPositionLive.profit_usd.is_not(None)) & (OpenPositionLive.profit_usd != 0.0),
+                OpenPositionLive.profit_usd,
+            ),
+            else_=func.coalesce(OpenPositionLive.profit, 0.0) / pos_div_expr,
+        )
+        pos_rows = (
+            await db.execute(
+                select(
+                    OpenPositionLive.account_id,
+                    func.coalesce(OpenPositionLive.magic_number, 0).label("magic"),
+                    func.count(OpenPositionLive.id),
+                    func.coalesce(func.sum(func.coalesce(OpenPositionLive.volume, 0.0)), 0.0),
+                    func.coalesce(func.sum(pos_pnl_expr), 0.0),
+                )
+                .join(TradingAccount, TradingAccount.id == OpenPositionLive.account_id)
+                .where(OpenPositionLive.account_id.in_(row_acc_ids))
+                .group_by(OpenPositionLive.account_id, func.coalesce(OpenPositionLive.magic_number, 0))
+            )
+        ).all()
+        for p_acc, p_magic, p_cnt, p_vol, p_flt in pos_rows:
+            pos_stats_by_key[(str(p_acc), int(p_magic or 0))] = (
+                int(p_cnt or 0),
+                round(float(p_vol or 0.0), 2),
+                round(float(p_flt or 0.0), 2),
+            )
 
     now = datetime.now(UTC)
     start_today_msc = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
-    closed_deals = (
-        (await db.execute(select(Deal).where(Deal.entry_type.in_([1, 2]), Deal.deal_type.in_([0, 1])))).scalars().all()
-    )
-    deals_by_key: dict[tuple[str, int], list[Deal]] = {}
-    for d in closed_deals:
-        if _is_internal_transfer_deal(d):
-            continue
-        deals_by_key.setdefault((d.account_id, int(d.magic_number or 0)), []).append(d)
+    deal_stats_by_key: dict[tuple[str, int], tuple[int, float, float, float, float, int]] = {}
+    if row_acc_ids:
+        div_expr = case(
+            (TradingAccount.currency_divisor > 0, TradingAccount.currency_divisor),
+            else_=1.0,
+        )
+        net_expr = case(
+            (Deal.net_profit_usd != 0.0, Deal.net_profit_usd),
+            else_=(
+                func.coalesce(Deal.profit, 0.0)
+                + func.coalesce(Deal.commission, 0.0)
+                + func.coalesce(Deal.swap, 0.0)
+                + func.coalesce(Deal.fee, 0.0)
+            )
+            / div_expr,
+        )
+        comment_u = func.upper(func.coalesce(Deal.comment, ""))
+        deal_rows = (
+            await db.execute(
+                select(
+                    Deal.account_id,
+                    func.coalesce(Deal.magic_number, 0).label("magic"),
+                    func.count(Deal.id),
+                    func.coalesce(func.sum(net_expr), 0.0),
+                    func.coalesce(func.sum(case((Deal.time_msc >= start_today_msc, net_expr), else_=0.0)), 0.0),
+                    func.coalesce(func.sum(case((net_expr > 0.0, net_expr), else_=0.0)), 0.0),
+                    func.coalesce(func.sum(case((net_expr < 0.0, -net_expr), else_=0.0)), 0.0),
+                    func.coalesce(func.sum(case((net_expr > 0.0, 1), else_=0)), 0),
+                )
+                .join(TradingAccount, TradingAccount.id == Deal.account_id)
+                .where(
+                    Deal.account_id.in_(row_acc_ids),
+                    Deal.entry_type.in_([1, 2]),
+                    Deal.deal_type.in_([0, 1]),
+                    ~comment_u.contains("ALLINT"),
+                    ~comment_u.contains("INTERNAL"),
+                    ~comment_u.contains("TRANSFER"),
+                )
+                .group_by(Deal.account_id, func.coalesce(Deal.magic_number, 0))
+            )
+        ).all()
+        for d_acc, d_magic, d_cnt, d_total, d_today, d_gwin, d_gloss, d_wins in deal_rows:
+            deal_stats_by_key[(str(d_acc), int(d_magic or 0))] = (
+                int(d_cnt or 0),
+                float(d_total or 0.0),
+                float(d_today or 0.0),
+                float(d_gwin or 0.0),
+                float(d_gloss or 0.0),
+                int(d_wins or 0),
+            )
 
     serialized: list[dict[str, Any]] = []
     for r in rows:
         acc = accounts.get(r.account_id)
         brk = brokers.get(acc.profile_id) if acc else None
-        div = acc.currency_divisor if acc and acc.currency_divisor else 1.0
         key = (r.account_id, int(r.magic_number or 0))
-        r_pos = pos_by_key.get(key, [])
-        r_deals = deals_by_key.get(key, [])
-
-        flt_usd = round(sum(float(p.profit_usd or (p.profit / div)) for p in r_pos), 2)
-        vol_lots = round(sum(float(p.volume or 0.0) for p in r_pos), 2)
-
-        def _net_usd(d: Deal, divisor: float = div) -> float:
-            if d.net_profit_usd != 0.0:
-                return float(d.net_profit_usd)
-            return (d.profit + d.commission + d.swap + d.fee) / divisor
-
-        pnls = [_net_usd(d) for d in r_deals]
-        today_realized = sum(_net_usd(d) for d in r_deals if d.time_msc >= start_today_msc)
-        gross_win = sum(p for p in pnls if p > 0)
-        gross_loss = abs(sum(p for p in pnls if p < 0))
-        wins = sum(1 for p in pnls if p > 0)
+        open_cnt, vol_lots, flt_usd = pos_stats_by_key.get(key, (0, 0.0, 0.0))
+        total_trades, total_pnl, today_realized, gross_win, gross_loss, wins = deal_stats_by_key.get(
+            key, (0, 0.0, 0.0, 0.0, 0.0, 0)
+        )
         pf = round(gross_win / gross_loss, 2) if gross_loss > 0 else (99.99 if gross_win > 0 else 0.0)
-        wr = round((wins / len(pnls)) * 100.0, 1) if pnls else 0.0
+        wr = round((wins / total_trades) * 100.0, 1) if total_trades > 0 else 0.0
 
         item = _serialize_robot(
             r,
             acc,
             broker=brk,
             stats={
-                "open_positions_count": len(r_pos),
+                "open_positions_count": open_cnt,
                 "open_volume_lots": vol_lots,
                 "floating_pnl_usd": flt_usd,
                 "today_pnl_usd": round(today_realized + flt_usd, 2),
-                "total_pnl_usd": round(sum(pnls), 2),
-                "total_trades": len(pnls),
+                "total_pnl_usd": round(total_pnl, 2),
+                "total_trades": total_trades,
                 "win_rate_pct": wr,
                 "profit_factor": pf,
             },
@@ -1227,11 +1294,11 @@ async def list_robots(
         if status_filter:
             sf = status_filter.strip().upper()
             st_up = str(item["live_status"] or "").upper()
-            if sf in ("IN_MARKET", "ACTIVE") and len(r_pos) == 0 and not item["is_online"]:
+            if sf in ("IN_MARKET", "ACTIVE") and open_cnt == 0 and not item["is_online"]:
                 continue
-            if sf == "IN_MARKET" and len(r_pos) == 0:
+            if sf == "IN_MARKET" and open_cnt == 0:
                 continue
-            if sf == "IDLE" and (not item["is_online"] or len(r_pos) > 0):
+            if sf == "IDLE" and (not item["is_online"] or open_cnt > 0):
                 continue
             if sf == "PAUSED" and "PAUSE" not in st_up:
                 continue

@@ -518,3 +518,9 @@ button,
 [data-reduced-motion="true"] .ht-tick-down {
   animation: none !important;
 }
+
+/* Native browser layout/paint virtualization helper for long lists/cards */
+.ht-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
+}

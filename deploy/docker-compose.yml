@@ -155,6 +155,24 @@ services:
     restart: unless-stopped
     image: postgres:16-alpine
     container_name: terminal-postgres
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "effective_cache_size=384MB"
+      - "-c"
+      - "work_mem=6MB"
+      - "-c"
+      - "maintenance_work_mem=64MB"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "effective_io_concurrency=200"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+      - "-c"
+      - "jit=off"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-huseynovlar_terminal}
       POSTGRES_USER: ${POSTGRES_USER:-terminal_app}

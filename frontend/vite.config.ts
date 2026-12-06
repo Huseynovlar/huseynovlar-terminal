@@ -67,6 +67,7 @@ const config = defineConfig(({ mode }) => ({
   // MapLibre v6 must be bundled by Vite for TanStack Start SSR.
   ssr: { noExternal: ["maplibre-gl"] },
   build: {
+    target: "es2022",
     chunkSizeWarningLimit: 900,
     rollupOptions: {
       output: {
