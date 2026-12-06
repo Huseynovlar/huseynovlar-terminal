@@ -85,13 +85,13 @@
     "@vitejs/plugin-react": "^6.3.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.2",
-    "minimatch": "^11.0.9",
+    "minimatch": "^11.0.10",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
     "vite": "^8.3.8"
   },
   "overrides": {
-    "minimatch": "^11.0.9",
+    "minimatch": "^11.0.10",
     "cross-spawn": ">=7.1.0"
   }
 }
