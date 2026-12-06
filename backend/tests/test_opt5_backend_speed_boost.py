@@ -257,3 +257,34 @@ async def test_schema_sync_creates_idempotent_composite_indexes() -> None:
             assert idx_name in created_indexes, f"Missing composite index {idx_name}"
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_scoped_session_uses_session_factory_on_postgresql(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from app.modules.assets.router import _bootstrap_scoped_session
+
+    fake_child_session = object()
+    factory_called = False
+
+    class _FakeSessionCtx:
+        async def __aenter__(self) -> object:
+            return fake_child_session
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+    def _fake_factory() -> Any:
+        nonlocal factory_called
+        factory_called = True
+        return lambda: _FakeSessionCtx()
+
+    fake_pg_db = SimpleNamespace(get_bind=lambda: SimpleNamespace(dialect=SimpleNamespace(name="postgresql")))
+    monkeypatch.setattr("app.core.database.get_session_factory", _fake_factory)
+
+    async with _bootstrap_scoped_session(fake_pg_db, asyncio.Lock()) as sdb:  # type: ignore[arg-type]
+        assert sdb is fake_child_session
+    assert factory_called is True

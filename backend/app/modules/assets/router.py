@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import hashlib
 import html
+import logging
 import re
 import time
 from datetime import UTC, datetime, timedelta
@@ -1411,12 +1412,18 @@ def _build_ephemeral_asset(code_raw: str) -> AssetHub | None:
     )
 
 
+logger = logging.getLogger(__name__)
+
+
 @contextlib.asynccontextmanager
 async def _bootstrap_scoped_session(db: AsyncSession, db_lock: asyncio.Lock):
     """Yield an independent AsyncSession on PostgreSQL for true concurrency, or lock-guarded db on SQLite."""
+    from app.core.database import get_session_factory
+
     bind = db.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
-        async with AsyncSession(bind=bind, expire_on_commit=False) as child_db:
+        factory = get_session_factory()
+        async with factory() as child_db:
             yield child_db
     else:
         async with db_lock:
@@ -1657,6 +1664,7 @@ async def get_asset_bootstrap(
 
     def _unwrap(name: str, val: Any, fallback: Any) -> Any:
         if isinstance(val, BaseException):
+            logger.warning("asset_bootstrap sub-panel=%s symbol=%s failed: %s", name, canon, val)
             errors[name] = type(val).__name__
             return fallback
         return val

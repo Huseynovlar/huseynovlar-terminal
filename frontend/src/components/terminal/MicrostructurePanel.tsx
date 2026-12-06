@@ -114,7 +114,6 @@ export function MicrostructurePanel({
   const [tickWindow, setTickWindow] = useState<10 | 50 | 100 | 250>(50);
   const [hasTicks, setHasTicks] = useState(false);
   const [loadingHydrate, setLoadingHydrate] = useState(true);
-  const [marketClosedSession, setMarketClosedSession] = useState(false);
 
   const [rawBids, setRawBids] = useState<Array<[number, number]>>([]);
   const [rawAsks, setRawAsks] = useState<Array<[number, number]>>([]);
@@ -148,7 +147,6 @@ export function MicrostructurePanel({
     const reqId = ++hydrateReqIdRef.current;
 
     setLoadingHydrate(true);
-    setMarketClosedSession(false);
     setRawBids([]);
     setRawAsks([]);
     setTapeRows([]);
@@ -179,9 +177,6 @@ export function MicrostructurePanel({
           side: item.side === "sell" ? "sell" : "buy",
           qty: Number(item.bid_size ?? 1),
         });
-      }
-      if (typeof res.market_closed_session === "boolean") {
-        setMarketClosedSession(res.market_closed_session);
       }
       if (hydrated.length > 0 && ticksRef.current.length === 0) {
         ticksRef.current = hydrated.slice(-300);
@@ -274,7 +269,6 @@ export function MicrostructurePanel({
   // Append real-time tick from /ws/market — strictly filtered to activeProvider
   useEffect(() => {
     if (!latestTick || !sourceMatchesProvider(latestTick.source, activeProvider)) return;
-    setMarketClosedSession(false);
     const pt: TickPoint = {
       ts: latestTick.ts_ms,
       bid: latestTick.bid,
@@ -769,11 +763,6 @@ export function MicrostructurePanel({
             <span className="text-[11px] font-medium text-[var(--text-primary)]">Тиковый график</span>
             <span className="text-[10px] font-semibold text-[var(--bull)]">Bid</span>
             <span className="text-[10px] font-semibold text-[var(--bear)]">Ask</span>
-            {marketClosedSession ? (
-              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[9.5px] font-medium text-[var(--text-muted)]">
-                Рынок закрыт · последняя сессия
-              </span>
-            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-0.5 tabular-nums">
             {([10, 50, 100, 250] as const).map((w) => (

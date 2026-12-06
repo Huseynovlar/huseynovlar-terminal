@@ -429,11 +429,16 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         calendar?: { items?: CalendarRow[]; total?: number };
         derivatives?: typeof derivativesData;
         mtf_confluence?: typeof mtfConfluence;
+        errors?: Record<string, string>;
       }>(
         `/assets/${encodeURIComponent(canonSym)}/bootstrap?timeframe=M5&source=auto&deals_limit=500&page_size=25`,
         { signal: controller.signal },
       );
       if (isStale()) return;
+
+      if (boot.errors?.asset || (mode === "portfolio" && !boot.asset)) {
+        throw new Error(boot.errors?.asset || "bootstrap_asset_missing");
+      }
 
       if (Array.isArray(boot.providers) && boot.providers.length > 0) {
         setBootstrapProviders(boot.providers);
