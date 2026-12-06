@@ -13,6 +13,7 @@ from app.core.crypto import decrypt_secret, encrypt_secret, generate_account_api
 from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
+from app.core.money import account_amount_to_usd, sum_accounts_usd
 from app.core.pagination import Page
 from app.core.robot_status import effective_robot_status
 from app.core.robot_telemetry import normalize_telemetry
@@ -246,9 +247,9 @@ def _serialize_account(
     master_key: str | None = None,
 ) -> dict[str, Any]:
     div = a.currency_divisor or (100.0 if (a.currency or "").upper() == "USC" else 1.0)
-    bal_usd = round(a.last_balance / div, 2)
-    eq_usd = round(a.last_equity / div, 2)
-    flt_usd = round(a.last_floating_pnl / div, 2)
+    bal_usd = account_amount_to_usd(a.last_balance, a.currency, div)
+    eq_usd = account_amount_to_usd(a.last_equity, a.currency, div)
+    flt_usd = account_amount_to_usd(a.last_floating_pnl, a.currency, div)
     ml = round(a.last_margin_level, 2)
     margin_usd = round(eq_usd / (ml / 100.0), 2) if ml > 0 and open_positions_count > 0 else 0.0
     free_margin_usd = round(max(0.0, eq_usd - margin_usd), 2)
@@ -818,20 +819,17 @@ async def get_accounts_summary(
     acc_map = {a.id: a for a in accounts}
     profiles = {p.id: p for p in (await db.execute(select(ExnessProfile))).scalars().all()}
 
-    total_balance_usd = 0.0
-    total_equity_usd = 0.0
-    floating_pnl_usd = 0.0
+    total_balance_usd = sum_accounts_usd(accounts, "last_balance")
+    total_equity_usd = sum_accounts_usd(accounts, "last_equity")
+    floating_pnl_usd = sum_accounts_usd(accounts, "last_floating_pnl")
     bridge_connected = False
 
     account_items: list[dict[str, Any]] = []
     for a in accounts:
         div = a.currency_divisor or (100.0 if (a.currency or "").upper() == "USC" else 1.0)
-        bal = round(float(a.last_balance or 0.0) / div, 2)
-        eq = round(float(a.last_equity or 0.0) / div, 2)
-        flt = round(float(a.last_floating_pnl or 0.0) / div, 2)
-        total_balance_usd += bal
-        total_equity_usd += eq
-        floating_pnl_usd += flt
+        bal = account_amount_to_usd(a.last_balance, a.currency, div)
+        eq = account_amount_to_usd(a.last_equity, a.currency, div)
+        flt = account_amount_to_usd(a.last_floating_pnl, a.currency, div)
         if getattr(a, "terminal_connected", False):
             bridge_connected = True
         prof = profiles.get(a.profile_id)

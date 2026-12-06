@@ -70,6 +70,9 @@ long   g_ipcMagics[];
 string g_ipcStatus[];
 int    g_ipcExecMs[];
 string g_ipcStateJson[];
+string g_ipcEaName[];
+string g_ipcVersion[];
+string g_ipcSymbol[];
 
 CTrade g_trade;
 
@@ -509,7 +512,7 @@ int FindIpcMagicIndex(const long magic)
    return -1;
   }
 
-void UpsertIpcState(const long magic, const string status, const int exec_ms, const string state_json)
+int EnsureIpcSlot(const long magic)
   {
    int idx = FindIpcMagicIndex(magic);
    if(idx < 0)
@@ -519,11 +522,39 @@ void UpsertIpcState(const long magic, const string status, const int exec_ms, co
       ArrayResize(g_ipcStatus, idx + 1);
       ArrayResize(g_ipcExecMs, idx + 1);
       ArrayResize(g_ipcStateJson, idx + 1);
-      g_ipcMagics[idx] = magic;
+      ArrayResize(g_ipcEaName, idx + 1);
+      ArrayResize(g_ipcVersion, idx + 1);
+      ArrayResize(g_ipcSymbol, idx + 1);
+      g_ipcMagics[idx]    = magic;
+      g_ipcStatus[idx]    = "RUNNING";
+      g_ipcExecMs[idx]    = 0;
+      g_ipcStateJson[idx] = "{}";
+      g_ipcEaName[idx]    = "";
+      g_ipcVersion[idx]   = "";
+      g_ipcSymbol[idx]    = "";
      }
+   return idx;
+  }
+
+void UpsertIpcMeta(const long magic, const string ea_name, const string version, const string sym)
+  {
+   int idx = EnsureIpcSlot(magic);
+   if(ea_name != "")
+      g_ipcEaName[idx] = ea_name;
+   if(version != "")
+      g_ipcVersion[idx] = version;
+   if(sym != "")
+      g_ipcSymbol[idx] = sym;
+  }
+
+void UpsertIpcState(const long magic, const string status, const int exec_ms, const string state_json, const string sym = "")
+  {
+   int idx = EnsureIpcSlot(magic);
    g_ipcStatus[idx]    = (status != "") ? status : "RUNNING";
    g_ipcExecMs[idx]    = exec_ms;
    g_ipcStateJson[idx] = (state_json != "") ? state_json : "{}";
+   if(sym != "")
+      g_ipcSymbol[idx] = sym;
   }
 
 //+------------------------------------------------------------------+
@@ -635,6 +666,18 @@ void ConsumeIpcEvents()
       if(event_msc > now_msc + 60000 || event_msc < now_msc - 86400000)
          event_msc = now_msc;
       string event_iso = FormatUtcIso((datetime)(event_msc / 1000));
+
+      // Capture EA metadata from register / robot_register events
+      if(ev_type == "register" || ev_type == "robot_register")
+        {
+         string reg_name = ExtractJsonStringField(payload, "name");
+         if(reg_name == "")
+            reg_name = ExtractJsonStringField(payload, "ea_name");
+         string reg_ver = ExtractJsonStringField(payload, "version");
+         UpsertIpcMeta(magic, reg_name, reg_ver, sym);
+         continue;
+        }
+
       int exec_ms    = (int)ExtractJsonLongField(payload, "execution_ms", 0);
       string status  = "RUNNING";
       if(ev_type == "error")
@@ -656,9 +699,15 @@ void ConsumeIpcEvents()
       // Other IPC events are not full HUD snapshots.
       if(ev_type == "robot_state" || ev_type == "heartbeat" || ev_type == "telemetry")
         {
+         string p_name = ExtractJsonStringField(payload, "ea_name");
+         if(p_name == "")
+            p_name = ExtractJsonStringField(payload, "name");
+         string p_ver = ExtractJsonStringField(payload, "version");
+         if(p_name != "" || p_ver != "" || sym != "")
+            UpsertIpcMeta(magic, p_name, p_ver, sym);
          int old_idx = FindIpcMagicIndex(magic);
          long old_msc = old_idx >= 0 ? ExtractJsonLongField(g_ipcStateJson[old_idx], "updated_at_msc", 0) : 0;
-         if(event_msc > old_msc) UpsertIpcState(magic, status, exec_ms, wrapped);
+         if(event_msc > old_msc) UpsertIpcState(magic, status, exec_ms, wrapped, sym);
         }
      }
   }
@@ -697,6 +746,7 @@ string BuildRobotStatesJson(const string now_iso, const long now_msc, const ulon
    string items = "[";
    int emitted = 0;
    long seen_magics[];
+   string seen_ipc_symbols[];
 
    // 1. Emit IPC robot states first (highest fidelity)
    int ipc_n = ArraySize(g_ipcMagics);
@@ -708,10 +758,18 @@ string BuildRobotStatesJson(const string now_iso, const long now_msc, const ulon
       if(ipc_msc <= 0 || now_msc - ipc_msc > 60000)
          continue;
       string ipc_iso = ExtractJsonStringField(g_ipcStateJson[i], "updated_at_utc");
+      string ipc_sym = (i < ArraySize(g_ipcSymbol) && g_ipcSymbol[i] != "")
+                       ? g_ipcSymbol[i]
+                       : ExtractJsonStringField(g_ipcStateJson[i], "symbol");
+      string ipc_name = (i < ArraySize(g_ipcEaName)) ? g_ipcEaName[i] : "";
+      string ipc_ver  = (i < ArraySize(g_ipcVersion)) ? g_ipcVersion[i] : "";
       if(emitted > 0) items += ",";
       items += StringFormat(
-         "{\"magic_number\":%I64d,\"status\":\"%s\",\"execution_ms\":%d,\"updated_at_utc\":\"%s\",\"updated_at_msc\":%I64d,\"seq\":%I64u,\"state_json\":%s}",
+         "{\"magic_number\":%I64d,\"ea_name\":\"%s\",\"version\":\"%s\",\"symbol\":\"%s\",\"status\":\"%s\",\"execution_ms\":%d,\"updated_at_utc\":\"%s\",\"updated_at_msc\":%I64d,\"seq\":%I64u,\"state_json\":%s}",
          g_ipcMagics[i],
+         EscapeJson(ipc_name),
+         EscapeJson(ipc_ver),
+         EscapeJson(ipc_sym),
          EscapeJson(g_ipcStatus[i]),
          g_ipcExecMs[i],
          ipc_iso,
@@ -721,6 +779,12 @@ string BuildRobotStatesJson(const string now_iso, const long now_msc, const ulon
       );
       ArrayResize(seen_magics, emitted + 1);
       seen_magics[emitted] = g_ipcMagics[i];
+      if(ipc_sym != "")
+        {
+         int sn = ArraySize(seen_ipc_symbols);
+         ArrayResize(seen_ipc_symbols, sn + 1);
+         seen_ipc_symbols[sn] = ipc_sym;
+        }
       emitted++;
      }
 
@@ -738,6 +802,13 @@ string BuildRobotStatesJson(const string now_iso, const long now_msc, const ulon
          continue;
 
       string c_sym = ChartSymbol(cid);
+      // Do not duplicate a chart_discovery placeholder when a live ep_ipc robot already reports for this symbol
+      bool has_live_ipc_for_sym = false;
+      for(int s = 0; s < ArraySize(seen_ipc_symbols); s++)
+         if(seen_ipc_symbols[s] == c_sym) { has_live_ipc_for_sym = true; break; }
+      if(has_live_ipc_for_sym)
+         continue;
+
       string c_tf  = TimeframeName(ChartPeriod(cid));
       long magic   = ResolveMagicForSymbol(c_sym, exp_name, c_tf);
 

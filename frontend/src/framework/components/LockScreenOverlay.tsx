@@ -18,6 +18,7 @@ import {
   biometricGetDeviceId,
   biometricSignChallenge,
   biometricStatus,
+  clearDesktopSession,
   isTauriDesktop,
   unlockDesktopSession,
   syncTrayState,
@@ -264,6 +265,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       await authApi.logout();
     } catch {
       // ignore
+    } finally {
+      await clearDesktopSession().catch(() => {});
     }
     setScreenLocked(false);
     window.location.replace("/auth/v2/login");

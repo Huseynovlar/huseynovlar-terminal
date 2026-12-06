@@ -7,6 +7,7 @@ export interface PriceBadge {
   background: string;
   value: number;
   textColor?: string;
+  borderColor?: string;
   lineColor?: string;
   dash?: number[];
   dashed: boolean;
@@ -33,7 +34,7 @@ export function ensureTradeOverlays() {
       return [
         {
           type: "line",
-          attrs: { coordinates },
+          attrs: { coordinates: [coordinates[0], coordinates[1]] },
           styles: {
             style: "dashed",
             dashedValue: [3, 3],
@@ -92,7 +93,7 @@ export function ensureTradeOverlays() {
           y: (chart.convertToPixel({ value: d.value }, { paneId: "candle_pane" }) as { y: number }).y,
         }))
         .filter(({ y }) => Number.isFinite(y) && y >= 10 && y <= bounding.height - 10);
-      const labels = separateLabels(rows.map(({ y }) => y));
+      const labels = separateLabels(rows.map(({ y }) => y), 20);
       const figures: OverlayFigure[] = [];
       rows.forEach(({ d, y }, i) => {
         figures.push({
@@ -103,7 +104,12 @@ export function ensureTradeOverlays() {
               { x: bounding.width, y },
             ],
           },
-          styles: { color: d.color, size: 1, style: d.dashed ? "dashed" : "solid", dashedValue: d.dash ?? [3, 3] },
+          styles: {
+            color: d.lineColor ?? d.color,
+            size: 1,
+            style: d.dashed ? "dashed" : "solid",
+            dashedValue: d.dash ?? [4, 4],
+          },
         });
         figures.push({
           type: "text",
@@ -112,7 +118,7 @@ export function ensureTradeOverlays() {
             style: "stroke_fill",
             color: d.textColor ?? d.color,
             backgroundColor: d.background,
-            borderColor: d.color,
+            borderColor: d.borderColor ?? d.color,
             borderSize: 1,
             borderRadius: 2,
             size: 11,

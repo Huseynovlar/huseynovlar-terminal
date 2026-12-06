@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
+from app.core.money import account_amount_to_usd, sum_accounts_usd
 from app.core.pagination import Page
 from app.core.robot_status import effective_robot_status
 from app.core.symbols import sql_symbol_match
@@ -344,9 +345,9 @@ async def get_home_summary(
     deals_30d = [d for d in clean_deals if d.time_msc >= start_30d_msc]
     deals_period = [d for d in clean_deals if d.time_msc >= curve_start_msc]
 
-    total_balance_usd = round(sum(a.last_balance / (a.currency_divisor or 1.0) for a in accounts), 2)
-    total_equity_usd = round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in accounts), 2)
-    total_floating_usd = round(sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in accounts), 2)
+    total_balance_usd = sum_accounts_usd(accounts, "last_balance")
+    total_equity_usd = sum_accounts_usd(accounts, "last_equity")
+    total_floating_usd = sum_accounts_usd(accounts, "last_floating_pnl")
     today_pnl_usd = round(
         sum(_deal_net_usd(d, acc_map) for d in deals_30d if d.time_msc >= start_today_msc) + total_floating_usd, 2
     )
@@ -549,9 +550,9 @@ async def get_home_summary(
                 "name": a.name,
                 "mt5_login": a.mt5_login,
                 "currency": a.currency,
-                "balance_usd": round(a.last_balance / (a.currency_divisor or 1.0), 2),
-                "equity_usd": round(a.last_equity / (a.currency_divisor or 1.0), 2),
-                "floating_pnl_usd": round(a.last_floating_pnl / (a.currency_divisor or 1.0), 2),
+                "balance_usd": account_amount_to_usd(a.last_balance, a.currency, a.currency_divisor),
+                "equity_usd": account_amount_to_usd(a.last_equity, a.currency, a.currency_divisor),
+                "floating_pnl_usd": account_amount_to_usd(a.last_floating_pnl, a.currency, a.currency_divisor),
                 "terminal_connected": a.terminal_connected,
                 "algo_trading_enabled": a.algo_trading_enabled,
                 "last_seen_at": a.last_seen_at.isoformat() if a.last_seen_at else None,
@@ -670,9 +671,9 @@ async def get_analytics_overview(
     brokers = (await db.execute(select(Broker))).scalars().all()
     broker_map = {b.id: b.name for b in brokers}
 
-    total_balance_usd = sum(a.last_balance / (a.currency_divisor or 1.0) for a in accounts)
-    total_equity_usd = sum(a.last_equity / (a.currency_divisor or 1.0) for a in accounts)
-    total_floating_usd = sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in accounts)
+    total_balance_usd = sum_accounts_usd(accounts, "last_balance")
+    total_equity_usd = sum_accounts_usd(accounts, "last_equity")
+    total_floating_usd = sum_accounts_usd(accounts, "last_floating_pnl")
 
     stats = _compute_trade_stats(list(closed_deals), acc_map)
 
@@ -1938,9 +1939,9 @@ async def export_full_exness_statement_xlsx(
     ws_sum.title = "Summary"
     ws_sum.append(["Metric", "Value"])
     _style_headers(ws_sum)
-    total_bal = round(sum(a.last_balance / (a.currency_divisor or 1.0) for a in accounts), 2)
-    total_eq = round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in accounts), 2)
-    total_fl = round(sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in accounts), 2)
+    total_bal = sum_accounts_usd(accounts, "last_balance")
+    total_eq = sum_accounts_usd(accounts, "last_equity")
+    total_fl = sum_accounts_usd(accounts, "last_floating_pnl")
     summary_rows = [
         ("Generated At (UTC)", datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")),
         ("Accounts Included", len(accounts)),

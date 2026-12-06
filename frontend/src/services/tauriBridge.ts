@@ -65,6 +65,10 @@ export async function getDesktopWindowLabel(): Promise<string> {
   return invokeLogged<string>("get_desktop_window_label");
 }
 
+export async function focusMainWindow(): Promise<void> {
+  if (isTauriDesktop()) await invokeLogged<void>("focus_main_window");
+}
+
 export async function syncDesktopToken(token: string): Promise<void> {
   await invokeLogged<void>("set_desktop_session_token", { token });
 }

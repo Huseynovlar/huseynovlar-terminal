@@ -129,16 +129,30 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
               <span
                 className="text-[11px] font-semibold"
                 style={{
-                  color: livePortfolio.total_floating_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)",
+                  color:
+                    livePortfolio.total_floating_pnl_usd > 0.004
+                      ? "#10b981"
+                      : livePortfolio.total_floating_pnl_usd < -0.004
+                        ? "#f43f5e"
+                        : "var(--text-muted)",
                 }}
               >
-                Floating {formatSignedUsd(livePortfolio.total_floating_pnl_usd, 2, privacyMode)}
+                {formatSignedUsd(livePortfolio.total_floating_pnl_usd, 2, privacyMode)}
               </span>
             </div>
             {livePortfolio.pnl_today_usd !== undefined ? (
               <div className="mt-1 flex justify-between border-t border-[var(--border-subtle)] pt-1 font-mono text-[10px] tabular-nums">
                 <span className="text-[var(--text-muted)]">PnL сегодня (UTC)</span>
-                <span style={{ color: livePortfolio.pnl_today_usd >= 0 ? "var(--bull)" : "var(--bear)" }}>
+                <span
+                  style={{
+                    color:
+                      livePortfolio.pnl_today_usd > 0.004
+                        ? "#10b981"
+                        : livePortfolio.pnl_today_usd < -0.004
+                          ? "#f43f5e"
+                          : "var(--text-muted)",
+                  }}
+                >
                   {formatSignedUsd(livePortfolio.pnl_today_usd, 2, privacyMode)}
                 </span>
               </div>

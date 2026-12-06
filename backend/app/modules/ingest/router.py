@@ -14,6 +14,7 @@ from app.core.crypto import hash_api_key
 from app.core.database import get_db, get_session_factory
 from app.core.deps import verify_account_api_key
 from app.core.market_ws_hub import market_ws_hub
+from app.core.money import account_amount_to_usd, sum_accounts_usd
 from app.core.mt5_zones_store import record_zone_point
 from app.core.robot_status import effective_robot_status
 from app.core.robot_telemetry import normalize_telemetry, telemetry_time
@@ -41,12 +42,71 @@ BALANCE_DEAL_TYPES = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 INVALID_EA_NAMES = {"", "null", "(null)", "none", "unknown"}
 
 
+def _has_real_ep_ipc_data(state_json: dict[str, Any] | None, discovery_source: str) -> bool:
+    if not state_json or not isinstance(state_json, dict):
+        return False
+    src = str(state_json.get("source") or discovery_source or "").lower()
+    if src == "chart_discovery":
+        return False
+    if discovery_source != "ep_ipc" and src != "ep_ipc":
+        return False
+    tel = state_json.get("telemetry")
+    zones = state_json.get("zones") or (tel.get("zones") if isinstance(tel, dict) else None)
+    if isinstance(zones, dict) and any(v not in (None, 0, "") for k, v in zones.items() if k != "bar_time"):
+        return True
+    if isinstance(tel, dict) and any(v not in (None, "", {}) for k, v in tel.items() if k != "hud"):
+        return True
+    return bool(state_json.get("strategy") or state_json.get("regime"))
+
+
+def _is_chart_discovery_placeholder(candidate: Robot) -> bool:
+    magic = candidate.magic_number or 0
+    if not (100000 <= magic <= 999999):
+        return False
+    lsj = candidate.live_state_json if isinstance(candidate.live_state_json, dict) else {}
+    if str(lsj.get("source") or "").lower() == "chart_discovery":
+        return True
+    tel = lsj.get("telemetry")
+    zones = lsj.get("zones") or (tel.get("zones") if isinstance(tel, dict) else None)
+    has_zones = isinstance(zones, dict) and any(v not in (None, 0, "") for k, v in zones.items() if k != "bar_time")
+    has_tel = isinstance(tel, dict) and any(v not in (None, "", {}) for k, v in tel.items() if k != "hud")
+    return not has_zones and not has_tel
+
+
+def _ep_ipc_fallback_name(
+    magic_number: int,
+    symbol: str,
+    state_json: dict[str, Any] | None,
+) -> str:
+    tel = state_json.get("telemetry") if isinstance(state_json, dict) else None
+    tel = tel if isinstance(tel, dict) else {}
+    for candidate in (
+        tel.get("strategy"),
+        tel.get("ea_name"),
+        tel.get("name"),
+        (state_json or {}).get("strategy"),
+        (state_json or {}).get("program_name"),
+        (state_json or {}).get("ea_name"),
+    ):
+        val = str(candidate or "").strip()
+        if val and val.lower() not in INVALID_EA_NAMES and "bridge" not in val.lower():
+            return val
+    clean_sym = symbol.strip()
+    if clean_sym:
+        return f"{clean_sym} EA"
+    return f"EA #{magic_number}"
+
+
 def _is_valid_ea_candidate(
     magic_number: int,
     ea_name: str,
     version: str = "",
     timeframe: str = "",
     has_activity: bool = True,
+    *,
+    discovery_source: str = "",
+    symbol: str = "",
+    state_json: dict[str, Any] | None = None,
 ) -> bool:
     """Strict gate preventing phantom (null)/vauto/PERIOD_CURRENT/bridge/manual entries."""
     if magic_number <= 0 or not has_activity:
@@ -54,7 +114,12 @@ def _is_valid_ea_candidate(
     clean_name = ea_name.strip()
     low_name = clean_name.lower()
     if low_name in INVALID_EA_NAMES:
-        return False
+        # Never drop real ep_ipc telemetry just because ea_name was omitted by the bridge/EA
+        if discovery_source == "ep_ipc" and _has_real_ep_ipc_data(state_json, discovery_source):
+            clean_name = _ep_ipc_fallback_name(magic_number, symbol, state_json)
+            low_name = clean_name.lower()
+        else:
+            return False
     if "bridge" in low_name or "mt5bridge" in low_name:
         return False
     if version.strip().lower() == "vauto":
@@ -74,14 +139,12 @@ def _classify_balance_op(amount: float, comment: str) -> str:
 
 
 async def _live_portfolio(db: AsyncSession, now: datetime) -> dict[str, Any]:
-    """One USD aggregate for account snapshots and trade events; MT5 divisors apply once here."""
+    """One USD aggregate for account snapshots and trade events; exact USC->USD truncation applies here."""
     live_accounts = (await db.execute(select(TradingAccount).where(TradingAccount.is_demo.is_(False)))).scalars().all()
     portfolio: dict[str, Any] = {
-        "total_balance_usd": round(sum(a.last_balance / (a.currency_divisor or 1.0) for a in live_accounts), 2),
-        "total_equity_usd": round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in live_accounts), 2),
-        "total_floating_pnl_usd": round(
-            sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in live_accounts), 2
-        ),
+        "total_balance_usd": sum_accounts_usd(live_accounts, "last_balance"),
+        "total_equity_usd": sum_accounts_usd(live_accounts, "last_equity"),
+        "total_floating_pnl_usd": sum_accounts_usd(live_accounts, "last_floating_pnl"),
         "accounts_count": len(live_accounts),
     }
     if live_accounts:
@@ -138,8 +201,10 @@ async def _upsert_robot_telemetry(
 ) -> tuple[Robot | None, DiscoveredRobot | None]:
     """Update existing Robot telemetry ONLY. Never auto-insert into robots table.
 
-    Valid unknown EAs (magic_number > 0, valid non-null name, non-bridge, non-PERIOD_CURRENT,
-    real activity) are staged into `discovered_robots` unless present in `ignored_robot_magics`.
+    - Auto-reconciles a single chart_discovery placeholder (100000..999999) on the same
+      (account_id, symbol/canonical_symbol) when real ep_ipc telemetry arrives.
+    - Valid unknown EAs (including ep_ipc with fallback name) are staged into
+      `discovered_robots` unless present in `ignored_robot_magics`.
     """
     robot = (
         await db.execute(
@@ -157,12 +222,57 @@ async def _upsert_robot_telemetry(
     if account.primary_asset_id is None and matched_asset_id is not None:
         account.primary_asset_id = matched_asset_id
 
+    reconciled = False
+    is_real_ep_ipc = _has_real_ep_ipc_data(state_json, discovery_source)
+
+    # Auto-reconcile a unique chart_discovery placeholder on the same account & symbol/canonical_symbol
+    if robot is None and is_real_ep_ipc and magic_number > 0 and clean_sym:
+        ignored_check = (
+            await db.execute(
+                select(IgnoredRobotMagic).where(
+                    IgnoredRobotMagic.account_id == account.id,
+                    IgnoredRobotMagic.magic_number == magic_number,
+                )
+            )
+        ).scalar_one_or_none()
+        if ignored_check is not None:
+            return None, None
+
+        incoming_canon = canonical_asset_code(clean_sym)
+        account_robots = (
+            await db.execute(select(Robot).where(Robot.account_id == account.id).with_for_update())
+        ).scalars().all()
+        placeholders = []
+        for cand in account_robots:
+            if not _is_chart_discovery_placeholder(cand):
+                continue
+            cand_sym = (cand.symbol or "").strip()
+            if not cand_sym:
+                continue
+            same_sym = cand_sym.upper() == clean_sym.upper()
+            same_canon = bool(incoming_canon) and canonical_asset_code(cand_sym) == incoming_canon
+            if same_sym or same_canon:
+                placeholders.append(cand)
+        if len(placeholders) == 1:
+            robot = placeholders[0]
+            robot.magic_number = magic_number
+            reconciled = True
+
     if robot is not None:
-        if discovery_source == "sibling_chart" and robot.live_state_json:
+        prev_src = str((robot.live_state_json or {}).get("source") or "").lower()
+        if (
+            discovery_source in ("sibling_chart", "chart_discovery")
+            and robot.live_state_json
+            and prev_src != "chart_discovery"
+        ):
             return None, None
         if state_json and discovery_source == "ep_ipc":
             incoming_at = telemetry_time(state_json)
-            previous_at = telemetry_time(robot.live_state_json or {})
+            previous_at = (
+                None
+                if (reconciled or prev_src == "chart_discovery")
+                else telemetry_time(robot.live_state_json or {})
+            )
             # Serialize per-robot updates; repeats and delayed packets cannot roll back HUD.
             if incoming_at and previous_at and incoming_at <= previous_at:
                 return None, None
@@ -181,7 +291,7 @@ async def _upsert_robot_telemetry(
         if robot.asset_id is None and matched_asset_id is not None:
             robot.asset_id = matched_asset_id
         clean_ver = version.strip()
-        if clean_ver and clean_ver.lower() != "vauto":
+        if clean_ver and clean_ver.lower() not in ("vauto", "auto", "unknown", "none", "null"):
             robot.version = clean_ver
         if execution_ms > 0:
             robot.last_execution_ms = execution_ms
@@ -196,8 +306,14 @@ async def _upsert_robot_telemetry(
         version=version,
         timeframe=clean_tf,
         has_activity=has_activity,
+        discovery_source=discovery_source,
+        symbol=clean_sym,
+        state_json=state_json,
     ):
         return None, None
+
+    if clean_ea.lower() in INVALID_EA_NAMES and discovery_source == "ep_ipc":
+        clean_ea = _ep_ipc_fallback_name(magic_number, clean_sym, state_json)
 
     ignored = (
         await db.execute(
@@ -422,9 +538,9 @@ async def ingest_snapshot(
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     div = account.currency_divisor or 1.0
-    balance_usd = round(body.balance / div, 4)
-    equity_usd = round(body.equity / div, 4)
-    floating_usd = round(body.floating_pnl / div, 4)
+    balance_usd = account_amount_to_usd(body.balance, account.currency, div)
+    equity_usd = account_amount_to_usd(body.equity, account.currency, div)
+    floating_usd = account_amount_to_usd(body.floating_pnl, account.currency, div)
 
     last_seen = account.last_seen_at
     if last_seen is not None and last_seen.tzinfo is None:
@@ -473,6 +589,8 @@ async def ingest_snapshot(
             enriched_state["updated_at_msc"] = rs.updated_at_msc
         if eff_bid > 0:
             enriched_state["bid"] = eff_bid
+        rs_source = str(enriched_state.get("source") or "ep_ipc").lower()
+        disc_src = "chart_discovery" if rs_source == "chart_discovery" else "ep_ipc"
         robot, disc = await _upsert_robot_telemetry(
             db,
             account,
@@ -484,7 +602,7 @@ async def ingest_snapshot(
             status_str=rs.status,
             execution_ms=rs.execution_ms,
             state_json=enriched_state,
-            discovery_source="ep_ipc",
+            discovery_source=disc_src,
             has_activity=bool(enriched_state) or rs.execution_ms > 0 or eff_seq > 0,
             now=now,
         )

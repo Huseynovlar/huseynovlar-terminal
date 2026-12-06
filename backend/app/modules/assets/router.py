@@ -20,6 +20,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.core.ip_utils import extract_client_ip
 from app.core.market_ws_hub import market_ws_hub
+from app.core.money import account_amount_to_usd, sum_accounts_usd
 from app.core.pagination import Page
 from app.core.robot_status import effective_robot_status
 from app.core.robot_telemetry import normalize_telemetry
@@ -1456,9 +1457,9 @@ async def get_asset_detail(
     now_msc = int(datetime.now(UTC).timestamp() * 1000)
     day_msc = 86_400_000
 
-    total_balance_usd = round(sum(a.last_balance / (a.currency_divisor or 1.0) for a in linked_accounts), 2)
-    total_equity_usd = round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in linked_accounts), 2)
-    total_floating_usd = round(sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in linked_accounts), 2)
+    total_balance_usd = sum_accounts_usd(linked_accounts, "last_balance")
+    total_equity_usd = sum_accounts_usd(linked_accounts, "last_equity")
+    total_floating_usd = sum_accounts_usd(linked_accounts, "last_floating_pnl")
     asset_floating_usd = round(sum(p.profit_usd for p in open_positions), 2)
 
     deal_pnls = [(d.time_msc, _deal_usd_normalized(d, acc_map)) for d in closed_deals]
@@ -1580,9 +1581,9 @@ async def get_asset_detail(
                 "name": a.name,
                 "mt5_login": a.mt5_login,
                 "currency": a.currency,
-                "last_balance_usd": round(a.last_balance / (a.currency_divisor or 1.0), 2),
-                "last_equity_usd": round(a.last_equity / (a.currency_divisor or 1.0), 2),
-                "last_floating_pnl_usd": round(a.last_floating_pnl / (a.currency_divisor or 1.0), 2),
+                "last_balance_usd": account_amount_to_usd(a.last_balance, a.currency, a.currency_divisor),
+                "last_equity_usd": account_amount_to_usd(a.last_equity, a.currency, a.currency_divisor),
+                "last_floating_pnl_usd": account_amount_to_usd(a.last_floating_pnl, a.currency, a.currency_divisor),
                 "terminal_connected": a.terminal_connected,
             }
             for a in linked_accounts

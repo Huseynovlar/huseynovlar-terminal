@@ -17,6 +17,7 @@ from app.core.config import Settings, get_settings
 from app.core.database import get_db, get_session_factory
 from app.core.deps import get_current_user
 from app.core.market_ws_hub import market_ws_hub
+from app.core.money import account_amount_to_usd, sum_accounts_usd
 from app.core.mt5_zones_store import get_zone_series
 from app.core.robot_status import effective_robot_status
 from app.core.security import decode_token
@@ -775,16 +776,22 @@ async def get_chart_markers(
     for (_, pos_id), grp in by_pos.items():
         ins = [x for x in grp if x.entry_type == 0]
         outs = [x for x in grp if x.entry_type in (1, 2)]
-        first_in = ins[0] if ins else grp[0]
+        entry_deals = ins if ins else [grp[0]]
         last_out = outs[-1] if outs else None
-        acc = acc_map.get(first_in.account_id)
+        acc = acc_map.get(entry_deals[0].account_id)
         div = acc.currency_divisor if acc and acc.currency_divisor else 1.0
-        pnl_usd = (
+        currency = (acc.currency or "USD").upper() if acc else "USD"
+        total_pnl_raw = (
+            sum(float(x.profit + x.commission + x.swap + x.fee) for x in outs)
+            if outs
+            else 0.0
+        )
+        total_pnl_usd = (
             round(
                 sum(
                     float(x.net_profit_usd)
                     if x.net_profit_usd != 0.0
-                    else (x.profit + x.commission + x.swap + x.fee) / div
+                    else account_amount_to_usd(x.profit + x.commission + x.swap + x.fee, currency, div)
                     for x in outs
                 ),
                 2,
@@ -792,23 +799,31 @@ async def get_chart_markers(
             if outs
             else 0.0
         )
-        side = "BUY" if first_in.deal_type == 0 else "SELL"
-        trade_markers.append(
-            {
-                "position_id": pos_id,
-                "account_id": first_in.account_id,
-                "magic_number": first_in.magic_number,
-                "side": side,
-                "volume": first_in.volume,
-                "entry_time": first_in.time_msc // 1000,
-                "entry_time_msc": first_in.time_msc,
-                "entry_price": first_in.price,
-                "exit_time": (last_out.time_msc // 1000) if last_out else None,
-                "exit_time_msc": last_out.time_msc if last_out else None,
-                "exit_price": last_out.price if last_out else None,
-                "pnl_usd": pnl_usd,
-            }
-        )
+        total_vol = sum(float(x.volume or 0.0) for x in entry_deals) or 1.0
+        for idx, entry_deal in enumerate(entry_deals):
+            side = "BUY" if entry_deal.deal_type == 0 else "SELL"
+            share = (float(entry_deal.volume or 0.0) / total_vol) if len(entry_deals) > 1 else 1.0
+            trade_markers.append(
+                {
+                    "position_id": pos_id,
+                    "deal_ticket": entry_deal.mt5_deal_ticket,
+                    "leg_index": idx,
+                    "account_id": entry_deal.account_id,
+                    "account_currency": currency,
+                    "symbol": entry_deal.symbol,
+                    "magic_number": entry_deal.magic_number,
+                    "side": side,
+                    "volume": entry_deal.volume,
+                    "entry_time": entry_deal.time_msc // 1000,
+                    "entry_time_msc": entry_deal.time_msc,
+                    "entry_price": entry_deal.price,
+                    "exit_time": (last_out.time_msc // 1000) if last_out else None,
+                    "exit_time_msc": last_out.time_msc if last_out else None,
+                    "exit_price": last_out.price if last_out else None,
+                    "pnl_usd": round(total_pnl_usd * share, 2),
+                    "pnl_raw": round(total_pnl_raw * share, 2),
+                }
+            )
 
     # High-impact macro events (CPI / FOMC / NFP / GDP / ECB / Earnings / Dividends)
     ev_rows = (
@@ -1219,11 +1234,34 @@ async def _authenticate_ws_and_portfolio(
         else []
     )
 
+    now_utc = datetime.now(UTC)
+    today_start = int(now_utc.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
+    realized_today = 0.0
+    if live_acc_ids:
+        from sqlalchemy import func as sa_func
+
+        realized_today = float(
+            (
+                await db.execute(
+                    select(sa_func.coalesce(sa_func.sum(Deal.net_profit_usd), 0)).where(
+                        Deal.account_id.in_(live_acc_ids),
+                        Deal.entry_type.in_([1, 2]),
+                        Deal.deal_type.in_([0, 1]),
+                        Deal.time_msc >= today_start,
+                        Deal.time_msc < today_start + 86_400_000,
+                    )
+                )
+            ).scalar_one()
+            or 0.0
+        )
+    floating_usd = sum_accounts_usd(accounts, "last_floating_pnl")
+
     return {
         "user_id": user.id,
-        "total_balance_usd": round(sum(a.last_balance / (a.currency_divisor or 1.0) for a in accounts), 2),
-        "total_equity_usd": round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in accounts), 2),
-        "total_floating_pnl_usd": round(sum(a.last_floating_pnl / (a.currency_divisor or 1.0) for a in accounts), 2),
+        "total_balance_usd": sum_accounts_usd(accounts, "last_balance"),
+        "total_equity_usd": sum_accounts_usd(accounts, "last_equity"),
+        "total_floating_pnl_usd": floating_usd,
+        "pnl_today_usd": round(realized_today + floating_usd, 2),
         "accounts_count": len(accounts),
         "open_positions_count": len(open_positions),
         "active_robots_count": sum(

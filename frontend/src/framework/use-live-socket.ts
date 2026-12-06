@@ -15,6 +15,7 @@ export type LiveWsEventType =
   | "orderbook"
   | "robot_state"
   | "robot_telemetry"
+  | "ea_telemetry_update"
   | "account_update"
   | "positions_update"
   | "position_tick"
@@ -225,15 +226,23 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
             if (portfolio && typeof portfolio === "object") {
               const p = portfolio;
               const previous = useTerminalStore.getState().livePortfolio;
-              const liveNumber = (key: keyof NonNullable<typeof previous>, fallback: number) => {
+              const liveNumber = (key: string, fallback: number) => {
                 const value = p[key];
                 return value == null || !Number.isFinite(Number(value)) ? fallback : Number(value);
               };
+              const floatingRaw = p.total_floating_pnl_usd ?? p.floating_pnl_usd;
+              const floatingVal =
+                floatingRaw == null || !Number.isFinite(Number(floatingRaw))
+                  ? (previous?.total_floating_pnl_usd ?? 0)
+                  : Number(floatingRaw);
               useTerminalStore.getState().setLivePortfolio({
                 total_balance_usd: liveNumber("total_balance_usd", previous?.total_balance_usd ?? 0),
                 total_equity_usd: liveNumber("total_equity_usd", previous?.total_equity_usd ?? 0),
-                total_floating_pnl_usd: liveNumber("total_floating_pnl_usd", previous?.total_floating_pnl_usd ?? 0),
-                pnl_today_usd: p.pnl_today_usd == null ? previous?.pnl_today_usd : liveNumber("pnl_today_usd", previous?.pnl_today_usd ?? 0),
+                total_floating_pnl_usd: floatingVal,
+                pnl_today_usd:
+                  p.pnl_today_usd == null
+                    ? previous?.pnl_today_usd
+                    : liveNumber("pnl_today_usd", previous?.pnl_today_usd ?? 0),
                 accounts_count: liveNumber("accounts_count", previous?.accounts_count ?? 0),
                 open_positions_count: liveNumber("open_positions_count", previous?.open_positions_count ?? 0),
                 active_robots_count: liveNumber("active_robots_count", previous?.active_robots_count ?? 0),

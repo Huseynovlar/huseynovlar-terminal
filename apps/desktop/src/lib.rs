@@ -23,6 +23,8 @@ use tauri_plugin_opener::OpenerExt;
 static NEXT_EXTERNAL_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 // Default false: closing the last window by X completely terminates the application.
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
+// Atomic single-flight guard preventing double monitor-window creation on concurrent triggers.
+static MONITOR_OPEN_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, serde::Serialize)]
 struct DesktopSessionState {
@@ -66,12 +68,22 @@ fn get_desktop_window_label(window: WebviewWindow) -> String {
 }
 
 #[tauri::command]
+fn focus_main_window(app: AppHandle) -> Result<(), String> {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn set_desktop_session_token(app: AppHandle, token: String) -> Result<(), String> {
     if token.is_empty() { return Err("Empty session token".into()); }
     let state = app.state::<AppState>();
     let mut session = state.session.lock().map_err(|e| e.to_string())?;
-    if !session.authenticated { return Err("No active desktop session".into()); }
-    if session.token.as_deref() == Some(token.as_str()) { return Ok(()); }
+    if session.is_locked { return Err("Desktop session is locked".into()); }
+    if session.authenticated && session.token.as_deref() == Some(token.as_str()) { return Ok(()); }
     session.token = Some(token);
     session.authenticated = true;
     session.revision += 1;
@@ -89,6 +101,10 @@ fn set_desktop_session_locked(app: AppHandle, locked: bool) -> Result<(), String
     session.is_locked = true;
     session.revision += 1;
     emit_session_state(&app, &session);
+    drop(session);
+    if let Some(popover) = app.get_webview_window("menubar-popover") {
+        let _ = popover.hide();
+    }
     Ok(())
 }
 
@@ -276,7 +292,22 @@ fn open_external_window(app: AppHandle, url: String) -> Result<(), String> {
     Ok(())
 }
 
+struct InFlightReset;
+impl Drop for InFlightReset {
+    fn drop(&mut self) {
+        MONITOR_OPEN_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
+
 pub(crate) fn open_monitor_window_impl(app: AppHandle, route: Option<String>) -> Result<String, String> {
+    if MONITOR_OPEN_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("Window creation already in flight".into());
+    }
+    let _in_flight_guard = InFlightReset;
+
     let app_state = app.state::<AppState>();
     let mut last_open = app_state.last_monitor_open.lock().map_err(|e| e.to_string())?;
     if last_open.is_some_and(|at| at.elapsed() < Duration::from_millis(650)) {
@@ -652,6 +683,7 @@ pub fn run() {
             get_app_version,
             get_desktop_session_state,
             get_desktop_window_label,
+            focus_main_window,
             set_desktop_session_token,
             set_desktop_session_locked,
             unlock_desktop_session,

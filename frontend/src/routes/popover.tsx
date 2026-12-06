@@ -9,7 +9,7 @@ import { apiRequest, getAccessToken } from "@/framework/api-client";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
 import { formatAccountWithBroker } from "@/lib/account-label";
 import { formatUsd } from "@/lib/format-currency";
-import { listenTauriEvent, syncTrayState, type TraySyncState } from "@/services/tauriBridge";
+import { listenTauriEvent, lockDesktopSession, syncTrayState, type TraySyncState } from "@/services/tauriBridge";
 
 export const Route = createFileRoute("/popover")({
   component: MenuBarPopoverPage,
@@ -344,9 +344,7 @@ function MenuBarPopoverPage() {
       void invoke("plugin:window|set_focus", { label: "main" }).catch(() => {});
       void invoke("close_menubar_popover").catch(() => {});
     } else if (cmd === "lock") {
-      void invoke("plugin:event|emit", { event: "desktop:menu-action", payload: { action: "lock_screen" } }).catch(
-        () => {},
-      );
+      void lockDesktopSession().catch(() => {});
       void invoke("close_menubar_popover").catch(() => {});
     } else if (cmd === "updates") {
       void invoke("plugin:event|emit", { event: "desktop:menu-action", payload: { action: "check_updates" } }).catch(

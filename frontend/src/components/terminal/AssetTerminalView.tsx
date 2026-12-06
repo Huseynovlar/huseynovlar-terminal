@@ -29,7 +29,7 @@ import {
   formatDynamicVolume,
   MicrostructurePanel,
 } from "@/components/terminal/MicrostructurePanel";
-import { DataTable, type DataTableColumn, TerminalModal, TerminalSkeleton } from "@/components/core";
+import { DataTable, type DataTableColumn, SplitViewInspector, TerminalModal, TerminalSkeleton } from "@/components/core";
 import { DividendDetailCard } from "@/components/pro/DividendDetailCard";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { notify } from "@/components/ui/toast";
@@ -50,7 +50,15 @@ import {
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 
 import { RobotHud, type PortfolioRobotRow } from "./RobotTelemetryHud";
-import { telemetryFields, telemetryAge, freshnessLabel, extractTelemetryNum } from "./robot-telemetry";
+import {
+  extractTelemetryNum,
+  formatCleanTimeframe,
+  formatCleanVersion,
+  freshnessLabel,
+  isStaleEaAge,
+  telemetryAge,
+  telemetryFields,
+} from "./robot-telemetry";
 
 interface PortfolioAccountRow {
   id: string;
@@ -177,16 +185,6 @@ function formatQuotePrice(p: number | null | undefined): string {
   return p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function formatRelativeAge(iso?: string | null): string {
-  if (!iso) return "—";
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return "—";
-  const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (sec < 60) return `${sec}s`;
-  if (sec < 3600) return `${Math.floor(sec / 60)}m`;
-  return `${Math.floor(sec / 3600)}h`;
-}
-
 export interface AssetTerminalViewProps {
   symbol: string;
   mode: "portfolio" | "market";
@@ -246,6 +244,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   // UI controls
   const [selectedRobotId, setSelectedRobotId] = useState<string | null>(null);
+  const [inspectedRobotId, setInspectedRobotId] = useState<string | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
   const [epIpcOpen, setEpIpcOpen] = useState(false);
   const [mtfConfluence, setMtfConfluence] = useState<{
@@ -483,7 +482,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, [loadData]);
 
   // Live `/ws/account` (and `/ws/live`) telemetry updates in portfolio mode (zero polling)
-  useLiveEvents(["snapshot", "account_update", "positions_update", "position_tick", "mt5_zones.update", "robot_state", "robot_telemetry", "trade_event", "breaking_news", "calendar_alert"], (evt) => {
+  useLiveEvents(["snapshot", "account_update", "positions_update", "position_tick", "mt5_zones.update", "robot_state", "robot_telemetry", "ea_telemetry_update", "trade_event", "breaking_news", "calendar_alert"], (evt) => {
     if (mode !== "portfolio") return;
     const d = (evt.data ?? {}) as Record<string, unknown>;
 
@@ -550,7 +549,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       return;
     }
 
-    if (evt.type === "robot_state" || evt.type === "robot_telemetry") {
+    if (evt.type === "robot_state" || evt.type === "robot_telemetry" || evt.type === "ea_telemetry_update") {
       const rId = String(d.robot_id ?? "");
       const rSym = canonicalMarketSymbol(String(d.symbol ?? ""));
       if (!rId && rSym !== canonSym) return;
@@ -690,25 +689,37 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   const mt5Zones: Mt5ZoneLevels | null = useMemo(() => {
     if (mode !== "portfolio" || !activeRobot) return null;
-    if (telemetryAge(activeRobot.live_state_json, heartbeatClock) > 120) return null;
     const st = activeRobot.live_state_json;
-    const telemetry = st?.telemetry && typeof st.telemetry === "object" ? st.telemetry as Record<string, unknown> : null;
+    const telemetry = st?.telemetry && typeof st.telemetry === "object" ? (st.telemetry as Record<string, unknown>) : null;
     const zones = st?.zones ?? telemetry?.zones;
     const zObj = zones && typeof zones === "object" ? (zones as Record<string, unknown>) : null;
-    const sellZone = zObj?.sell != null ? Number(zObj.sell) : extractTelemetryNum(st, "bb_upper");
-    const fair = zObj?.fair != null ? Number(zObj.fair) : extractTelemetryNum(st, "vwap");
-    const mean = zObj?.mean != null ? Number(zObj.mean) : extractTelemetryNum(st, "bb_mid");
-    const buyZone = zObj?.buy != null ? Number(zObj.buy) : extractTelemetryNum(st, "bb_lower");
+    const pick = (...keys: string[]): number | null => {
+      for (const k of keys) {
+        const raw = zObj?.[k] ?? telemetry?.[k] ?? st?.[k];
+        if (raw !== null && raw !== undefined && raw !== "") {
+          const n = Number(raw);
+          if (Number.isFinite(n) && n > 0) return n;
+        }
+      }
+      return null;
+    };
+    const sellZone = pick("sell", "sell_zone", "bb_upper", "upper_band", "sellZone");
+    const fair = pick("fair", "fair_price", "fairValue");
+    const mean = pick("mean", "vwap", "bb_mid", "meanPrice");
+    const buyZone = pick("buy", "buy_zone", "bb_lower", "lower_band", "buyZone");
+    const buyTrig = pick("buy_trig", "buy_trigger", "buyTrigger");
+    const sellTrig = pick("sell_trig", "sell_trigger", "sellTrigger");
+    if (!sellZone && !fair && !mean && !buyZone && !buyTrig && !sellTrig) return null;
     return {
-      sellZone: sellZone && sellZone > 0 ? sellZone : null,
-      fair: fair && fair > 0 ? fair : null,
-      mean: mean && mean > 0 ? mean : null,
-      buyZone: buyZone && buyZone > 0 ? buyZone : null,
-      buyTrig: Number(zObj?.buy_trig) || null,
-      sellTrig: Number(zObj?.sell_trig) || null,
+      sellZone,
+      fair,
+      mean,
+      buyZone,
+      buyTrig,
+      sellTrig,
       label: activeRobot.name,
     };
-  }, [mode, activeRobot, heartbeatClock]);
+  }, [mode, activeRobot]);
 
   useAiPageContext(
     typeof window !== "undefined" ? window.location.pathname : `/markets/${canonSym}`,
@@ -1476,110 +1487,192 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         {!dockCollapsed ? (
           <div className="pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
             {dockTab === "robots" && mode === "portfolio" ? (
-              <div className="flex flex-col">
-                {activeRobot ? <RobotHud r={activeRobot} now={heartbeatClock} /> : null}
-                <DataTable
-                  tableId="asset-robots-v1"
-                  data={robots}
-                  loading={loadingMeta}
-                  skeletonRows={4}
-                  getRowId={(r) => r.id}
-                  selectable={false}
-                  enableColumnManager={false}
-                  enableExport={false}
-                  emptyText={`Нет подключённых роботов для ${displayCode}`}
-                  onRowClick={(r) => setSelectedRobotId(r.id)}
-                  columns={[
-                    {
-                      id: "name",
-                      header: "Робот MT5 / Статус",
-                      sortable: true,
-                      accessor: (r) => r.name,
-                      render: (r) => {
-                        const label = r.name.includes(String(r.magic_number)) ? r.name : `${r.name} #${r.magic_number}`;
-                        const age = telemetryAge(r.live_state_json, heartbeatClock);
-                        const fields = telemetryFields(r.live_state_json);
-                        const state = String(fields.state ?? fields.regime ?? r.live_status ?? "—");
-                        const stBadge = { text: `${state} · ${freshnessLabel(age)}`,
-                          color: age > 60 || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)" };
-                        return (
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-medium text-[var(--text-primary)]">{label}</span>
-                              <span
-                                className="rounded-[2px] border px-1 text-[9px] font-semibold"
-                                style={{ borderColor: stBadge.color, color: stBadge.color }}
-                              >
-                                {stBadge.text}
-                              </span>
+              <div className="flex h-full min-h-0 gap-2">
+                <div className="min-w-0 flex-1">
+                  <DataTable
+                    tableId="asset-robots-v1"
+                    data={robots}
+                    loading={loadingMeta}
+                    skeletonRows={4}
+                    getRowId={(r) => r.id}
+                    selectable={false}
+                    enableColumnManager={false}
+                    enableExport={false}
+                    emptyText={`Нет подключённых роботов для ${displayCode}`}
+                    onRowClick={(r) => {
+                      setSelectedRobotId(r.id);
+                      setInspectedRobotId((prev) => (prev === r.id ? null : r.id));
+                    }}
+                    columns={[
+                      {
+                        id: "name",
+                        header: "Робот MT5 / Статус",
+                        sortable: true,
+                        accessor: (r) => r.name,
+                        render: (r) => {
+                          const label = r.name.includes(String(r.magic_number)) ? r.name : `${r.name} #${r.magic_number}`;
+                          const age = telemetryAge(r.live_state_json, heartbeatClock);
+                          const stale = isStaleEaAge(age);
+                          const fields = telemetryFields(r.live_state_json);
+                          const state = String(fields.state ?? fields.regime ?? r.live_status ?? "—");
+                          const cleanVer = formatCleanVersion(fields.version ?? r.version);
+                          const cleanTf = formatCleanTimeframe(fields.timeframe ?? r.timeframe);
+                          const stBadge = {
+                            text: stale ? freshnessLabel(age) : `${state} · ${freshnessLabel(age)}`,
+                            color: stale || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)",
+                          };
+                          const metaParts = [
+                            [r.symbol, cleanTf].filter(Boolean).join(" "),
+                            cleanVer,
+                            r.account_login ? `MT5 ${r.account_login}` : "",
+                            r.seq ? `seq #${r.seq}` : "",
+                          ].filter(Boolean);
+                          return (
+                            <div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-medium text-[var(--text-primary)]">{label}</span>
+                                <span
+                                  className="rounded-[2px] border px-1 font-mono text-[9px] font-semibold tabular-nums"
+                                  style={{ borderColor: stBadge.color, color: stBadge.color }}
+                                >
+                                  {stBadge.text}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                {metaParts.join(" · ")}
+                              </div>
                             </div>
-                            <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
-                              {r.symbol}
-                              {r.account_login ? ` · MT5 ${r.account_login}` : ""}
-                              {r.seq ? ` · seq #${r.seq}` : ""} · {formatRelativeAge(r.updated_at_utc || r.last_heartbeat_at)}
+                          );
+                        },
+                      },
+                      {
+                        id: "regime",
+                        header: "Режим / Тренд",
+                        sortable: true,
+                        accessor: (r) => String((r.live_state_json as Record<string, unknown> | undefined)?.regime ?? r.live_status ?? ""),
+                        render: (r) => {
+                          const st = telemetryFields(r.live_state_json);
+                          const regime = String(st.regime ?? r.live_status ?? "Ожидание");
+                          const bias = String(st.signal_bias ?? "");
+                          return (
+                            <div>
+                              <div style={{ color: regime === "ACTIVE" ? "var(--bull)" : "var(--accent-amber)" }}>{regime}</div>
+                              <div className="text-[10px] text-[var(--text-muted)]">{bias || "—"}</div>
                             </div>
-                          </div>
-                        );
+                          );
+                        },
                       },
-                    },
-                    {
-                      id: "regime",
-                      header: "Режим / Тренд",
-                      sortable: true,
-                      accessor: (r) => String((r.live_state_json as Record<string, unknown> | undefined)?.regime ?? r.live_status ?? ""),
-                      render: (r) => {
-                        const st = telemetryFields(r.live_state_json);
-                        const regime = String(st.regime ?? r.live_status ?? "Ожидание");
-                        const bias = String(st.signal_bias ?? "");
-                        return (
-                          <div>
-                            <div style={{ color: regime === "ACTIVE" ? "var(--bull)" : "var(--accent-amber)" }}>{regime}</div>
-                            <div className="text-[10px] text-[var(--text-muted)]">{bias || "—"}</div>
-                          </div>
-                        );
+                      {
+                        id: "wait_reason",
+                        header: "Условие входа",
+                        accessor: (r) => String((r.live_state_json as Record<string, unknown> | undefined)?.wait_reason ?? "—"),
+                        render: (r) => {
+                          const st = telemetryFields(r.live_state_json);
+                          const reason = String(st.next_entry_condition ?? st.wait_reason ?? st.day_reason ?? "—");
+                          return (
+                            <span
+                              className="block max-w-[220px] whitespace-normal break-words text-[10.5px] text-[var(--text-secondary)]"
+                              title={reason}
+                            >
+                              {reason}
+                            </span>
+                          );
+                        },
                       },
-                    },
-                    {
-                      id: "wait_reason",
-                      header: "Условие входа",
-                      accessor: (r) => String((r.live_state_json as Record<string, unknown> | undefined)?.wait_reason ?? "—"),
-                      render: (r) => {
-                        const st = telemetryFields(r.live_state_json);
-                        const reason = String(st.wait_reason ?? st.day_reason ?? "—");
-                        return <span className="block max-w-[220px] whitespace-normal break-words text-[10.5px] text-[var(--text-secondary)]" title={reason}>{reason}</span>;
+                      {
+                        id: "rsi_er",
+                        header: "RSI / ER",
+                        numeric: true,
+                        align: "right",
+                        sortable: true,
+                        accessor: (r) => extractTelemetryNum(r.live_state_json, "rsi_m5") ?? 0,
+                        render: (r) => {
+                          const rsi = extractTelemetryNum(r.live_state_json, "rsi_m5");
+                          const er = extractTelemetryNum(r.live_state_json, "er_h1");
+                          return (
+                            <span className="font-mono tabular-nums">
+                              {rsi !== null ? rsi.toFixed(1) : "—"} / {er !== null ? er.toFixed(2) : "—"}
+                            </span>
+                          );
+                        },
                       },
-                    },
-                    {
-                      id: "rsi_er",
-                      header: "RSI / ER",
-                      numeric: true,
-                      align: "right",
-                      sortable: true,
-                      accessor: (r) => extractTelemetryNum(r.live_state_json, "rsi_m5") ?? 0,
-                      render: (r) => {
-                        const rsi = extractTelemetryNum(r.live_state_json, "rsi_m5");
-                        const er = extractTelemetryNum(r.live_state_json, "er_h1");
-                        return <span className="font-mono tabular-nums">{rsi !== null ? rsi.toFixed(1) : "—"} / {er !== null ? er.toFixed(2) : "—"}</span>;
+                      {
+                        id: "balance_work",
+                        header: "Balance / Work",
+                        numeric: true,
+                        align: "right",
+                        sortable: true,
+                        accessor: (r) => extractTelemetryNum(r.live_state_json, "balance") ?? 0,
+                        render: (r) => {
+                          const money = (r.live_state_json?.money_display ?? {}) as Record<string, string | null>;
+                          if (privacyMode) return <span className="font-mono tabular-nums">••••</span>;
+                          const balStr = money.balance ?? "—";
+                          const workStr = money.work_balance ?? "—";
+                          return (
+                            <div className="font-mono text-[10.5px] tabular-nums">
+                              <div className="text-[var(--text-primary)]">{balStr}</div>
+                              {workStr !== "—" && workStr !== balStr ? (
+                                <div className="text-[9.5px] text-[var(--text-muted)]">{workStr}</div>
+                              ) : null}
+                            </div>
+                          );
+                        },
                       },
-                    },
-                    {
-                      id: "day_pnl",
-                      header: "Day PnL",
-                      numeric: true,
-                      align: "right",
-                      sortable: true,
-                      accessor: (r) => extractTelemetryNum(r.live_state_json, "day_pnl") ?? 0,
-                      render: (r) => {
-                        const dayPnl = extractTelemetryNum(r.live_state_json, "day_pnl");
-                        return (
-                          <span className={`font-mono font-semibold tabular-nums ${(dayPnl ?? 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                            {privacyMode ? "••••" : String((r.live_state_json?.money_display as Record<string, unknown> | undefined)?.day_pnl ?? "—")}
-                          </span>
-                        );
+                      {
+                        id: "day_pnl",
+                        header: "Day PnL",
+                        numeric: true,
+                        align: "right",
+                        sortable: true,
+                        accessor: (r) => extractTelemetryNum(r.live_state_json, "day_pnl") ?? 0,
+                        render: (r) => {
+                          const dayPnl = extractTelemetryNum(r.live_state_json, "day_pnl");
+                          return (
+                            <span
+                              className={`font-mono font-semibold tabular-nums ${
+                                (dayPnl ?? 0) > 0
+                                  ? "text-[var(--bull)]"
+                                  : (dayPnl ?? 0) < 0
+                                    ? "text-[var(--bear)]"
+                                    : "text-[var(--text-muted)]"
+                              }`}
+                            >
+                              {privacyMode
+                                ? "••••"
+                                : String((r.live_state_json?.money_display as Record<string, unknown> | undefined)?.day_pnl ?? "—")}
+                            </span>
+                          );
+                        },
                       },
-                    },
-                  ]}
-                />
+                    ]}
+                  />
+                </div>
+                {(() => {
+                  const inspected = inspectedRobotId ? robots.find((r) => r.id === inspectedRobotId) ?? null : null;
+                  if (!inspected) return null;
+                  const iFields = telemetryFields(inspected.live_state_json);
+                  const iVer = formatCleanVersion(iFields.version ?? inspected.version);
+                  const iTf = formatCleanTimeframe(iFields.timeframe ?? inspected.timeframe);
+                  const iAge = telemetryAge(inspected.live_state_json, heartbeatClock);
+                  return (
+                    <SplitViewInspector
+                      open={Boolean(inspected)}
+                      onClose={() => setInspectedRobotId(null)}
+                      title={[inspected.program_name || inspected.name, iVer].filter(Boolean).join(" ")}
+                      subtitle={[
+                        [inspected.symbol, iTf].filter(Boolean).join(" "),
+                        `Magic #${inspected.magic_number}`,
+                        inspected.account_login ? `MT5 #${inspected.account_login}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      badge={freshnessLabel(iAge)}
+                      width={440}
+                    >
+                      <RobotHud r={inspected} now={heartbeatClock} />
+                    </SplitViewInspector>
+                  );
+                })()}
               </div>
             ) : dockTab === "positions" && mode === "portfolio" ? (
               <DataTable

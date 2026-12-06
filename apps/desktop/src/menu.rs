@@ -590,9 +590,6 @@ pub fn build_system_tray(app: &App) -> tauri::Result<()> {
                     let _ = win.set_focus();
                 }
             }
-        })
-        .on_menu_event(|app, event| {
-            handle_menu_event(app, event.id.as_ref());
         });
 
     #[cfg(target_os = "macos")]
