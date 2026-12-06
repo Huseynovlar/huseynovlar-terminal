@@ -5,7 +5,7 @@ import { Briefcase, Plus, Trash2, Upload } from "lucide-react";
 import { DropSelect, KpiGridSkeleton, TableSkeleton, TerminalModal } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
-import { useLiveSocket } from "@/framework/use-live-socket";
+import { useLiveEvents } from "@/framework/use-live-socket";
 
 interface ExternalPosition {
   id: string;
@@ -54,7 +54,6 @@ function fmtSignedUsd(v: number): string {
 }
 
 export function ExternalPortfoliosPanel() {
-  const { lastEvent } = useLiveSocket();
   const [portfolios, setPortfolios] = useState<ExternalPortfolio[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string>("");
@@ -94,11 +93,11 @@ export function ExternalPortfoliosPanel() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (lastEvent?.type === "entity.changed" && (lastEvent.data as Record<string, unknown>)?.entity === "external_portfolio") {
+  useLiveEvents("entity.changed", (evt) => {
+    if ((evt.data as Record<string, unknown>)?.entity === "external_portfolio") {
       void load();
     }
-  }, [lastEvent, load]);
+  });
 
   const active = portfolios.find((p) => p.id === selectedId) ?? portfolios[0] ?? null;
 

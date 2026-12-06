@@ -1,6 +1,25 @@
-import { createContext, createElement, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  createElement,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
-import { getAccessToken, handleWsRpcResponse, markWsRpcConnecting, registerWsRpcSocket } from "@/framework/api-client";
+import {
+  getAccessToken,
+  handleWsRpcResponse,
+  invalidateApiCache,
+  invalidateApiCacheByEvent,
+  markWsRpcConnecting,
+  registerWsRpcSocket,
+} from "@/framework/api-client";
+import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
 
@@ -14,6 +33,7 @@ export type LiveWsEventType =
   | "tick"
   | "orderbook"
   | "robot_state"
+  | "robot_state_update"
   | "robot_telemetry"
   | "ea_telemetry_update"
   | "account_update"
@@ -52,10 +72,239 @@ interface LiveSocketContextValue {
   connected: boolean;
   status: LiveSocketStatus;
   rttMs: number | null;
-  lastEvent: LiveWsEvent | null;
   lastHeartbeatAt: number | null;
   subscribe: (listener: EventListener) => () => void;
 }
+
+const COALESCIBLE_TYPES = new Set<LiveWsEventType>(["tick", "orderbook", "bar_update"]);
+const MAX_LOSSLESS_QUEUE = 2000;
+
+function extractEventKey(evt: LiveWsEvent): string {
+  const d = (evt.data ?? {}) as Record<string, unknown>;
+  if (evt.type === "bar_update") {
+    const sym = canonicalMarketSymbol(String(d.symbol ?? d.asset_code ?? "")) || "*";
+    const tf = String(d.timeframe ?? d.tf ?? "").toUpperCase() || "*";
+    return `${sym}:${tf}`;
+  }
+  if (evt.type === "tick" || evt.type === "orderbook") {
+    return canonicalMarketSymbol(String(d.symbol ?? d.asset_code ?? "")) || "*";
+  }
+  const explicitKey =
+    d.account_id ??
+    d.robot_id ??
+    d.symbol ??
+    d.asset_code ??
+    d.entity_id ??
+    d.entity ??
+    d.id;
+  return explicitKey != null && String(explicitKey) ? String(explicitKey) : "*";
+}
+
+/**
+ * External typed event bus with QoS separation:
+ * - High-frequency UI frames (`tick`, `orderbook`, `bar_update`) are coalesced per symbol / (symbol, timeframe)
+ *   and flushed in batches on every animation frame (60fps, zero multi-hundred-ms artificial delay).
+ * - Critical & live MT5 events (`trade_event`, `kill_switch.ack`, `account_update`, `ea_telemetry_update`,
+ *   `robot_state`, `robot_state_update`, `positions_update`, `position_tick`, alerts, commands) travel through
+ *   a bounded lossless ordered queue; on overflow, marks degraded and triggers full resync.
+ */
+class LiveEventBus {
+  private wildcardListeners = new Set<EventListener>();
+  private typedListeners = new Map<LiveWsEventType, Set<EventListener>>();
+  private selectorListeners = new Map<string, Set<() => void>>();
+  private latestByTypeAndKey = new Map<string, LiveWsEvent>();
+
+  // Coalescible rAF queue (keyed by type::entityKey)
+  private coalescedQueue = new Map<string, LiveWsEvent>();
+  private rafHandle: number | null = null;
+  private rafFallbackTimer: number | null = null;
+
+  // Bounded lossless ordered FIFO queue
+  private losslessQueue: LiveWsEvent[] = [];
+  private drainingLossless = false;
+  private degraded = false;
+
+  subscribe(listener: EventListener): () => void {
+    this.wildcardListeners.add(listener);
+    return () => {
+      this.wildcardListeners.delete(listener);
+    };
+  }
+
+  subscribeTypes(types: readonly LiveWsEventType[], listener: EventListener): () => void {
+    for (const t of types) {
+      let set = this.typedListeners.get(t);
+      if (!set) {
+        set = new Set<EventListener>();
+        this.typedListeners.set(t, set);
+      }
+      set.add(listener);
+    }
+    return () => {
+      for (const t of types) {
+        const set = this.typedListeners.get(t);
+        if (set) {
+          set.delete(listener);
+          if (set.size === 0) this.typedListeners.delete(t);
+        }
+      }
+    };
+  }
+
+  subscribeSelector(type: LiveWsEventType, key: string, onChange: () => void): () => void {
+    const composite = `${type}::${key}`;
+    let set = this.selectorListeners.get(composite);
+    if (!set) {
+      set = new Set();
+      this.selectorListeners.set(composite, set);
+    }
+    set.add(onChange);
+    return () => {
+      const cur = this.selectorListeners.get(composite);
+      if (cur) {
+        cur.delete(onChange);
+        if (cur.size === 0) this.selectorListeners.delete(composite);
+      }
+    };
+  }
+
+  getLatest(type: LiveWsEventType, key = "*"): LiveWsEvent | null {
+    return this.latestByTypeAndKey.get(`${type}::${key}`) ?? null;
+  }
+
+  isDegraded(): boolean {
+    return this.degraded;
+  }
+
+  publish(evt: LiveWsEvent): void {
+    if (COALESCIBLE_TYPES.has(evt.type)) {
+      const entityKey = extractEventKey(evt);
+      this.coalescedQueue.set(`${evt.type}::${entityKey}`, evt);
+      this.scheduleCoalescedFlush();
+      return;
+    }
+
+    // Lossless critical & live MT5 events: preserve exact order, never silently drop
+    if (this.losslessQueue.length >= MAX_LOSSLESS_QUEUE) {
+      this.degraded = true;
+      this.losslessQueue.length = 0;
+      invalidateApiCache();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("ht:ws-resync", { detail: { ts: Date.now(), reason: "queue_overflow" } }));
+      }
+      return;
+    }
+
+    this.losslessQueue.push(evt);
+    this.drainLossless();
+  }
+
+  private scheduleCoalescedFlush(): void {
+    if (this.rafHandle !== null || this.rafFallbackTimer !== null) return;
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      this.rafHandle = window.requestAnimationFrame(() => {
+        this.rafHandle = null;
+        this.flushCoalesced();
+      });
+    } else {
+      this.rafFallbackTimer = window.setTimeout(() => {
+        this.rafFallbackTimer = null;
+        this.flushCoalesced();
+      }, 16);
+    }
+  }
+
+  private flushCoalesced(): void {
+    if (this.coalescedQueue.size === 0) return;
+    const batch = Array.from(this.coalescedQueue.values());
+    this.coalescedQueue.clear();
+    for (const evt of batch) {
+      this.dispatchEvent(evt);
+    }
+  }
+
+  private drainLossless(): void {
+    if (this.drainingLossless) return;
+    this.drainingLossless = true;
+    try {
+      while (this.losslessQueue.length > 0) {
+        const evt = this.losslessQueue.shift()!;
+        this.dispatchEvent(evt);
+      }
+      this.degraded = false;
+    } finally {
+      this.drainingLossless = false;
+    }
+  }
+
+  private dispatchEvent(evt: LiveWsEvent): void {
+    const entityKey = extractEventKey(evt);
+    const exactKey = `${evt.type}::${entityKey}`;
+    const wildcardKey = `${evt.type}::*`;
+    this.latestByTypeAndKey.set(exactKey, evt);
+    if (entityKey !== "*") {
+      this.latestByTypeAndKey.set(wildcardKey, evt);
+    }
+
+    const typed = this.typedListeners.get(evt.type);
+    if (typed) {
+      for (const listener of typed) {
+        try {
+          listener(evt);
+        } catch {
+          // isolate subscriber errors
+        }
+      }
+    }
+
+    if (this.wildcardListeners.size > 0) {
+      for (const listener of this.wildcardListeners) {
+        try {
+          listener(evt);
+        } catch {
+          // isolate subscriber errors
+        }
+      }
+    }
+
+    const exactSelectors = this.selectorListeners.get(exactKey);
+    if (exactSelectors) {
+      for (const notify of exactSelectors) {
+        try {
+          notify();
+        } catch {
+          // isolate selector subscriber errors
+        }
+      }
+    }
+    if (entityKey !== "*") {
+      const wildcardSelectors = this.selectorListeners.get(wildcardKey);
+      if (wildcardSelectors) {
+        for (const notify of wildcardSelectors) {
+          try {
+            notify();
+          } catch {
+            // isolate selector subscriber errors
+          }
+        }
+      }
+    }
+  }
+
+  resetPending(): void {
+    this.coalescedQueue.clear();
+    if (this.rafHandle !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(this.rafHandle);
+      this.rafHandle = null;
+    }
+    if (this.rafFallbackTimer !== null && typeof window !== "undefined") {
+      window.clearTimeout(this.rafFallbackTimer);
+      this.rafFallbackTimer = null;
+    }
+  }
+}
+
+export const liveEventBus = new LiveEventBus();
 
 const LiveSocketContext = createContext<LiveSocketContextValue | null>(null);
 
@@ -63,15 +312,19 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
   const [connected, setConnected] = useState(false);
   const [status, setStatus] = useState<LiveSocketStatus>("connecting");
   const [rttMs, setRttMs] = useState<number | null>(null);
-  const [lastEvent, setLastEvent] = useState<LiveWsEvent | null>(null);
   const [lastHeartbeatAt, setLastHeartbeatAt] = useState<number | null>(null);
 
-  const listenersRef = useRef<Set<EventListener>>(new Set());
   const pingSentAtRef = useRef<number | null>(null);
+  const lastHeartbeatRef = useRef<number | null>(null);
 
   if (typeof window !== "undefined" && !connected) {
     markWsRpcConnecting();
   }
+
+  // Stable subscribe function: created once, never changes identity across renders
+  const subscribe = useCallback((listener: EventListener) => {
+    return liveEventBus.subscribe(listener);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -116,8 +369,12 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
           registerWsRpcSocket(socket);
           setConnected(true);
           setStatus("live");
+          const openTs = Date.now();
+          lastHeartbeatRef.current = openTs;
+          setLastHeartbeatAt(openTs);
           if (wasReconnect) {
-            window.dispatchEvent(new CustomEvent("ht:ws-resync", { detail: { ts: Date.now() } }));
+            invalidateApiCache();
+            window.dispatchEvent(new CustomEvent("ht:ws-resync", { detail: { ts: openTs } }));
           }
           pingSentAtRef.current = performance.now();
           try {
@@ -178,6 +435,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
         socket.onmessage = (msg) => {
           try {
             const raw = JSON.parse(msg.data) as LiveWsEvent;
+            // Handle RPC responses completely separately from broadcast events
             if (handleWsRpcResponse(raw as Record<string, unknown>)) {
               return;
             }
@@ -189,18 +447,28 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
               data: raw.data ?? (raw.portfolio ? raw.portfolio : {}),
             };
 
+            // Never trigger Context re-renders on welcome / heartbeat / pong frames
             if (evt.type === "pong") {
+              lastHeartbeatRef.current = Date.now();
               if (pingSentAtRef.current !== null) {
-                setRttMs(Math.max(1, Math.round(performance.now() - pingSentAtRef.current)));
+                const measured = Math.max(1, Math.round(performance.now() - pingSentAtRef.current));
                 pingSentAtRef.current = null;
+                setRttMs((prev) => (prev === null || Math.abs(measured - prev) >= 5 ? measured : prev));
               }
-              setLastHeartbeatAt(Date.now());
               return;
             }
 
             if (evt.type === "welcome" || evt.type === "heartbeat") {
-              setLastHeartbeatAt(Date.now());
+              lastHeartbeatRef.current = Date.now();
+              // Still notify explicit `heartbeat` bus subscribers without touching React Context
+              if (evt.type === "heartbeat") {
+                liveEventBus.publish(evt);
+              }
+              return;
             }
+
+            // Targeted SWR cache invalidation on live backend mutations/events
+            invalidateApiCacheByEvent(evt.type, evt.data);
 
             if (evt.type === "entity.changed") {
               const detail = {
@@ -248,8 +516,6 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
                 active_robots_count: liveNumber("active_robots_count", previous?.active_robots_count ?? 0),
               });
             }
-
-            setLastEvent(evt);
 
             const soundEnabled = useTerminalStore.getState().soundEnabled;
             if (evt.type === "trade_event") {
@@ -306,13 +572,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
               soundEngine.alertWarn(soundEnabled);
             }
 
-            for (const listener of listenersRef.current) {
-              try {
-                listener(evt);
-              } catch {
-                // isolate subscriber errors
-              }
-            }
+            liveEventBus.publish(evt);
           } catch {
             // ignore malformed frame
           }
@@ -345,6 +605,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("ht:auth-ready", onAuthReady);
       window.removeEventListener("ht:ws-force-reconnect", onForceReconnect);
       registerWsRpcSocket(null);
+      liveEventBus.resetPending();
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       if (pingTimer !== undefined) window.clearInterval(pingTimer);
       if (ws && ws.readyState === WebSocket.OPEN) {
@@ -353,75 +614,108 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Context strictly holds rare connection state + stable subscribe (never lastEvent)
   const value = useMemo<LiveSocketContextValue>(
     () => ({
       connected,
       status,
       rttMs,
-      lastEvent,
       lastHeartbeatAt,
-      subscribe: (listener: EventListener) => {
-        listenersRef.current.add(listener);
-        return () => {
-          listenersRef.current.delete(listener);
-        };
-      },
+      subscribe,
     }),
-    [connected, status, rttMs, lastEvent, lastHeartbeatAt],
+    [connected, status, rttMs, lastHeartbeatAt, subscribe],
   );
 
   return createElement(LiveSocketContext.Provider, { value }, children);
 }
 
-export function useLiveSocket() {
+const FALLBACK_CONTEXT: LiveSocketContextValue = {
+  connected: false,
+  status: "offline",
+  rttMs: null,
+  lastHeartbeatAt: null,
+  subscribe: (listener) => liveEventBus.subscribe(listener),
+};
+
+export function useLiveSocket(): LiveSocketContextValue {
   const ctx = useContext(LiveSocketContext);
-  if (!ctx) {
-    return {
-      connected: false,
-      status: "offline" as LiveSocketStatus,
-      rttMs: null as number | null,
-      lastEvent: null as LiveWsEvent | null,
-      lastHeartbeatAt: null as number | null,
-      subscribe: () => () => {},
-    };
-  }
-  return ctx;
+  return ctx ?? FALLBACK_CONTEXT;
 }
 
+/**
+ * Filtered subscription to specific WebSocket event types via the external event bus.
+ * Handler is stored in a ref so subscriptions never tear down or re-attach on component re-renders.
+ */
 export function useLiveEvents(
   types: LiveWsEventType | LiveWsEventType[],
   handler: (evt: LiveWsEvent) => void,
 ) {
-  const { subscribe } = useLiveSocket();
   const handlerRef = useRef(handler);
   handlerRef.current = handler;
 
   const typeKey = Array.isArray(types) ? types.join(",") : types;
 
   useEffect(() => {
-    const allowed = new Set(typeKey.split(","));
-    return subscribe((evt) => {
-      if (allowed.has(evt.type)) {
-        handlerRef.current(evt);
-      }
+    const typeList = typeKey.split(",").filter(Boolean) as LiveWsEventType[];
+    if (typeList.length === 0) return;
+    return liveEventBus.subscribeTypes(typeList, (evt) => {
+      handlerRef.current(evt);
     });
-  }, [subscribe, typeKey]);
+  }, [typeKey]);
 }
 
 /**
- * Backwards-compatible hook used by existing M5 pages.
+ * Fine-grained selector over the latest event for a given `(type, key)` pair.
+ * Re-renders the caller ONLY when the selected value changes (Object.is equality).
+ */
+export function useLiveSelector<T>(
+  type: LiveWsEventType,
+  key: string,
+  selector: (evt: LiveWsEvent | null) => T,
+): T {
+  const selectorRef = useRef(selector);
+  selectorRef.current = selector;
+
+  const cachedEventRef = useRef<LiveWsEvent | null | undefined>(undefined);
+  const cachedValueRef = useRef<T>(undefined as T);
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => liveEventBus.subscribeSelector(type, key || "*", onStoreChange),
+    [type, key],
+  );
+
+  const getSnapshot = useCallback((): T => {
+    const evt = liveEventBus.getLatest(type, key || "*");
+    if (cachedEventRef.current === evt) {
+      return cachedValueRef.current;
+    }
+    const nextVal = selectorRef.current(evt);
+    cachedEventRef.current = evt;
+    if (!Object.is(cachedValueRef.current, nextVal)) {
+      cachedValueRef.current = nextVal;
+    }
+    return cachedValueRef.current;
+  }, [type, key]);
+
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * Backwards-compatible wrapper for any legacy consumer.
+ * Uses the external event bus directly; does NOT pollute LiveSocketContext.
  */
 export function useLiveTerminalSocket(onEvent?: (evt: LiveWsEvent) => void) {
-  const { connected, status, rttMs, lastEvent, subscribe } = useLiveSocket();
+  const { connected, status, rttMs } = useLiveSocket();
+  const [lastEvent, setLastEvent] = useState<LiveWsEvent | null>(null);
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
 
   useEffect(() => {
-    if (!onEventRef.current) return;
-    return subscribe((evt) => {
+    return liveEventBus.subscribe((evt) => {
+      setLastEvent(evt);
       onEventRef.current?.(evt);
     });
-  }, [subscribe]);
+  }, []);
 
   return { connected, status, rttMs, lastEvent };
 }

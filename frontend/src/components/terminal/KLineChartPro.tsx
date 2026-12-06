@@ -501,10 +501,15 @@ export function KLineChartPro({
   const [scrolledAway, setScrolledAway] = useState(false);
   const dealOverlayIdsRef = useRef<string[]>([]);
   const priceOverlayIdsRef = useRef<string[]>([]);
+  const priceBadgeOverlayIdRef = useRef<string | null>(null);
+  const lightBgCacheRef = useRef<string>("#ffffff");
+  const staleZonesKeyRef = useRef<string>("");
+  const pendingHiddenBarRef = useRef<KLineData | null>(null);
 
   useEffect(() => {
     setBundleDeals([]);
     setOpenPositions([]);
+    staleZonesKeyRef.current = "";
     setStaleZonesInfo(null);
   }, [symbol]);
 
@@ -547,7 +552,15 @@ export function KLineChartPro({
   const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
   const isDark = resolvedThemeMode !== "light";
 
-  // Part 3: Candle Countdown (MM:SS / HH:MM:SS to bar close)
+  // Cache panel light background CSS var on theme change (avoid getComputedStyle on every tick)
+  useEffect(() => {
+    if (containerRef.current) {
+      lightBgCacheRef.current =
+        getComputedStyle(containerRef.current).getPropertyValue("--bg-panel").trim() || "#ffffff";
+    }
+  }, [isDark]);
+
+  // Part 3: Candle Countdown (MM:SS / HH:MM:SS to bar close), paused while tab is hidden
   const [countdownText, setCountdownText] = useState<string>("--:--");
   useEffect(() => {
     const tfSecMap: Record<string, number> = {
@@ -561,6 +574,7 @@ export function KLineChartPro({
       W1: 604800,
     };
     const updateCountdown = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       const periodSec = tfSecMap[timeframe] ?? 300;
       const nowSec = Math.floor(Date.now() / 1000);
       const rem = periodSec - (nowSec % periodSec);
@@ -572,7 +586,21 @@ export function KLineChartPro({
     };
     updateCountdown();
     const id = window.setInterval(updateCountdown, 1000);
-    return () => window.clearInterval(id);
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        updateCountdown();
+        const pendingBar = pendingHiddenBarRef.current;
+        if (pendingBar && liveCallbackRef.current) {
+          pendingHiddenBarRef.current = null;
+          liveCallbackRef.current(pendingBar);
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [timeframe]);
 
   // Part 4 §7: Optional Crypto GEX layer on BTCUSD / ETHUSD
@@ -1050,45 +1078,80 @@ export function KLineChartPro({
     dealOverlayIdsRef.current = createdIds;
   }, [mode, showDealMarkers, bundleDeals, timeframe, symbol]);
 
-  // Price lines & right badges: Open Positions (Entry/SL/TP) + EA Zones (with transparent ±5% Anti-Squash Guard)
+  // Open position entry arrows (only rebuild when positions/deals/timeframe change, never on every price tick)
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     for (const id of priceOverlayIdsRef.current) chart.removeOverlay({ id });
     priceOverlayIdsRef.current = [];
+    if (mode !== "portfolio" || !showOpenPositions) return;
+
+    const canonSym = canonicalMarketSymbol(symbol);
+    const period = TF_SECONDS[timeframe] * 1000;
+    for (const p of openPositions) {
+      if (canonicalMarketSymbol(p.symbol) !== canonSym) continue;
+      if (
+        p.open_time &&
+        !bundleDeals.some(
+          (d) => d.entry === "IN" && d.account_id === p.account_id && d.position_id === p.position_ticket,
+        )
+      ) {
+        const isBuy = p.side.toUpperCase() === "BUY";
+        const marker = chart.createOverlay({
+          name: "mt5TradeArrow",
+          lock: true,
+          points: [{ timestamp: p.open_time * 1000, value: p.open_price }],
+          extendData: {
+            up: isBuy,
+            description: `${p.side.toUpperCase()} ${p.volume.toFixed(2)}L · Entry ${p.open_price} · #${p.position_ticket}`,
+            period,
+          },
+        });
+        if (typeof marker === "string") priceOverlayIdsRef.current.push(marker);
+      }
+    }
+    return () => {
+      for (const id of priceOverlayIdsRef.current) chart.removeOverlay({ id });
+      priceOverlayIdsRef.current = [];
+    };
+  }, [mode, openPositions, showOpenPositions, symbol, bundleDeals, timeframe]);
+
+  // Cleanup incremental mt5PriceBadge overlay on unmount
+  useEffect(() => {
+    return () => {
+      if (priceBadgeOverlayIdRef.current && chartRef.current) {
+        chartRef.current.removeOverlay({ id: priceBadgeOverlayIdRef.current });
+        priceBadgeOverlayIdRef.current = null;
+      }
+    };
+  }, []);
+
+  // Price lines & right badges: Open Positions (Entry/SL/TP) + EA Zones (with transparent ±5% Anti-Squash Guard)
+  // Updated incrementally via overrideOverlay so high-frequency ticks never tear down/recreate overlays.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
     if (mode !== "portfolio") {
-      setStaleZonesInfo(null);
+      if (priceBadgeOverlayIdRef.current) {
+        chart.removeOverlay({ id: priceBadgeOverlayIdRef.current });
+        priceBadgeOverlayIdRef.current = null;
+      }
+      if (staleZonesKeyRef.current !== "") {
+        staleZonesKeyRef.current = "";
+        setStaleZonesInfo(null);
+      }
       return;
     }
 
-    const lightBg = containerRef.current
-      ? getComputedStyle(containerRef.current).getPropertyValue("--bg-panel").trim() || "#ffffff"
-      : "#ffffff";
+    const lightBg = lightBgCacheRef.current || "#ffffff";
     const lines: PriceBadge[] = [];
     const liveRefPrice = latestTick?.price || latestTick?.bid || lastBarRef.current?.close || null;
+    const canonSym = canonicalMarketSymbol(symbol);
 
     if (showOpenPositions) {
       for (const p of openPositions) {
-        if (canonicalMarketSymbol(p.symbol) !== canonicalMarketSymbol(symbol)) continue;
+        if (canonicalMarketSymbol(p.symbol) !== canonSym) continue;
         const isBuy = p.side.toUpperCase() === "BUY";
-        if (
-          p.open_time &&
-          !bundleDeals.some(
-            (d) => d.entry === "IN" && d.account_id === p.account_id && d.position_id === p.position_ticket,
-          )
-        ) {
-          const marker = chart.createOverlay({
-            name: "mt5TradeArrow",
-            lock: true,
-            points: [{ timestamp: p.open_time * 1000, value: p.open_price }],
-            extendData: {
-              up: isBuy,
-              description: `${p.side.toUpperCase()} ${p.volume.toFixed(2)}L · Entry ${p.open_price} · #${p.position_ticket}`,
-              period: TF_SECONDS[timeframe] * 1000,
-            },
-          });
-          if (typeof marker === "string") priceOverlayIdsRef.current.push(marker);
-        }
         const precision = getSymbolPricePrecision(symbol, p.open_price);
         // Live tick PnL adjustment when tick moves between broker position_tick frames
         let livePnlUsd = p.profit_usd;
@@ -1187,26 +1250,46 @@ export function KLineChartPro({
       }
     }
 
-    if (hiddenStale.length > 0 && liveRefPrice && liveRefPrice > 0) {
-      setStaleZonesInfo({ hiddenLabels: hiddenStale, refPrice: liveRefPrice });
-    } else {
-      setStaleZonesInfo(null);
+    const nextStaleKey = hiddenStale.length > 0 && liveRefPrice && liveRefPrice > 0 ? hiddenStale.join("|") : "";
+    if (nextStaleKey !== staleZonesKeyRef.current) {
+      staleZonesKeyRef.current = nextStaleKey;
+      if (nextStaleKey && liveRefPrice && liveRefPrice > 0) {
+        setStaleZonesInfo({ hiddenLabels: hiddenStale, refPrice: liveRefPrice });
+      } else {
+        setStaleZonesInfo(null);
+      }
     }
 
-    if (lines.length) {
-      const id = chart.createOverlay({
-        name: "mt5PriceBadge",
-        lock: true,
-        points: [{ value: lines[0]!.value }],
-        extendData: lines,
-      });
-      if (typeof id === "string") priceOverlayIdsRef.current.push(id);
+    if (lines.length > 0) {
+      if (priceBadgeOverlayIdRef.current) {
+        const updated = chart.overrideOverlay({
+          id: priceBadgeOverlayIdRef.current,
+          points: [{ value: lines[0]!.value }],
+          extendData: lines,
+        });
+        if (!updated) {
+          const id = chart.createOverlay({
+            name: "mt5PriceBadge",
+            lock: true,
+            points: [{ value: lines[0]!.value }],
+            extendData: lines,
+          });
+          priceBadgeOverlayIdRef.current = typeof id === "string" ? id : null;
+        }
+      } else {
+        const id = chart.createOverlay({
+          name: "mt5PriceBadge",
+          lock: true,
+          points: [{ value: lines[0]!.value }],
+          extendData: lines,
+        });
+        priceBadgeOverlayIdRef.current = typeof id === "string" ? id : null;
+      }
+    } else if (priceBadgeOverlayIdRef.current) {
+      chart.removeOverlay({ id: priceBadgeOverlayIdRef.current });
+      priceBadgeOverlayIdRef.current = null;
     }
-    return () => {
-      for (const id of priceOverlayIdsRef.current) chart.removeOverlay({ id });
-      priceOverlayIdsRef.current = [];
-    };
-  }, [mode, openPositions, showOpenPositions, symbol, mt5Zones, showMt5Zones, isDark, latestTick, bundleDeals, timeframe]);
+  }, [mode, openPositions, showOpenPositions, symbol, mt5Zones, showMt5Zones, isDark, latestTick]);
 
   // Non-destructive live tick merge into KLineChart v10 current bar (never wipes historical candles)
   useEffect(() => {
@@ -1257,6 +1340,11 @@ export function KLineChartPro({
     }
 
     lastBarRef.current = nextBar;
+    if (typeof document !== "undefined" && document.hidden) {
+      pendingHiddenBarRef.current = nextBar;
+      return;
+    }
+    pendingHiddenBarRef.current = null;
     liveCallbackRef.current(nextBar);
 
     // Smart Auto-Follow (X & Y) strictly when user is on the right edge (disabled when viewing history)

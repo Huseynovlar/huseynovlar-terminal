@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
-import { getAccessToken } from "@/framework/api-client";
-import { canonicalMarketSymbol } from "@/framework/open-market-ws";
+import { canonicalMarketSymbol, marketWsHub, type SharedMarketHealth } from "@/framework/open-market-ws";
 
-export type MarketFeedHealth = "connecting" | "live" | "reconnecting" | "stale";
+export type MarketFeedHealth = SharedMarketHealth;
 
 export interface MarketTickEvent {
   symbol: string;
@@ -60,13 +59,20 @@ export function sourceMatchesProvider(frameSource: string, selectedProvider?: st
 }
 
 /**
- * Dedicated subscription-based WebSocket hook for `/api/v1/ws/market`.
- * - Sends explicit `subscribe` for the active canonical symbol & selected provider
- * - Immediately sends `unsubscribe` on symbol/provider change or component unmount
- * - Strictly filters incoming ticks/orderbooks to match the selected provider (zero source mixing)
- * - Tracks live RTT latency & auto-transitions to `stale` if silent for >10s
+ * Multiplexed, reference-counted `/api/v1/ws/market` hook.
+ * - Shares one underlying WebSocket connection via `marketWsHub`.
+ * - Sends `subscribe` on first subscriber and `unsubscribe` when the last subscriber unmounts.
+ * - Automatically restores active subscriptions on reconnect.
+ * - Strictly filters incoming ticks/orderbooks to match the selected provider (zero source mixing).
+ * - Coalesced 60fps rAF delivery for ticks/orderbooks; lossless immediate delivery for liquidations.
  */
-export function useMarketStream({ symbol, provider: selectedProvider, onTick, onOrderbook, onLiquidation }: UseMarketStreamOptions) {
+export function useMarketStream({
+  symbol,
+  provider: selectedProvider,
+  onTick,
+  onOrderbook,
+  onLiquidation,
+}: UseMarketStreamOptions) {
   const canonSym = canonicalMarketSymbol(symbol);
   const [health, setHealth] = useState<MarketFeedHealth>("connecting");
   const [provider, setProvider] = useState<string>("Market WS");
@@ -84,182 +90,70 @@ export function useMarketStream({ symbol, provider: selectedProvider, onTick, on
   useEffect(() => {
     if (typeof window === "undefined" || !canonSym) return;
 
-    let ws: WebSocket | null = null;
-    let disposed = false;
-    let reconnectTimer: number | undefined;
-    let pingTimer: number | undefined;
-    let staleTimer: number | undefined;
-    let pingSentAt: number | null = null;
-    let lastFrameAt = Date.now();
-    let attempt = 0;
+    const unsubStatus = marketWsHub.subscribeStatus((snap) => {
+      setHealth((prev) => (prev === snap.health ? prev : snap.health));
+      setLatencyMs((prev) => (prev === snap.latencyMs ? prev : snap.latencyMs));
+    });
 
-    const buildUrl = () => {
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const token = getAccessToken();
-      const qs = token ? `?token=${encodeURIComponent(token)}` : "";
-      return `${proto}//${window.location.host}/api/v1/ws/market${qs}`;
-    };
+    const unsubSymbol = marketWsHub.subscribeSymbol(
+      canonSym,
+      (frame) => {
+        if (!sourceMatchesProvider(frame.source, selectedProviderRef.current)) return;
+        const d = frame.data;
+        if (frame.source) {
+          const formatted = formatProviderLabel(frame.source);
+          setProvider((prev) => (prev === formatted ? prev : formatted));
+        }
 
-    const connect = () => {
-      if (disposed) return;
-      setHealth(attempt === 0 ? "connecting" : "reconnecting");
-      try {
-        const socket = new WebSocket(buildUrl());
-        ws = socket;
-
-        socket.onopen = () => {
-          if (disposed) {
-            socket.close();
-            return;
+        if (frame.type === "tick") {
+          const bid = Number(d.bid ?? d.price ?? 0);
+          const ask = Number(d.ask ?? bid);
+          if (bid > 0) {
+            onTickRef.current?.({
+              symbol: canonSym,
+              bid,
+              ask: ask >= bid ? ask : bid,
+              price: Number(d.price ?? (bid + (ask >= bid ? ask : bid)) / 2),
+              bid_size: Number(d.bid_size ?? 1),
+              ask_size: Number(d.ask_size ?? 1),
+              side: d.side === "sell" ? "sell" : "buy",
+              source: frame.source || "market_ws",
+              ts_ms: Number(d.ts_ms ?? Date.now()),
+            });
           }
-          attempt = 0;
-          lastFrameAt = Date.now();
-          setHealth("live");
-          try {
-            socket.send(
-              JSON.stringify({
-                type: "subscribe",
-                channel: "market",
-                symbol: canonSym,
-                ...(selectedProvider ? { provider: selectedProvider } : {}),
-              }),
-            );
-            pingSentAt = performance.now();
-            socket.send(JSON.stringify({ type: "ping", client_ts: Date.now() }));
-          } catch {
-            // ignore
+        } else if (frame.type === "orderbook") {
+          const bids = Array.isArray(d.bids) ? (d.bids as Array<[number, number]>) : [];
+          const asks = Array.isArray(d.asks) ? (d.asks as Array<[number, number]>) : [];
+          if (bids.length > 0 || asks.length > 0) {
+            onOrderbookRef.current?.({
+              symbol: canonSym,
+              bids,
+              asks,
+              source: frame.source || "market_ws",
+            });
           }
-          pingTimer = window.setInterval(() => {
-            if (socket.readyState === WebSocket.OPEN) {
-              pingSentAt = performance.now();
-              try {
-                socket.send(JSON.stringify({ type: "ping", client_ts: Date.now() }));
-              } catch {
-                // ignore
-              }
-            }
-          }, 12_000);
-        };
-
-        socket.onmessage = (msg) => {
-          try {
-            const raw = JSON.parse(msg.data) as Record<string, unknown>;
-            const type = String(raw.type || "");
-            lastFrameAt = Date.now();
-
-            if (type === "pong") {
-              if (pingSentAt !== null) {
-                setLatencyMs(Math.max(1, Math.round(performance.now() - pingSentAt)));
-                pingSentAt = null;
-              }
-              setHealth("live");
-              return;
-            }
-            if (type === "welcome" || type === "heartbeat" || type === "subscribed") {
-              setHealth("live");
-              return;
-            }
-
-            const d = (raw.data && typeof raw.data === "object" ? raw.data : raw) as Record<string, unknown>;
-            const src = String(d.source || "");
-            if (!sourceMatchesProvider(src, selectedProviderRef.current)) return;
-
-            const evtSym = canonicalMarketSymbol(String(d.symbol || d.asset_code || ""));
-            if (evtSym && evtSym !== canonSym) return;
-
-            if (src) setProvider(formatProviderLabel(src));
-            setHealth("live");
-
-            if (type === "tick") {
-              const bid = Number(d.bid ?? d.price ?? 0);
-              const ask = Number(d.ask ?? bid);
-              if (bid > 0) {
-                onTickRef.current?.({
-                  symbol: canonSym,
-                  bid,
-                  ask: ask >= bid ? ask : bid,
-                  price: Number(d.price ?? (bid + (ask >= bid ? ask : bid)) / 2),
-                  bid_size: Number(d.bid_size ?? 1),
-                  ask_size: Number(d.ask_size ?? 1),
-                  side: d.side === "sell" ? "sell" : "buy",
-                  source: src || "market_ws",
-                  ts_ms: Number(d.ts_ms ?? Date.now()),
-                });
-              }
-            } else if (type === "orderbook") {
-              const bids = Array.isArray(d.bids) ? (d.bids as Array<[number, number]>) : [];
-              const asks = Array.isArray(d.asks) ? (d.asks as Array<[number, number]>) : [];
-              if (bids.length > 0 || asks.length > 0) {
-                onOrderbookRef.current?.({
-                  symbol: canonSym,
-                  bids,
-                  asks,
-                  source: src || "market_ws",
-                });
-              }
-            } else if (type === "liquidation") {
-              const price = Number(d.price ?? 0);
-              const qty = Number(d.qty ?? 0);
-              if (price > 0) {
-                onLiquidationRef.current?.({
-                  symbol: canonSym,
-                  side: String(d.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY",
-                  price,
-                  qty,
-                  usd_value: Number(d.usd_value ?? price * qty),
-                  source: src || "market_ws",
-                  ts_ms: Number(d.ts_ms ?? Date.now()),
-                });
-              }
-            }
-          } catch {
-            // ignore malformed frame
+        } else if (frame.type === "liquidation") {
+          const price = Number(d.price ?? 0);
+          const qty = Number(d.qty ?? 0);
+          if (price > 0) {
+            onLiquidationRef.current?.({
+              symbol: canonSym,
+              side: String(d.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY",
+              price,
+              qty,
+              usd_value: Number(d.usd_value ?? price * qty),
+              source: frame.source || "market_ws",
+              ts_ms: Number(d.ts_ms ?? Date.now()),
+            });
           }
-        };
-
-        socket.onclose = () => {
-          if (pingTimer !== undefined) window.clearInterval(pingTimer);
-          if (!disposed) {
-            attempt += 1;
-            setHealth("reconnecting");
-            const backoff = Math.min(12_000, 1500 * Math.min(attempt, 6));
-            reconnectTimer = window.setTimeout(connect, backoff);
-          }
-        };
-
-        socket.onerror = () => {
-          if (socket.readyState === WebSocket.OPEN) {
-            socket.close();
-          }
-        };
-      } catch {
-        attempt += 1;
-        setHealth("reconnecting");
-        reconnectTimer = window.setTimeout(connect, 3000);
-      }
-    };
-
-    connect();
-
-    staleTimer = window.setInterval(() => {
-      if (Date.now() - lastFrameAt > 15_000) {
-        setHealth((prev) => (prev === "live" ? "stale" : prev));
-      }
-    }, 5_000);
+        }
+      },
+      { provider: selectedProvider },
+    );
 
     return () => {
-      disposed = true;
-      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
-      if (pingTimer !== undefined) window.clearInterval(pingTimer);
-      if (staleTimer !== undefined) window.clearInterval(staleTimer);
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify({ type: "unsubscribe", channel: "market", symbol: canonSym }));
-        } catch {
-          // ignore
-        }
-        ws.close();
-      }
+      unsubSymbol();
+      unsubStatus();
     };
   }, [canonSym, selectedProvider]);
 

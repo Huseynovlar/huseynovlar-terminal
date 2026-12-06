@@ -16,7 +16,14 @@ import { formatUsd } from "@/lib/format-currency";
  */
 export function TerminalHeaderControls() {
   const { status, rttMs } = useLiveSocket();
-  const { privacyMode, livePortfolio, wsTelemetry } = useTerminalStore();
+  const privacyMode = useTerminalStore((s) => s.privacyMode);
+  const totalBalanceUsd = useTerminalStore((s) => s.livePortfolio?.total_balance_usd ?? null);
+  const accountsCount = useTerminalStore((s) => s.livePortfolio?.accounts_count ?? 0);
+  const marketSubscribed = useTerminalStore((s) => s.wsTelemetry.marketSubscribed);
+  const marketActiveCount = useTerminalStore((s) => s.wsTelemetry.marketActiveCount);
+  const newsConnected = useTerminalStore((s) => s.wsTelemetry.newsConnected);
+  const wsBridgeOnline = useTerminalStore((s) => s.wsTelemetry.bridgeOnline);
+  const wsBridgeTotal = useTerminalStore((s) => s.wsTelemetry.bridgeTotal);
 
   const dotRef = useRef<HTMLDivElement | null>(null);
   const [popoverPos, setPopoverPos] = useState<{ top: number; right: number } | null>(null);
@@ -39,17 +46,17 @@ export function TerminalHeaderControls() {
         : "bg-[var(--bear)]";
 
   const accountLive = status === "live";
-  const bridgeOnline = wsTelemetry.bridgeTotal > 0 ? wsTelemetry.bridgeOnline : (livePortfolio?.accounts_count ?? 0);
-  const bridgeTotal = wsTelemetry.bridgeTotal > 0 ? wsTelemetry.bridgeTotal : (livePortfolio?.accounts_count ?? 0);
+  const bridgeOnline = wsBridgeTotal > 0 ? wsBridgeOnline : accountsCount;
+  const bridgeTotal = wsBridgeTotal > 0 ? wsBridgeTotal : accountsCount;
 
   return (
     <div className="flex items-center gap-2">
-      {livePortfolio ? (
+      {totalBalanceUsd !== null ? (
         <div
           className="hidden items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums md:inline-flex"
           title="Баланс портфеля ($ USD)"
         >
-          {formatUsd(livePortfolio.total_balance_usd, 2, privacyMode)}
+          {formatUsd(totalBalanceUsd, 2, privacyMode)}
         </div>
       ) : null}
 
@@ -86,24 +93,24 @@ export function TerminalHeaderControls() {
                 <span
                   style={{
                     color:
-                      wsTelemetry.marketActiveCount > 0
+                      marketActiveCount > 0
                         ? "var(--bull)"
-                        : wsTelemetry.marketSubscribed
+                        : marketSubscribed
                           ? "var(--accent-amber)"
                           : "var(--text-muted)",
                   }}
                 >
-                  {wsTelemetry.marketActiveCount > 0
-                    ? `● ${wsTelemetry.marketActiveCount} тик.`
-                    : wsTelemetry.marketSubscribed
+                  {marketActiveCount > 0
+                    ? `● ${marketActiveCount} тик.`
+                    : marketSubscribed
                       ? "● Подписка"
                       : "○ Ожидание"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">/ws/news</span>
-                <span style={{ color: wsTelemetry.newsConnected ? "var(--bull)" : "var(--text-muted)" }}>
-                  {wsTelemetry.newsConnected ? "● Активен" : "○ Ожидание"}
+                <span style={{ color: newsConnected ? "var(--bull)" : "var(--text-muted)" }}>
+                  {newsConnected ? "● Активен" : "○ Ожидание"}
                 </span>
               </div>
               <div className="flex items-center justify-between">

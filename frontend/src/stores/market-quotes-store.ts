@@ -28,13 +28,14 @@ export const useMarketQuotesStore = create<MarketQuotesStoreState>((set) => ({
     }),
 }));
 
-// 160ms flush buffer so high-frequency ticks never flood React reconciler
-const FLUSH_INTERVAL_MS = 160;
+// Flush on every animation frame (60fps, zero multi-hundred-ms artificial delay)
 let pendingBatch: Record<string, BatchedQuoteSnapshot> = {};
-let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let rafHandle: number | null = null;
+let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
 function flushPendingQuotes() {
-  flushTimer = null;
+  rafHandle = null;
+  fallbackTimer = null;
   const batch = pendingBatch;
   pendingBatch = {};
   if (Object.keys(batch).length === 0) return;
@@ -49,8 +50,12 @@ export function enqueueMarketQuoteUpdate(symbol: string, snap: Omit<BatchedQuote
     symbol: key,
     updatedAt: Date.now(),
   };
-  if (flushTimer === null) {
-    flushTimer = setTimeout(flushPendingQuotes, FLUSH_INTERVAL_MS);
+  if (rafHandle === null && fallbackTimer === null) {
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      rafHandle = window.requestAnimationFrame(flushPendingQuotes);
+    } else {
+      fallbackTimer = setTimeout(flushPendingQuotes, 16);
+    }
   }
 }
 

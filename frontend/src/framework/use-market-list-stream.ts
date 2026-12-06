@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { getAccessToken } from "@/framework/api-client";
-import { canonicalMarketSymbol } from "@/framework/open-market-ws";
+import { apiRequest } from "@/framework/api-client";
+import { canonicalMarketSymbol, type MarketWsFrame, marketWsHub } from "@/framework/open-market-ws";
 import { formatProviderLabel } from "@/framework/use-market-stream";
 import { enqueueMarketQuoteUpdate } from "@/stores/market-quotes-store";
 
@@ -17,22 +17,20 @@ export interface LiveRowQuote {
   spark: number[];
 }
 
-function buildMarketWsUrl(): string {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const token = getAccessToken();
-  const base = `${proto}//${window.location.host}/api/v1/ws/market`;
-  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
-}
-
 /**
  * Multi-symbol `/ws/market` live subscriber for list/screener pages.
- * Subscribes only to visible rows, sends explicit `unsubscribe` when rows change or unmount.
- * Zero REST polling.
+ * - Uses shared ref-counted `marketWsHub` (zero duplicate WebSocket connections).
+ * - Subscribes only to visible rows; sends `unsubscribe` when last consumer stops using a symbol.
+ * - Flushes batched quote/DOM updates on every `requestAnimationFrame` (60fps, zero 160ms delay).
+ * - Hydrates 24h rolling windows on mount & reconnect resync with `AbortController`.
  */
 export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRowQuote> {
   const [quotes, setQuotes] = useState<Record<string, LiveRowQuote>>({});
-  const wsRef = useRef<WebSocket | null>(null);
-  const subscribedRef = useRef<Set<string>>(new Set());
+  const unsubMapRef = useRef<Map<string, () => void>>(new Map());
+  const pendingTicksRef = useRef<Map<string, Record<string, unknown>>>(new Map());
+  const pendingBooksRef = useRef<Map<string, { mid: number; spreadBps: number; src: string }>>(new Map());
+  const rafRef = useRef<number | null>(null);
+  const aliveRef = useRef(true);
 
   const symbolsKey = useMemo(() => {
     const uniq = Array.from(
@@ -46,28 +44,22 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
     [symbolsKey],
   );
 
-  // Server-Owned Rolling Windows hydration (fix-chunk-1 §11 — F5 Test):
-  // Immediately fetch 24 trading-hour sparklines & 24h % from backend so F5 never shows +0.00% or flat line.
-  useEffect(() => {
-    if (!symbolsKey || typeof window === "undefined") return;
-    let cancelled = false;
-    import("@/framework/api-client")
-      .then(({ apiRequest }) =>
-        apiRequest<{
-          items?: Record<
-            string,
-            {
-              price?: number;
-              change_24h_pct?: number;
-              high_24h?: number;
-              low_24h?: number;
-              sparkline_24h?: number[];
-            }
-          >;
-        }>(`/markets/rolling-windows?symbols=${encodeURIComponent(symbolsKey)}`),
-      )
+  const hydrateRollingWindows = useCallback((symsKey: string, signal?: AbortSignal) => {
+    if (!symsKey || typeof window === "undefined") return;
+    void apiRequest<{
+      items?: Record<
+        string,
+        {
+          price?: number;
+          change_24h_pct?: number;
+          high_24h?: number;
+          low_24h?: number;
+          sparkline_24h?: number[];
+        }
+      >;
+    }>(`/markets/rolling-windows?symbols=${encodeURIComponent(symsKey)}`, { signal })
       .then((res) => {
-        if (cancelled || !res?.items) return;
+        if (signal?.aborted || !aliveRef.current || !res?.items) return;
         setQuotes((prev) => {
           const next = { ...prev };
           for (const [sym, item] of Object.entries(res.items ?? {})) {
@@ -95,215 +87,184 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
         });
       })
       .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [symbolsKey]);
+  }, []);
 
-  // Open single WS connection for the lifetime of the list page
+  // Server-Owned Rolling Windows hydration (F5 Test) with AbortController on rapid symbol changes
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    let alive = true;
-    let retryTimer: number | null = null;
-
-    const connect = () => {
-      if (!alive) return;
-      const ws = new WebSocket(buildMarketWsUrl());
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        if (!alive) return;
-        for (const sym of subscribedRef.current) {
-          ws.send(JSON.stringify({ type: "subscribe", channel: "market", symbol: sym }));
-        }
-      };
-
-      const pendingTicks = new Map<string, Record<string, unknown>>();
-      const pendingBooks = new Map<string, { mid: number; spreadBps: number; src: string }>();
-      let flushTimer: number | null = null;
-
-      const flushPending = () => {
-        flushTimer = null;
-        if (!alive) return;
-        if (pendingTicks.size === 0 && pendingBooks.size === 0) return;
-
-        const ticksBatch = Array.from(pendingTicks.entries());
-        const booksBatch = Array.from(pendingBooks.entries());
-        pendingTicks.clear();
-        pendingBooks.clear();
-
-        setQuotes((prev) => {
-          const next = { ...prev };
-          for (const [sym, d] of ticksBatch) {
-            const bid = Number(d.bid ?? 0);
-            const ask = Number(d.ask ?? bid);
-            const price = Number(d.price ?? (bid && ask ? (bid + ask) / 2 : bid || ask));
-            if (!(price > 0)) continue;
-            const spreadBps =
-              bid > 0 && ask >= bid ? ((ask - bid) / ((ask + bid) / 2)) * 10_000 : null;
-            const src = formatProviderLabel(String(d.source ?? "") || "Market WS");
-            const cur = next[sym];
-            const prevPx = cur?.price ?? price;
-            const serverPct = d.change_24h_pct ?? d.change_pct;
-            const changePct =
-              serverPct != null
-                ? Number(serverPct)
-                : (cur?.changePct ?? 0);
-            const flash: "bull" | "bear" | null =
-              price > prevPx ? "bull" : price < prevPx ? "bear" : null;
-            const serverSpark = Array.isArray(d.sparkline_24h) ? (d.sparkline_24h as number[]) : null;
-            const nextSpark = serverSpark
-              ? serverSpark
-              : cur && cur.spark.length > 1
-                ? [...cur.spark.slice(0, -1), price]
-                : [price];
-            next[sym] = {
-              price,
-              changePct,
-              high24h:
-                d.high_24h != null
-                  ? Number(d.high_24h)
-                  : Math.max(cur?.high24h ?? price, price),
-              low24h:
-                d.low_24h != null
-                  ? Number(d.low_24h)
-                  : Math.min(cur?.low24h ?? price, price),
-              volume24h: d.volume_24h != null ? Number(d.volume_24h) : (cur?.volume24h ?? null),
-              spreadBps,
-              source: src,
-              flash,
-              spark: nextSpark,
-            };
-          }
-          for (const [sym, ob] of booksBatch) {
-            const cur = next[sym];
-            if (!cur) {
-              next[sym] = {
-                price: ob.mid,
-                changePct: 0,
-                high24h: ob.mid,
-                low24h: ob.mid,
-                volume24h: null,
-                spreadBps: ob.spreadBps,
-                source: ob.src,
-                flash: null,
-                spark: [ob.mid],
-              };
-            } else {
-              next[sym] = { ...cur, spreadBps: ob.spreadBps };
-            }
-          }
-          return next;
-        });
-      };
-
-      const scheduleFlush = () => {
-        if (flushTimer === null) {
-          flushTimer = window.setTimeout(flushPending, 160);
-        }
-      };
-
-      ws.onmessage = (evt) => {
-        if (!alive) return;
-        try {
-          const msg = JSON.parse(String(evt.data)) as Record<string, unknown>;
-          if (msg.type === "tick" && msg.data && typeof msg.data === "object") {
-            const d = msg.data as Record<string, unknown>;
-            const rawSource = String(d.source ?? "");
-            if (rawSource === "mt5_live") return;
-            const sym = canonicalMarketSymbol(String(d.symbol ?? ""));
-            const bid = Number(d.bid ?? 0);
-            const ask = Number(d.ask ?? bid);
-            const price = Number(d.price ?? (bid && ask ? (bid + ask) / 2 : bid || ask));
-            if (!sym || !(price > 0)) return;
-            pendingTicks.set(sym, d);
-            enqueueMarketQuoteUpdate(sym, {
-              price,
-              bid: bid > 0 ? bid : undefined,
-              ask: ask > 0 ? ask : undefined,
-              changePct:
-                d.change_24h_pct != null
-                  ? Number(d.change_24h_pct)
-                  : d.change_pct != null
-                    ? Number(d.change_pct)
-                    : undefined,
-              source: formatProviderLabel(rawSource || "Market WS"),
-            });
-            scheduleFlush();
-          } else if (msg.type === "orderbook" && msg.data && typeof msg.data === "object") {
-            const d = msg.data as Record<string, unknown>;
-            const sym = canonicalMarketSymbol(String(d.symbol ?? ""));
-            const bids = Array.isArray(d.bids) ? (d.bids as Array<[number, number]>) : [];
-            const asks = Array.isArray(d.asks) ? (d.asks as Array<[number, number]>) : [];
-            if (!sym || bids.length === 0 || asks.length === 0) return;
-            const bestBid = Number(bids[0]?.[0] ?? 0);
-            const bestAsk = Number(asks[0]?.[0] ?? 0);
-            if (!(bestBid > 0) || !(bestAsk >= bestBid)) return;
-            const mid = (bestBid + bestAsk) / 2;
-            const spreadBps = ((bestAsk - bestBid) / mid) * 10_000;
-            const src = formatProviderLabel(String(d.source ?? "Market WS"));
-            pendingBooks.set(sym, { mid, spreadBps, src });
-            scheduleFlush();
-          }
-        } catch {
-          // ignore malformed frames
-        }
-      };
-
-      ws.onclose = () => {
-        wsRef.current = null;
-        if (flushTimer !== null) {
-          window.clearTimeout(flushTimer);
-          flushTimer = null;
-        }
-        if (!alive) return;
-        retryTimer = window.setTimeout(connect, 2500);
-      };
-    };
-
-    connect();
+    if (!symbolsKey || typeof window === "undefined") return;
+    const controller = new AbortController();
+    hydrateRollingWindows(symbolsKey, controller.signal);
     return () => {
-      alive = false;
-      if (retryTimer !== null) window.clearTimeout(retryTimer);
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        for (const sym of subscribedRef.current) {
-          try {
-            ws.send(JSON.stringify({ type: "unsubscribe", channel: "market", symbol: sym }));
-          } catch {
-            // ignore
-          }
+      controller.abort();
+    };
+  }, [symbolsKey, hydrateRollingWindows]);
+
+  const flushPending = useCallback(() => {
+    rafRef.current = null;
+    if (!aliveRef.current) return;
+    const pendingTicks = pendingTicksRef.current;
+    const pendingBooks = pendingBooksRef.current;
+    if (pendingTicks.size === 0 && pendingBooks.size === 0) return;
+
+    const ticksBatch = Array.from(pendingTicks.entries());
+    const booksBatch = Array.from(pendingBooks.entries());
+    pendingTicks.clear();
+    pendingBooks.clear();
+
+    setQuotes((prev) => {
+      const next = { ...prev };
+      for (const [sym, d] of ticksBatch) {
+        const bid = Number(d.bid ?? 0);
+        const ask = Number(d.ask ?? bid);
+        const price = Number(d.price ?? (bid && ask ? (bid + ask) / 2 : bid || ask));
+        if (!(price > 0)) continue;
+        const spreadBps =
+          bid > 0 && ask >= bid ? ((ask - bid) / ((ask + bid) / 2)) * 10_000 : null;
+        const src = formatProviderLabel(String(d.source ?? "") || "Market WS");
+        const cur = next[sym];
+        const prevPx = cur?.price ?? price;
+        const serverPct = d.change_24h_pct ?? d.change_pct;
+        const changePct =
+          serverPct != null ? Number(serverPct) : (cur?.changePct ?? 0);
+        const flash: "bull" | "bear" | null =
+          price > prevPx ? "bull" : price < prevPx ? "bear" : null;
+        const serverSpark = Array.isArray(d.sparkline_24h) ? (d.sparkline_24h as number[]) : null;
+        const nextSpark = serverSpark
+          ? serverSpark
+          : cur && cur.spark.length > 1
+            ? [...cur.spark.slice(0, -1), price]
+            : [price];
+        next[sym] = {
+          price,
+          changePct,
+          high24h:
+            d.high_24h != null
+              ? Number(d.high_24h)
+              : Math.max(cur?.high24h ?? price, price),
+          low24h:
+            d.low_24h != null
+              ? Number(d.low_24h)
+              : Math.min(cur?.low24h ?? price, price),
+          volume24h: d.volume_24h != null ? Number(d.volume_24h) : (cur?.volume24h ?? null),
+          spreadBps,
+          source: src,
+          flash,
+          spark: nextSpark,
+        };
+      }
+      for (const [sym, ob] of booksBatch) {
+        const cur = next[sym];
+        if (!cur) {
+          next[sym] = {
+            price: ob.mid,
+            changePct: 0,
+            high24h: ob.mid,
+            low24h: ob.mid,
+            volume24h: null,
+            spreadBps: ob.spreadBps,
+            source: ob.src,
+            flash: null,
+            spark: [ob.mid],
+          };
+        } else {
+          next[sym] = { ...cur, spreadBps: ob.spreadBps };
         }
       }
-      subscribedRef.current.clear();
-      ws?.close();
-      wsRef.current = null;
+      return next;
+    });
+  }, []);
+
+  const scheduleFlush = useCallback(() => {
+    if (rafRef.current !== null || typeof window === "undefined") return;
+    rafRef.current = window.requestAnimationFrame(flushPending);
+  }, [flushPending]);
+
+  const handleFrame = useCallback(
+    (frame: MarketWsFrame) => {
+      if (!aliveRef.current) return;
+      const d = frame.data;
+      if (frame.type === "tick") {
+        if (frame.source === "mt5_live") return;
+        const bid = Number(d.bid ?? 0);
+        const ask = Number(d.ask ?? bid);
+        const price = Number(d.price ?? (bid && ask ? (bid + ask) / 2 : bid || ask));
+        if (!(price > 0)) return;
+        pendingTicksRef.current.set(frame.symbol, d);
+        enqueueMarketQuoteUpdate(frame.symbol, {
+          price,
+          bid: bid > 0 ? bid : undefined,
+          ask: ask > 0 ? ask : undefined,
+          changePct:
+            d.change_24h_pct != null
+              ? Number(d.change_24h_pct)
+              : d.change_pct != null
+                ? Number(d.change_pct)
+                : undefined,
+          source: formatProviderLabel(frame.source || "Market WS"),
+        });
+        scheduleFlush();
+      } else if (frame.type === "orderbook") {
+        const bids = Array.isArray(d.bids) ? (d.bids as Array<[number, number]>) : [];
+        const asks = Array.isArray(d.asks) ? (d.asks as Array<[number, number]>) : [];
+        if (bids.length === 0 || asks.length === 0) return;
+        const bestBid = Number(bids[0]?.[0] ?? 0);
+        const bestAsk = Number(asks[0]?.[0] ?? 0);
+        if (!(bestBid > 0) || !(bestAsk >= bestBid)) return;
+        const mid = (bestBid + bestAsk) / 2;
+        const spreadBps = ((bestAsk - bestBid) / mid) * 10_000;
+        const src = formatProviderLabel(frame.source || "Market WS");
+        pendingBooksRef.current.set(frame.symbol, { mid, spreadBps, src });
+        scheduleFlush();
+      }
+    },
+    [scheduleFlush],
+  );
+
+  // Track lifecycle + cleanup all subscriptions and pending rAF on unmount
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      if (rafRef.current !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      for (const unsub of unsubMapRef.current.values()) {
+        unsub();
+      }
+      unsubMapRef.current.clear();
+      pendingTicksRef.current.clear();
+      pendingBooksRef.current.clear();
     };
   }, []);
 
-  // Diff subscriptions whenever visible symbols change
+  // Diff ref-counted subscriptions whenever visible symbols change
   useEffect(() => {
+    if (typeof window === "undefined") return;
     const nextSet = new Set(targetSymbols);
-    const prevSet = subscribedRef.current;
-    const ws = wsRef.current;
+    const activeMap = unsubMapRef.current;
 
-    for (const oldSym of prevSet) {
+    for (const [oldSym, unsub] of activeMap.entries()) {
       if (!nextSet.has(oldSym)) {
-        prevSet.delete(oldSym);
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "unsubscribe", channel: "market", symbol: oldSym }));
-        }
+        unsub();
+        activeMap.delete(oldSym);
       }
     }
+    let resyncAttached = false;
     for (const sym of nextSet) {
-      if (!prevSet.has(sym)) {
-        prevSet.add(sym);
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "subscribe", channel: "market", symbol: sym }));
-        }
+      if (!activeMap.has(sym)) {
+        const unsub = marketWsHub.subscribeSymbol(sym, handleFrame, {
+          onResync: !resyncAttached
+            ? () => {
+                hydrateRollingWindows(symbolsKey);
+              }
+            : undefined,
+        });
+        resyncAttached = true;
+        activeMap.set(sym, unsub);
       }
     }
-  }, [targetSymbols]);
+  }, [targetSymbols, symbolsKey, handleFrame, hydrateRollingWindows]);
 
   return quotes;
 }

@@ -179,6 +179,7 @@ export function BmapChunk8Overlay({
     let alive = true;
     let rafId = 0;
     let lastFrame = 0;
+    let cleanupVis: (() => void) | null = null;
 
     void apiRequest<{ satellites: OMMJsonObject[] }>(`/institutional/bmap/satellites?group=${encodeURIComponent(satGroup)}&limit=35`)
       .then((res) => {
@@ -192,7 +193,7 @@ export function BmapChunk8Overlay({
         const tick = (ts: number) => {
           if (!alive) return;
           // 60 FPS loop throttled to ~250ms DOM marker updates for crisp zero-lag rendering
-          if (ts - lastFrame >= 250) {
+          if (!document.hidden && ts - lastFrame >= 250) {
             lastFrame = ts;
             const liveSats = propagateSatellitesAt(satRecordsRef.current, new Date());
             if (satMarkersRef.current.length !== liveSats.length) {
@@ -220,14 +221,36 @@ export function BmapChunk8Overlay({
               }
             }
           }
-          rafId = window.requestAnimationFrame(tick);
+          if (!document.hidden) {
+            rafId = window.requestAnimationFrame(tick);
+          } else {
+            rafId = 0;
+          }
         };
-        rafId = window.requestAnimationFrame(tick);
+
+        const onVisibilityChange = () => {
+          if (!alive) return;
+          if (document.hidden) {
+            if (rafId) {
+              window.cancelAnimationFrame(rafId);
+              rafId = 0;
+            }
+          } else if (!rafId) {
+            lastFrame = 0;
+            rafId = window.requestAnimationFrame(tick);
+          }
+        };
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        if (!document.hidden) {
+          rafId = window.requestAnimationFrame(tick);
+        }
+        cleanupVis = () => document.removeEventListener("visibilitychange", onVisibilityChange);
       })
       .catch(() => {});
 
     return () => {
       alive = false;
+      cleanupVis?.();
       if (rafId) window.cancelAnimationFrame(rafId);
       for (const m of satMarkersRef.current) m.remove();
       satMarkersRef.current = [];

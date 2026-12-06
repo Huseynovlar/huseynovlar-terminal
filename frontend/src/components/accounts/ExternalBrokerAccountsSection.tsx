@@ -12,7 +12,7 @@ import {
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
-import { useLiveSocket } from "@/framework/use-live-socket";
+import { useLiveEvents } from "@/framework/use-live-socket";
 
 export interface ExternalAccountItem {
   id: string;
@@ -63,7 +63,6 @@ function fmtUsd(v: number): string {
 
 export function ExternalBrokerAccountsSection() {
   const envMode = useTerminalStore((s) => s.envMode);
-  const { lastEvent } = useLiveSocket();
 
   const [items, setItems] = useState<ExternalAccountItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,14 +101,12 @@ export function ExternalBrokerAccountsSection() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (lastEvent?.type === "entity.changed") {
-      const ent = String((lastEvent.data as Record<string, unknown>)?.entity ?? "");
-      if (ent === "external_portfolio") {
-        void load();
-      }
+  useLiveEvents("entity.changed", (evt) => {
+    const ent = String((evt.data as Record<string, unknown>)?.entity ?? "");
+    if (ent === "external_portfolio") {
+      void load();
     }
-  }, [lastEvent, load]);
+  });
 
   const isApiConnector = ["IBKR", "ALPACA", "DERIBIT", "BINANCE", "BYBIT", "OKX"].includes(provider);
 

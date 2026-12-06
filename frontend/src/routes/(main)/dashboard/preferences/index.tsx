@@ -52,20 +52,18 @@ function PreferencesPage() {
   const setPreference = usePreferencesStore((s) => s.setPreference);
   const resetPreferences = usePreferencesStore((s) => s.resetPreferences);
 
-  const {
-    language,
-    timezone,
-    soundEnabled,
-    tickerEnabled,
-    tickerSpeed,
-    hiddenPageIds,
-    setLanguage,
-    setTimezone,
-    setSoundEnabled,
-    setTickerEnabled,
-    setTickerSpeed,
-    toggleHiddenPage,
-  } = useTerminalStore();
+  const language = useTerminalStore((s) => s.language);
+  const timezone = useTerminalStore((s) => s.timezone);
+  const soundEnabled = useTerminalStore((s) => s.soundEnabled);
+  const tickerEnabled = useTerminalStore((s) => s.tickerEnabled);
+  const tickerSpeed = useTerminalStore((s) => s.tickerSpeed);
+  const hiddenPageIds = useTerminalStore((s) => s.hiddenPageIds);
+  const setLanguage = useTerminalStore((s) => s.setLanguage);
+  const setTimezone = useTerminalStore((s) => s.setTimezone);
+  const setSoundEnabled = useTerminalStore((s) => s.setSoundEnabled);
+  const setTickerEnabled = useTerminalStore((s) => s.setTickerEnabled);
+  const setTickerSpeed = useTerminalStore((s) => s.setTickerSpeed);
+  const toggleHiddenPage = useTerminalStore((s) => s.toggleHiddenPage);
 
   function handleResetAll() {
     resetPreferences();

@@ -42,7 +42,7 @@ import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useAiPageContext } from "@/framework/use-ai-page-context";
-import { useLiveSocket } from "@/framework/use-live-socket";
+import { useLiveEvents } from "@/framework/use-live-socket";
 import { getEChartsBaseTheme } from "@/lib/chart-theme";
 import { exportFile } from "@/lib/export-file";
 import { localizeRobotStatus } from "@/lib/status-labels";
@@ -168,7 +168,6 @@ function setParam(key: string, val: string): void {
 }
 
 function RobotsAndBridgesPage() {
-  const { lastEvent } = useLiveSocket();
   const theme = usePreferencesStore((s) => s.resolvedThemeMode);
   const ctxMenu = useContextMenu();
 
@@ -313,77 +312,83 @@ function RobotsAndBridgesPage() {
     return () => window.clearTimeout(t);
   }, [revealedKey]);
 
-  // Zero-Reload live updates via /ws/account
-  useEffect(() => {
-    if (!lastEvent) return;
-    const nowIso = new Date().toISOString();
-    if (lastEvent.type === "robot_state") {
-      const d = lastEvent.data as Record<string, unknown>;
-      const rid = String(d.robot_id ?? "");
-      if (rid) {
-        setRobots((prev) =>
-          prev.map((r) =>
-            r.id === rid
-              ? {
-                  ...r,
-                  live_status: String(d.live_status ?? r.live_status),
-                  health_state: d.live_status === "OFFLINE" ? "offline" : d.live_status === "RUNNING" ? "online" : "paused",
-                  last_execution_ms: Number(d.last_execution_ms ?? r.last_execution_ms),
-                  last_heartbeat_at: nowIso,
-                  heartbeat_age_sec: 0,
-                  is_online: d.live_status !== "OFFLINE",
-                  live_state_json: (d.live_state_json as Record<string, unknown>) ?? r.live_state_json,
-                }
-              : r,
-          ),
-        );
-      }
-    } else if (lastEvent.type === "account_update" || lastEvent.type === "robot_telemetry") {
-      const d = lastEvent.data as Record<string, unknown>;
-      const aid = String(d.account_id ?? "");
-      const ping = Number(d.ping_ms ?? d.last_ping_ms ?? 0);
-      if (aid) {
-        setAccounts((prev) =>
-          prev.map((a) =>
-            a.id === aid
-              ? {
-                  ...a,
-                  terminal_connected: Boolean(d.terminal_connected ?? true),
-                  last_ping_ms: ping || a.last_ping_ms,
-                  last_heartbeat_at: nowIso,
-                }
-              : a,
-          ),
-        );
-        setRobots((prev) =>
-          prev.map((r) =>
-            r.account_id === aid
-              ? {
-                  ...r,
-                  account_connected: Boolean(d.terminal_connected ?? true),
-                  account_ping_ms: ping || r.account_ping_ms,
-                  ...(r.is_bridge || r.robot_type === "BRIDGE"
-                    ? { last_heartbeat_at: nowIso, heartbeat_age_sec: 0,
-                        is_online: Boolean(d.terminal_connected ?? true),
-                        live_status: Boolean(d.terminal_connected ?? true) ? "RUNNING" : "OFFLINE" }
-                    : {}),
-                }
-              : r,
-          ),
-        );
-      }
-    } else if (lastEvent.type === "entity.changed") {
-      const ent = String((lastEvent.data as Record<string, unknown>)?.entity ?? "");
-      if (ent === "robot" || ent === "discovered_robot" || ent === "account" || ent === "broker") {
+  // Zero-Reload live updates via /ws/account (lossless filtered event bus)
+  useLiveEvents(
+    ["robot_state", "robot_state_update", "account_update", "robot_telemetry", "ea_telemetry_update", "entity.changed", "trade_event"],
+    (evt) => {
+      const nowIso = new Date().toISOString();
+      if (evt.type === "robot_state" || evt.type === "robot_state_update") {
+        const d = (evt.data ?? {}) as Record<string, unknown>;
+        const rid = String(d.robot_id ?? "");
+        if (rid) {
+          setRobots((prev) =>
+            prev.map((r) =>
+              r.id === rid
+                ? {
+                    ...r,
+                    live_status: String(d.live_status ?? r.live_status),
+                    health_state: d.live_status === "OFFLINE" ? "offline" : d.live_status === "RUNNING" ? "online" : "paused",
+                    last_execution_ms: Number(d.last_execution_ms ?? r.last_execution_ms),
+                    last_heartbeat_at: nowIso,
+                    heartbeat_age_sec: 0,
+                    is_online: d.live_status !== "OFFLINE",
+                    live_state_json: (d.live_state_json as Record<string, unknown>) ?? r.live_state_json,
+                  }
+                : r,
+            ),
+          );
+        }
+      } else if (
+        evt.type === "account_update" ||
+        evt.type === "robot_telemetry" ||
+        evt.type === "ea_telemetry_update"
+      ) {
+        const d = (evt.data ?? {}) as Record<string, unknown>;
+        const aid = String(d.account_id ?? "");
+        const ping = Number(d.ping_ms ?? d.last_ping_ms ?? 0);
+        if (aid) {
+          setAccounts((prev) =>
+            prev.map((a) =>
+              a.id === aid
+                ? {
+                    ...a,
+                    terminal_connected: Boolean(d.terminal_connected ?? true),
+                    last_ping_ms: ping || a.last_ping_ms,
+                    last_heartbeat_at: nowIso,
+                  }
+                : a,
+            ),
+          );
+          setRobots((prev) =>
+            prev.map((r) =>
+              r.account_id === aid
+                ? {
+                    ...r,
+                    account_connected: Boolean(d.terminal_connected ?? true),
+                    account_ping_ms: ping || r.account_ping_ms,
+                    ...(r.is_bridge || r.robot_type === "BRIDGE"
+                      ? { last_heartbeat_at: nowIso, heartbeat_age_sec: 0,
+                          is_online: Boolean(d.terminal_connected ?? true),
+                          live_status: Boolean(d.terminal_connected ?? true) ? "RUNNING" : "OFFLINE" }
+                      : {}),
+                  }
+                : r,
+            ),
+          );
+        }
+      } else if (evt.type === "entity.changed") {
+        const ent = String((evt.data as Record<string, unknown>)?.entity ?? "");
+        if (ent === "robot" || ent === "discovered_robot" || ent === "account" || ent === "broker") {
+          void loadRobots();
+          void loadMeta();
+          if (selectedId) void loadDetail(selectedId);
+        }
+      } else if (evt.type === "trade_event") {
         void loadRobots();
-        void loadMeta();
         if (selectedId) void loadDetail(selectedId);
       }
-    } else if (lastEvent.type === "trade_event") {
-      void loadRobots();
-      if (selectedId) void loadDetail(selectedId);
-    }
-  }, [lastEvent, loadRobots, loadMeta, loadDetail, selectedId]);
+    },
+  );
 
   // ECharts Equity Curve by Magic (USD with $ sign)
   useEffect(() => {

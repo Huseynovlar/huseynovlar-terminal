@@ -6,7 +6,7 @@ import { DropSelect, TerminalModal, TwoFactorChallenge, type TwoFactorResult } f
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { soundEngine } from "@/framework/sound-engine";
-import { useLiveSocket } from "@/framework/use-live-socket";
+import { useLiveEvents } from "@/framework/use-live-socket";
 
 export type KillSwitchMode = "PAUSE_EA" | "PAUSE_AND_BE" | "EMERGENCY_CLOSE_ALL";
 export type KillSwitchScope = "all" | "broker" | "account" | "robot";
@@ -39,7 +39,6 @@ export function KillSwitchModal({
   defaultScope = "all",
   defaultTargetId = "",
 }: KillSwitchModalProps) {
-  const { lastEvent } = useLiveSocket();
   const [mode, setMode] = useState<KillSwitchMode>("PAUSE_EA");
   const [scope, setScope] = useState<KillSwitchScope>(defaultScope);
   const [targetId, setTargetId] = useState(defaultTargetId);
@@ -60,10 +59,9 @@ export function KillSwitchModal({
     }
   }, [open, defaultScope, defaultTargetId]);
 
-  // Listen for real-time bridge ACK over /ws/account
-  useEffect(() => {
-    if (!lastEvent || lastEvent.type !== "kill_switch.ack") return;
-    const d = lastEvent.data as Record<string, unknown>;
+  // Listen for real-time bridge ACK over /ws/account (lossless)
+  useLiveEvents("kill_switch.ack", (evt) => {
+    const d = (evt.data ?? {}) as Record<string, unknown>;
     const accId = String(d.account_id ?? "");
     const latency = Number(d.latency_ms ?? 0);
     setDispatched((prev) =>
@@ -73,7 +71,7 @@ export function KillSwitchModal({
           : item,
       ),
     );
-  }, [lastEvent]);
+  });
 
   const handleVerify2FA = async (res: TwoFactorResult) => {
     setBusy(true);

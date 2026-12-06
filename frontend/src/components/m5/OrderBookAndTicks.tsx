@@ -91,10 +91,83 @@ export function OrderBookAndTicks({
   const hasL2Ref = useRef(false);
   const bidLadderRef = useRef<Map<string, DepthLevel>>(new Map());
   const askLadderRef = useRef<Map<string, DepthLevel>>(new Map());
+  const latestBidsRef = useRef<DepthLevel[] | null>(null);
+  const latestAsksRef = useRef<DepthLevel[] | null>(null);
+  const pendingBuyDeltaRef = useRef(0);
+  const pendingSellDeltaRef = useRef(0);
+  const pendingLabelRef = useRef<string | null>(null);
+  const dirtyTicksRef = useRef(false);
+  const dirtyDomRef = useRef(false);
+  const dirtyFeedLiveRef = useRef(false);
+  const rafIdRef = useRef<number | null>(null);
+
+  const flushVisualState = () => {
+    rafIdRef.current = null;
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (dirtyTicksRef.current) {
+      dirtyTicksRef.current = false;
+      setTicks([...ticksRef.current]);
+    }
+    if (dirtyDomRef.current) {
+      dirtyDomRef.current = false;
+      if (latestBidsRef.current) {
+        setBids(latestBidsRef.current);
+        latestBidsRef.current = null;
+      }
+      if (latestAsksRef.current) {
+        setAsks(latestAsksRef.current);
+        latestAsksRef.current = null;
+      }
+    }
+    if (pendingBuyDeltaRef.current > 0) {
+      const d = pendingBuyDeltaRef.current;
+      pendingBuyDeltaRef.current = 0;
+      setBuyCount((c) => c + d);
+    }
+    if (pendingSellDeltaRef.current > 0) {
+      const d = pendingSellDeltaRef.current;
+      pendingSellDeltaRef.current = 0;
+      setSellCount((c) => c + d);
+    }
+    if (pendingLabelRef.current !== null) {
+      const lbl = pendingLabelRef.current;
+      pendingLabelRef.current = null;
+      setFeedLabel((prev) => (prev === lbl ? prev : lbl));
+    }
+    if (dirtyFeedLiveRef.current) {
+      dirtyFeedLiveRef.current = false;
+      setFeedLive(true);
+    }
+  };
+
+  const scheduleVisualFlush = () => {
+    if (typeof window === "undefined") return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = window.requestAnimationFrame(flushVisualState);
+  };
+
+  // Pause visual repaints while tab is hidden and immediately resync on visibility restore
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => {
+      if (!document.hidden && (dirtyTicksRef.current || dirtyDomRef.current || pendingBuyDeltaRef.current > 0 || pendingSellDeltaRef.current > 0)) {
+        scheduleVisualFlush();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, []);
 
   // 1. Reset & immediately hydrate recent buffered ticks over WebSocket RPC (GET /charts/ticks/{symbol})
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setBids([]);
     setAsks([]);
     setTicks([]);
@@ -106,10 +179,20 @@ export function OrderBookAndTicks({
     hasL2Ref.current = false;
     bidLadderRef.current.clear();
     askLadderRef.current.clear();
+    latestBidsRef.current = null;
+    latestAsksRef.current = null;
+    pendingBuyDeltaRef.current = 0;
+    pendingSellDeltaRef.current = 0;
+    pendingLabelRef.current = null;
+    dirtyTicksRef.current = false;
+    dirtyDomRef.current = false;
+    dirtyFeedLiveRef.current = false;
 
-    apiRequest<TicksHistoryResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?limit=140`)
+    apiRequest<TicksHistoryResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?limit=140`, {
+      signal: controller.signal,
+    })
       .then((res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         const rawList = Array.isArray(res.ticks) ? res.ticks : [];
         const hydrated: CombinedTickPoint[] = [];
         let bCnt = 0;
@@ -193,7 +276,7 @@ export function OrderBookAndTicks({
       .catch(() => {});
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [canonSym]);
 
@@ -212,15 +295,15 @@ export function OrderBookAndTicks({
     }
   }, [initialPrice]);
 
-  // 2. Append live real-time ticks & L2 depth from /api/v1/ws/live
+  // 2. Append live real-time ticks & L2 depth from /api/v1/ws/live (60fps rAF batched, zero dropped ticks)
   useLiveEvents(["tick", "orderbook", "bar_update", "snapshot"], (evt) => {
     const d = (evt.data ?? {}) as Record<string, unknown>;
     const evtSym = canonicalMarketSymbol(String(d.symbol ?? d.asset_code ?? ""));
     if (!evtSym || evtSym !== canonSym) return;
 
     const src = String(d.source ?? (evt.type === "snapshot" ? "mt5_live" : ""));
-    if (src) setFeedLabel(sourceDisplayName(src));
-    setFeedLive(true);
+    if (src) pendingLabelRef.current = sourceDisplayName(src);
+    dirtyFeedLiveRef.current = true;
 
     if (evt.type === "orderbook") {
       const rawBids = Array.isArray(d.bids) ? (d.bids as Array<[number, number]>) : [];
@@ -230,12 +313,15 @@ export function OrderBookAndTicks({
       if (isRealL2) {
         if (rawBids.length > 0) {
           hasL2Ref.current = true;
-          setBids(rawBids.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
+          latestBidsRef.current = rawBids.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) }));
+          dirtyDomRef.current = true;
         }
         if (rawAsks.length > 0) {
           hasL2Ref.current = true;
-          setAsks(rawAsks.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
+          latestAsksRef.current = rawAsks.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) }));
+          dirtyDomRef.current = true;
         }
+        scheduleVisualFlush();
         return;
       }
       // L1 top-of-book: merge into observed price ladder so DOM keeps 5+ Bid/Ask levels
@@ -263,8 +349,10 @@ export function OrderBookAndTicks({
             .slice(0, 8);
           bidLadderRef.current = new Map(sortedBids.map((x) => [x.price.toFixed(dec), x]));
           askLadderRef.current = new Map(sortedAsks.map((x) => [x.price.toFixed(dec), x]));
-          setBids(sortedBids);
-          setAsks(sortedAsks);
+          latestBidsRef.current = sortedBids;
+          latestAsksRef.current = sortedAsks;
+          dirtyDomRef.current = true;
+          scheduleVisualFlush();
         }
       }
       return;
@@ -288,9 +376,8 @@ export function OrderBookAndTicks({
       d.side === "sell" ? "sell" : d.side === "buy" ? "buy" : mid >= prevMid ? "buy" : "sell";
 
     const next: CombinedTickPoint = { ts: now, bid, ask: effAsk, side };
-    const arr = [...ticksRef.current.slice(-139), next];
-    ticksRef.current = arr;
-    setTicks(arr);
+    ticksRef.current = [...ticksRef.current.slice(-139), next];
+    dirtyTicksRef.current = true;
 
     if (!hasL2Ref.current) {
       const dec = bid < 10 ? 5 : 2;
@@ -312,12 +399,14 @@ export function OrderBookAndTicks({
 
       bidLadderRef.current = new Map(sortedBids.map((x) => [x.price.toFixed(dec), x]));
       askLadderRef.current = new Map(sortedAsks.map((x) => [x.price.toFixed(dec), x]));
-      setBids(sortedBids);
-      setAsks(sortedAsks);
+      latestBidsRef.current = sortedBids;
+      latestAsksRef.current = sortedAsks;
+      dirtyDomRef.current = true;
     }
 
-    if (side === "buy") setBuyCount((c) => c + 1);
-    else setSellCount((c) => c + 1);
+    if (side === "buy") pendingBuyDeltaRef.current += 1;
+    else pendingSellDeltaRef.current += 1;
+    scheduleVisualFlush();
   });
 
   const maxQty = useMemo(() => {

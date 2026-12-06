@@ -37,7 +37,7 @@ import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
 import { formatAccountWithBroker } from "@/lib/account-label";
 import { useTerminalStore } from "@/framework/terminal-store";
-import { useLiveSocket } from "@/framework/use-live-socket";
+import { useLiveEvents } from "@/framework/use-live-socket";
 import { exportFile } from "@/lib/export-file";
 import { localizeRobotStatus } from "@/lib/status-labels";
 
@@ -168,7 +168,6 @@ function syncUrlParam(key: string, value: string): void {
 }
 
 function AccountsAndBrokersPage() {
-  const { lastEvent } = useLiveSocket();
   const [pageTab, setPageTab] = useState<"accounts" | "execution">(() =>
     readUrlParam("tab") === "execution" ? "execution" : "accounts",
   );
@@ -294,11 +293,10 @@ function AccountsAndBrokersPage() {
     return () => window.clearTimeout(t);
   }, [revealedKey]);
 
-  // Live Zero-Reload updates from /ws/account
-  useEffect(() => {
-    if (!lastEvent) return;
-    if (lastEvent.type === "snapshot" || lastEvent.type === "account_update") {
-      const d = lastEvent.data as Record<string, unknown>;
+  // Live Zero-Reload updates from /ws/account (lossless filtered event bus)
+  useLiveEvents(["snapshot", "account_update", "entity.changed", "trade_event"], (evt) => {
+    if (evt.type === "snapshot" || evt.type === "account_update") {
+      const d = (evt.data ?? {}) as Record<string, unknown>;
       const accId = String(d.account_id ?? "");
       if (accId) {
         setAccounts((prev) =>
@@ -320,18 +318,24 @@ function AccountsAndBrokersPage() {
               : a,
           ),
         );
-        setDetail((prev) => prev?.id === accId ? {
-          ...prev,
-          last_balance_usd: Number(d.balance_usd ?? prev.last_balance_usd),
-          last_equity_usd: Number(d.equity_usd ?? prev.last_equity_usd),
-          last_floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.last_floating_pnl_usd),
-          margin_usd: Number(d.margin_usd ?? prev.margin_usd),
-          free_margin_usd: Number(d.free_margin_usd ?? prev.free_margin_usd),
-          open_positions: Array.isArray(d.positions) ? d.positions as AccountDetailResponse["open_positions"] : prev.open_positions,
-        } : prev);
+        setDetail((prev) =>
+          prev?.id === accId
+            ? {
+                ...prev,
+                last_balance_usd: Number(d.balance_usd ?? prev.last_balance_usd),
+                last_equity_usd: Number(d.equity_usd ?? prev.last_equity_usd),
+                last_floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.last_floating_pnl_usd),
+                margin_usd: Number(d.margin_usd ?? prev.margin_usd),
+                free_margin_usd: Number(d.free_margin_usd ?? prev.free_margin_usd),
+                open_positions: Array.isArray(d.positions)
+                  ? (d.positions as AccountDetailResponse["open_positions"])
+                  : prev.open_positions,
+              }
+            : prev,
+        );
       }
-    } else if (lastEvent.type === "entity.changed") {
-      const ent = String((lastEvent.data as Record<string, unknown>)?.entity ?? "");
+    } else if (evt.type === "entity.changed") {
+      const ent = String((evt.data as Record<string, unknown>)?.entity ?? "");
       if (ent === "broker") {
         void loadBrokers();
         void loadAccounts();
@@ -339,10 +343,10 @@ function AccountsAndBrokersPage() {
         void loadAccounts();
         if (selectedId) void loadDetail(selectedId);
       }
-    } else if (lastEvent.type === "trade_event") {
+    } else if (evt.type === "trade_event") {
       if (selectedId) void loadDetail(selectedId);
     }
-  }, [lastEvent, loadAccounts, loadBrokers, loadDetail, selectedId]);
+  });
 
   const totals = useMemo(() => {
     const balance = accounts.reduce((s, a) => s + (a.last_balance_usd || 0), 0);

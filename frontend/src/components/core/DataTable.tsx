@@ -198,6 +198,96 @@ function escapeCsvCell(value: unknown): string {
   return str;
 }
 
+interface DataTableRowProps<T> {
+  row: T;
+  rowIdx: number;
+  isSelected: boolean;
+  isFocused: boolean;
+  selectable: boolean;
+  rowHeightClass: string;
+  extraClassName?: string;
+  clickable: boolean;
+  orderedVisibleColumns: DataTableColumn<T>[];
+  pinnedOffsets: Map<string, number>;
+  onRowActivate: (row: T, rowIdx: number, e: React.MouseEvent) => void;
+  onRowContext: (row: T, rowIdx: number, e: React.MouseEvent) => void;
+  onRowSelect: (rowIdx: number, e: React.MouseEvent) => void;
+}
+
+const DataTableRow = React.memo(function DataTableRowInner<T>({
+  row,
+  rowIdx,
+  isSelected,
+  isFocused,
+  selectable,
+  rowHeightClass,
+  extraClassName,
+  clickable,
+  orderedVisibleColumns,
+  pinnedOffsets,
+  onRowActivate,
+  onRowContext,
+  onRowSelect,
+}: DataTableRowProps<T>) {
+  return (
+    <tr
+      onClick={(e) => onRowActivate(row, rowIdx, e)}
+      onContextMenu={(e) => onRowContext(row, rowIdx, e)}
+      className={cn(
+        rowHeightClass,
+        "transition-colors hover:bg-[var(--bg-elevated)]",
+        isSelected && "bg-[var(--bg-elevated)]",
+        isFocused && "ring-1 ring-inset ring-[var(--accent-blue)]",
+        clickable && "cursor-pointer",
+        extraClassName,
+      )}
+    >
+      {selectable ? (
+        <td
+          style={{ left: 0 }}
+          onClick={(e) => onRowSelect(rowIdx, e)}
+          className="sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-center"
+        >
+          <input
+            type="checkbox"
+            aria-label={`Выбрать строку ${rowIdx + 1}`}
+            checked={isSelected}
+            onChange={() => undefined}
+            className="size-3.5 cursor-pointer accent-[var(--accent-blue)]"
+          />
+        </td>
+      ) : null}
+
+      {orderedVisibleColumns.map((col) => {
+        const align = col.align ?? (col.numeric ? "right" : "left");
+        const isPinned = pinnedOffsets.has(col.id);
+        const pinnedLeft = pinnedOffsets.get(col.id);
+        const content = col.render
+          ? col.render(row, rowIdx)
+          : String((col.accessor ? col.accessor(row) : (row as Record<string, unknown>)[col.id]) ?? "—");
+
+        return (
+          <td
+            key={col.id}
+            style={{ left: isPinned ? pinnedLeft : undefined }}
+            className={cn(
+              "whitespace-nowrap px-2.5",
+              align === "right" && "text-right",
+              align === "center" && "text-center",
+              align === "left" && "text-left",
+              col.numeric && "font-mono tabular-nums",
+              isPinned && "sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)]",
+              col.cellClassName,
+            )}
+          >
+            {content}
+          </td>
+        );
+      })}
+    </tr>
+  );
+}) as <T>(props: DataTableRowProps<T>) => React.ReactElement;
+
 /**
  * Unified institutional DataTable for Huseynovlar Terminal (`src/components/core/DataTable.tsx`).
  * Includes Bulk Operations + Bulk Action Bar (`Cmd+A`, `Shift+Click`, `Esc`), Column Manager (`⚙ Столбцы`),
@@ -574,14 +664,151 @@ function DataTableInner<T>({
   }
 
   const rowHeightClass = prefs.density === "compact" ? "h-7" : "h-9";
-  const pinnedOffsets = new Map<string, number>();
-  let runningLeft = selectable ? 34 : 0;
-  for (const col of orderedVisibleColumns) {
-    if (prefs.pinnedIds.includes(col.id)) {
-      pinnedOffsets.set(col.id, runningLeft);
-      runningLeft += prefs.widths[col.id] ?? col.defaultWidth ?? 140;
+
+  const rowHandlersRef = React.useRef({
+    selectable,
+    handleRowSelectToggle,
+    onRowClick,
+    getRowContextMenu,
+    orderedVisibleColumns,
+    openMenu,
+  });
+  rowHandlersRef.current = {
+    selectable,
+    handleRowSelectToggle,
+    onRowClick,
+    getRowContextMenu,
+    orderedVisibleColumns,
+    openMenu,
+  };
+
+  const handleRowActivateStable = React.useCallback((row: T, rowIdx: number, e: React.MouseEvent) => {
+    setFocusedRowIdx(rowIdx);
+    const cur = rowHandlersRef.current;
+    if ((e.metaKey || e.ctrlKey) && cur.selectable) {
+      cur.handleRowSelectToggle(rowIdx, e);
+      return;
     }
-  }
+    cur.onRowClick?.(row, rowIdx);
+  }, []);
+
+  const handleRowSelectStable = React.useCallback((rowIdx: number, e: React.MouseEvent) => {
+    rowHandlersRef.current.handleRowSelectToggle(rowIdx, e);
+  }, []);
+
+  const handleRowContextStable = React.useCallback((row: T, rowIdx: number, e: React.MouseEvent) => {
+    setFocusedRowIdx(rowIdx);
+    const cur = rowHandlersRef.current;
+    if (cur.getRowContextMenu) {
+      const items = cur.getRowContextMenu(row, rowIdx);
+      if (items.length > 0) {
+        cur.openMenu(e, items);
+        return;
+      }
+    }
+    const rec = row as unknown as Record<string, unknown>;
+    const rawSym =
+      rec?.symbol ??
+      rec?.ticker ??
+      rec?.code ??
+      rec?.asset_code ??
+      rec?.canonical_symbol ??
+      rec?.asset;
+    const sym =
+      typeof rawSym === "string" && /^[A-Za-z0-9._/-]{2,16}$/.test(rawSym.trim())
+        ? rawSym.trim().toUpperCase()
+        : "";
+    const tsvLine = cur.orderedVisibleColumns
+      .map((col) => {
+        if (col.exportValue) return String(col.exportValue(row) ?? "");
+        const v = rec?.[col.id];
+        return v == null ? "" : String(v);
+      })
+      .join("\t");
+    const items: ContextMenuItem[] = [];
+    if (sym) {
+      items.push(
+        {
+          id: "dt-open-chart",
+          label: `Открыть график ${sym}`,
+          icon: <LineChart className="size-3.5" />,
+          onSelect: () => {
+            window.location.assign(`/portfolio/${encodeURIComponent(sym)}`);
+          },
+        },
+        {
+          id: "dt-open-new-window",
+          label: "Открыть в новом окне",
+          icon: <ExternalLink className="size-3.5" />,
+          onSelect: () => {
+            const targetUrl = `/portfolio/${encodeURIComponent(sym)}`;
+            const invoke = (
+              window as unknown as {
+                __TAURI_INTERNALS__?: {
+                  invoke?: <R>(c: string, a?: Record<string, unknown>) => Promise<R>;
+                };
+              }
+            ).__TAURI_INTERNALS__?.invoke;
+            if (invoke) {
+              void invoke("open_detached_window", {
+                route: targetUrl,
+                title: `${sym} — Huseynovlar Terminal`,
+              }).catch(() => window.open(targetUrl, "_blank", "noopener"));
+            } else {
+              window.open(targetUrl, "_blank", "noopener");
+            }
+          },
+        },
+        {
+          id: "dt-bookmark",
+          label: "В избранное / закладки",
+          icon: <Star className="size-3.5" />,
+          shortcut: "⌥B",
+          onSelect: () => {
+            useTerminalStore.getState().togglePinnedAsset(sym);
+          },
+        },
+        {
+          id: "dt-alert",
+          label: `Создать алерт по ${sym}`,
+          icon: <Bell className="size-3.5" />,
+          shortcut: "⌥A",
+          onSelect: () => {
+            window.dispatchEvent(new CustomEvent("ht:open-alert", { detail: { symbol: sym } }));
+          },
+        },
+        { id: "dt-sep-1", separator: true },
+        {
+          id: "dt-copy-sym",
+          label: `Копировать тикер ${sym}`,
+          icon: <Copy className="size-3.5" />,
+          onSelect: () => {
+            void navigator.clipboard?.writeText(sym);
+          },
+        },
+      );
+    }
+    items.push({
+      id: "dt-copy-row",
+      label: "Копировать строку",
+      icon: <Copy className="size-3.5" />,
+      onSelect: () => {
+        void navigator.clipboard?.writeText(tsvLine);
+      },
+    });
+    cur.openMenu(e, items);
+  }, []);
+  const pinnedOffsets = React.useMemo(() => {
+    const map = new Map<string, number>();
+    let runningLeft = selectable ? 34 : 0;
+    for (const col of orderedVisibleColumns) {
+      if (prefs.pinnedIds.includes(col.id)) {
+        map.set(col.id, runningLeft);
+        runningLeft += prefs.widths[col.id] ?? col.defaultWidth ?? 140;
+      }
+    }
+    return map;
+  }, [selectable, orderedVisibleColumns, prefs.pinnedIds, prefs.widths]);
 
   return (
     <div
@@ -863,172 +1090,25 @@ function DataTableInner<T>({
                     const rowIdx = startIdx + sliceIdx;
                     const id = rowIds[rowIdx];
                     const isSelected = selectedSet.has(id);
-                return (
-                  <tr
-                    key={id}
-                    onClick={(e) => {
-                      setFocusedRowIdx(rowIdx);
-                      if ((e.metaKey || e.ctrlKey) && selectable) {
-                        handleRowSelectToggle(rowIdx, e);
-                        return;
-                      }
-                      onRowClick?.(row, rowIdx);
-                    }}
-                    onContextMenu={(e) => {
-                      setFocusedRowIdx(rowIdx);
-                      if (getRowContextMenu) {
-                        const items = getRowContextMenu(row, rowIdx);
-                        if (items.length > 0) {
-                          openMenu(e, items);
-                          return;
-                        }
-                      }
-                      const rec = row as unknown as Record<string, unknown>;
-                      const rawSym =
-                        rec?.symbol ??
-                        rec?.ticker ??
-                        rec?.code ??
-                        rec?.asset_code ??
-                        rec?.canonical_symbol ??
-                        rec?.asset;
-                      const sym =
-                        typeof rawSym === "string" && /^[A-Za-z0-9._/-]{2,16}$/.test(rawSym.trim())
-                          ? rawSym.trim().toUpperCase()
-                          : "";
-                      const tsvLine = orderedVisibleColumns
-                        .map((col) => {
-                          if (col.exportValue) return String(col.exportValue(row) ?? "");
-                          const v = rec?.[col.id];
-                          return v == null ? "" : String(v);
-                        })
-                        .join("\t");
-                      const items: ContextMenuItem[] = [];
-                      if (sym) {
-                        items.push(
-                          {
-                            id: "dt-open-chart",
-                            label: `Открыть график ${sym}`,
-                            icon: <LineChart className="size-3.5" />,
-                            onSelect: () => {
-                              window.location.assign(`/portfolio/${encodeURIComponent(sym)}`);
-                            },
-                          },
-                          {
-                            id: "dt-open-new-window",
-                            label: "Открыть в новом окне",
-                            icon: <ExternalLink className="size-3.5" />,
-                            onSelect: () => {
-                              const targetUrl = `/portfolio/${encodeURIComponent(sym)}`;
-                              const invoke = (
-                                window as unknown as {
-                                  __TAURI_INTERNALS__?: {
-                                    invoke?: <R>(c: string, a?: Record<string, unknown>) => Promise<R>;
-                                  };
-                                }
-                              ).__TAURI_INTERNALS__?.invoke;
-                              if (invoke) {
-                                void invoke("open_detached_window", {
-                                  route: targetUrl,
-                                  title: `${sym} — Huseynovlar Terminal`,
-                                }).catch(() => window.open(targetUrl, "_blank", "noopener"));
-                              } else {
-                                window.open(targetUrl, "_blank", "noopener");
-                              }
-                            },
-                          },
-                          {
-                            id: "dt-bookmark",
-                            label: "В избранное / закладки",
-                            icon: <Star className="size-3.5" />,
-                            shortcut: "⌥B",
-                            onSelect: () => {
-                              useTerminalStore.getState().togglePinnedAsset(sym);
-                            },
-                          },
-                          {
-                            id: "dt-alert",
-                            label: `Создать алерт по ${sym}`,
-                            icon: <Bell className="size-3.5" />,
-                            shortcut: "⌥A",
-                            onSelect: () => {
-                              window.dispatchEvent(new CustomEvent("ht:open-alert", { detail: { symbol: sym } }));
-                            },
-                          },
-                          { id: "dt-sep-1", separator: true },
-                          {
-                            id: "dt-copy-sym",
-                            label: `Копировать тикер ${sym}`,
-                            icon: <Copy className="size-3.5" />,
-                            onSelect: () => {
-                              void navigator.clipboard?.writeText(sym);
-                            },
-                          },
-                        );
-                      }
-                      items.push({
-                        id: "dt-copy-row",
-                        label: "Копировать строку",
-                        icon: <Copy className="size-3.5" />,
-                        onSelect: () => {
-                          void navigator.clipboard?.writeText(tsvLine);
-                        },
-                      });
-                      openMenu(e, items);
-                    }}
-                    className={cn(
-                      rowHeightClass,
-                      "transition-colors hover:bg-[var(--bg-elevated)]",
-                      isSelected && "bg-[var(--bg-elevated)]",
-                      focusedRowIdx === rowIdx && "ring-1 ring-inset ring-[var(--accent-blue)]",
-                      onRowClick && "cursor-pointer",
-                      rowClassName?.(row, rowIdx),
-                    )}
-                  >
-                    {selectable ? (
-                      <td
-                        style={{ left: 0 }}
-                        onClick={(e) => handleRowSelectToggle(rowIdx, e)}
-                        className="sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-center"
-                      >
-                        <input
-                          type="checkbox"
-                          aria-label={`Выбрать строку ${rowIdx + 1}`}
-                          checked={isSelected}
-                          onChange={() => undefined}
-                          className="size-3.5 cursor-pointer accent-[var(--accent-blue)]"
-                        />
-                      </td>
-                    ) : null}
-
-                    {orderedVisibleColumns.map((col) => {
-                      const align = col.align ?? (col.numeric ? "right" : "left");
-                      const isPinned = pinnedOffsets.has(col.id);
-                      const pinnedLeft = pinnedOffsets.get(col.id);
-                      const content = col.render
-                        ? col.render(row, rowIdx)
-                        : String((col.accessor ? col.accessor(row) : (row as Record<string, unknown>)[col.id]) ?? "—");
-
-                      return (
-                        <td
-                          key={col.id}
-                          style={{ left: isPinned ? pinnedLeft : undefined }}
-                          className={cn(
-                            "whitespace-nowrap px-2.5",
-                            align === "right" && "text-right",
-                            align === "center" && "text-center",
-                            align === "left" && "text-left",
-                            col.numeric && "font-mono tabular-nums",
-                            isPinned && "sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)]",
-                            col.cellClassName,
-                          )}
-                        >
-                          {content}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
+                    return (
+                      <DataTableRow
+                        key={id}
+                        row={row}
+                        rowIdx={rowIdx}
+                        isSelected={isSelected}
+                        isFocused={focusedRowIdx === rowIdx}
+                        selectable={selectable}
+                        rowHeightClass={rowHeightClass}
+                        extraClassName={rowClassName?.(row, rowIdx)}
+                        clickable={Boolean(onRowClick)}
+                        orderedVisibleColumns={orderedVisibleColumns}
+                        pinnedOffsets={pinnedOffsets}
+                        onRowActivate={handleRowActivateStable}
+                        onRowContext={handleRowContextStable}
+                        onRowSelect={handleRowSelectStable}
+                      />
+                    );
+                  })}
                   {bottomPad > 0 ? (
                     <tr aria-hidden="true" style={{ height: bottomPad }}>
                       <td colSpan={orderedVisibleColumns.length + (selectable ? 1 : 0)} className="p-0" />

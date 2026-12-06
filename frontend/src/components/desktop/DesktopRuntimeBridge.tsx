@@ -85,11 +85,8 @@ export function DesktopRuntimeBridge({
 
   const themeMode = usePreferencesStore((s) => s.values.theme_mode);
   const setThemeMode = usePreferencesStore((s) => s.setPreference);
-  const { connected: wsConnected, lastEvent } = useLiveSocket();
-  const totalEquityUsd =
-    typeof (lastEvent?.data as { total_equity_usd?: number } | undefined)?.total_equity_usd === "number"
-      ? (lastEvent?.data as { total_equity_usd?: number }).total_equity_usd
-      : undefined;
+  const { connected: wsConnected } = useLiveSocket();
+  const totalEquityUsd = useTerminalStore((s) => s.livePortfolio?.total_equity_usd);
 
   const [dragOverlay, setDragOverlay] = useState(false);
   const [pipOpen, setPipOpen] = useState(false);

@@ -1,3 +1,6 @@
+import { getAccessToken } from "@/framework/api-client";
+import { useTerminalStore } from "@/framework/terminal-store";
+
 const KNOWN_BASES = new Set([
   "XAUUSD",
   "GOLD",
@@ -127,9 +130,460 @@ export function normalizeCleanSymbol(raw: string): string {
 
 /**
  * Maps broker/UI symbol aliases (e.g. XAUUSDc, XAUUSDm, GOLD, BTCUSDT, USTECm, NAS100) to the
- * canonical symbol broadcast by the server-side Market WS Hub over /api/v1/ws/live.
+ * canonical symbol broadcast by the server-side Market WS Hub over /api/v1/ws/live & /api/v1/ws/market.
  */
 export function canonicalMarketSymbol(raw: string): string {
   const norm = normalizeCleanSymbol(raw);
   return CANONICAL_ALIASES[norm] ?? norm;
 }
+
+export type SharedMarketHealth = "connecting" | "live" | "reconnecting" | "stale";
+
+export interface MarketWsFrame {
+  type: "tick" | "orderbook" | "liquidation";
+  symbol: string;
+  source: string;
+  data: Record<string, unknown>;
+}
+
+export interface MarketWsStatusSnapshot {
+  health: SharedMarketHealth;
+  latencyMs: number | null;
+}
+
+type FrameSubscriber = (frame: MarketWsFrame) => void;
+type StatusSubscriber = (status: MarketWsStatusSnapshot) => void;
+type ResyncSubscriber = () => void;
+
+interface RefCountedSub {
+  symbol: string;
+  provider?: string;
+  count: number;
+}
+
+/**
+ * Shared reference-counted `/api/v1/ws/market` WebSocket multiplexer.
+ * - One underlying WebSocket connection per runtime identity.
+ * - Ref-counted `(symbol, provider)` subscriptions: sends `subscribe` on 0->1,
+ *   sends `unsubscribe` on 1->0, restores all active subscriptions + triggers resync on reconnect.
+ * - Coalesces high-frequency `tick` and `orderbook` frames per `(type, symbol, source)`
+ *   and flushes in batches on every `requestAnimationFrame` (60fps, zero artificial delay).
+ * - Dispatches `liquidation` frames losslessly and immediately.
+ */
+class MarketWsMultiplexer {
+  private ws: WebSocket | null = null;
+  private reconnectTimer: number | null = null;
+  private idleCloseTimer: number | null = null;
+  private pingTimer: number | null = null;
+  private staleTimer: number | null = null;
+  private pingSentAt: number | null = null;
+  private lastFrameAt = 0;
+  private attempt = 0;
+  private health: SharedMarketHealth = "connecting";
+  private latencyMs: number | null = null;
+  private boundWindowListeners = false;
+
+  // Ref-counted server subscriptions: key = `${symbol}::${provider || ""}`
+  private refCounts = new Map<string, RefCountedSub>();
+  // Symbol-indexed frame listeners: symbol -> Set<FrameSubscriber>
+  private symbolListeners = new Map<string, Set<FrameSubscriber>>();
+  private statusListeners = new Set<StatusSubscriber>();
+  private resyncListeners = new Set<ResyncSubscriber>();
+
+  // rAF coalesced batch buffer for tick / orderbook
+  private pendingCoalesced = new Map<string, MarketWsFrame>();
+  private rafId: number | null = null;
+  private rafFallbackTimer: number | null = null;
+
+  private buildUrl(): string {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const token = getAccessToken();
+    const qs = token ? `?token=${encodeURIComponent(token)}` : "";
+    return `${proto}//${window.location.host}/api/v1/ws/market${qs}`;
+  }
+
+  private subKey(symbol: string, provider?: string): string {
+    return `${symbol}::${(provider ?? "").trim().toLowerCase()}`;
+  }
+
+  private emitStatus() {
+    const snap: MarketWsStatusSnapshot = { health: this.health, latencyMs: this.latencyMs };
+    for (const cb of this.statusListeners) {
+      try {
+        cb(snap);
+      } catch {
+        // isolate subscriber errors
+      }
+    }
+  }
+
+  private updateTelemetry() {
+    try {
+      const uniqueSyms = new Set<string>();
+      for (const entry of this.refCounts.values()) {
+        uniqueSyms.add(entry.symbol);
+      }
+      useTerminalStore.getState().setWsTelemetry({
+        marketSubscribed: uniqueSyms.size > 0,
+        marketActiveCount: this.health === "live" ? uniqueSyms.size : 0,
+      });
+    } catch {
+      // ignore outside store lifecycle
+    }
+  }
+
+  private sendJson(payload: Record<string, unknown>) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify(payload));
+      } catch {
+        // ignore transient send errors
+      }
+    }
+  }
+
+  private ensureWindowListeners() {
+    if (this.boundWindowListeners || typeof window === "undefined") return;
+    this.boundWindowListeners = true;
+    const onReconnectRequest = () => {
+      if (this.refCounts.size === 0) return;
+      this.attempt = 0;
+      if (this.reconnectTimer !== null) {
+        window.clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+        this.ws.close();
+      } else {
+        this.ensureConnected();
+      }
+    };
+    window.addEventListener("ht:auth-ready", onReconnectRequest);
+    window.addEventListener("ht:ws-force-reconnect", onReconnectRequest);
+  }
+
+  private ensureConnected() {
+    if (typeof window === "undefined") return;
+    this.ensureWindowListeners();
+    if (this.idleCloseTimer !== null) {
+      window.clearTimeout(this.idleCloseTimer);
+      this.idleCloseTimer = null;
+    }
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    this.health = this.attempt === 0 ? "connecting" : "reconnecting";
+    this.emitStatus();
+
+    try {
+      const socket = new WebSocket(this.buildUrl());
+      this.ws = socket;
+
+      socket.onopen = () => {
+        if (this.ws !== socket) {
+          socket.close();
+          return;
+        }
+        const wasReconnect = this.attempt > 0;
+        this.attempt = 0;
+        this.lastFrameAt = Date.now();
+        this.health = "live";
+        this.emitStatus();
+        this.updateTelemetry();
+
+        // Restore all active ref-counted subscriptions
+        for (const sub of this.refCounts.values()) {
+          this.sendJson({
+            type: "subscribe",
+            channel: "market",
+            symbol: sub.symbol,
+            ...(sub.provider ? { provider: sub.provider } : {}),
+          });
+        }
+
+        if (wasReconnect) {
+          for (const cb of this.resyncListeners) {
+            try {
+              cb();
+            } catch {
+              // isolate
+            }
+          }
+        }
+
+        this.pingSentAt = performance.now();
+        this.sendJson({ type: "ping", client_ts: Date.now() });
+
+        if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
+        this.pingTimer = window.setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) {
+            this.pingSentAt = performance.now();
+            this.sendJson({ type: "ping", client_ts: Date.now() });
+          }
+        }, 12_000);
+
+        if (this.staleTimer === null) {
+          this.staleTimer = window.setInterval(() => {
+            if (this.health === "live" && Date.now() - this.lastFrameAt > 15_000) {
+              this.health = "stale";
+              this.emitStatus();
+            }
+          }, 5_000);
+        }
+      };
+
+      socket.onmessage = (msg) => {
+        if (this.ws !== socket) return;
+        try {
+          const raw = JSON.parse(String(msg.data)) as Record<string, unknown>;
+          const type = String(raw.type || "");
+          this.lastFrameAt = Date.now();
+
+          if (type === "pong") {
+            if (this.pingSentAt !== null) {
+              const measured = Math.max(1, Math.round(performance.now() - this.pingSentAt));
+              this.pingSentAt = null;
+              if (this.latencyMs === null || Math.abs(measured - this.latencyMs) >= 5) {
+                this.latencyMs = measured;
+                this.emitStatus();
+              }
+            }
+            if (this.health !== "live") {
+              this.health = "live";
+              this.emitStatus();
+            }
+            return;
+          }
+
+          if (type === "welcome" || type === "heartbeat" || type === "subscribed" || type === "unsubscribed") {
+            if (this.health !== "live") {
+              this.health = "live";
+              this.emitStatus();
+            }
+            return;
+          }
+
+          if (type !== "tick" && type !== "orderbook" && type !== "liquidation") return;
+
+          const d = (raw.data && typeof raw.data === "object" ? raw.data : raw) as Record<string, unknown>;
+          const sym = canonicalMarketSymbol(String(d.symbol || d.asset_code || ""));
+          if (!sym) return;
+
+          const src = String(d.source || "");
+          const frame: MarketWsFrame = {
+            type,
+            symbol: sym,
+            source: src,
+            data: d,
+          };
+
+          if (this.health !== "live") {
+            this.health = "live";
+            this.emitStatus();
+          }
+
+          if (type === "liquidation") {
+            // Lossless immediate dispatch
+            this.dispatchFrame(frame);
+            return;
+          }
+
+          // Coalescible high-frequency UI frame: keep latest per (type, symbol, source), flush on rAF (60fps)
+          this.pendingCoalesced.set(`${type}::${sym}::${src}`, frame);
+          this.scheduleFlush();
+        } catch {
+          // ignore malformed frames
+        }
+      };
+
+      socket.onclose = () => {
+        if (this.ws === socket) {
+          this.ws = null;
+        }
+        if (this.pingTimer !== null) {
+          window.clearInterval(this.pingTimer);
+          this.pingTimer = null;
+        }
+        if (this.refCounts.size > 0) {
+          this.attempt += 1;
+          this.health = "reconnecting";
+          this.emitStatus();
+          this.updateTelemetry();
+          const backoff = Math.min(12_000, 1200 * Math.min(this.attempt, 6));
+          this.reconnectTimer = window.setTimeout(() => {
+            this.reconnectTimer = null;
+            if (this.refCounts.size > 0) this.ensureConnected();
+          }, backoff);
+        } else {
+          this.health = "connecting";
+          this.updateTelemetry();
+        }
+      };
+
+      socket.onerror = () => {
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.close();
+        }
+      };
+    } catch {
+      this.attempt += 1;
+      this.health = "reconnecting";
+      this.emitStatus();
+      this.reconnectTimer = window.setTimeout(() => {
+        this.reconnectTimer = null;
+        if (this.refCounts.size > 0) this.ensureConnected();
+      }, 2500);
+    }
+  }
+
+  private scheduleFlush() {
+    if (this.rafId !== null || this.rafFallbackTimer !== null) return;
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      this.rafId = window.requestAnimationFrame(() => {
+        this.rafId = null;
+        this.flushPending();
+      });
+    } else if (typeof window !== "undefined") {
+      this.rafFallbackTimer = window.setTimeout(() => {
+        this.rafFallbackTimer = null;
+        this.flushPending();
+      }, 16);
+    }
+  }
+
+  private flushPending() {
+    if (this.pendingCoalesced.size === 0) return;
+    const batch = Array.from(this.pendingCoalesced.values());
+    this.pendingCoalesced.clear();
+    for (const frame of batch) {
+      this.dispatchFrame(frame);
+    }
+  }
+
+  private dispatchFrame(frame: MarketWsFrame) {
+    const listeners = this.symbolListeners.get(frame.symbol);
+    if (!listeners || listeners.size === 0) return;
+    for (const cb of listeners) {
+      try {
+        cb(frame);
+      } catch {
+        // isolate subscriber errors
+      }
+    }
+  }
+
+  private maybeScheduleIdleClose() {
+    if (this.refCounts.size > 0 || typeof window === "undefined") return;
+    if (this.idleCloseTimer !== null) return;
+    // Brief grace period so fast route switches reuse the existing connection
+    this.idleCloseTimer = window.setTimeout(() => {
+      this.idleCloseTimer = null;
+      if (this.refCounts.size === 0) {
+        if (this.reconnectTimer !== null) {
+          window.clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
+        if (this.pingTimer !== null) {
+          window.clearInterval(this.pingTimer);
+          this.pingTimer = null;
+        }
+        if (this.staleTimer !== null) {
+          window.clearInterval(this.staleTimer);
+          this.staleTimer = null;
+        }
+        if (this.ws) {
+          const sock = this.ws;
+          this.ws = null;
+          sock.close();
+        }
+        this.updateTelemetry();
+      }
+    }, 2500);
+  }
+
+  subscribeSymbol(
+    rawSymbol: string,
+    listener: FrameSubscriber,
+    options?: { provider?: string; onResync?: ResyncSubscriber },
+  ): () => void {
+    const sym = canonicalMarketSymbol(rawSymbol);
+    if (!sym) return () => {};
+
+    const provider = options?.provider?.trim() || undefined;
+    const key = this.subKey(sym, provider);
+
+    let set = this.symbolListeners.get(sym);
+    if (!set) {
+      set = new Set();
+      this.symbolListeners.set(sym, set);
+    }
+    set.add(listener);
+
+    if (options?.onResync) {
+      this.resyncListeners.add(options.onResync);
+    }
+
+    const existing = this.refCounts.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      this.refCounts.set(key, { symbol: sym, provider, count: 1 });
+      this.sendJson({
+        type: "subscribe",
+        channel: "market",
+        symbol: sym,
+        ...(provider ? { provider } : {}),
+      });
+    }
+
+    this.ensureConnected();
+    this.updateTelemetry();
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+
+      const curSet = this.symbolListeners.get(sym);
+      if (curSet) {
+        curSet.delete(listener);
+        if (curSet.size === 0) this.symbolListeners.delete(sym);
+      }
+
+      if (options?.onResync) {
+        this.resyncListeners.delete(options.onResync);
+      }
+
+      const sub = this.refCounts.get(key);
+      if (sub) {
+        sub.count -= 1;
+        if (sub.count <= 0) {
+          this.refCounts.delete(key);
+          this.sendJson({
+            type: "unsubscribe",
+            channel: "market",
+            symbol: sym,
+            ...(provider ? { provider } : {}),
+          });
+        }
+      }
+
+      this.updateTelemetry();
+      this.maybeScheduleIdleClose();
+    };
+  }
+
+  subscribeStatus(listener: StatusSubscriber): () => void {
+    this.statusListeners.add(listener);
+    try {
+      listener({ health: this.health, latencyMs: this.latencyMs });
+    } catch {
+      // ignore
+    }
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+}
+
+export const marketWsHub = new MarketWsMultiplexer();

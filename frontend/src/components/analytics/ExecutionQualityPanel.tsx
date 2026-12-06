@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { DropSelect, KpiGridSkeleton, SplitViewInspector, TableSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
-import { useLiveSocket } from "@/framework/use-live-socket";
+import { useLiveEvents } from "@/framework/use-live-socket";
 import { formatAccountLabel } from "@/lib/account-label";
 
 interface ExecutionMetrics {
@@ -52,7 +52,6 @@ function fmtUsd(v: number): string {
 }
 
 export function ExecutionQualityPanel({ brokerId, accountId }: ExecutionQualityPanelProps) {
-  const { lastEvent } = useLiveSocket();
   const [days, setDays] = useState("30");
   const [selectedBroker, setSelectedBroker] = useState(brokerId ?? "");
   const [session, setSession] = useState("");
@@ -92,13 +91,10 @@ export function ExecutionQualityPanel({ brokerId, accountId }: ExecutionQualityP
     void load();
   }, [load]);
 
-  // Live refresh on trade_event / snapshot via /ws/account
-  useEffect(() => {
-    if (!lastEvent) return;
-    if (lastEvent.type === "trade_event") {
-      void load();
-    }
-  }, [lastEvent, load]);
+  // Live refresh on trade_event via /ws/account (filtered bus subscription)
+  useLiveEvents("trade_event", () => {
+    void load();
+  });
 
   const s = data?.summary;
 

@@ -21,8 +21,43 @@ let accessToken: string | null =
 let refreshInFlight: Promise<string | null> | null = null;
 let redirectingToLogin = false;
 
+let cachedAuthScope = "anon";
+
+function computeAuthScope(token: string | null): string {
+  if (!token) return "anon";
+  try {
+    const parts = token.split(".");
+    if (parts.length >= 2 && parts[1]) {
+      const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
+      const json = JSON.parse(atob(b64 + pad)) as { sub?: string; user_id?: string; role?: string };
+      const uid = json.sub || json.user_id;
+      if (uid) return `u:${uid}:${json.role ?? ""}`;
+    }
+  } catch {
+    // fallback to short non-secret fingerprint
+  }
+  let h = 2166136261;
+  for (let i = 0; i < token.length; i++) {
+    h ^= token.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `t:${(h >>> 0).toString(36)}`;
+}
+
+if (accessToken) {
+  cachedAuthScope = computeAuthScope(accessToken);
+}
+
 export function setAccessToken(token: string | null) {
+  const prevScope = cachedAuthScope;
+  const nextScope = computeAuthScope(token);
   accessToken = token;
+  cachedAuthScope = nextScope;
+  if (prevScope !== nextScope) {
+    clientGetCache.clear();
+    clientInFlightGet.clear();
+  }
   if (typeof window !== "undefined") {
     if (token) {
       window.sessionStorage.setItem("ht_access_token", token);
@@ -42,7 +77,11 @@ export function clearAccessToken() {
 
 export function getAccessToken(): string | null {
   if (!accessToken && typeof window !== "undefined") {
-    accessToken = window.sessionStorage.getItem("ht_access_token");
+    const stored = window.sessionStorage.getItem("ht_access_token");
+    if (stored) {
+      accessToken = stored;
+      cachedAuthScope = computeAuthScope(stored);
+    }
   }
   return accessToken;
 }
@@ -239,8 +278,23 @@ async function ensureWsRpcReady(path: string, init: RequestInit, timeoutMs = 450
   return Boolean(ws && ws.readyState === WebSocket.OPEN);
 }
 
+function makeAbortError(): Error {
+  try {
+    return new DOMException("The operation was aborted.", "AbortError");
+  } catch {
+    const err = new Error("The operation was aborted.");
+    err.name = "AbortError";
+    return err;
+  }
+}
+
 function sendWsRpc(path: string, init: RequestInit = {}): Promise<WsRpcEnvelope> {
   return new Promise<WsRpcEnvelope>((resolve, reject) => {
+    const signal = init.signal;
+    if (signal?.aborted) {
+      reject(makeAbortError());
+      return;
+    }
     if (!activeRpcSocket || activeRpcSocket.readyState !== WebSocket.OPEN) {
       reject(new Error("WebSocket not open"));
       return;
@@ -253,14 +307,47 @@ function sendWsRpc(path: string, init: RequestInit = {}): Promise<WsRpcEnvelope>
       headersObj[k] = v;
     });
 
+    const cleanup = () => {
+      if (signal && onAbort) {
+        signal.removeEventListener("abort", onAbort);
+      }
+    };
+
     const timer = window.setTimeout(() => {
       if (pendingRpcMap.has(id)) {
         pendingRpcMap.delete(id);
+        cleanup();
         reject(new Error("WebSocket RPC timeout"));
       }
     }, 20000);
 
-    pendingRpcMap.set(id, { resolve, reject, timer });
+    const onAbort = signal
+      ? () => {
+          if (pendingRpcMap.has(id)) {
+            pendingRpcMap.delete(id);
+            window.clearTimeout(timer);
+            cleanup();
+            reject(makeAbortError());
+          }
+        }
+      : null;
+
+    if (signal && onAbort) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    pendingRpcMap.set(id, {
+      resolve: (res) => {
+        cleanup();
+        resolve(res);
+      },
+      reject: (err) => {
+        cleanup();
+        reject(err);
+      },
+      timer,
+    });
+
     try {
       activeRpcSocket.send(
         JSON.stringify({
@@ -275,6 +362,7 @@ function sendWsRpc(path: string, init: RequestInit = {}): Promise<WsRpcEnvelope>
     } catch (err) {
       pendingRpcMap.delete(id);
       window.clearTimeout(timer);
+      cleanup();
       reject(err instanceof Error ? err : new Error(String(err)));
     }
   });
@@ -293,6 +381,9 @@ async function attachDesktopHeaders(headers: Headers, path: string): Promise<Hea
 }
 
 export async function apiRequestRaw(path: string, init: RequestInit = {}): Promise<Response> {
+  if (init.signal?.aborted) {
+    throw makeAbortError();
+  }
   const token = getAccessToken();
   const headers = await attachDesktopHeaders(buildHeaders(init, token), path);
   let res = await fetch(`${API_BASE}${path}`, {
@@ -329,43 +420,67 @@ function extractRpcError(status: number, data: unknown): string {
   return `HTTP ${status}`;
 }
 
-const GET_CACHE_STALE_MS = 45_000;
-const GET_CACHE_GC_MS = 5 * 60_000;
-const GET_CACHE_MAX_ENTRIES = 300;
+// Short-TTL SWR strictly for catalogs, reference lists, and non-live summaries.
+// MT5 Real-Time Zero-Degradation Rule: live ticks/DOM, balances/equity/PnL,
+// open positions, deals, and EA/robot telemetry MUST NEVER be SWR-cached.
+const GET_CACHE_STALE_MS = 15_000;
+const GET_CACHE_GC_MS = 90_000;
+const GET_CACHE_MAX_ENTRIES = 250;
+
 const CACHEABLE_GET_PREFIXES = [
   "/markets",
-  "/portfolio",
-  "/dashboard",
+  "/brokers",
   "/commodities",
   "/calendars",
   "/calendar",
   "/news",
   "/assets",
-  "/accounts",
   "/analytics",
   "/institutional",
   "/pro-analytics",
   "/intelligence",
+  "/dashboard/summary",
+  "/dashboard/layout",
+  "/portfolio/summary",
+  "/portfolio/external",
 ];
 
+const NEVER_CACHE_PATH_RE =
+  /^\/(auth|profile|security|audit|sessions|robots|accounts|positions|trades|deals|orders|journal|treasury|mt5|bridge|infrastructure|containers|alerts)\b|\/(live|stream|telemetry|hud|zones|ticks|orderbook|quotes|positions|balances|equity|deals|trades|orders|kill-switch|rolling-windows|markers)\b/i;
+
 interface ClientCacheEntry {
+  path: string;
   data: unknown;
   ts: number;
 }
 
-const clientGetCache = new Map<string, ClientCacheEntry>();
-const clientInFlightGet = new Map<string, Promise<unknown>>();
-
-function isCacheableGetPath(path: string): boolean {
-  return CACHEABLE_GET_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}?`));
+interface SharedInFlightEntry {
+  promise: Promise<unknown>;
+  controller: AbortController;
+  subscribers: number;
 }
 
-function setClientCache(key: string, data: unknown): void {
+const clientGetCache = new Map<string, ClientCacheEntry>();
+const clientInFlightGet = new Map<string, SharedInFlightEntry>();
+
+function buildScopedCacheKey(path: string): string {
+  return `${cachedAuthScope}::${path}`;
+}
+
+function isCacheableGetPath(path: string): boolean {
+  const clean = path.split("?")[0] ?? path;
+  if (NEVER_CACHE_PATH_RE.test(clean)) return false;
+  return CACHEABLE_GET_PREFIXES.some(
+    (prefix) => clean === prefix || clean.startsWith(`${prefix}/`),
+  );
+}
+
+function setClientCache(key: string, path: string, data: unknown): void {
   if (clientGetCache.size >= GET_CACHE_MAX_ENTRIES && !clientGetCache.has(key)) {
     const oldest = clientGetCache.keys().next().value;
     if (oldest !== undefined) clientGetCache.delete(oldest);
   }
-  clientGetCache.set(key, { data, ts: Date.now() });
+  clientGetCache.set(key, { path, data, ts: Date.now() });
 }
 
 export function invalidateApiCache(prefix?: string): void {
@@ -373,14 +488,113 @@ export function invalidateApiCache(prefix?: string): void {
     clientGetCache.clear();
     return;
   }
-  for (const key of clientGetCache.keys()) {
-    if (key.startsWith(prefix)) {
+  for (const [key, entry] of clientGetCache.entries()) {
+    if (entry.path === prefix || entry.path.startsWith(`${prefix}/`) || entry.path.startsWith(`${prefix}?`) || entry.path.startsWith(prefix)) {
       clientGetCache.delete(key);
     }
   }
 }
 
+/**
+ * Targeted cache invalidation driven by live WebSocket events so catalog/summary
+ * SWR entries stay fresh immediately after trades, account updates, or CRUD changes.
+ */
+export function invalidateApiCacheByEvent(eventType: string, data?: Record<string, unknown>): void {
+  switch (eventType) {
+    case "trade_event":
+    case "account_update":
+    case "positions_update":
+    case "ea_telemetry_update":
+    case "robot_state":
+    case "robot_state_update":
+    case "treasury_update":
+      invalidateApiCache("/analytics");
+      invalidateApiCache("/pro-analytics");
+      invalidateApiCache("/dashboard");
+      invalidateApiCache("/portfolio");
+      break;
+    case "breaking_news":
+      invalidateApiCache("/news");
+      break;
+    case "calendar_alert":
+      invalidateApiCache("/calendars");
+      invalidateApiCache("/calendar");
+      break;
+    case "entity.changed": {
+      const entity = String(data?.entity ?? data?.domain ?? "").toLowerCase();
+      if (entity.includes("broker")) {
+        invalidateApiCache("/brokers");
+        invalidateApiCache("/analytics");
+      } else if (entity.includes("portfolio") || entity.includes("external_portfolio")) {
+        invalidateApiCache("/portfolio");
+        invalidateApiCache("/dashboard");
+        invalidateApiCache("/analytics");
+      } else if (entity.includes("asset") || entity.includes("market") || entity.includes("ticker")) {
+        invalidateApiCache("/assets");
+        invalidateApiCache("/markets");
+      } else if (entity.includes("account") || entity.includes("robot") || entity.includes("trade")) {
+        invalidateApiCache("/analytics");
+        invalidateApiCache("/dashboard");
+        invalidateApiCache("/portfolio");
+      } else if (entity.includes("news")) {
+        invalidateApiCache("/news");
+      } else if (entity.includes("calendar")) {
+        invalidateApiCache("/calendars");
+        invalidateApiCache("/calendar");
+      } else if (entity.includes("dashboard") || entity.includes("layout")) {
+        invalidateApiCache("/dashboard");
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+function attachCallerSignal<T>(entry: SharedInFlightEntry, callerSignal?: AbortSignal | null): Promise<T> {
+  entry.subscribers += 1;
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      entry.subscribers = Math.max(0, entry.subscribers - 1);
+      if (entry.subscribers === 0) {
+        entry.controller.abort();
+      }
+      reject(makeAbortError());
+    };
+
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        onAbort();
+        return;
+      }
+      callerSignal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    entry.promise.then(
+      (val) => {
+        if (settled) return;
+        settled = true;
+        if (callerSignal) callerSignal.removeEventListener("abort", onAbort);
+        resolve(val as T);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        if (callerSignal) callerSignal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
 async function fetchApiRequestUncached<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (init.signal?.aborted) {
+    throw makeAbortError();
+  }
   const method = (init.method || "GET").toUpperCase();
   if (await ensureWsRpcReady(path, init)) {
     try {
@@ -408,6 +622,9 @@ async function fetchApiRequestUncached<T>(path: string, init: RequestInit = {}):
       if (rpcRes.status === 204) return undefined as T;
       return rpcRes.data as T;
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        throw err;
+      }
       // Only fall back to HTTP if the WebSocket transport itself dropped mid-flight
       if (
         !(err instanceof Error) ||
@@ -455,52 +672,73 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     return result;
   }
 
-  const bypassCache = init.cache === "no-store" || Boolean(init.signal);
-  if (bypassCache || !isCacheableGetPath(path)) {
-    return fetchApiRequestUncached<T>(path, init);
+  if (init.signal?.aborted) {
+    throw makeAbortError();
   }
 
-  const now = Date.now();
-  const cached = clientGetCache.get(path);
-  if (cached) {
-    const age = now - cached.ts;
-    if (age < GET_CACHE_STALE_MS) {
-      return cached.data as T;
-    }
-    if (age < GET_CACHE_GC_MS) {
-      // Stale-while-revalidate: return cached snapshot immediately and refresh in background
-      if (!clientInFlightGet.has(path)) {
-        const bg = fetchApiRequestUncached<T>(path, init)
-          .then((fresh) => {
-            setClientCache(path, fresh);
-            return fresh;
-          })
-          .catch(() => cached.data)
-          .finally(() => {
-            clientInFlightGet.delete(path);
-          });
-        clientInFlightGet.set(path, bg);
+  const cacheKey = buildScopedCacheKey(path);
+  const cacheable = init.cache !== "no-store" && isCacheableGetPath(path);
+
+  if (cacheable && !init.signal) {
+    const now = Date.now();
+    const cached = clientGetCache.get(cacheKey);
+    if (cached) {
+      const age = now - cached.ts;
+      if (age < GET_CACHE_STALE_MS) {
+        return cached.data as T;
       }
-      return cached.data as T;
+      if (age < GET_CACHE_GC_MS) {
+        // Stale-while-revalidate: return cached snapshot immediately and refresh in background
+        if (!clientInFlightGet.has(cacheKey)) {
+          const controller = new AbortController();
+          const bgPromise = fetchApiRequestUncached<T>(path, { ...init, signal: controller.signal })
+            .then((fresh) => {
+              if (buildScopedCacheKey(path) === cacheKey) {
+                setClientCache(cacheKey, path, fresh);
+              }
+              return fresh;
+            })
+            .catch(() => cached.data)
+            .finally(() => {
+              if (clientInFlightGet.get(cacheKey)?.promise === bgPromise) {
+                clientInFlightGet.delete(cacheKey);
+              }
+            });
+          clientInFlightGet.set(cacheKey, { promise: bgPromise, controller, subscribers: 0 });
+        }
+        return cached.data as T;
+      }
+      clientGetCache.delete(cacheKey);
     }
-    clientGetCache.delete(path);
   }
 
-  const inflight = clientInFlightGet.get(path);
-  if (inflight) {
-    return (await inflight) as T;
+  // In-flight deduplication for ALL identical concurrent GETs (scoped by user)
+  const existingInFlight = clientInFlightGet.get(cacheKey);
+  if (existingInFlight) {
+    return attachCallerSignal<T>(existingInFlight, init.signal);
   }
 
-  const req = fetchApiRequestUncached<T>(path, init)
+  const sharedController = new AbortController();
+  const reqPromise = fetchApiRequestUncached<T>(path, { ...init, signal: sharedController.signal })
     .then((fresh) => {
-      setClientCache(path, fresh);
+      if (cacheable && buildScopedCacheKey(path) === cacheKey) {
+        setClientCache(cacheKey, path, fresh);
+      }
       return fresh;
     })
     .finally(() => {
-      clientInFlightGet.delete(path);
+      if (clientInFlightGet.get(cacheKey)?.promise === reqPromise) {
+        clientInFlightGet.delete(cacheKey);
+      }
     });
-  clientInFlightGet.set(path, req);
-  return await req;
+
+  const entry: SharedInFlightEntry = {
+    promise: reqPromise,
+    controller: sharedController,
+    subscribers: 0,
+  };
+  clientInFlightGet.set(cacheKey, entry);
+  return attachCallerSignal<T>(entry, init.signal);
 }
 
 function extractFilename(contentDisposition: string | null, fallback: string): string {
