@@ -11,15 +11,34 @@ interface UiStatusResponse {
   services: Record<string, string>;
   node_id?: string;
   container?: string;
+  exec_denied?: boolean;
+  error_msg?: string;
 }
 
 const uiStatusCache = new Map<string, { ts: number; data: UiStatusResponse }>();
 const CACHE_TTL_MS = 20_000;
 
+const INFRA_SKIP_PATTERNS = [
+  "postgres",
+  "redis",
+  "caddy",
+  "nginx",
+  "docker-proxy",
+  "socket-proxy",
+  "freellmapi",
+  "terminal-backend",
+  "terminal-frontend",
+  "terminal-worker",
+  "huseynovlar-core",
+  "huseynovlar-web",
+  "huseynovlar-worker",
+];
+
 function shouldProbeContainer(name: string, forceProbe?: boolean): boolean {
   if (forceProbe) return true;
-  const low = (name || "").toLowerCase();
-  return low.includes("mt5") || low.includes("rdp") || low.includes("vnc") || low.includes("xfce") || low.includes("exness");
+  const low = (name || "").trim().toLowerCase();
+  if (!low) return false;
+  return !INFRA_SKIP_PATTERNS.some((p) => low.includes(p));
 }
 
 export function ContainerUiToggleButton({
@@ -62,8 +81,20 @@ export function ContainerUiToggleButton({
         uiStatusCache.set(cacheKey, { ts: Date.now(), data: res });
         setStatus(res);
       })
-      .catch(() => {
-        // Silently hide when proxy/container does not support exec or is offline
+      .catch((err) => {
+        if (!active || controller.signal.aborted) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.toLowerCase().includes("exec") || msg.includes("403") || msg.includes("503")) {
+          const denied: UiStatusResponse = {
+            supported: false,
+            ui_enabled: false,
+            services: {},
+            exec_denied: true,
+            error_msg: msg,
+          };
+          uiStatusCache.set(cacheKey, { ts: Date.now(), data: denied });
+          setStatus(denied);
+        }
       });
     return () => {
       active = false;
@@ -71,7 +102,29 @@ export function ContainerUiToggleButton({
     };
   }, [cacheKey, containerName, effNode, forceProbe, isRunning]);
 
-  if (!isRunning || !status?.supported) return null;
+  if (!isRunning) return null;
+
+  if (status?.exec_denied) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          notify.error(
+            "Docker proxy не разрешает exec",
+            `Нода «${effNode}»: включите EXEC=1 и POST=1 в docker-socket-proxy для управления GUI (${containerName})`,
+          );
+        }}
+        title={`Docker proxy на ноде «${effNode}» запрещает exec (EXEC=0). Включите EXEC=1 и POST=1 для переключения UI: ON / OFF.`}
+        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--accent-amber)]/50 bg-[var(--bg-elevated)] px-2 font-mono text-[10px] font-semibold text-[var(--accent-amber)] hover:border-[var(--accent-amber)]"
+      >
+        <Monitor className="size-3 shrink-0" />
+        <span>UI: EXEC=0</span>
+      </button>
+    );
+  }
+
+  if (!status?.supported) return null;
 
   const isOn = Boolean(status.ui_enabled);
 

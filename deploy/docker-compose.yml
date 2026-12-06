@@ -203,6 +203,7 @@ services:
     environment:
       CONTAINERS: 1
       POST: 1
+      EXEC: 1
       INFO: 1
       NETWORKS: 1
     volumes:
