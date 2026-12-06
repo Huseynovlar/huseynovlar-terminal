@@ -3,9 +3,7 @@ use std::sync::Mutex;
 #[cfg(target_os = "macos")]
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
-#[cfg(target_os = "macos")]
-use tauri::Manager;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(target_os = "macos")]
 static GLOBAL_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
@@ -51,7 +49,7 @@ extern "C" fn touchbar_action_trampoline(action_ptr: *const std::os::raw::c_char
                 return;
             }
             if action_str == "lock_screen" || action_str == "lock" {
-                let _ = crate::set_desktop_session_locked(app.clone(), true);
+                let _ = crate::apply_app_lock_state(app, true);
                 return;
             }
             let _ = app.emit(
@@ -197,6 +195,29 @@ pub fn apply_touchbar_to_windows(app: &AppHandle, payload: &TouchBarPayload) {
     {
         let _ = (app, payload);
     }
+}
+
+pub fn sync_touchbar_lock_state(app: &AppHandle, authenticated: bool, locked: bool) {
+    let payload = {
+        let state = app.state::<TouchBarState>();
+        let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.0.is_authenticated = authenticated;
+        guard.0.locked = locked;
+        if !authenticated || locked {
+            guard.0.mode = "locked".to_string();
+        } else if guard.0.mode == "locked" {
+            guard.0.mode = if guard.0.symbol.trim().is_empty() {
+                "general".to_string()
+            } else {
+                "asset".to_string()
+            };
+        }
+        guard.1 = Instant::now();
+        guard.0.clone()
+    };
+
+    let _ = app.emit("desktop:touchbar-updated", &payload);
+    apply_touchbar_to_windows(app, &payload);
 }
 
 #[tauri::command]

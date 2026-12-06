@@ -244,24 +244,31 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     let cancelled = false;
     authApi
       .refresh()
-      .then((tok) => {
+      .then(async (tok) => {
         if (cancelled) return;
         if (!tok) {
           clearAccessToken();
           window.location.replace("/auth/v2/login");
           return;
         }
-        // On desktop cold-start restore, if screen lock / Touch ID lock is enabled, show Lock Screen instead of /login
+        // On desktop cold-start restore, register token in Rust AppState first, then lock if enabled
         if (isTauriDesktop()) {
-          const lockEnabled =
-            getCachedBiometricEnrolled() ||
-            (typeof window !== "undefined" && window.localStorage.getItem("ht_lock_on_startup") === "1");
-          if (lockEnabled) {
-            setScreenLocked(true);
-            void lockDesktopSession().catch(() => {});
+          const desktopState = await getDesktopSessionState().catch(() => null);
+          if (!desktopState?.authenticated) {
+            const { syncDesktopToken, setAppLockState } = await import("@/services/tauriBridge");
+            await syncDesktopToken(tok).catch(() => {});
+            const lockEnabled =
+              getCachedBiometricEnrolled() ||
+              (typeof window !== "undefined" && window.localStorage.getItem("ht_lock_on_startup") === "1");
+            if (lockEnabled) {
+              setScreenLocked(true);
+              await setAppLockState(true).catch(() => {});
+            }
           }
         }
-        setTokenReady(true);
+        if (!cancelled) {
+          setTokenReady(true);
+        }
       })
       .catch(() => {
         clearAccessToken();

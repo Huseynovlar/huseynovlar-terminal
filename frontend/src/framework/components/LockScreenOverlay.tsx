@@ -20,9 +20,9 @@ import {
   biometricStatus,
   clearDesktopSession,
   isTauriDesktop,
-  unlockDesktopSession,
-  syncTrayState,
+  setAppLockState,
   triggerHaptic,
+  unlockDesktopSession,
   updateTouchBar,
 } from "@/services/tauriBridge";
 
@@ -91,7 +91,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       }
     })();
 
-    // Auth-gate Tray, Top Menu, and Touch Bar while locked (strictly Touch ID Unlock only)
+    // Ensure Touch Bar is immediately in locked mode; native menu/tray gating is handled atomically by Rust AppState.
     void updateTouchBar({
       mode: "locked",
       symbol: "",
@@ -101,15 +101,6 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       muted: false,
       locked: true,
       is_authenticated: false,
-    });
-    void syncTrayState({
-      is_authenticated: false,
-      keep_awake: false,
-      sound_enabled: !soundEngine.getConfig().muted,
-      privacy_mode: false,
-      theme_mode: "system",
-      env_mode: "real",
-      pip_open: false,
     });
 
     return () => {
@@ -163,6 +154,12 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
     }).catch(() => undefined);
   };
 
+  async function completeDesktopUnlock(accessToken: string) {
+    await unlockDesktopSession(accessToken);
+    await setAppLockState(false);
+    setAccessToken(accessToken);
+  }
+
   async function handlePasswordUnlock(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -173,8 +170,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
         password,
         totp_code: totpCode || undefined,
       });
-      await unlockDesktopSession(res.access_token);
-      setAccessToken(res.access_token);
+      await completeDesktopUnlock(res.access_token);
       logLockEvent("unlocked", totpCode ? "2FA TOTP" : "Password");
       setPassword("");
       setTotpCode("");
@@ -221,8 +217,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
           challenge_key,
           signature_b64,
         });
-        await unlockDesktopSession(res.access_token);
-        setAccessToken(res.access_token);
+        await completeDesktopUnlock(res.access_token);
         logLockEvent("unlocked", "Touch ID");
         setScreenLocked(false);
         soundEngine.play("authSuccess");
@@ -241,8 +236,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
       if (!cred) throw new Error("Аутентификация отменена");
       const res = await authApi.webauthnLoginVerify(challenge_key, serializeCredential(cred));
-      await unlockDesktopSession(res.access_token);
-      setAccessToken(res.access_token);
+      await completeDesktopUnlock(res.access_token);
       logLockEvent("unlocked", "Passkey");
       setScreenLocked(false);
       soundEngine.play("authSuccess");

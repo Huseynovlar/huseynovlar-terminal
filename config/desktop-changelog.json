@@ -1,6 +1,73 @@
 {
-  "current_version": "2.1.4",
+  "current_version": "2.1.5",
   "releases": [
+    {
+      "version": "2.1.5",
+      "build": 215,
+      "date": "2026-12-05",
+      "locales": {
+        "ru": {
+          "features": [
+            "Централизованный DesktopTransportCoordinator: только главное окно держит живые WebSocket-потоки и без потерь ретранслирует живые MT5-метрики и батчи котировок во вторичные окна, PiP и Popover с авто-перевыбором владельца.",
+            "Полностью пересобранное мини-окно Always-on-Top PiP (институциональный Anti-AI Pro UI, Dark ↔ Light, FullScreenAuxiliary, безопасные границы экрана, переиспользование скрытого окна)."
+          ],
+          "improvements": [
+            "Коалесинг обновлений цены Apple Touch Bar до IPC (~300 мс) при мгновенной отправке структурных смен маршрута, символа, таймфрейма и блокировки.",
+            "Асинхронный ограниченный NDJSON-логгер диагностики с кольцевым буфером, ротацией файла и дедупликацией быстрых ошибок.",
+            "Вынесены синхронные обращения к macOS Keychain в spawn_blocking; единый переиспользуемый HTTP-клиент с single-flight в проверке доступности сервера.",
+            "Синхронизирована единая версия v2.1.5 во всех компонентах (Desktop, Frontend, Backend, установщик macOS .pkg и /download)."
+          ],
+          "fixes": [
+            "Исправлено зависание пунктов нативного меню macOS после Lock / Unlock: единая атомарная команда set_app_lock_state гарантированно возвращает активность всех пунктов после разблокировки паролем или Touch ID.",
+            "Восстановление сессии при холодном запуске из macOS Keychain с корректным переходом на Lock Screen (Touch ID) вместо сброса на страницу входа.",
+            "Убраны дублирующие /ws/account и /ws/market подключения из Menu Bar Popover и облегчена оболочка для /pip и /popover."
+          ],
+          "security": [
+            "Строгая проверка состояния авторизации и блокировки в Rust перед ретрансляцией чувствительных WS-фреймов во вторичные окна."
+          ]
+        },
+        "en": {
+          "features": [
+            "Centralized DesktopTransportCoordinator: only the active owner window maintains live WebSocket streams and losslessly relays real-time MT5 metrics and batched market ticks to secondary windows, PiP, and Popover with automatic owner failover.",
+            "Completely rebuilt Always-on-Top PiP window (institutional Anti-AI Pro UI, Dark ↔ Light sync, FullScreenAuxiliary, safe screen bounds, hidden WebView reuse)."
+          ],
+          "improvements": [
+            "Pre-IPC Apple Touch Bar coalescing (~300ms for price-only updates; immediate dispatch for route, symbol, timeframe, lock, and privacy transitions).",
+            "Async bounded NDJSON diagnostics logger with in-memory ring buffer, file rotation, shutdown flush, and rapid-error deduplication.",
+            "Moved synchronous macOS Keychain operations to spawn_blocking and introduced a single shared managed reqwest::Client with single-flight health checks.",
+            "Synchronized unified version v2.1.5 across Desktop, Frontend, Backend, macOS .pkg installer, and /download."
+          ],
+          "fixes": [
+            "Fixed native macOS Menu Bar items staying disabled after Lock / Unlock via an atomic set_app_lock_state state machine for both password and Touch ID unlock.",
+            "Fixed cold-start session restoration from macOS Keychain so the app cleanly transitions to Lock Screen (Touch ID) instead of resetting to login.",
+            "Removed duplicate /ws/account and /ws/market connections from Menu Bar Popover and introduced a lightweight root shell for /pip and /popover."
+          ],
+          "security": [
+            "Enforced auth and lock-state gating in Rust before relaying sensitive WebSocket frames to secondary windows."
+          ]
+        },
+        "az": {
+          "features": [
+            "Mərkəzləşdirilmiş DesktopTransportCoordinator: yalnız əsas sahib pəncərə canlı WebSocket axınlarını saxlayır və canlı MT5 metrikalarını itkisiz olaraq ikinci pəncərələrə, PiP və Popover-ə ötürür.",
+            "Tam yenidən qurulmuş Always-on-Top PiP pəncərəsi (institusional Anti-AI Pro UI, Dark ↔ Light sinxronizasiyası, FullScreenAuxiliary, təhlükəsiz ekran sərhədləri)."
+          ],
+          "improvements": [
+            "Apple Touch Bar qiymət yeniləmələrinin IPC-dən əvvəl koalesinqi (~300 ms) və struktur dəyişikliklərinin ani ötürülməsi.",
+            "Dairəvi bufer, fayl rotasiyası və sürətli xəta deduplikasiyası ilə asinxron NDJSON diaqnostika loggeri.",
+            "Sinxron macOS Keychain əməliyyatları spawn_blocking-ə köçürüldü və single-flight ilə vahid reqwest::Client tətbiq edildi.",
+            "Bütün komponentlərdə (Desktop, Frontend, Backend, macOS .pkg quraşdırıcı və /download) vahid v2.1.5 versiyası sinxronlaşdırıldı."
+          ],
+          "fixes": [
+            "Lock / Unlock-dan sonra macOS menyu bəndlərinin deaktiv qalması atomik set_app_lock_state komandası ilə aradan qaldırıldı (həm şifrə, həm də Touch ID üçün).",
+            "Soyuq başlanğıcda macOS Keychain-dən sessiyanın bərpası və giriş səhifəsi əvəzinə Lock Screen (Touch ID) ekranına keçid təmin edildi.",
+            "Menu Bar Popover-də dublikat /ws/account və /ws/market bağlantıları aradan qaldırıldı, /pip və /popover üçün yüngül qabıq əlavə edildi."
+          ],
+          "security": [
+            "Həssas WS məlumatları ikinci pəncərələrə ötürülməzdən əvvəl Rust tərəfində autentifikasiya və kilid yoxlaması təmin edildi."
+          ]
+        }
+      }
+    },
     {
       "version": "2.1.4",
       "build": 214,

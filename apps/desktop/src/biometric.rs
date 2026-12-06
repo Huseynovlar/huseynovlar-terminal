@@ -146,25 +146,33 @@ fn verify_os_biometrics(reason: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn biometric_has_key() -> bool {
-    load_existing_signing_key()
-        .ok()
-        .flatten()
-        .is_some()
+pub async fn biometric_has_key() -> bool {
+    tokio::task::spawn_blocking(|| load_existing_signing_key().ok().flatten().is_some())
+        .await
+        .unwrap_or(false)
 }
 
 #[tauri::command]
-pub fn biometric_status() -> BiometricStatus {
-    let available = is_os_biometrics_available();
-    let existing = load_existing_signing_key().ok().flatten();
-    let device_id = existing.as_ref().map(|(id, _)| id.clone());
-    let enrolled = available && existing.is_some();
-    BiometricStatus {
-        available,
-        enrolled,
-        device_id,
+pub async fn biometric_status() -> BiometricStatus {
+    tokio::task::spawn_blocking(|| {
+        let available = is_os_biometrics_available();
+        let existing = load_existing_signing_key().ok().flatten();
+        let device_id = existing.as_ref().map(|(id, _)| id.clone());
+        let enrolled = available && existing.is_some();
+        BiometricStatus {
+            available,
+            enrolled,
+            device_id,
+            platform: std::env::consts::OS.to_string(),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| BiometricStatus {
+        available: false,
+        enrolled: false,
+        device_id: None,
         platform: std::env::consts::OS.to_string(),
-    }
+    })
 }
 
 #[tauri::command]
@@ -221,30 +229,38 @@ pub async fn biometric_authenticate(
 }
 
 #[tauri::command]
-pub fn biometric_get_device_id() -> Result<Option<String>, String> {
-    let id_entry = keyring::Entry::new(KEYRING_SERVICE, DEVICE_ID_ACCOUNT)
-        .map_err(|e| format!("Keychain unavailable: {e}"))?;
-    match id_entry.get_password() {
-        Ok(v) => Ok(Some(v)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+pub async fn biometric_get_device_id() -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(|| {
+        let id_entry = keyring::Entry::new(KEYRING_SERVICE, DEVICE_ID_ACCOUNT)
+            .map_err(|e| format!("Keychain unavailable: {e}"))?;
+        match id_entry.get_password() {
+            Ok(v) => Ok(Some(v)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    })
+    .await
+    .map_err(|e| format!("Keychain task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn biometric_delete_key() -> Result<(), String> {
-    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, DEVICE_KEY_ACCOUNT) {
-        let _ = entry.delete_credential();
-    }
-    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, DEVICE_ID_ACCOUNT) {
-        let _ = entry.delete_credential();
-    }
-    Ok(())
+pub async fn biometric_delete_key() -> Result<(), String> {
+    tokio::task::spawn_blocking(|| {
+        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, DEVICE_KEY_ACCOUNT) {
+            let _ = entry.delete_credential();
+        }
+        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, DEVICE_ID_ACCOUNT) {
+            let _ = entry.delete_credential();
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Keychain task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn biometric_reset() -> Result<(), String> {
-    biometric_delete_key()
+pub async fn biometric_reset() -> Result<(), String> {
+    biometric_delete_key().await
 }
 
 /// Generates signed desktop headers (`X-Client-Platform`, `X-App-Version`, `X-App-Timestamp`, `X-App-Signature`)

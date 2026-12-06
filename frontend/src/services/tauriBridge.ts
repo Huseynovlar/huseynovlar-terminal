@@ -65,6 +65,15 @@ export async function getDesktopWindowLabel(): Promise<string> {
   return invokeLogged<string>("get_desktop_window_label");
 }
 
+export async function getDesktopTransportOwner(): Promise<string> {
+  if (!isTauriDesktop()) return "main";
+  try {
+    return await invokeLogged<string>("get_desktop_transport_owner");
+  } catch {
+    return "main";
+  }
+}
+
 export async function focusMainWindow(): Promise<void> {
   if (isTauriDesktop()) await invokeLogged<void>("focus_main_window");
 }
@@ -73,12 +82,17 @@ export async function syncDesktopToken(token: string): Promise<void> {
   await invokeLogged<void>("set_desktop_session_token", { token });
 }
 
+export async function setAppLockState(locked: boolean): Promise<DesktopSessionState | null> {
+  if (!isTauriDesktop()) return null;
+  return invokeLogged<DesktopSessionState>("set_app_lock_state", { locked });
+}
+
 export async function unlockDesktopSession(token: string): Promise<void> {
   if (isTauriDesktop()) await invokeLogged<void>("unlock_desktop_session", { token });
 }
 
 export async function lockDesktopSession(): Promise<void> {
-  if (isTauriDesktop()) await invokeLogged<void>("set_desktop_session_locked", { locked: true });
+  if (isTauriDesktop()) await invokeLogged<DesktopSessionState>("set_app_lock_state", { locked: true });
 }
 
 export async function clearDesktopSession(): Promise<void> {
@@ -491,15 +505,137 @@ export async function getDesktopSignatureHeaders(path?: string): Promise<Desktop
   }
 }
 
-// --- Apple Touch Bar & Force Touch Haptics (Section 4) ---
+// --- Apple Touch Bar & Force Touch Haptics (Section 4 & OPT-3 Section 2) ---
 
-export async function updateTouchBar(payload: TouchBarPayload): Promise<void> {
+const TOUCHBAR_PRICE_COALESCE_MS = 300;
+let lastSentTouchBar: TouchBarPayload | null = null;
+let pendingTouchBar: TouchBarPayload | null = null;
+let touchBarInFlight = false;
+let touchBarTimer: number | null = null;
+let lastTouchBarSentAt = 0;
+
+function touchBarPayloadsEqual(a: TouchBarPayload | null, b: TouchBarPayload): boolean {
+  if (!a) return false;
+  return (
+    a.mode === b.mode &&
+    a.symbol === b.symbol &&
+    a.price === b.price &&
+    a.change_pct === b.change_pct &&
+    a.timeframe === b.timeframe &&
+    Boolean(a.in_watchlist) === Boolean(b.in_watchlist) &&
+    Boolean(a.privacy_mode) === Boolean(b.privacy_mode) &&
+    Boolean(a.muted) === Boolean(b.muted) &&
+    Boolean(a.locked) === Boolean(b.locked) &&
+    Boolean(a.is_authenticated) === Boolean(b.is_authenticated) &&
+    (a.equity_text ?? "") === (b.equity_text ?? "") &&
+    Boolean(a.wss_connected) === Boolean(b.wss_connected)
+  );
+}
+
+function isTouchBarStructuralChange(prev: TouchBarPayload | null, next: TouchBarPayload): boolean {
+  if (!prev) return true;
+  return (
+    prev.mode !== next.mode ||
+    prev.symbol !== next.symbol ||
+    prev.timeframe !== next.timeframe ||
+    Boolean(prev.locked) !== Boolean(next.locked) ||
+    Boolean(prev.privacy_mode) !== Boolean(next.privacy_mode) ||
+    Boolean(prev.is_authenticated) !== Boolean(next.is_authenticated) ||
+    Boolean(prev.in_watchlist) !== Boolean(next.in_watchlist) ||
+    Boolean(prev.muted) !== Boolean(next.muted) ||
+    Boolean(prev.wss_connected) !== Boolean(next.wss_connected)
+  );
+}
+
+async function flushTouchBarNow(payload: TouchBarPayload): Promise<void> {
   const invoke = getTauriInvoke();
   if (!invoke) return;
+  if (touchBarPayloadsEqual(lastSentTouchBar, payload)) return;
+
+  touchBarInFlight = true;
+  lastSentTouchBar = { ...payload };
+  lastTouchBarSentAt = Date.now();
   try {
     await invoke("update_touchbar", { payload });
   } catch (err) {
     logTauriInvokeError("update_touchbar", err);
+  } finally {
+    touchBarInFlight = false;
+    if (pendingTouchBar) {
+      const next = pendingTouchBar;
+      pendingTouchBar = null;
+      if (!touchBarPayloadsEqual(lastSentTouchBar, next)) {
+        const structural = isTouchBarStructuralChange(lastSentTouchBar, next);
+        if (structural) {
+          void flushTouchBarNow(next);
+        } else {
+          const elapsed = Date.now() - lastTouchBarSentAt;
+          const delay = Math.max(0, TOUCHBAR_PRICE_COALESCE_MS - elapsed);
+          if (delay === 0) {
+            void flushTouchBarNow(next);
+          } else if (typeof window !== "undefined") {
+            pendingTouchBar = next;
+            if (touchBarTimer !== null) window.clearTimeout(touchBarTimer);
+            touchBarTimer = window.setTimeout(() => {
+              touchBarTimer = null;
+              const queued = pendingTouchBar;
+              pendingTouchBar = null;
+              if (queued) void flushTouchBarNow(queued);
+            }, delay);
+          }
+        }
+      }
+    }
+  }
+}
+
+export async function updateTouchBar(payload: TouchBarPayload): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+
+  // Skip completely if identical to last sent or already queued payload
+  if (pendingTouchBar && touchBarPayloadsEqual(pendingTouchBar, payload)) return;
+  if (!pendingTouchBar && touchBarPayloadsEqual(lastSentTouchBar, payload)) return;
+
+  const structural = isTouchBarStructuralChange(lastSentTouchBar, payload);
+
+  if (touchBarInFlight) {
+    // Keep only 1 latest pending payload (never pile up parallel invokes)
+    pendingTouchBar = { ...payload };
+    return;
+  }
+
+  if (structural) {
+    if (touchBarTimer !== null && typeof window !== "undefined") {
+      window.clearTimeout(touchBarTimer);
+      touchBarTimer = null;
+    }
+    pendingTouchBar = null;
+    await flushTouchBarNow(payload);
+    return;
+  }
+
+  // Price / equity text-only update: coalesce to ~300ms before IPC
+  const elapsed = Date.now() - lastTouchBarSentAt;
+  if (elapsed >= TOUCHBAR_PRICE_COALESCE_MS) {
+    if (touchBarTimer !== null && typeof window !== "undefined") {
+      window.clearTimeout(touchBarTimer);
+      touchBarTimer = null;
+    }
+    pendingTouchBar = null;
+    await flushTouchBarNow(payload);
+    return;
+  }
+
+  pendingTouchBar = { ...payload };
+  if (touchBarTimer === null && typeof window !== "undefined") {
+    const delay = Math.max(50, TOUCHBAR_PRICE_COALESCE_MS - elapsed);
+    touchBarTimer = window.setTimeout(() => {
+      touchBarTimer = null;
+      const queued = pendingTouchBar;
+      pendingTouchBar = null;
+      if (queued) void flushTouchBarNow(queued);
+    }, delay);
   }
 }
 
@@ -607,6 +743,16 @@ export async function relaySharedWsEvent(channel: string, payload: unknown): Pro
     await invoke("relay_ws_event", { channel, payload });
   } catch (err) {
     logTauriInvokeError("relay_ws_event", err, `channel=${channel}`);
+  }
+}
+
+export async function relayTransportControl(payload: Record<string, unknown>): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke("relay_transport_control", { payload });
+  } catch (err) {
+    logTauriInvokeError("relay_transport_control", err);
   }
 }
 

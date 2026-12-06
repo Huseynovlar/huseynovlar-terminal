@@ -1,13 +1,19 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { clearAccessToken, getAccessToken, setAccessToken } from "@/framework/api-client";
+import { authApi, clearAccessToken, getAccessToken, setAccessToken } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
+import { desktopTransportCoordinator } from "@/services/desktopTransportCoordinator";
 import {
+  biometricHasKey,
   focusMainWindow,
+  getCachedBiometricEnrolled,
+  getDesktopRefreshToken,
   getDesktopSessionState,
   getDesktopWindowLabel,
   isTauriDesktop,
   listenTauriEvent,
+  setAppLockState,
+  syncDesktopToken,
   type DesktopSessionState,
 } from "@/services/tauriBridge";
 
@@ -23,13 +29,15 @@ export function DesktopSessionGate({ children }: { children: ReactNode }) {
       return;
     }
     let active = true;
-    let unlisten: (() => void) | undefined;
+    const unlisteners: Array<() => void> = [];
     let label = "unknown";
 
     const applyState = (state: DesktopSessionState, initial = false) => {
       if (!active) return;
       if (state.revision < revisionRef.current) return;
       revisionRef.current = state.revision;
+      desktopTransportCoordinator.setSessionGateState(state.authenticated, state.is_locked);
+
       const localToken = getAccessToken();
       if (state.authenticated && state.token) {
         if (localToken !== state.token) setAccessToken(state.token);
@@ -56,28 +64,101 @@ export function DesktopSessionGate({ children }: { children: ReactNode }) {
       }
     };
 
+    const tryColdStartKeychainRestore = async (): Promise<DesktopSessionState | null> => {
+      try {
+        const persisted = await getDesktopRefreshToken();
+        if (!persisted) return null;
+        const freshToken = await authApi.refresh();
+        if (!freshToken) return null;
+        await syncDesktopToken(freshToken);
+        const bioEnrolled = getCachedBiometricEnrolled() || (await biometricHasKey().catch(() => false));
+        const lockOnStartup =
+          bioEnrolled ||
+          (typeof window !== "undefined" && window.localStorage.getItem("ht_lock_on_startup") === "1");
+        if (lockOnStartup) {
+          const lockedState = await setAppLockState(true).catch(() => null);
+          if (lockedState) return lockedState;
+        }
+        return await getDesktopSessionState().catch(() => null);
+      } catch {
+        return null;
+      }
+    };
+
     void (async () => {
       label = await getDesktopWindowLabel().catch(() => "unknown");
+      void desktopTransportCoordinator.init();
+
       // Subscribe first, then read; a lock/logout during boot cannot be missed.
-      unlisten = await listenTauriEvent<Omit<DesktopSessionState, "token">>(
-        "desktop:session-state-changed",
-        (payload) => {
-          // Immediately reflect lock/logout/privacy before async token fetch finishes
-          if (payload && typeof payload.revision === "number" && payload.revision >= revisionRef.current) {
-            if (payload.is_locked || !payload.authenticated) {
-              applyState({ ...payload, token: null });
-              return;
+      unlisteners.push(
+        await listenTauriEvent<Omit<DesktopSessionState, "token">>(
+          "desktop:session-state-changed",
+          (payload) => {
+            if (payload && typeof payload.revision === "number" && payload.revision >= revisionRef.current) {
+              if (payload.is_locked || !payload.authenticated) {
+                applyState({ ...payload, token: null });
+                return;
+              }
             }
-          }
-          void getDesktopSessionState().then((full) => applyState(full)).catch(() => {});
-        },
+            void getDesktopSessionState().then((full) => applyState(full)).catch(() => {});
+          },
+        ),
       );
-      if (active) await getDesktopSessionState().then((state) => applyState(state, true)).catch(() => setReady(true));
-      else unlisten?.();
+
+      unlisteners.push(
+        await listenTauriEvent<{
+          locked: boolean;
+          authenticated: boolean;
+          revision: number;
+          privacy_mode?: boolean;
+        }>("desktop:lock-state-changed", (payload) => {
+          if (!active || !payload) return;
+          desktopTransportCoordinator.setSessionGateState(payload.authenticated, payload.locked);
+          if (payload.locked || !payload.authenticated) {
+            applyState({
+              revision: payload.revision,
+              authenticated: payload.authenticated,
+              is_locked: payload.locked,
+              privacy_mode: payload.privacy_mode ?? useTerminalStore.getState().privacyMode,
+              token: null,
+            });
+          } else {
+            void getDesktopSessionState().then((full) => applyState(full)).catch(() => {});
+          }
+        }),
+      );
+
+      if (!active) {
+        for (const u of unlisteners) u();
+        return;
+      }
+
+      const initialState = await getDesktopSessionState().catch(() => null);
+      if (!active) return;
+
+      if (!initialState) {
+        setReady(true);
+        return;
+      }
+
+      // Cold-start Keychain persistence on main window: restore session before routing to /login
+      if (label === "main" && !initialState.authenticated && !getAccessToken()) {
+        const restored = await tryColdStartKeychainRestore();
+        if (!active) return;
+        if (restored && restored.authenticated) {
+          applyState(restored, true);
+          if (window.location.pathname.startsWith("/auth")) {
+            window.location.replace("/dashboard");
+          }
+          return;
+        }
+      }
+
+      applyState(initialState, true);
     })();
     return () => {
       active = false;
-      unlisten?.();
+      for (const u of unlisteners) u();
     };
   }, []);
 

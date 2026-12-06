@@ -116,22 +116,33 @@ impl TrayMenuHandles {
         self.apply_auth_gating(next.is_authenticated);
     }
 
-    pub fn apply_auth_gating(&self, is_authenticated: bool) {
+    pub fn apply_auth_gating(&self, enabled: bool) {
+        if let Ok(mut s) = self.state.lock() {
+            s.is_authenticated = enabled;
+        }
+        // Enable parent submenus before child items so macOS NSMenu re-enables every item reliably.
+        if let Ok(subs) = self.auth_gated_submenus.lock() {
+            for sub in subs.iter() {
+                let _ = sub.set_enabled(enabled);
+            }
+        }
         if let Ok(items) = self.auth_gated_items.lock() {
             for item in items.iter() {
-                let _ = item.set_enabled(is_authenticated);
+                let _ = item.set_enabled(enabled);
             }
         }
         if let Ok(checks) = self.auth_gated_checks.lock() {
             for chk in checks.iter() {
-                let _ = chk.set_enabled(is_authenticated);
+                let _ = chk.set_enabled(enabled);
             }
         }
-        if let Ok(subs) = self.auth_gated_submenus.lock() {
-            for sub in subs.iter() {
-                let _ = sub.set_enabled(is_authenticated);
-            }
-        }
+    }
+
+    pub fn set_pip_open(&self, app: &AppHandle, open: bool) {
+        let mut st = self.current();
+        st.pip_open = open;
+        self.apply_checkmarks(&st);
+        let _ = app.emit("tray:state-sync", &st);
     }
 
     pub fn current(&self) -> TraySyncState {
@@ -146,9 +157,12 @@ pub fn sync_tray_state(
     handles: State<'_, TrayMenuHandles>,
     awake: State<'_, KeepAwakeState>,
 ) -> Result<TraySyncState, String> {
-    let target_awake = if state.is_authenticated { state.keep_awake } else { false };
+    // AppState is the single source of truth for auth/lock gating of native menus.
+    let unlocked = crate::is_session_unlocked(&app);
+    let target_awake = if unlocked { state.keep_awake } else { false };
     let actual_awake = awake.set(target_awake).unwrap_or_else(|_| awake.is_enabled());
     let mut synced = state;
+    synced.is_authenticated = unlocked;
     synced.keep_awake = actual_awake;
     handles.apply_checkmarks(&synced);
     let _ = app.emit("tray:state-sync", &synced);
@@ -581,8 +595,8 @@ pub fn build_system_tray(app: &App) -> tauri::Result<()> {
             } = event
             {
                 let app_handle = tray.app_handle();
-                let authed = app_handle.state::<TrayMenuHandles>().current().is_authenticated;
-                if authed {
+                let unlocked = crate::is_session_unlocked(app_handle);
+                if unlocked {
                     let _ = crate::toggle_menubar_popover_impl(app_handle.clone());
                 } else if let Some(win) = app_handle.get_webview_window("main") {
                     let _ = win.show();
@@ -618,9 +632,9 @@ pub fn build_system_tray(app: &App) -> tauri::Result<()> {
 
 pub fn handle_menu_event(app: &AppHandle, id: &str) {
     let handles = app.state::<TrayMenuHandles>();
-    let is_authed = handles.current().is_authenticated;
+    let is_unlocked = crate::is_session_unlocked(app);
 
-    // Allowlisted items that work even when unauthenticated
+    // Allowlisted items that work even when locked or unauthenticated
     let always_allowed = matches!(
         id,
         "tray:show"
@@ -634,7 +648,7 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
             | "menu:action:toggle_fullscreen"
     ) || id.starts_with("menu:theme:");
 
-    if !is_authed && !always_allowed {
+    if !is_unlocked && !always_allowed {
         return;
     }
 
@@ -658,36 +672,36 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
             }
         }
         "menu:quit" => {
-            app.state::<KeepAwakeState>().release_all();
-            app.exit(0);
+            crate::graceful_exit(app);
         }
         "menu:toggle_awake" => {
             let awake = app.state::<KeepAwakeState>();
             let next_val = !awake.is_enabled();
             let actual = awake.set(next_val).unwrap_or_else(|_| awake.is_enabled());
             let mut st = handles.current();
+            st.is_authenticated = is_unlocked;
             st.keep_awake = actual;
             handles.apply_checkmarks(&st);
             let _ = app.emit("tray:state-sync", &st);
         }
         "menu:toggle_sound" => {
             let mut st = handles.current();
+            st.is_authenticated = is_unlocked;
             st.sound_enabled = !st.sound_enabled;
             handles.apply_checkmarks(&st);
             let _ = app.emit("tray:state-sync", &st);
         }
         "menu:toggle_privacy" => {
             let mut st = handles.current();
+            st.is_authenticated = is_unlocked;
             st.privacy_mode = !st.privacy_mode;
             handles.apply_checkmarks(&st);
+            let _ = crate::set_desktop_privacy_mode(app.clone(), st.privacy_mode);
             let _ = app.emit("tray:state-sync", &st);
         }
         "menu:toggle_pip" => {
-            let mut st = handles.current();
-            st.pip_open = !st.pip_open;
-            handles.apply_checkmarks(&st);
-            let _ = crate::set_pip_window_visible_impl(app.clone(), st.pip_open, None);
-            let _ = app.emit("tray:state-sync", &st);
+            let next_open = !handles.current().pip_open;
+            let _ = crate::set_pip_window_visible_impl(app.clone(), next_open, None);
         }
         "menu:new_monitor_window" => {
             let _ = crate::open_monitor_window_impl(app.clone(), None);
@@ -700,7 +714,7 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
                 let _ = win.show();
                 let _ = win.set_focus();
             }
-            let _ = crate::set_desktop_session_locked(app.clone(), true);
+            let _ = crate::apply_app_lock_state(app, true);
         }
         "menu:check_updates" => {
             if let Some(win) = app.get_webview_window("main") {

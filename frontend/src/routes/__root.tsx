@@ -157,6 +157,13 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   const { theme_mode, theme_preset, content_layout, navbar_style, sidebar_variant, sidebar_collapsible, font } =
     PREFERENCE_DEFAULTS;
 
+  const isLightweightSecondaryShell =
+    typeof window !== "undefined" &&
+    (window.location.pathname === "/pip" ||
+      window.location.pathname.startsWith("/pip/") ||
+      window.location.pathname === "/popover" ||
+      window.location.pathname.startsWith("/popover/"));
+
   return (
     <html
       lang="ru"
@@ -176,19 +183,25 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body className="min-h-screen antialiased">
-        <TooltipProvider>
+        {isLightweightSecondaryShell ? (
           <PreferencesStoreProvider initialValues={PREFERENCE_DEFAULTS}>
-            <DesktopSessionGate>
-              <LiveSocketProvider>
-                {children}
-              <Toaster />
-              <ExternalLinkHandler />
-              <FrontendUpdateBanner />
-              </LiveSocketProvider>
-            </DesktopSessionGate>
+            <DesktopSessionGate>{children}</DesktopSessionGate>
           </PreferencesStoreProvider>
-        </TooltipProvider>
-        {import.meta.env.DEV ? (
+        ) : (
+          <TooltipProvider>
+            <PreferencesStoreProvider initialValues={PREFERENCE_DEFAULTS}>
+              <DesktopSessionGate>
+                <LiveSocketProvider>
+                  {children}
+                  <Toaster />
+                  <ExternalLinkHandler />
+                  <FrontendUpdateBanner />
+                </LiveSocketProvider>
+              </DesktopSessionGate>
+            </PreferencesStoreProvider>
+          </TooltipProvider>
+        )}
+        {import.meta.env.DEV && !isLightweightSecondaryShell ? (
           <TanStackDevtools
             config={{
               position: "bottom-right",

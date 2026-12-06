@@ -194,6 +194,8 @@ class MarketWsMultiplexer {
   private pendingCoalesced = new Map<string, MarketWsFrame>();
   private rafId: number | null = null;
   private rafFallbackTimer: number | null = null;
+  private desktopBound = false;
+  private remoteOwnerUnsubs = new Map<string, () => void>();
 
   private buildUrl(): string {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -204,6 +206,96 @@ class MarketWsMultiplexer {
 
   private subKey(symbol: string, provider?: string): string {
     return `${symbol}::${(provider ?? "").trim().toLowerCase()}`;
+  }
+
+  private ensureDesktopTransportBound() {
+    if (this.desktopBound || typeof window === "undefined" || !isTauriDesktop()) return;
+    this.desktopBound = true;
+    void desktopTransportCoordinator.init();
+
+    const bindOwnerRemoteSubs = () => {
+      desktopTransportCoordinator.registerRemoteMarketSubHandler((sym, subscribe) => {
+        if (!desktopTransportCoordinator.isTransportOwner()) return;
+        const canon = canonicalMarketSymbol(sym);
+        if (!canon) return;
+        if (subscribe) {
+          if (!this.remoteOwnerUnsubs.has(canon)) {
+            const unsub = this.subscribeSymbol(canon, () => {
+              // Owner relays all incoming market frames via relayMarketFrame
+            });
+            this.remoteOwnerUnsubs.set(canon, unsub);
+          }
+        } else {
+          const existing = this.remoteOwnerUnsubs.get(canon);
+          if (existing) {
+            existing();
+            this.remoteOwnerUnsubs.delete(canon);
+          }
+        }
+      });
+    };
+
+    if (desktopTransportCoordinator.isTransportOwner()) {
+      bindOwnerRemoteSubs();
+    }
+
+    desktopTransportCoordinator.onRelayedMarketFrame((frame) => {
+      if (desktopTransportCoordinator.isTransportOwner()) return;
+      this.lastFrameAt = Date.now();
+      if (this.health !== "live") {
+        this.health = "live";
+        this.emitStatus();
+      }
+      const typedFrame: MarketWsFrame = {
+        type: frame.type,
+        symbol: canonicalMarketSymbol(frame.symbol),
+        source: frame.source,
+        data: frame.data,
+      };
+      if (!typedFrame.symbol) return;
+      if (typedFrame.type === "liquidation") {
+        this.dispatchFrame(typedFrame);
+        return;
+      }
+      this.pendingCoalesced.set(`${typedFrame.type}::${typedFrame.symbol}::${typedFrame.source}`, typedFrame);
+      this.scheduleFlush();
+    });
+
+    desktopTransportCoordinator.onOwnerChange((nowOwner) => {
+      if (nowOwner) {
+        bindOwnerRemoteSubs();
+        if (this.refCounts.size > 0) {
+          this.attempt = 0;
+          this.ensureConnected();
+          for (const cb of this.resyncListeners) {
+            try {
+              cb();
+            } catch {
+              // isolate
+            }
+          }
+        }
+      } else {
+        desktopTransportCoordinator.registerRemoteMarketSubHandler(null);
+        for (const unsub of this.remoteOwnerUnsubs.values()) unsub();
+        this.remoteOwnerUnsubs.clear();
+        if (this.ws) {
+          const sock = this.ws;
+          this.ws = null;
+          sock.close();
+        }
+        // Re-forward active local subscriptions to the new owner
+        for (const sub of this.refCounts.values()) {
+          desktopTransportCoordinator.requestMarketSymbol(sub.symbol, true);
+        }
+      }
+    });
+
+    desktopTransportCoordinator.onVisibilityChange((visible) => {
+      if (visible && this.pendingCoalesced.size > 0) {
+        this.scheduleFlush();
+      }
+    });
   }
 
   private emitStatus() {
@@ -247,6 +339,12 @@ class MarketWsMultiplexer {
     this.boundWindowListeners = true;
     const onReconnectRequest = () => {
       if (this.refCounts.size === 0) return;
+      if (isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner()) {
+        for (const sub of this.refCounts.values()) {
+          desktopTransportCoordinator.requestMarketSymbol(sub.symbol, true);
+        }
+        return;
+      }
       this.attempt = 0;
       if (this.reconnectTimer !== null) {
         window.clearTimeout(this.reconnectTimer);
@@ -265,6 +363,17 @@ class MarketWsMultiplexer {
   private ensureConnected() {
     if (typeof window === "undefined") return;
     this.ensureWindowListeners();
+    this.ensureDesktopTransportBound();
+
+    // Secondary desktop windows never open their own /ws/market connection
+    if (isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner()) {
+      if (this.health !== "live") {
+        this.health = "live";
+        this.emitStatus();
+      }
+      return;
+    }
+
     if (this.idleCloseTimer !== null) {
       window.clearTimeout(this.idleCloseTimer);
       this.idleCloseTimer = null;
@@ -382,6 +491,11 @@ class MarketWsMultiplexer {
             this.emitStatus();
           }
 
+          // Relay to secondary desktop windows (batched at 60fps on rAF; liquidation immediate)
+          if (isTauriDesktop() && desktopTransportCoordinator.isTransportOwner()) {
+            desktopTransportCoordinator.relayMarketFrame(frame);
+          }
+
           if (type === "liquidation") {
             // Lossless immediate dispatch
             this.dispatchFrame(frame);
@@ -404,7 +518,7 @@ class MarketWsMultiplexer {
           window.clearInterval(this.pingTimer);
           this.pingTimer = null;
         }
-        if (this.refCounts.size > 0) {
+        if (this.refCounts.size > 0 && (!isTauriDesktop() || desktopTransportCoordinator.isTransportOwner())) {
           this.attempt += 1;
           this.health = "reconnecting";
           this.emitStatus();
@@ -438,6 +552,8 @@ class MarketWsMultiplexer {
 
   private scheduleFlush() {
     if (this.rafId !== null || this.rafFallbackTimer !== null) return;
+    // Pause visual animation loops while hidden; latest values stay in pendingCoalesced until shown
+    if (isTauriDesktop() && !desktopTransportCoordinator.isWindowVisible()) return;
     if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
       this.rafId = window.requestAnimationFrame(() => {
         this.rafId = null;
@@ -509,6 +625,8 @@ class MarketWsMultiplexer {
     const sym = canonicalMarketSymbol(rawSymbol);
     if (!sym) return () => {};
 
+    this.ensureDesktopTransportBound();
+
     const provider = options?.provider?.trim() || undefined;
     const key = this.subKey(sym, provider);
 
@@ -523,17 +641,22 @@ class MarketWsMultiplexer {
       this.resyncListeners.add(options.onResync);
     }
 
+    const isSecondaryDesktop = isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner();
     const existing = this.refCounts.get(key);
     if (existing) {
       existing.count += 1;
     } else {
       this.refCounts.set(key, { symbol: sym, provider, count: 1 });
-      this.sendJson({
-        type: "subscribe",
-        channel: "market",
-        symbol: sym,
-        ...(provider ? { provider } : {}),
-      });
+      if (isSecondaryDesktop) {
+        desktopTransportCoordinator.requestMarketSymbol(sym, true);
+      } else {
+        this.sendJson({
+          type: "subscribe",
+          channel: "market",
+          symbol: sym,
+          ...(provider ? { provider } : {}),
+        });
+      }
     }
 
     this.ensureConnected();
@@ -559,12 +682,16 @@ class MarketWsMultiplexer {
         sub.count -= 1;
         if (sub.count <= 0) {
           this.refCounts.delete(key);
-          this.sendJson({
-            type: "unsubscribe",
-            channel: "market",
-            symbol: sym,
-            ...(provider ? { provider } : {}),
-          });
+          if (isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner()) {
+            desktopTransportCoordinator.requestMarketSymbol(sym, false);
+          } else {
+            this.sendJson({
+              type: "unsubscribe",
+              channel: "market",
+              symbol: sym,
+              ...(provider ? { provider } : {}),
+            });
+          }
         }
       }
 

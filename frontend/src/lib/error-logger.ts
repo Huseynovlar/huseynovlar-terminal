@@ -1,4 +1,4 @@
-const CLIENT_VERSION = "2.1.4";
+const CLIENT_VERSION = "2.1.5";
 
 export type ErrorLogCategory = "UI Crash" | "API" | "WebSocket" | "Tauri Rust";
 
@@ -16,10 +16,12 @@ export interface ErrorLogEntry {
 const STORAGE_KEY = "ht_error_log_v1";
 const MAX_ENTRIES = 200;
 const MAX_BREADCRUMBS = 5;
+const DEFAULT_DEDUPE_WINDOW_MS = 5_000;
 
 const breadcrumbs: string[] = [];
 const listeners = new Set<() => void>();
 let handlersInstalled = false;
+let mirroringToTauri = false;
 
 /**
  * Redacts Authorization, Bearer, api_key, token, password, and htk_/htd_/htro_ tokens
@@ -66,13 +68,17 @@ function writeEntries(entries: ErrorLogEntry[]): void {
 }
 
 function mirrorToTauriLog(entry: ErrorLogEntry): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || mirroringToTauri) return;
+  if (entry.context?.includes("append_error_log") || entry.message.includes("append_error_log")) {
+    return;
+  }
   const invoke = (
     window as unknown as {
       __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
     }
   ).__TAURI_INTERNALS__?.invoke;
   if (!invoke) return;
+  mirroringToTauri = true;
   void invoke("append_error_log", {
     entry: {
       id: entry.id,
@@ -83,9 +89,13 @@ function mirrorToTauriLog(entry: ErrorLogEntry): void {
       stack: entry.stack ?? null,
       context: entry.context ?? null,
     },
-  }).catch(() => {
-    // avoid infinite recursion if Tauri log command itself fails
-  });
+  })
+    .catch(() => {
+      // avoid infinite recursion if Tauri log command itself fails
+    })
+    .finally(() => {
+      mirroringToTauri = false;
+    });
 }
 
 export function recordSystemBreadcrumb(event: string): void {
@@ -130,29 +140,40 @@ export function logTerminalError(input: {
     };
   }
 
-  const dedupeKey = input.dedupeKey ?? (input.dedupeWindowMs ? `${input.category}|${sanitizedCtx ?? ""}|${sanitizedMsg}` : undefined);
-  const dedupeWindow = input.dedupeWindowMs ?? (input.dedupeKey ? 30_000 : 0);
+  const dedupeKey =
+    input.dedupeKey ?? `${input.category}|${sanitizedCtx ?? ""}|${sanitizedMsg.slice(0, 160)}`;
+  const dedupeWindow = Math.max(
+    DEFAULT_DEDUPE_WINDOW_MS,
+    input.dedupeWindowMs ?? (input.dedupeKey ? 30_000 : DEFAULT_DEDUPE_WINDOW_MS),
+  );
 
-  if (dedupeKey && dedupeWindow > 0) {
-    const now = Date.now();
-    const lastTs = dedupeTimestamps.get(dedupeKey) ?? 0;
-    if (now - lastTs < dedupeWindow) {
-      const existing = readEntries().find(
-        (e) => e.category === input.category && e.message === sanitizedMsg && e.context === sanitizedCtx,
-      );
-      if (existing) return existing;
-    }
-    dedupeTimestamps.set(dedupeKey, now);
-    if (dedupeTimestamps.size > 200) {
-      for (const [k, ts] of dedupeTimestamps) {
-        if (now - ts > 60_000) dedupeTimestamps.delete(k);
-      }
+  const now = Date.now();
+  const lastTs = dedupeTimestamps.get(dedupeKey) ?? 0;
+  if (now - lastTs < dedupeWindow) {
+    const existing = readEntries().find(
+      (e) => e.category === input.category && e.message === sanitizedMsg && e.context === sanitizedCtx,
+    );
+    if (existing) return existing;
+    return {
+      id: `err_deduped_${now}`,
+      timestamp_utc: new Date(now).toISOString(),
+      category: input.category,
+      message: sanitizedMsg,
+      route: sanitizeDiagnosticText(route),
+      context: sanitizedCtx,
+      breadcrumbs: [],
+    };
+  }
+  dedupeTimestamps.set(dedupeKey, now);
+  if (dedupeTimestamps.size > 200) {
+    for (const [k, ts] of dedupeTimestamps) {
+      if (now - ts > 60_000) dedupeTimestamps.delete(k);
     }
   }
 
   const entry: ErrorLogEntry = {
-    id: `err_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    timestamp_utc: new Date().toISOString(),
+    id: `err_${now}_${Math.random().toString(36).slice(2, 7)}`,
+    timestamp_utc: new Date(now).toISOString(),
     category: input.category,
     message: sanitizedMsg,
     route: sanitizeDiagnosticText(route),

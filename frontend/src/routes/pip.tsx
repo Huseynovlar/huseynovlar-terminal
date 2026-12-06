@@ -1,10 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
-import { Pin, X } from "lucide-react";
+import { ArrowUpRight, Lock, Pin, X } from "lucide-react";
 
 import { apiRequest } from "@/framework/api-client";
-import { listenTauriEvent, setPipWindowVisible } from "@/services/tauriBridge";
+import { canonicalMarketSymbol } from "@/framework/open-market-ws";
+import { useTerminalStore } from "@/framework/terminal-store";
+import { formatUsd } from "@/lib/format-currency";
+import { desktopTransportCoordinator } from "@/services/desktopTransportCoordinator";
+import {
+  focusMainWindow,
+  isTauriDesktop,
+  listenTauriEvent,
+  setPipWindowVisible,
+  type TraySyncState,
+} from "@/services/tauriBridge";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 export const Route = createFileRoute("/pip")({
   component: PipMiniWindowPage,
@@ -16,114 +27,295 @@ interface PipSummary {
   changePct: number;
   openPositions: number;
   floatingPnl: number;
+  equityUsd: number;
+  flash: "bull" | "bear" | null;
+}
+
+function formatPipPrice(symbol: string, px: number): string {
+  if (!px || !Number.isFinite(px)) return "—";
+  if (px >= 1000) return px.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (px >= 10) return px.toFixed(2);
+  if (symbol.includes("JPY")) return px.toFixed(3);
+  return px.toFixed(4);
 }
 
 function PipMiniWindowPage() {
   const initialSymbol =
     typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("symbol")?.toUpperCase() || "XAUUSD"
+      ? canonicalMarketSymbol(new URLSearchParams(window.location.search).get("symbol") || "XAUUSD") || "XAUUSD"
       : "XAUUSD";
 
+  const privacyMode = useTerminalStore((s) => s.privacyMode);
+  const screenLocked = useTerminalStore((s) => s.screenLocked);
+  const setPreference = usePreferencesStore((s) => s.setPreference);
+
+  const [symbol, setSymbol] = useState<string>(initialSymbol);
+  const [connected, setConnected] = useState<boolean>(true);
   const [data, setData] = useState<PipSummary>({
     symbol: initialSymbol,
     price: 0,
     changePct: 0,
     openPositions: 0,
     floatingPnl: 0,
+    equityUsd: 0,
+    flash: null,
   });
 
+  const symbolRef = useRef(symbol);
+  symbolRef.current = symbol;
+  const flashTimerRef = useRef<number | null>(null);
+
+  // Sync symbol subscription via DesktopTransportCoordinator (zero duplicate WebSockets)
+  useEffect(() => {
+    const canon = canonicalMarketSymbol(symbol) || "XAUUSD";
+    setData((prev) => (prev.symbol === canon ? prev : { ...prev, symbol: canon, price: 0, changePct: 0, flash: null }));
+
+    if (!isTauriDesktop()) return;
+    let active = true;
+
+    void desktopTransportCoordinator.init().then(() => {
+      if (!active) return;
+      desktopTransportCoordinator.requestMarketSymbol(canon, true);
+      desktopTransportCoordinator.requestSnapshot([canon]);
+    });
+
+    return () => {
+      active = false;
+      desktopTransportCoordinator.requestMarketSymbol(canon, false);
+    };
+  }, [symbol]);
+
+  // Persistent listeners for relayed market frames, lossless MT5 account events, snapshots, symbol sync & theme
   useEffect(() => {
     let active = true;
-    const loadSnapshot = async () => {
+    const unlisteners: Array<() => void> = [];
+
+    const triggerFlash = (dir: "bull" | "bear" | null) => {
+      if (!dir || !desktopTransportCoordinator.isWindowVisible()) return;
+      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = window.setTimeout(() => {
+        flashTimerRef.current = null;
+        if (active) setData((prev) => (prev.flash ? { ...prev, flash: null } : prev));
+      }, 220);
+    };
+
+    const hydrateFallbackSummary = async () => {
       try {
         const res = await apiRequest<{
           open_positions_count?: number;
           floating_pnl_usd?: number;
+          total_equity_usd?: number;
         }>("/accounts/summary");
         if (!active) return;
         setData((prev) => ({
           ...prev,
           openPositions: Number(res.open_positions_count ?? prev.openPositions),
           floatingPnl: Number(res.floating_pnl_usd ?? prev.floatingPnl),
+          equityUsd: Number(res.total_equity_usd ?? prev.equityUsd),
         }));
       } catch {
         // silent in PiP
       }
     };
-    void loadSnapshot();
 
-    let unlistenWs: (() => void) | undefined;
-    let unlistenTicker: (() => void) | undefined;
+    void hydrateFallbackSummary();
 
-    void listenTauriEvent<{ channel: string; payload: Record<string, unknown> }>(
-      "desktop:shared-ws-frame",
-      (evt) => {
-        if (!evt?.payload) return;
-        const p = evt.payload;
-        if (evt.channel === "market" && String(p.symbol ?? "").toUpperCase() === data.symbol) {
-          setData((prev) => ({
-            ...prev,
-            price: Number(p.price ?? p.last ?? prev.price),
-            changePct: Number(p.change_pct ?? prev.changePct),
-          }));
-        }
-        if (evt.channel === "account" && typeof p.floating_pnl_usd === "number") {
-          setData((prev) => ({
-            ...prev,
-            floatingPnl: Number(p.floating_pnl_usd),
-            openPositions: Number(p.open_positions_count ?? prev.openPositions),
-          }));
-        }
-      },
-    ).then((u) => {
-      unlistenWs = u;
+    const unsubSnap = desktopTransportCoordinator.onRelayedSnapshot((snap) => {
+      if (!active || !snap) return;
+      if (typeof snap.connected === "boolean") setConnected(snap.connected);
+      const curSym = symbolRef.current;
+      const q = snap.quotes?.[curSym];
+      const lp = snap.livePortfolio;
+      setData((prev) => ({
+        ...prev,
+        price: q && q.price > 0 ? q.price : prev.price,
+        changePct: q && Number.isFinite(q.changePct) ? q.changePct : prev.changePct,
+        openPositions: lp ? Number(lp.open_positions_count ?? prev.openPositions) : prev.openPositions,
+        floatingPnl: lp ? Number(lp.total_floating_pnl_usd ?? prev.floatingPnl) : prev.floatingPnl,
+        equityUsd: lp ? Number(lp.total_equity_usd ?? prev.equityUsd) : prev.equityUsd,
+      }));
     });
+    unlisteners.push(unsubSnap);
 
-    void listenTauriEvent<{ symbol: string }>("desktop:ticker-group-sync", (evt) => {
-      if (evt?.symbol) {
-        setData((prev) => ({ ...prev, symbol: evt.symbol.toUpperCase() }));
+    const unsubMarket = desktopTransportCoordinator.onRelayedMarketFrame((frame) => {
+      if (!active || frame.type !== "tick") return;
+      if (frame.source === "mt5_live") return;
+      const frameSym = canonicalMarketSymbol(frame.symbol);
+      if (frameSym !== symbolRef.current) return;
+      const d = frame.data;
+      const bid = Number(d.bid ?? 0);
+      const ask = Number(d.ask ?? bid);
+      const nextPrice = Number(d.price ?? (bid && ask ? (bid + ask) / 2 : bid || ask));
+      if (!(nextPrice > 0)) return;
+      const serverPct = d.change_24h_pct ?? d.change_pct;
+      setData((prev) => {
+        const flash: "bull" | "bear" | null =
+          prev.price > 0 && nextPrice > prev.price
+            ? "bull"
+            : prev.price > 0 && nextPrice < prev.price
+              ? "bear"
+              : null;
+        if (flash) triggerFlash(flash);
+        return {
+          ...prev,
+          price: nextPrice,
+          changePct: serverPct != null ? Number(serverPct) : prev.changePct,
+          flash,
+        };
+      });
+    });
+    unlisteners.push(unsubMarket);
+
+    // Lossless real-time MT5 portfolio & trade updates relayed by DesktopTransportCoordinator
+    const unsubLive = desktopTransportCoordinator.onRelayedLiveEvent((raw) => {
+      if (!active || !raw) return;
+      const p = (raw.portfolio ?? (raw.data as Record<string, unknown> | undefined)?.portfolio) as
+        | Record<string, unknown>
+        | undefined;
+      if (p && typeof p === "object") {
+        setData((prev) => ({
+          ...prev,
+          openPositions:
+            p.open_positions_count != null ? Number(p.open_positions_count) : prev.openPositions,
+          floatingPnl:
+            p.total_floating_pnl_usd != null
+              ? Number(p.total_floating_pnl_usd)
+              : p.floating_pnl_usd != null
+                ? Number(p.floating_pnl_usd)
+                : prev.floatingPnl,
+          equityUsd: p.total_equity_usd != null ? Number(p.total_equity_usd) : prev.equityUsd,
+        }));
       }
-    }).then((u) => {
-      unlistenTicker = u;
     });
+    unlisteners.push(unsubLive);
+
+    const unsubStatus = desktopTransportCoordinator.onTransportStatus((st) => {
+      if (active) setConnected(st.connected);
+    });
+    unlisteners.push(unsubStatus);
+
+    const unsubVis = desktopTransportCoordinator.onVisibilityChange((vis) => {
+      if (active && vis) {
+        desktopTransportCoordinator.requestSnapshot([symbolRef.current]);
+      }
+    });
+    unlisteners.push(unsubVis);
+
+    if (isTauriDesktop()) {
+      void (async () => {
+        unlisteners.push(
+          await listenTauriEvent<{ symbol?: string }>("desktop:pip-symbol", (evt) => {
+            if (!active || !evt?.symbol) return;
+            const next = canonicalMarketSymbol(evt.symbol);
+            if (next) setSymbol(next);
+          }),
+        );
+        unlisteners.push(
+          await listenTauriEvent<{ symbol?: string }>("desktop:ticker-group-sync", (evt) => {
+            if (!active || !evt?.symbol) return;
+            const next = canonicalMarketSymbol(evt.symbol);
+            if (next) setSymbol(next);
+          }),
+        );
+        unlisteners.push(
+          await listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
+            if (!active || !st) return;
+            if (st.theme_mode === "light" || st.theme_mode === "dark" || st.theme_mode === "system") {
+              setPreference("theme_mode", st.theme_mode);
+            }
+          }),
+        );
+      })();
+    }
 
     return () => {
       active = false;
-      unlistenWs?.();
-      unlistenTicker?.();
+      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+      for (const u of unlisteners) u();
     };
-  }, [data.symbol]);
+  }, [setPreference]);
+
+  const openSymbolInMain = () => {
+    const targetRoute = `/asset/${encodeURIComponent(data.symbol)}`;
+    const invoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: { invoke?: <T>(c: string, a?: Record<string, unknown>) => Promise<T> };
+      }
+    ).__TAURI_INTERNALS__?.invoke;
+    if (invoke) {
+      void focusMainWindow();
+      void invoke("plugin:event|emit", {
+        event: "desktop:menu-nav",
+        payload: { route: targetRoute },
+      }).catch(() => {});
+    } else {
+      window.open(targetRoute, "_blank", "noopener");
+    }
+  };
+
+  if (screenLocked) {
+    return (
+      <div className="flex h-dvh w-full items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[var(--text-primary)] select-none">
+        <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--text-secondary)]">
+          <Lock className="size-3.5 text-[var(--accent-blue)]" />
+          <span>Терминал заблокирован</span>
+        </div>
+      </div>
+    );
+  }
 
   const pnlPositive = data.floatingPnl >= 0;
   const chgPositive = data.changePct >= 0;
 
   return (
-    <div className="flex h-dvh w-full flex-col justify-between bg-[var(--bg-panel)] text-[var(--text-primary)] select-none">
+    <div className="flex h-dvh w-full flex-col justify-between overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] select-none">
       <div
         data-tauri-drag-region
-        className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5"
+        className="flex h-8 shrink-0 cursor-grab items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5"
       >
-        <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold">
-          <Pin className="size-3 text-[var(--accent-blue)]" />
-          <span>{data.symbol}</span>
+        <div data-tauri-drag-region className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-semibold">
+          <Pin className="size-3 shrink-0 text-[var(--accent-blue)] pointer-events-none" />
+          <span className="truncate pointer-events-none">{data.symbol}</span>
+          <span
+            className={`size-1.5 shrink-0 rounded-full ${connected ? "bg-[var(--bull)]" : "bg-[var(--accent-amber)]"}`}
+            title={connected ? "Поток активен" : "Синхронизация"}
+          />
         </div>
-        <button
-          type="button"
-          onClick={() => void setPipWindowVisible(false)}
-          className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-          title="Закрыть PiP"
-        >
-          <X className="size-3.5" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={openSymbolInMain}
+            className="ht-pressable inline-flex size-5 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+            title="Открыть график в терминале"
+          >
+            <ArrowUpRight className="size-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void setPipWindowVisible(false)}
+            className="ht-pressable inline-flex size-5 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+            title="Скрыть PiP"
+          >
+            <X className="size-3" />
+          </button>
+        </div>
       </div>
 
-      <div className="flex flex-1 flex-col justify-center gap-2 px-3 py-2">
-        <div className="flex items-baseline justify-between">
-          <span className="font-mono text-[22px] font-semibold tabular-nums">
-            {data.price > 0 ? data.price.toFixed(2) : "—"}
+      <div className="flex flex-1 flex-col justify-between gap-2 p-2.5">
+        <div
+          className={`flex items-baseline justify-between rounded-[4px] border border-[var(--border-subtle)] px-2.5 py-1.5 transition-colors duration-200 ${
+            data.flash === "bull"
+              ? "bg-[var(--bull-bg)]"
+              : data.flash === "bear"
+                ? "bg-[var(--bear-bg)]"
+                : "bg-[var(--bg-canvas)]"
+          }`}
+        >
+          <span className="font-mono text-[20px] font-semibold leading-none tracking-tight tabular-nums">
+            {formatPipPrice(data.symbol, data.price)}
           </span>
           <span
-            className={`font-mono text-[12px] font-semibold tabular-nums ${
+            className={`font-mono text-[11.5px] font-semibold tabular-nums ${
               chgPositive ? "text-[var(--bull)]" : "text-[var(--bear)]"
             }`}
           >
@@ -132,19 +324,27 @@ function PipMiniWindowPage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-2">
+        <div className="grid grid-cols-3 gap-1.5">
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
-            <div className="text-[10px] text-[var(--text-muted)]">Позиции</div>
-            <div className="font-mono text-[13px] font-semibold tabular-nums">{data.openPositions}</div>
+            <div className="text-[9.5px] text-[var(--text-muted)]">Позиции</div>
+            <div className="font-mono text-[12px] font-semibold text-[var(--accent-blue)] tabular-nums">
+              {data.openPositions}
+            </div>
           </div>
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
-            <div className="text-[10px] text-[var(--text-muted)]">Открытый PnL</div>
+            <div className="text-[9.5px] text-[var(--text-muted)]">Плавающий</div>
             <div
-              className={`font-mono text-[13px] font-semibold tabular-nums ${
+              className={`font-mono text-[12px] font-semibold tabular-nums ${
                 pnlPositive ? "text-[var(--bull)]" : "text-[var(--bear)]"
               }`}
             >
-              {pnlPositive ? "+" : ""}${data.floatingPnl.toFixed(2)}
+              {privacyMode ? "••••" : `${pnlPositive ? "+" : ""}${formatUsd(data.floatingPnl)}`}
+            </div>
+          </div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
+            <div className="text-[9.5px] text-[var(--text-muted)]">Эквити</div>
+            <div className="font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
+              {privacyMode ? "••••" : data.equityUsd > 0 ? formatUsd(data.equityUsd) : "—"}
             </div>
           </div>
         </div>

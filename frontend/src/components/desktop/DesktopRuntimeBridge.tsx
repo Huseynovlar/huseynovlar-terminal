@@ -98,7 +98,6 @@ export function DesktopRuntimeBridge({
     inWatchlist: boolean;
   } | null>(null);
   const zoomRef = useRef<number>(100);
-  const syncingFromTrayRef = useRef(false);
 
   useEffect(() => {
     if (isTauriDesktop()) void syncDesktopPrivacy(privacyMode);
@@ -312,12 +311,9 @@ export function DesktopRuntimeBridge({
   }, [navigate]);
 
   // 7. Push UI state -> System Tray & macOS Menu Bar (`tray:state-sync`)
+  // Auth/lock gating is enforced authoritatively by Rust AppState.
   useEffect(() => {
     if (!isTauriDesktop()) return;
-    if (syncingFromTrayRef.current) {
-      syncingFromTrayRef.current = false;
-      return;
-    }
     void syncTrayState({
       is_authenticated: !screenLocked,
       keep_awake: keepAwake,
@@ -409,7 +405,6 @@ export function DesktopRuntimeBridge({
       unlisteners.push(
         await listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
           if (disposed || !st) return;
-          syncingFromTrayRef.current = true;
           if (st.keep_awake !== keepAwake) onToggleKeepAwake(st.keep_awake);
           if (st.sound_enabled !== soundEnabled) toggleSound();
           if (st.privacy_mode !== privacyMode) togglePrivacyMode();

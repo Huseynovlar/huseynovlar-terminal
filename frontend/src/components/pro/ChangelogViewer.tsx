@@ -53,8 +53,69 @@ const SECTION_LABELS: Record<
 };
 
 const FALLBACK_CHANGELOG: ChangelogPayload = {
-  current_version: "2.1.4",
+  current_version: "2.1.5",
   releases: [
+    {
+      version: "2.1.5",
+      build: 215,
+      date: "2026-12-05",
+      locales: {
+        ru: {
+          features: [
+            "Централизованный DesktopTransportCoordinator: только главное окно держит живые WebSocket-потоки и без потерь ретранслирует живые MT5-метрики и батчи котировок во вторичные окна, PiP и Popover.",
+            "Полностью пересобранное мини-окно Always-on-Top PiP (институциональный Anti-AI Pro UI, Dark ↔ Light, FullScreenAuxiliary, безопасные границы экрана).",
+          ],
+          improvements: [
+            "Коалесинг обновлений цены Apple Touch Bar до IPC (~300 мс) и асинхронный ограниченный NDJSON-логгер диагностики.",
+            "Вынесены синхронные Keychain-команды в spawn_blocking; единый управляемый reqwest::Client с single-flight.",
+            "Синхронизирована единая версия v2.1.5 во всех компонентах (Desktop, Frontend, Backend, установщик macOS .pkg и /download).",
+          ],
+          fixes: [
+            "Исправлено состояние нативного меню macOS после Lock / Unlock через атомарную команду set_app_lock_state (пароль и Touch ID).",
+            "Восстановление сессии при холодном запуске из macOS Keychain с переходом на Lock Screen (Touch ID) и удаление дублирующих WS из Popover.",
+          ],
+          security: [
+            "Проверка авторизации и блокировки в Rust перед ретрансляцией чувствительных WS-фреймов.",
+          ],
+        },
+        en: {
+          features: [
+            "Centralized DesktopTransportCoordinator: only the active owner window maintains live WebSocket streams and losslessly relays real-time MT5 metrics to secondary windows, PiP, and Popover.",
+            "Rebuilt Always-on-Top PiP window with institutional Anti-AI Pro UI, Dark ↔ Light sync, FullScreenAuxiliary, and safe screen bounds.",
+          ],
+          improvements: [
+            "Pre-IPC Apple Touch Bar coalescing (~300ms) and async bounded NDJSON diagnostics logger with rotation.",
+            "Moved Keychain commands to spawn_blocking and added a shared managed reqwest::Client with single-flight health checks.",
+            "Synchronized unified version v2.1.5 across Desktop, Frontend, Backend, macOS .pkg installer, and /download.",
+          ],
+          fixes: [
+            "Fixed native macOS Menu Bar items staying disabled after Lock / Unlock via atomic set_app_lock_state (password and Touch ID).",
+            "Fixed cold-start Keychain session restoration to Lock Screen (Touch ID) and removed duplicate WS streams from Popover.",
+          ],
+          security: [
+            "Enforced Rust auth/lock gating before relaying sensitive WebSocket frames to secondary windows.",
+          ],
+        },
+        az: {
+          features: [
+            "Mərkəzləşdirilmiş DesktopTransportCoordinator: yalnız sahib pəncərə canlı WebSocket axınlarını saxlayır və canlı MT5 metrikalarını itkisiz ötürür.",
+            "Tam yenidən qurulmuş Always-on-Top PiP pəncərəsi (Anti-AI Pro UI, Dark ↔ Light, FullScreenAuxiliary).",
+          ],
+          improvements: [
+            "Apple Touch Bar pre-IPC koalesinqi (~300 ms) və asinxron NDJSON diaqnostika loggeri.",
+            "Keychain əməliyyatları spawn_blocking-ə köçürüldü və single-flight ilə vahid reqwest::Client əlavə edildi.",
+            "Bütün komponentlərdə vahid v2.1.5 versiyası sinxronlaşdırıldı.",
+          ],
+          fixes: [
+            "Lock / Unlock-dan sonra macOS menyu bəndlərinin deaktiv qalması set_app_lock_state ilə həll edildi.",
+            "Soyuq başlanğıcda Keychain sessiya bərpası (Lock Screen / Touch ID) və Popover-də dublikat WS bağlantılarının silinməsi.",
+          ],
+          security: [
+            "Həssas WS məlumatları ötürülməzdən əvvəl Rust tərəfində autentifikasiya və kilid yoxlaması.",
+          ],
+        },
+      },
+    },
     {
       version: "2.1.4",
       build: 214,

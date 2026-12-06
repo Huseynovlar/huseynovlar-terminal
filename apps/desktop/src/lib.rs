@@ -6,8 +6,12 @@ mod menu;
 mod secure_store;
 mod vpn_check;
 
+use diagnostics::DiagnosticsState;
 use keep_awake::KeepAwakeState;
-use macos::{haptics::HapticsState, touchbar::{apply_touchbar_to_windows, TouchBarPayload, TouchBarState}};
+use macos::{
+    haptics::HapticsState,
+    touchbar::{apply_touchbar_to_windows, sync_touchbar_lock_state, TouchBarPayload, TouchBarState},
+};
 use menu::TrayMenuHandles;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -19,42 +23,137 @@ use tauri::{
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
+use vpn_check::VpnCheckState;
 
 static NEXT_EXTERNAL_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 // Default false: closing the last window by X completely terminates the application.
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
 // Atomic single-flight guard preventing double monitor-window creation on concurrent triggers.
 static MONITOR_OPEN_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static APP_IS_EXITING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, serde::Serialize)]
-struct DesktopSessionState {
-    revision: u64,
-    authenticated: bool,
-    is_locked: bool,
-    privacy_mode: bool,
+pub(crate) struct DesktopSessionState {
+    pub revision: u64,
+    pub authenticated: bool,
+    pub is_locked: bool,
+    pub privacy_mode: bool,
     // A token is delivered only by the get command, never by a broadcast event.
-    token: Option<String>,
+    pub token: Option<String>,
 }
 
 impl Default for DesktopSessionState {
     fn default() -> Self {
-        Self { revision: 0, authenticated: false, is_locked: false, privacy_mode: false, token: None }
+        Self {
+            revision: 0,
+            authenticated: false,
+            is_locked: false,
+            privacy_mode: false,
+            token: None,
+        }
     }
 }
 
-#[derive(Default)]
 struct AppState {
     session: Mutex<DesktopSessionState>,
     last_monitor_open: Mutex<Option<Instant>>,
+    transport_owner: Mutex<String>,
 }
 
-fn emit_session_state(app: &AppHandle, state: &DesktopSessionState) {
-    let _ = app.emit("desktop:session-state-changed", serde_json::json!({
-        "revision": state.revision,
-        "authenticated": state.authenticated,
-        "is_locked": state.is_locked,
-        "privacy_mode": state.privacy_mode,
-    }));
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            session: Mutex::new(DesktopSessionState::default()),
+            last_monitor_open: Mutex::new(None),
+            transport_owner: Mutex::new("main".to_string()),
+        }
+    }
+}
+
+pub(crate) fn is_session_unlocked(app: &AppHandle) -> bool {
+    app.state::<AppState>()
+        .session
+        .lock()
+        .map(|s| s.authenticated && !s.is_locked)
+        .unwrap_or(false)
+}
+
+pub(crate) fn graceful_exit(app: &AppHandle) {
+    APP_IS_EXITING.store(true, Ordering::SeqCst);
+    app.state::<KeepAwakeState>().release_all();
+    app.state::<DiagnosticsState>().flush_on_shutdown();
+    app.exit(0);
+}
+
+fn sync_native_shell_for_session(app: &AppHandle, state: &DesktopSessionState) {
+    let unlocked = state.authenticated && !state.is_locked;
+
+    // 1. Synchronously enable/disable EVERY gated macOS menu bar & tray item.
+    let tray_handles = app.state::<TrayMenuHandles>();
+    tray_handles.apply_auth_gating(unlocked);
+    let mut tray_st = tray_handles.current();
+    tray_st.is_authenticated = unlocked;
+    tray_st.privacy_mode = state.privacy_mode;
+
+    // 2. Hide floating auxiliary windows immediately when locked or logged out.
+    if !unlocked {
+        if let Some(popover) = app.get_webview_window("menubar-popover") {
+            let _ = popover.hide();
+        }
+        if let Some(pip) = app.get_webview_window("pip") {
+            let _ = pip.hide();
+        }
+        tray_st.pip_open = false;
+        tray_handles.apply_checkmarks(&tray_st);
+    }
+
+    // 3. Update Apple Touch Bar immediately.
+    sync_touchbar_lock_state(app, state.authenticated, state.is_locked);
+
+    // 4. Broadcast unified state events to ALL open WebViews (`main`, `monitor-*`, `pip`, `popover`).
+    let _ = app.emit(
+        "desktop:lock-state-changed",
+        serde_json::json!({
+            "locked": state.is_locked,
+            "authenticated": state.authenticated,
+            "revision": state.revision,
+            "privacy_mode": state.privacy_mode,
+        }),
+    );
+    let _ = app.emit(
+        "desktop:session-state-changed",
+        serde_json::json!({
+            "revision": state.revision,
+            "authenticated": state.authenticated,
+            "is_locked": state.is_locked,
+            "privacy_mode": state.privacy_mode,
+        }),
+    );
+    let _ = app.emit("tray:state-sync", &tray_st);
+}
+
+/// Authoritative atomic lock/unlock state transition for the entire desktop shell.
+pub(crate) fn apply_app_lock_state(
+    app: &AppHandle,
+    locked: bool,
+) -> Result<DesktopSessionState, String> {
+    let snapshot = {
+        let state = app.state::<AppState>();
+        let mut session = state.session.lock().map_err(|e| e.to_string())?;
+        if locked && !session.authenticated {
+            return Err("No active desktop session".into());
+        }
+        session.is_locked = locked;
+        session.revision += 1;
+        session.clone()
+    };
+    sync_native_shell_for_session(app, &snapshot);
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn set_app_lock_state(app: AppHandle, locked: bool) -> Result<DesktopSessionState, String> {
+    apply_app_lock_state(&app, locked)
 }
 
 #[tauri::command]
@@ -65,6 +164,15 @@ fn get_desktop_session_state(state: tauri::State<'_, AppState>) -> Result<Deskto
 #[tauri::command]
 fn get_desktop_window_label(window: WebviewWindow) -> String {
     window.label().to_string()
+}
+
+#[tauri::command]
+fn get_desktop_transport_owner(state: tauri::State<'_, AppState>) -> String {
+    state
+        .transport_owner
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "main".to_string())
 }
 
 #[tauri::command]
@@ -79,71 +187,100 @@ fn focus_main_window(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn set_desktop_session_token(app: AppHandle, token: String) -> Result<(), String> {
-    if token.is_empty() { return Err("Empty session token".into()); }
-    let state = app.state::<AppState>();
-    let mut session = state.session.lock().map_err(|e| e.to_string())?;
-    if session.is_locked { return Err("Desktop session is locked".into()); }
-    if session.authenticated && session.token.as_deref() == Some(token.as_str()) { return Ok(()); }
-    session.token = Some(token);
-    session.authenticated = true;
-    session.revision += 1;
-    emit_session_state(&app, &session);
+    if token.is_empty() {
+        return Err("Empty session token".into());
+    }
+    let snapshot = {
+        let state = app.state::<AppState>();
+        let mut session = state.session.lock().map_err(|e| e.to_string())?;
+        if session.is_locked {
+            return Err("Desktop session is locked".into());
+        }
+        if session.authenticated && session.token.as_deref() == Some(token.as_str()) {
+            return Ok(());
+        }
+        session.token = Some(token);
+        session.authenticated = true;
+        session.revision += 1;
+        session.clone()
+    };
+    sync_native_shell_for_session(&app, &snapshot);
     Ok(())
 }
 
 #[tauri::command]
 fn set_desktop_session_locked(app: AppHandle, locked: bool) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let mut session = state.session.lock().map_err(|e| e.to_string())?;
-    if !locked { return Err("Unlock requires a verified authentication response".into()); }
-    if !session.authenticated { return Err("No active desktop session".into()); }
-    if session.is_locked { return Ok(()); }
-    session.is_locked = true;
-    session.revision += 1;
-    emit_session_state(&app, &session);
-    drop(session);
-    if let Some(popover) = app.get_webview_window("menubar-popover") {
-        let _ = popover.hide();
+    if !locked {
+        return Err("Unlock requires a verified authentication response".into());
     }
-    Ok(())
+    apply_app_lock_state(&app, true).map(|_| ())
 }
 
 #[tauri::command]
 fn unlock_desktop_session(app: AppHandle, token: String) -> Result<(), String> {
-    if token.is_empty() { return Err("Empty authentication response".into()); }
-    let state = app.state::<AppState>();
-    let mut session = state.session.lock().map_err(|e| e.to_string())?;
-    session.token = Some(token);
-    session.authenticated = true;
-    session.is_locked = false;
-    session.revision += 1;
-    emit_session_state(&app, &session);
+    if token.is_empty() {
+        return Err("Empty authentication response".into());
+    }
+    let snapshot = {
+        let state = app.state::<AppState>();
+        let mut session = state.session.lock().map_err(|e| e.to_string())?;
+        session.token = Some(token);
+        session.authenticated = true;
+        session.is_locked = false;
+        session.revision += 1;
+        session.clone()
+    };
+    sync_native_shell_for_session(&app, &snapshot);
     Ok(())
 }
 
 #[tauri::command]
 fn set_desktop_privacy_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let mut session = state.session.lock().map_err(|e| e.to_string())?;
-    if session.privacy_mode == enabled { return Ok(()); }
-    session.privacy_mode = enabled;
-    session.revision += 1;
-    emit_session_state(&app, &session);
+    let snapshot = {
+        let state = app.state::<AppState>();
+        let mut session = state.session.lock().map_err(|e| e.to_string())?;
+        if session.privacy_mode == enabled {
+            return Ok(());
+        }
+        session.privacy_mode = enabled;
+        session.revision += 1;
+        session.clone()
+    };
+    let _ = app.emit(
+        "desktop:session-state-changed",
+        serde_json::json!({
+            "revision": snapshot.revision,
+            "authenticated": snapshot.authenticated,
+            "is_locked": snapshot.is_locked,
+            "privacy_mode": snapshot.privacy_mode,
+        }),
+    );
     Ok(())
 }
 
 #[tauri::command]
 fn clear_desktop_session(app: AppHandle) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let mut session = state.session.lock().map_err(|e| e.to_string())?;
-    let next_revision = session.revision + 1;
-    *session = DesktopSessionState { revision: next_revision, ..DesktopSessionState::default() };
-    emit_session_state(&app, &session);
-    drop(session);
-    let _ = secure_store::clear_persisted_refresh_token();
+    let snapshot = {
+        let state = app.state::<AppState>();
+        let mut session = state.session.lock().map_err(|e| e.to_string())?;
+        let next_revision = session.revision + 1;
+        *session = DesktopSessionState {
+            revision: next_revision,
+            ..DesktopSessionState::default()
+        };
+        session.clone()
+    };
+    sync_native_shell_for_session(&app, &snapshot);
+    tauri::async_runtime::spawn_blocking(|| {
+        let _ = secure_store::clear_persisted_refresh_token();
+    });
     for (label, window) in app.webview_windows() {
-        if label != "main" && (is_terminal_window_label(&label) || label.starts_with("popout-") || label == "pip" || label == "menubar-popover") {
+        if label != "main"
+            && (is_terminal_window_label(&label) || label.starts_with("popout-"))
+        {
             let _ = window.close();
+        } else if label == "pip" || label == "menubar-popover" {
+            let _ = window.hide();
         }
     }
     if let Some(main) = app.get_webview_window("main") {
@@ -160,9 +297,44 @@ fn is_terminal_window_label(label: &str) -> bool {
     label == "main" || label.starts_with("monitor-") || label.starts_with("window-")
 }
 
+fn elect_next_transport_owner(app: &AppHandle, closing_label: &str) {
+    let state = app.state::<AppState>();
+    let mut owner_guard = match state.transport_owner.lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    if *owner_guard != closing_label {
+        return;
+    }
+
+    let mut candidates: Vec<String> = app
+        .webview_windows()
+        .keys()
+        .filter(|k| k.as_str() != closing_label && is_terminal_window_label(k))
+        .cloned()
+        .collect();
+    candidates.sort();
+    let next_owner = if candidates.iter().any(|k| k == "main") {
+        "main".to_string()
+    } else if let Some(first) = candidates.into_iter().next() {
+        first
+    } else {
+        "main".to_string()
+    };
+
+    *owner_guard = next_owner.clone();
+    drop(owner_guard);
+
+    let _ = app.emit(
+        "desktop:transport-owner-changed",
+        serde_json::json!({ "owner": next_owner }),
+    );
+}
+
 fn attach_window_close_handler(app: &AppHandle, win: &WebviewWindow) {
     let app_handle = app.clone();
     let win_clone = win.clone();
+    let win_label = win.label().to_string();
     win.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
             let open_terminal_windows = app_handle
@@ -178,9 +350,12 @@ fn attach_window_close_handler(app: &AppHandle, win: &WebviewWindow) {
             }
 
             if open_terminal_windows <= 1 {
-                app_handle.state::<KeepAwakeState>().release_all();
-                app_handle.exit(0);
+                graceful_exit(&app_handle);
+                return;
             }
+
+            // Surviving terminal windows exist: re-elect transport owner if the owner is closing.
+            elect_next_transport_owner(&app_handle, &win_label);
         }
     });
 }
@@ -392,40 +567,155 @@ fn gather_windows_to_primary(app: AppHandle) -> Result<usize, String> {
     gather_windows_to_primary_impl(app)
 }
 
+fn configure_floating_window_macos(win: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        let window_on_main_thread = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+
+            if let Ok(native_ptr) = window_on_main_thread.ns_window() {
+                if !native_ptr.is_null() {
+                    let native_window = unsafe { &*(native_ptr as *mut NSWindow) };
+                    let mut behavior = native_window.collectionBehavior();
+                    behavior.remove(NSWindowCollectionBehavior::FullScreenPrimary);
+                    behavior.remove(NSWindowCollectionBehavior::FullScreenNone);
+                    behavior.insert(NSWindowCollectionBehavior::FullScreenAuxiliary);
+                    behavior.insert(NSWindowCollectionBehavior::CanJoinAllSpaces);
+                    native_window.setCollectionBehavior(behavior);
+                }
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = win;
+    }
+}
+
+fn ensure_pip_safe_bounds(app: &AppHandle, win: &WebviewWindow) {
+    let monitor = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let Some(mon) = monitor else {
+        return;
+    };
+    let mon_pos = mon.position();
+    let mon_size = mon.size();
+    let win_size = win
+        .outer_size()
+        .unwrap_or(tauri::PhysicalSize::new(340, 196));
+    let margin = 24i32;
+
+    let min_x = mon_pos.x + margin;
+    let min_y = mon_pos.y + margin;
+    let max_x = (mon_pos.x + mon_size.width as i32 - win_size.width as i32 - margin).max(min_x);
+    let max_y = (mon_pos.y + mon_size.height as i32 - win_size.height as i32 - margin).max(min_y);
+
+    let needs_reposition = match win.outer_position() {
+        Ok(pos) => pos.x < min_x || pos.y < min_y || pos.x > max_x || pos.y > max_y,
+        Err(_) => true,
+    };
+
+    if needs_reposition {
+        let _ = win.set_position(PhysicalPosition::new(max_x, max_y));
+    }
+}
+
 pub(crate) fn set_pip_window_visible_impl(
     app: AppHandle,
     visible: bool,
     symbol: Option<String>,
 ) -> Result<bool, String> {
+    let tray_handles = app.state::<TrayMenuHandles>();
+
     if !visible {
         if let Some(win) = app.get_webview_window("pip") {
-            let _ = win.close();
+            let _ = win.hide();
         }
+        tray_handles.set_pip_open(&app, false);
+        let _ = app.emit(
+            "desktop:window-visibility-changed",
+            serde_json::json!({ "label": "pip", "visible": false }),
+        );
         return Ok(false);
     }
 
+    if !is_session_unlocked(&app) {
+        tray_handles.set_pip_open(&app, false);
+        return Ok(false);
+    }
+
+    let cleaned_symbol = symbol
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_uppercase());
+
     if let Some(win) = app.get_webview_window("pip") {
+        if let Some(sym) = cleaned_symbol {
+            let _ = app.emit("desktop:pip-symbol", serde_json::json!({ "symbol": sym }));
+        }
+        let _ = win.set_always_on_top(true);
+        configure_floating_window_macos(&win);
+        ensure_pip_safe_bounds(&app, &win);
+        let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
+        tray_handles.set_pip_open(&app, true);
+        let _ = app.emit(
+            "desktop:window-visibility-changed",
+            serde_json::json!({ "label": "pip", "visible": true }),
+        );
         return Ok(true);
     }
 
-    let path = match symbol {
-        Some(sym) if !sym.trim().is_empty() => format!("/pip?symbol={}", sym.trim()),
-        _ => "/pip".to_string(),
+    let path = match cleaned_symbol {
+        Some(sym) => format!("/pip?symbol={sym}"),
+        None => "/pip".to_string(),
     };
     let url = resolve_terminal_url(&app, &path);
     let win = WebviewWindowBuilder::new(&app, "pip", url)
         .title("Huseynovlar PiP")
-        .inner_size(340.0, 200.0)
+        .inner_size(340.0, 196.0)
         .min_inner_size(280.0, 160.0)
+        .max_inner_size(520.0, 320.0)
         .always_on_top(true)
         .decorations(false)
         .resizable(true)
+        .skip_taskbar(true)
+        .visible(false)
         .build()
         .map_err(|e| format!("Failed to open PiP window: {e}"))?;
 
+    // Intercept close to hide & reuse the PiP WebView instead of tearing it down.
+    let app_for_close = app.clone();
+    let win_for_close = win.clone();
+    win.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            if !APP_IS_EXITING.load(Ordering::SeqCst) {
+                api.prevent_close();
+                let _ = win_for_close.hide();
+                app_for_close.state::<TrayMenuHandles>().set_pip_open(&app_for_close, false);
+                let _ = app_for_close.emit(
+                    "desktop:window-visibility-changed",
+                    serde_json::json!({ "label": "pip", "visible": false }),
+                );
+            }
+        }
+    });
+
+    configure_floating_window_macos(&win);
+    ensure_pip_safe_bounds(&app, &win);
     let _ = win.show();
+    let _ = win.set_focus();
+    tray_handles.set_pip_open(&app, true);
+    let _ = app.emit(
+        "desktop:window-visibility-changed",
+        serde_json::json!({ "label": "pip", "visible": true }),
+    );
     Ok(true)
 }
 
@@ -439,13 +729,29 @@ fn set_pip_window_visible(
 }
 
 pub(crate) fn toggle_menubar_popover_impl(app: AppHandle) -> Result<bool, String> {
+    if !is_session_unlocked(&app) {
+        if let Some(win) = app.get_webview_window("menubar-popover") {
+            let _ = win.hide();
+        }
+        return Ok(false);
+    }
+
     if let Some(win) = app.get_webview_window("menubar-popover") {
         if win.is_visible().unwrap_or(false) {
             let _ = win.hide();
+            let _ = app.emit(
+                "desktop:window-visibility-changed",
+                serde_json::json!({ "label": "menubar-popover", "visible": false }),
+            );
             return Ok(false);
         }
+        configure_floating_window_macos(&win);
         let _ = win.show();
         let _ = win.set_focus();
+        let _ = app.emit(
+            "desktop:window-visibility-changed",
+            serde_json::json!({ "label": "menubar-popover", "visible": true }),
+        );
         return Ok(true);
     }
 
@@ -458,11 +764,32 @@ pub(crate) fn toggle_menubar_popover_impl(app: AppHandle) -> Result<bool, String
         .decorations(false)
         .skip_taskbar(true)
         .focused(true)
+        .visible(false)
         .build()
         .map_err(|e| format!("Failed to open Menu Bar Popover: {e}"))?;
 
+    let app_for_close = app.clone();
+    let win_for_close = win.clone();
+    win.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            if !APP_IS_EXITING.load(Ordering::SeqCst) {
+                api.prevent_close();
+                let _ = win_for_close.hide();
+                let _ = app_for_close.emit(
+                    "desktop:window-visibility-changed",
+                    serde_json::json!({ "label": "menubar-popover", "visible": false }),
+                );
+            }
+        }
+    });
+
+    configure_floating_window_macos(&win);
     let _ = win.show();
     let _ = win.set_focus();
+    let _ = app.emit(
+        "desktop:window-visibility-changed",
+        serde_json::json!({ "label": "menubar-popover", "visible": true }),
+    );
     Ok(true)
 }
 
@@ -476,12 +803,19 @@ fn close_menubar_popover(app: AppHandle) -> Result<bool, String> {
     if let Some(win) = app.get_webview_window("menubar-popover") {
         let _ = win.hide();
     }
+    let _ = app.emit(
+        "desktop:window-visibility-changed",
+        serde_json::json!({ "label": "menubar-popover", "visible": false }),
+    );
     Ok(false)
 }
 
 /// Broadcasts a ticker selection across all windows participating in the same color sync group.
 #[tauri::command]
 fn broadcast_ticker_group(app: AppHandle, group: String, symbol: String, source_window: String) -> Result<(), String> {
+    if !is_session_unlocked(&app) {
+        return Ok(());
+    }
     app.emit(
         "desktop:ticker-group-sync",
         serde_json::json!({ "group": group, "symbol": symbol, "source": source_window }),
@@ -489,14 +823,32 @@ fn broadcast_ticker_group(app: AppHandle, group: String, symbol: String, source_
     .map_err(|e| e.to_string())
 }
 
-/// Shared 6-WSS transport relay: main window relays incoming frames to monitor/PiP/popover windows.
+/// Shared 6-WSS transport relay: owner window relays incoming frames to monitor/PiP/popover windows.
+/// Strictly checks auth/lock state before relaying sensitive account/market frames.
 #[tauri::command]
 fn relay_ws_event(app: AppHandle, channel: String, payload: serde_json::Value) -> Result<(), String> {
+    let is_sensitive = matches!(
+        channel.as_str(),
+        "live" | "account" | "market" | "market_batch" | "snapshot"
+    );
+    if is_sensitive && !is_session_unlocked(&app) {
+        return Ok(());
+    }
     app.emit(
         "desktop:shared-ws-frame",
         serde_json::json!({ "channel": channel, "payload": payload }),
     )
     .map_err(|e| e.to_string())
+}
+
+/// Control plane for DesktopTransportCoordinator (e.g. secondary window market subscriptions & snapshot requests).
+#[tauri::command]
+fn relay_transport_control(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
+    if !is_session_unlocked(&app) {
+        return Ok(());
+    }
+    app.emit("desktop:transport-control", payload)
+        .map_err(|e| e.to_string())
 }
 
 /// Sets Dock / Taskbar badge count for unread alerts and High-Impact news.
@@ -577,6 +929,8 @@ pub fn run() {
         .manage(HapticsState::default())
         .manage(TouchBarState::default())
         .manage(TrayMenuHandles::default())
+        .manage(VpnCheckState::new())
+        .manage(DiagnosticsState::default())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.show();
@@ -623,6 +977,9 @@ pub fn run() {
 
     let app = builder
         .setup(|app| {
+            // 0. Initialize bounded async NDJSON diagnostics logger
+            app.state::<DiagnosticsState>().init(app.handle());
+
             // 1. Native 8-section macOS / desktop menu bar (Zero-Reload, auth-gated until login)
             let app_menu = menu::build_app_menu(app)?;
             app.set_menu(app_menu)?;
@@ -687,7 +1044,9 @@ pub fn run() {
             get_app_version,
             get_desktop_session_state,
             get_desktop_window_label,
+            get_desktop_transport_owner,
             focus_main_window,
+            set_app_lock_state,
             set_desktop_session_token,
             set_desktop_session_locked,
             unlock_desktop_session,
@@ -715,6 +1074,7 @@ pub fn run() {
             close_menubar_popover,
             broadcast_ticker_group,
             relay_ws_event,
+            relay_transport_control,
             set_dock_badge,
             request_critical_attention,
             set_close_to_tray,
@@ -726,7 +1086,9 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
+            APP_IS_EXITING.store(true, Ordering::SeqCst);
             app_handle.state::<KeepAwakeState>().release_all();
+            app_handle.state::<DiagnosticsState>().flush_on_shutdown();
         }
     });
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
 import { Lock, Plus, Power, RefreshCw, Settings, Sun, Trash2, Volume2, VolumeX, X } from "lucide-react";
@@ -9,7 +9,15 @@ import { apiRequest, getAccessToken } from "@/framework/api-client";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
 import { formatAccountWithBroker } from "@/lib/account-label";
 import { formatUsd } from "@/lib/format-currency";
-import { listenTauriEvent, lockDesktopSession, syncTrayState, type TraySyncState } from "@/services/tauriBridge";
+import { desktopTransportCoordinator } from "@/services/desktopTransportCoordinator";
+import {
+  isTauriDesktop,
+  listenTauriEvent,
+  lockDesktopSession,
+  syncTrayState,
+  type TraySyncState,
+} from "@/services/tauriBridge";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 export const Route = createFileRoute("/popover")({
   component: MenuBarPopoverPage,
@@ -64,6 +72,34 @@ const POPULAR_POPOVER_TICKERS = [
   { value: "AAPL", label: "AAPL · Apple Inc", description: "Акции" },
 ];
 
+const CATALOG_CACHE_KEY = "ht_popover_catalog_cache_v1";
+const CATALOG_CACHE_TTL_MS = 30 * 60 * 1000;
+let memoryCatalogCache: { ts: number; items: Array<{ value: string; label: string; description?: string }> } | null =
+  null;
+
+function readCachedCatalog(): Array<{ value: string; label: string; description?: string }> | null {
+  const now = Date.now();
+  if (memoryCatalogCache && now - memoryCatalogCache.ts < CATALOG_CACHE_TTL_MS) {
+    return memoryCatalogCache.items;
+  }
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CATALOG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      ts?: number;
+      items?: Array<{ value: string; label: string; description?: string }>;
+    };
+    if (parsed?.ts && now - parsed.ts < CATALOG_CACHE_TTL_MS && Array.isArray(parsed.items)) {
+      memoryCatalogCache = { ts: parsed.ts, items: parsed.items };
+      return parsed.items;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 interface AccountSummaryResponse {
   total_balance_usd: number;
   total_equity_usd: number;
@@ -92,13 +128,15 @@ function formatQuotePrice(symbol: string, px: number | undefined): string {
 }
 
 function MenuBarPopoverPage() {
+  const setPreference = usePreferencesStore((s) => s.setPreference);
   const [config, setConfig] = useState<PopoverConfig>(DEFAULT_POPOVER_CONFIG);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tickerToAdd, setTickerToAdd] = useState("");
   const [saving, setSaving] = useState(false);
   const [catalogOptions, setCatalogOptions] = useState<Array<{ value: string; label: string; description?: string }>>(
-    POPULAR_POPOVER_TICKERS,
+    () => readCachedCatalog() ?? POPULAR_POPOVER_TICKERS,
   );
+  const catalogFetchedRef = useRef(false);
 
   const [summary, setSummary] = useState<AccountSummaryResponse>({
     total_balance_usd: 0,
@@ -121,7 +159,7 @@ function MenuBarPopoverPage() {
     pip_open: false,
   });
 
-  // Live quotes via /ws/market + initial /markets/rolling-windows hydration
+  // Live quotes via marketWsHub -> DesktopTransportCoordinator (zero duplicate /ws/market in desktop mode)
   const liveQuotes = useMarketListStream(config.symbols);
 
   // Load persisted popover_config from PostgreSQL (/profile/preferences)
@@ -147,7 +185,22 @@ function MenuBarPopoverPage() {
       })
       .catch(() => {});
 
-    // Hydrate searchable asset catalog for adding tickers
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Lazy-load searchable asset catalog ONLY when user opens settings and cache is stale
+  useEffect(() => {
+    if (!settingsOpen || catalogFetchedRef.current) return;
+    const cached = readCachedCatalog();
+    if (cached) {
+      setCatalogOptions(cached);
+      catalogFetchedRef.current = true;
+      return;
+    }
+    catalogFetchedRef.current = true;
+    let active = true;
     void apiRequest<{ items?: Array<{ symbol?: string; code?: string; name?: string; asset_class?: string }> }>(
       "/assets/tickers?limit=150",
     )
@@ -164,14 +217,22 @@ function MenuBarPopoverPage() {
             description: it.asset_class || undefined,
           });
         }
-        setCatalogOptions(Array.from(merged.values()));
+        const list = Array.from(merged.values());
+        memoryCatalogCache = { ts: Date.now(), items: list };
+        try {
+          window.localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(memoryCatalogCache));
+        } catch {
+          // ignore
+        }
+        setCatalogOptions(list);
       })
-      .catch(() => {});
-
+      .catch(() => {
+        catalogFetchedRef.current = false;
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [settingsOpen]);
 
   const fetchSummary = useCallback(async (mode: string) => {
     const qs = mode.startsWith("account:")
@@ -193,14 +254,105 @@ function MenuBarPopoverPage() {
     void fetchSummary(config.mode);
   }, [config.mode, fetchSummary]);
 
-  // Live /ws/account subscription so balance, PnL, DD, and config stay live without polling
+  // Live account updates:
+  // - In Tauri Desktop: consume lossless relayed frames from DesktopTransportCoordinator (ZERO duplicate /ws/account)
+  // - In Web Browser: preserve direct /ws/account fallback
   useEffect(() => {
     if (typeof window === "undefined") return;
+    let closed = false;
+    const unlisteners: Array<() => void> = [];
+
+    const applyLiveAccountPayload = (msg: {
+      type?: string;
+      data?: Record<string, unknown>;
+      portfolio?: Record<string, unknown>;
+    }) => {
+      const p = msg.portfolio ?? (msg.data?.portfolio as Record<string, unknown> | undefined);
+      if ((msg.type === "account_update" || msg.type === "snapshot") && (msg.data || p)) {
+        const d = msg.data ?? {};
+        if (config.mode === "live" && p) {
+          setSummary((prev) => ({
+            ...prev,
+            total_balance_usd: Number(p.total_balance_usd ?? prev.total_balance_usd),
+            total_equity_usd: Number(p.total_equity_usd ?? prev.total_equity_usd),
+            floating_pnl_usd: Number(p.total_floating_pnl_usd ?? p.floating_pnl_usd ?? prev.floating_pnl_usd),
+            pnl_today_usd: Number(p.pnl_today_usd ?? prev.pnl_today_usd),
+            open_positions_count: Number(p.open_positions_count ?? prev.open_positions_count),
+          }));
+        } else if (config.mode === `account:${String(d.account_id ?? "")}`) {
+          setSummary((prev) => ({
+            ...prev,
+            total_balance_usd: Number(d.balance_usd ?? prev.total_balance_usd),
+            total_equity_usd: Number(d.equity_usd ?? prev.total_equity_usd),
+            floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.floating_pnl_usd),
+          }));
+        }
+      } else if (msg.type === "trade_event" || msg.type === "entity.changed") {
+        void fetchSummary(config.mode);
+      }
+    };
+
+    if (isTauriDesktop()) {
+      void desktopTransportCoordinator.init().then(() => {
+        if (!closed) desktopTransportCoordinator.requestSnapshot(config.symbols);
+      });
+
+      unlisteners.push(
+        desktopTransportCoordinator.onRelayedLiveEvent((raw) => {
+          if (!closed) {
+            applyLiveAccountPayload(
+              raw as { type?: string; data?: Record<string, unknown>; portfolio?: Record<string, unknown> },
+            );
+          }
+        }),
+      );
+
+      unlisteners.push(
+        desktopTransportCoordinator.onRelayedSnapshot((snap) => {
+          if (closed || !snap?.livePortfolio || config.mode !== "live") return;
+          const lp = snap.livePortfolio;
+          setSummary((prev) => ({
+            ...prev,
+            total_balance_usd: Number(lp.total_balance_usd ?? prev.total_balance_usd),
+            total_equity_usd: Number(lp.total_equity_usd ?? prev.total_equity_usd),
+            floating_pnl_usd: Number(lp.total_floating_pnl_usd ?? prev.floating_pnl_usd),
+            pnl_today_usd: Number(lp.pnl_today_usd ?? prev.pnl_today_usd),
+            open_positions_count: Number(lp.open_positions_count ?? prev.open_positions_count),
+          }));
+        }),
+      );
+
+      unlisteners.push(
+        desktopTransportCoordinator.onVisibilityChange((visible) => {
+          if (!closed && visible) {
+            desktopTransportCoordinator.requestSnapshot(config.symbols);
+            void fetchSummary(config.mode);
+          }
+        }),
+      );
+
+      void listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
+        if (closed || !st) return;
+        setTrayState(st);
+        if (st.theme_mode === "light" || st.theme_mode === "dark" || st.theme_mode === "system") {
+          setPreference("theme_mode", st.theme_mode);
+        }
+      }).then((u) => {
+        if (closed) u();
+        else unlisteners.push(u);
+      });
+
+      return () => {
+        closed = true;
+        for (const u of unlisteners) u();
+      };
+    }
+
+    // Web browser fallback: keep direct /ws/account working 100%
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const token = getAccessToken();
     const wsUrl = `${proto}//${window.location.host}/api/v1/ws/account${token ? `?token=${encodeURIComponent(token)}` : ""}`;
     let ws: WebSocket | null = null;
-    let closed = false;
     let retryTimer: number | null = null;
 
     const connect = () => {
@@ -209,27 +361,12 @@ function MenuBarPopoverPage() {
         ws = new WebSocket(wsUrl);
         ws.onmessage = (ev) => {
           try {
-            const msg = JSON.parse(String(ev.data)) as { type?: string; data?: Record<string, unknown>; portfolio?: Record<string, unknown> };
-            const p = msg.portfolio ?? (msg.data?.portfolio as Record<string, unknown> | undefined);
-            if ((msg.type === "account_update" || msg.type === "snapshot") && msg.data) {
-              const d = msg.data;
-              if (config.mode === "live" && p) {
-                setSummary((prev) => ({ ...prev,
-                  total_balance_usd: Number(p.total_balance_usd ?? prev.total_balance_usd),
-                  total_equity_usd: Number(p.total_equity_usd ?? prev.total_equity_usd),
-                  floating_pnl_usd: Number(p.total_floating_pnl_usd ?? prev.floating_pnl_usd),
-                  pnl_today_usd: Number(p.pnl_today_usd ?? prev.pnl_today_usd),
-                }));
-              } else if (config.mode === `account:${String(d.account_id ?? "")}`) {
-                setSummary((prev) => ({ ...prev,
-                  total_balance_usd: Number(d.balance_usd ?? prev.total_balance_usd),
-                  total_equity_usd: Number(d.equity_usd ?? prev.total_equity_usd),
-                  floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.floating_pnl_usd),
-                }));
-              }
-            } else if (msg.type === "trade_event" || msg.type === "entity.changed") {
-              void fetchSummary(config.mode);
-            }
+            const msg = JSON.parse(String(ev.data)) as {
+              type?: string;
+              data?: Record<string, unknown>;
+              portfolio?: Record<string, unknown>;
+            };
+            applyLiveAccountPayload(msg);
           } catch {
             // ignore non-json
           }
@@ -245,13 +382,6 @@ function MenuBarPopoverPage() {
     };
     connect();
 
-    let unlistenTray: (() => void) | undefined;
-    void listenTauriEvent<TraySyncState>("tray:state-sync", (st) => {
-      if (st) setTrayState(st);
-    }).then((u) => {
-      unlistenTray = u;
-    });
-
     return () => {
       closed = true;
       if (retryTimer) window.clearTimeout(retryTimer);
@@ -260,9 +390,8 @@ function MenuBarPopoverPage() {
       } catch {
         // ignore
       }
-      unlistenTray?.();
     };
-  }, [config.mode, fetchSummary]);
+  }, [config.mode, config.symbols, fetchSummary, setPreference]);
 
   const persistConfig = useCallback(async (next: PopoverConfig) => {
     setConfig(next);
@@ -460,14 +589,6 @@ function MenuBarPopoverPage() {
               />
               MT5
             </span>
-            <button
-              type="button"
-              onClick={() => void fetchSummary(config.mode)}
-              title="Обновить данные"
-              className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <RefreshCw className="size-3" />
-            </button>
             <button
               type="button"
               onClick={() => setSettingsOpen((v) => !v)}

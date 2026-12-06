@@ -22,6 +22,9 @@ import {
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
+import { desktopTransportCoordinator } from "@/services/desktopTransportCoordinator";
+import { isTauriDesktop } from "@/services/tauriBridge";
+import { useMarketQuotesStore } from "@/stores/market-quotes-store";
 
 export type LiveWsEventType =
   | "welcome"
@@ -334,6 +337,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
     let pingTimer: number | undefined;
     let disposed = false;
     let attempt = 0;
+    let isOwner = desktopTransportCoordinator.isTransportOwner();
 
     const buildWsUrl = () => {
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -344,8 +348,130 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
 
     const isAuthRoute = () => window.location.pathname.startsWith("/auth");
 
+    const processIncomingEvent = (raw: LiveWsEvent, fromRelay: boolean) => {
+      if ((raw.type as string) === "app.frontend_updated" || (raw as { event?: string }).event === "app.frontend_updated") {
+        window.dispatchEvent(new CustomEvent("ht:frontend-updated", { detail: raw }));
+      }
+      const evt: LiveWsEvent = {
+        ...raw,
+        data: raw.data ?? (raw.portfolio ? raw.portfolio : {}),
+      };
+
+      // Targeted SWR cache invalidation on live backend mutations/events
+      invalidateApiCacheByEvent(evt.type, evt.data);
+
+      if (evt.type === "entity.changed") {
+        const detail = {
+          domain: evt.domain ?? evt.data?.domain,
+          action: evt.action ?? evt.data?.action,
+          payload: evt.payload ?? evt.data?.payload ?? evt.data,
+          version: evt.version ?? evt.data?.version,
+        };
+        window.dispatchEvent(new CustomEvent("ht:entity-changed", { detail }));
+        if (detail.domain === "profile" && detail.payload && typeof detail.payload === "object") {
+          window.dispatchEvent(new CustomEvent("ht:profile-updated", { detail: detail.payload }));
+        }
+        if (!fromRelay) {
+          try {
+            const bc = new BroadcastChannel("ht_terminal_sync");
+            bc.postMessage({ type: "entity.changed", detail });
+            bc.close();
+          } catch {
+            // BroadcastChannel unavailable
+          }
+        }
+      }
+
+      const portfolio = raw.portfolio ?? (evt.data?.portfolio as Record<string, unknown> | undefined);
+      if (portfolio && typeof portfolio === "object") {
+        const p = portfolio;
+        const previous = useTerminalStore.getState().livePortfolio;
+        const liveNumber = (key: string, fallback: number) => {
+          const value = p[key];
+          return value == null || !Number.isFinite(Number(value)) ? fallback : Number(value);
+        };
+        const floatingRaw = p.total_floating_pnl_usd ?? p.floating_pnl_usd;
+        const floatingVal =
+          floatingRaw == null || !Number.isFinite(Number(floatingRaw))
+            ? (previous?.total_floating_pnl_usd ?? 0)
+            : Number(floatingRaw);
+        useTerminalStore.getState().setLivePortfolio({
+          total_balance_usd: liveNumber("total_balance_usd", previous?.total_balance_usd ?? 0),
+          total_equity_usd: liveNumber("total_equity_usd", previous?.total_equity_usd ?? 0),
+          total_floating_pnl_usd: floatingVal,
+          pnl_today_usd:
+            p.pnl_today_usd == null
+              ? previous?.pnl_today_usd
+              : liveNumber("pnl_today_usd", previous?.pnl_today_usd ?? 0),
+          accounts_count: liveNumber("accounts_count", previous?.accounts_count ?? 0),
+          open_positions_count: liveNumber("open_positions_count", previous?.open_positions_count ?? 0),
+          active_robots_count: liveNumber("active_robots_count", previous?.active_robots_count ?? 0),
+        });
+      }
+
+      // Only the owner plays sounds & native OS notifications to prevent duplicate chimes across windows
+      if (!fromRelay) {
+        const soundEnabled = useTerminalStore.getState().soundEnabled;
+        if (evt.type === "trade_event") {
+          const payload = evt.data ?? {};
+          const pnl = Number(payload.net_profit_usd ?? 0);
+          const entryType = Number(payload.entry_type ?? 0);
+          if (entryType === 0) {
+            soundEngine.tradeOpen(soundEnabled);
+          } else if (pnl >= 100) {
+            soundEngine.bigProfit(soundEnabled);
+          } else if (pnl > 0) {
+            soundEngine.tradeProfit(soundEnabled);
+          }
+        } else if (evt.type === "breaking_news") {
+          soundEngine.breakingNews(soundEnabled);
+          const payload = evt.data ?? {};
+          const newsId = String(payload.id ?? "");
+          const rawTitle = String(payload.title ?? "Важная новость (HIGH IMPACT)");
+          const tickers = Array.isArray(payload.affected_assets)
+            ? (payload.affected_assets as unknown[]).map(String).slice(0, 3)
+            : [];
+          const tickerPrefix = tickers.length > 0 ? `[${tickers.join(", ")}] ` : "";
+          const sourceLabel = String(payload.source ?? "Лента новостей");
+          const openNews = () => {
+            const targetUrl = newsId ? `/news?selected=${encodeURIComponent(newsId)}` : "/news";
+            window.dispatchEvent(new CustomEvent("ht:open-news-toast", { detail: { id: newsId, url: targetUrl } }));
+            window.history.pushState({}, "", targetUrl);
+            window.dispatchEvent(new PopStateEvent("popstate"));
+          };
+          void import("@/components/ui/toast").then(({ notify }) => {
+            notify.highImpactNews(`HIGH IMPACT · ${tickerPrefix}${sourceLabel}`, rawTitle, openNews);
+          });
+          const nativeEnabled =
+            typeof window === "undefined" || window.localStorage.getItem("ht_native_notifications_v1") !== "0";
+          if (nativeEnabled && typeof Notification !== "undefined" && Notification.permission === "granted") {
+            try {
+              const n = new Notification(`HIGH IMPACT · ${tickerPrefix}${sourceLabel}`, {
+                body: rawTitle,
+              });
+              n.onclick = () => {
+                window.focus();
+                openNews();
+              };
+            } catch {
+              // ignore native notification error
+            }
+          }
+        } else if (evt.type === "alert" || evt.type === "calendar_alert") {
+          soundEngine.alertWarn(soundEnabled);
+        }
+
+        // Lossless immediate relay to secondary desktop windows (MT5 Real-Time Zero-Degradation Rule)
+        if (isTauriDesktop() && isOwner) {
+          desktopTransportCoordinator.relayLiveEvent(raw as Record<string, unknown>);
+        }
+      }
+
+      liveEventBus.publish(evt);
+    };
+
     const connect = () => {
-      if (disposed) return;
+      if (disposed || !isOwner) return;
       if (isAuthRoute() && !getAccessToken()) {
         setStatus("offline");
         return;
@@ -369,6 +495,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
           registerWsRpcSocket(socket);
           setConnected(true);
           setStatus("live");
+          desktopTransportCoordinator.relayTransportStatus({ connected: true, status: "live" });
           const openTs = Date.now();
           lastHeartbeatRef.current = openTs;
           setLastHeartbeatAt(openTs);
@@ -398,16 +525,17 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
           registerWsRpcSocket(null);
           setConnected(false);
           if (pingTimer !== undefined) window.clearInterval(pingTimer);
-          if (!disposed) {
+          if (!disposed && isOwner) {
             attempt += 1;
             setStatus("reconnecting");
+            desktopTransportCoordinator.relayTransportStatus({ connected: false, status: "reconnecting" });
             const backoff = attempt === 1 ? 1000 : attempt === 2 ? 2000 : 5000;
             if (ev.code === 1008) {
               void import("@/framework/api-client")
                 .then(({ authApi }) => authApi.refresh())
                 .catch(() => null)
                 .finally(() => {
-                  if (!disposed) {
+                  if (!disposed && isOwner) {
                     reconnectTimer = window.setTimeout(connect, Math.min(backoff, 2000));
                   }
                 });
@@ -439,16 +567,9 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
             if (handleWsRpcResponse(raw as Record<string, unknown>)) {
               return;
             }
-            if ((raw.type as string) === "app.frontend_updated" || (raw as { event?: string }).event === "app.frontend_updated") {
-              window.dispatchEvent(new CustomEvent("ht:frontend-updated", { detail: raw }));
-            }
-            const evt: LiveWsEvent = {
-              ...raw,
-              data: raw.data ?? (raw.portfolio ? raw.portfolio : {}),
-            };
 
             // Never trigger Context re-renders on welcome / heartbeat / pong frames
-            if (evt.type === "pong") {
+            if (evtTypeOf(raw) === "pong") {
               lastHeartbeatRef.current = Date.now();
               if (pingSentAtRef.current !== null) {
                 const measured = Math.max(1, Math.round(performance.now() - pingSentAtRef.current));
@@ -458,121 +579,15 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
               return;
             }
 
-            if (evt.type === "welcome" || evt.type === "heartbeat") {
+            if (evtTypeOf(raw) === "welcome" || evtTypeOf(raw) === "heartbeat") {
               lastHeartbeatRef.current = Date.now();
-              // Still notify explicit `heartbeat` bus subscribers without touching React Context
-              if (evt.type === "heartbeat") {
-                liveEventBus.publish(evt);
+              if (evtTypeOf(raw) === "heartbeat") {
+                liveEventBus.publish({ ...raw, data: raw.data ?? {} });
               }
               return;
             }
 
-            // Targeted SWR cache invalidation on live backend mutations/events
-            invalidateApiCacheByEvent(evt.type, evt.data);
-
-            if (evt.type === "entity.changed") {
-              const detail = {
-                domain: evt.domain ?? evt.data?.domain,
-                action: evt.action ?? evt.data?.action,
-                payload: evt.payload ?? evt.data?.payload ?? evt.data,
-                version: evt.version ?? evt.data?.version,
-              };
-              window.dispatchEvent(new CustomEvent("ht:entity-changed", { detail }));
-              if (detail.domain === "profile" && detail.payload && typeof detail.payload === "object") {
-                window.dispatchEvent(new CustomEvent("ht:profile-updated", { detail: detail.payload }));
-              }
-              try {
-                const bc = new BroadcastChannel("ht_terminal_sync");
-                bc.postMessage({ type: "entity.changed", detail });
-                bc.close();
-              } catch {
-                // BroadcastChannel unavailable
-              }
-            }
-
-            const portfolio = raw.portfolio ?? (evt.data?.portfolio as Record<string, unknown> | undefined);
-            if (portfolio && typeof portfolio === "object") {
-              const p = portfolio;
-              const previous = useTerminalStore.getState().livePortfolio;
-              const liveNumber = (key: string, fallback: number) => {
-                const value = p[key];
-                return value == null || !Number.isFinite(Number(value)) ? fallback : Number(value);
-              };
-              const floatingRaw = p.total_floating_pnl_usd ?? p.floating_pnl_usd;
-              const floatingVal =
-                floatingRaw == null || !Number.isFinite(Number(floatingRaw))
-                  ? (previous?.total_floating_pnl_usd ?? 0)
-                  : Number(floatingRaw);
-              useTerminalStore.getState().setLivePortfolio({
-                total_balance_usd: liveNumber("total_balance_usd", previous?.total_balance_usd ?? 0),
-                total_equity_usd: liveNumber("total_equity_usd", previous?.total_equity_usd ?? 0),
-                total_floating_pnl_usd: floatingVal,
-                pnl_today_usd:
-                  p.pnl_today_usd == null
-                    ? previous?.pnl_today_usd
-                    : liveNumber("pnl_today_usd", previous?.pnl_today_usd ?? 0),
-                accounts_count: liveNumber("accounts_count", previous?.accounts_count ?? 0),
-                open_positions_count: liveNumber("open_positions_count", previous?.open_positions_count ?? 0),
-                active_robots_count: liveNumber("active_robots_count", previous?.active_robots_count ?? 0),
-              });
-            }
-
-            const soundEnabled = useTerminalStore.getState().soundEnabled;
-            if (evt.type === "trade_event") {
-              const payload = evt.data ?? {};
-              const pnl = Number(payload.net_profit_usd ?? 0);
-              const entryType = Number(payload.entry_type ?? 0);
-              if (entryType === 0) {
-                soundEngine.tradeOpen(soundEnabled);
-              } else if (pnl >= 100) {
-                soundEngine.bigProfit(soundEnabled);
-              } else if (pnl > 0) {
-                soundEngine.tradeProfit(soundEnabled);
-              }
-            } else if (evt.type === "breaking_news") {
-              soundEngine.breakingNews(soundEnabled);
-              const payload = evt.data ?? {};
-              const newsId = String(payload.id ?? "");
-              const rawTitle = String(payload.title ?? "Важная новость (HIGH IMPACT)");
-              const tickers = Array.isArray(payload.affected_assets)
-                ? (payload.affected_assets as unknown[]).map(String).slice(0, 3)
-                : [];
-              const tickerPrefix = tickers.length > 0 ? `[${tickers.join(", ")}] ` : "";
-              const sourceLabel = String(payload.source ?? "Лента новостей");
-              const openNews = () => {
-                const targetUrl = newsId ? `/news?selected=${encodeURIComponent(newsId)}` : "/news";
-                window.dispatchEvent(new CustomEvent("ht:open-news-toast", { detail: { id: newsId, url: targetUrl } }));
-                window.history.pushState({}, "", targetUrl);
-                window.dispatchEvent(new PopStateEvent("popstate"));
-              };
-              void import("@/components/ui/toast").then(({ notify }) => {
-                notify.highImpactNews(
-                  `HIGH IMPACT · ${tickerPrefix}${sourceLabel}`,
-                  rawTitle,
-                  openNews,
-                );
-              });
-              // Native desktop notification (Tauri / Browser) if permission granted & enabled in Settings
-              const nativeEnabled =
-                typeof window === "undefined" || window.localStorage.getItem("ht_native_notifications_v1") !== "0";
-              if (nativeEnabled && typeof Notification !== "undefined" && Notification.permission === "granted") {
-                try {
-                  const n = new Notification(`HIGH IMPACT · ${tickerPrefix}${sourceLabel}`, {
-                    body: rawTitle,
-                  });
-                  n.onclick = () => {
-                    window.focus();
-                    openNews();
-                  };
-                } catch {
-                  // ignore native notification error
-                }
-              }
-            } else if (evt.type === "alert" || evt.type === "calendar_alert") {
-              soundEngine.alertWarn(soundEnabled);
-            }
-
-            liveEventBus.publish(evt);
+            processIncomingEvent(raw, false);
           } catch {
             // ignore malformed frame
           }
@@ -584,10 +599,74 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    const evtTypeOf = (raw: LiveWsEvent) => raw.type;
+
+    const registerOwnerSnapshotProvider = () => {
+      desktopTransportCoordinator.registerSnapshotProvider((symbols) => {
+        const lp = useTerminalStore.getState().livePortfolio;
+        const allQuotes = useMarketQuotesStore.getState().quotes;
+        const quotes: Record<string, { price: number; changePct: number; bid?: number; ask?: number; source?: string }> = {};
+        const targetSyms = symbols && symbols.length > 0 ? symbols : Object.keys(allQuotes).slice(0, 40);
+        for (const sym of targetSyms) {
+          const canon = canonicalMarketSymbol(sym);
+          const q = allQuotes[canon] ?? allQuotes[sym];
+          if (q && q.price > 0) {
+            quotes[canon] = {
+              price: q.price,
+              changePct: q.changePct ?? 0,
+              bid: q.bid,
+              ask: q.ask,
+              source: q.source,
+            };
+          }
+        }
+        return {
+          livePortfolio: lp,
+          quotes,
+          connected: ws?.readyState === WebSocket.OPEN,
+        };
+      });
+    };
+
+    const unsubRelayLive = desktopTransportCoordinator.onRelayedLiveEvent((raw) => {
+      if (!disposed && !isOwner) {
+        processIncomingEvent(raw as LiveWsEvent, true);
+      }
+    });
+
+    const unsubRelayStatus = desktopTransportCoordinator.onTransportStatus((st) => {
+      if (!disposed && !isOwner) {
+        setConnected(st.connected);
+        setStatus(st.status);
+      }
+    });
+
+    const unsubOwner = desktopTransportCoordinator.onOwnerChange((nowOwner) => {
+      if (disposed) return;
+      const wasOwner = isOwner;
+      isOwner = nowOwner;
+      if (nowOwner && !wasOwner) {
+        registerOwnerSnapshotProvider();
+        attempt = 0;
+        connect();
+        invalidateApiCache();
+        window.dispatchEvent(new CustomEvent("ht:ws-resync", { detail: { ts: Date.now(), reason: "owner_promoted" } }));
+      } else if (!nowOwner && wasOwner) {
+        desktopTransportCoordinator.registerSnapshotProvider(null);
+        registerWsRpcSocket(null);
+        if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+        ws = null;
+      }
+    });
+
     const onAuthReady = () => {
-      connect();
+      if (isOwner) connect();
     };
     const onForceReconnect = () => {
+      if (!isOwner) {
+        desktopTransportCoordinator.requestSnapshot();
+        return;
+      }
       attempt = 0;
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
@@ -598,10 +677,27 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener("ht:auth-ready", onAuthReady);
     window.addEventListener("ht:ws-force-reconnect", onForceReconnect);
-    connect();
+
+    void desktopTransportCoordinator.init().then(() => {
+      if (disposed) return;
+      isOwner = desktopTransportCoordinator.isTransportOwner();
+      if (isOwner) {
+        registerOwnerSnapshotProvider();
+        connect();
+      } else {
+        const st = desktopTransportCoordinator.getLastTransportStatus();
+        setConnected(st.connected);
+        setStatus(st.connected ? "live" : st.status);
+        desktopTransportCoordinator.requestSnapshot();
+      }
+    });
 
     return () => {
       disposed = true;
+      unsubRelayLive();
+      unsubRelayStatus();
+      unsubOwner();
+      if (isOwner) desktopTransportCoordinator.registerSnapshotProvider(null);
       window.removeEventListener("ht:auth-ready", onAuthReady);
       window.removeEventListener("ht:ws-force-reconnect", onForceReconnect);
       registerWsRpcSocket(null);
