@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Pencil, Play, RefreshCw, RotateCcw, Square, Terminal, Trash2 } from "lucide-react";
 
+import { DockerNodeBadge } from "@/components/pro/DockerNodeBadge";
 import { AsyncButton } from "@/components/ui/async-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,10 @@ interface ContainerDetail {
   container_name?: string;
   display_name?: string;
   host_label?: string;
+  node_id?: string;
+  node_name?: string;
+  is_remote?: boolean;
+  node_location?: string | null;
   image?: string;
   state?: string;
   status?: string;
@@ -46,11 +51,17 @@ function ContainerDetailPage() {
   const loadDetail = useCallback(async () => {
     setLoading(true);
     try {
-      const detail = await apiRequest<ContainerDetail>(`/ops/containers/${encodeURIComponent(containerId)}`);
+      const urlNodeId =
+        typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("node_id") || undefined : undefined;
+      const detailQs = urlNodeId ? `?node_id=${encodeURIComponent(urlNodeId)}` : "";
+      const detail = await apiRequest<ContainerDetail>(`/ops/containers/${encodeURIComponent(containerId)}${detailQs}`);
       setItem(detail);
       const cname = detail.container_name || detail.name || containerId;
+      const effNodeId = detail.node_id || urlNodeId;
+      const logQs = new URLSearchParams({ tail: "200" });
+      if (effNodeId) logQs.set("node_id", effNodeId);
       const logRes = await apiRequest<{ logs?: string }>(
-        `/ops/containers/${encodeURIComponent(cname)}/logs?tail=200`,
+        `/ops/containers/${encodeURIComponent(cname)}/logs?${logQs.toString()}`,
       ).catch(() => ({ logs: "" }));
       setLogs(logRes.logs || "");
     } catch (err) {
@@ -71,7 +82,8 @@ function ContainerDetailPage() {
   async function runAction(action: "start" | "stop" | "restart") {
     setBusyAction(action);
     try {
-      await apiRequest(`/ops/containers/${encodeURIComponent(cname)}/${action}`, { method: "POST" });
+      const nodeQs = item?.node_id ? `?node_id=${encodeURIComponent(item.node_id)}` : "";
+      await apiRequest(`/ops/containers/${encodeURIComponent(cname)}/${action}${nodeQs}`, { method: "POST" });
       notify.success(t.containers.actionSuccess, `${cname} → ${action.toUpperCase()}`);
       await loadDetail();
     } catch (err) {
@@ -174,9 +186,15 @@ function ContainerDetailPage() {
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-sm">
+          <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
             <Terminal className="size-4" />
-            {t.containers.logs}
+            <span>{t.containers.logs}</span>
+            <DockerNodeBadge
+              nodeId={item?.node_id}
+              nodeName={item?.node_name || item?.host_label}
+              isRemote={item?.is_remote}
+              location={item?.node_location}
+            />
           </CardTitle>
         </CardHeader>
         <CardContent>

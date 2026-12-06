@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings, get_settings, load_integrations_env
+from app.core.config import DockerNodeConfig, Settings, get_settings, load_integrations_env
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_operator
@@ -172,8 +172,78 @@ def _is_container_allowed(name: str, labels: dict[str, str], settings: Settings)
     return _has_managed_label(labels, settings)
 
 
+_REMOTE_NODE_TIMEOUT_SEC = 2.5
+_LOCAL_NODE_TIMEOUT_SEC = 3.5
+
+
 def _docker_base_url() -> str:
     return os.getenv("DOCKER_HOST", "http://docker-proxy:2375").rstrip("/")
+
+
+def _default_docker_node(nodes: list[DockerNodeConfig]) -> DockerNodeConfig:
+    for node in nodes:
+        if node.id == "main":
+            return node
+    return nodes[0]
+
+
+def _resolve_docker_node(settings: Settings, node_id: str | None) -> DockerNodeConfig:
+    nodes = settings.get_docker_nodes()
+    if not node_id or not node_id.strip():
+        return _default_docker_node(nodes)
+    target = node_id.strip()
+    for node in nodes:
+        if node.id == target:
+            return node
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Docker node '{target}' not found",
+    )
+
+
+def _build_docker_client(node: DockerNodeConfig, *, timeout_sec: float | None = None) -> httpx.AsyncClient:
+    eff_timeout = timeout_sec if timeout_sec is not None else (
+        _REMOTE_NODE_TIMEOUT_SEC if node.is_remote else _LOCAL_NODE_TIMEOUT_SEC
+    )
+    timeout = httpx.Timeout(eff_timeout, connect=min(eff_timeout, 2.5), read=eff_timeout)
+    url = node.url.strip()
+    if url.startswith("unix://"):
+        socket_path = url[len("unix://") :] or "/var/run/docker.sock"
+        transport = httpx.AsyncHTTPTransport(uds=socket_path)
+        return httpx.AsyncClient(transport=transport, base_url="http://docker", timeout=timeout)
+    return httpx.AsyncClient(base_url=url.rstrip("/"), timeout=timeout)
+
+
+def _format_node_error(exc: BaseException, timeout_sec: float) -> str:
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
+        return f"Таймаут подключения ({timeout_sec:.1f}s)"
+    if isinstance(exc, httpx.ConnectError):
+        return f"Нет соединения: {exc}"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    msg = str(exc).strip()
+    return msg[:180] if msg else type(exc).__name__
+
+
+def _match_db_container_record(
+    registered: list[DockerContainer],
+    node: DockerNodeConfig,
+    cname: str,
+    *,
+    is_default_node: bool,
+) -> DockerContainer | None:
+    composite_key = f"{node.id}:{cname}"
+    for r in registered:
+        if r.container_name == composite_key:
+            return r
+    for r in registered:
+        if r.container_name == cname and r.host_label in (node.id, node.name):
+            return r
+    if is_default_node:
+        for r in registered:
+            if r.container_name == cname and r.host_label in ("", "vps-main", "main", "huseynovlar-main"):
+                return r
+    return None
 
 
 def _resolve_mql5_path(filename: str) -> Path:
@@ -194,9 +264,24 @@ async def _resolve_account(db: AsyncSession, account_id_or_login: str) -> Tradin
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
-async def _resolve_container_record(db: AsyncSession, id_or_name: str) -> DockerContainer | None:
+async def _resolve_container_record(
+    db: AsyncSession,
+    id_or_name: str,
+    *,
+    node: DockerNodeConfig | None = None,
+    is_default_node: bool = True,
+) -> DockerContainer | None:
+    clean = id_or_name.lstrip("/")
+    if node is not None:
+        all_rows = (await db.execute(select(DockerContainer))).scalars().all()
+        for r in all_rows:
+            if r.id == clean:
+                return r
+        matched = _match_db_container_record(all_rows, node, clean, is_default_node=is_default_node)
+        if matched is not None:
+            return matched
     stmt = select(DockerContainer).where(
-        (DockerContainer.id == id_or_name) | (DockerContainer.container_name == id_or_name)
+        (DockerContainer.id == clean) | (DockerContainer.container_name == clean)
     )
     return (await db.execute(stmt)).scalar_one_or_none()
 
@@ -205,21 +290,29 @@ async def _authorize_container(
     container_name: str,
     db: AsyncSession,
     settings: Settings,
+    *,
+    node: DockerNodeConfig | None = None,
 ) -> tuple[bool, DockerContainer | None, str]:
     """Return (allowed, db_ref, resolved_docker_name)."""
     clean = container_name.lstrip("/")
-    db_ref = (
-        await db.execute(
-            select(DockerContainer).where((DockerContainer.id == clean) | (DockerContainer.container_name == clean))
-        )
-    ).scalar_one_or_none()
+    nodes = settings.get_docker_nodes()
+    default_node = _default_docker_node(nodes)
+    target_node = node or default_node
+    is_default_node = target_node.id == default_node.id
+
+    db_ref = await _resolve_container_record(db, clean, node=target_node, is_default_node=is_default_node)
     if db_ref is not None:
-        return True, db_ref, db_ref.container_name
+        resolved = db_ref.container_name
+        prefix = f"{target_node.id}:"
+        if resolved.startswith(prefix):
+            resolved = resolved[len(prefix) :]
+        return True, db_ref, resolved
     if clean in _allowed_names(settings):
         return True, None, clean
     try:
-        async with httpx.AsyncClient(timeout=4.0) as http:
-            insp = await http.get(f"{_docker_base_url()}/containers/{clean}/json")
+        timeout_sec = _REMOTE_NODE_TIMEOUT_SEC if target_node.is_remote else _LOCAL_NODE_TIMEOUT_SEC
+        async with _build_docker_client(target_node, timeout_sec=timeout_sec) as http:
+            insp = await http.get(f"/containers/{clean}/json")
             if insp.status_code == 200:
                 payload = insp.json()
                 real_name = str(payload.get("Name") or clean).lstrip("/")
@@ -264,13 +357,20 @@ def _compute_docker_stats(stats_json: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _fetch_docker_stats_cached(running_names: list[str]) -> dict[str, dict[str, Any]]:
+async def _fetch_docker_stats_cached(
+    running_names: list[str],
+    *,
+    node: DockerNodeConfig | None = None,
+    http: httpx.AsyncClient | None = None,
+) -> dict[str, dict[str, Any]]:
     """Fetch real per-container CPU/RAM stats from Docker Engine API with an 8-second TTL cache."""
     now_mono = time.monotonic()
+    node_prefix = f"{node.id}:" if node is not None else ""
     result: dict[str, dict[str, Any]] = {}
     missing: list[str] = []
     for name in running_names[:24]:
-        cached = _CONTAINER_STATS_CACHE.get(name)
+        cache_key = f"{node_prefix}{name}"
+        cached = _CONTAINER_STATS_CACHE.get(cache_key)
         if cached and (now_mono - cached[0]) < _CONTAINER_STATS_TTL_SEC:
             result[name] = cached[1]
         else:
@@ -279,9 +379,10 @@ async def _fetch_docker_stats_cached(running_names: list[str]) -> dict[str, dict
     if not missing:
         return result
 
-    async def _fetch_one(http: httpx.AsyncClient, name: str) -> tuple[str, dict[str, Any]]:
+    async def _fetch_one(client: httpx.AsyncClient, name: str) -> tuple[str, dict[str, Any]]:
         try:
-            st = await http.get(f"{_docker_base_url()}/containers/{name}/stats", params={"stream": "false"})
+            url = f"/containers/{name}/stats" if node is not None else f"{_docker_base_url()}/containers/{name}/stats"
+            st = await client.get(url, params={"stream": "false"})
             if st.status_code == 200:
                 return name, _compute_docker_stats(st.json())
         except Exception:
@@ -289,16 +390,158 @@ async def _fetch_docker_stats_cached(running_names: list[str]) -> dict[str, dict
         return name, {}
 
     try:
-        async with httpx.AsyncClient(timeout=4.0) as http:
+        if http is not None:
             pairs = await asyncio.gather(*(_fetch_one(http, n) for n in missing), return_exceptions=True)
+        elif node is not None:
+            async with _build_docker_client(node) as client:
+                pairs = await asyncio.gather(*(_fetch_one(client, n) for n in missing), return_exceptions=True)
+        else:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                pairs = await asyncio.gather(*(_fetch_one(client, n) for n in missing), return_exceptions=True)
         ts = time.monotonic()
         for item in pairs:
             if isinstance(item, tuple) and item[1]:
-                _CONTAINER_STATS_CACHE[item[0]] = (ts, item[1])
+                _CONTAINER_STATS_CACHE[f"{node_prefix}{item[0]}"] = (ts, item[1])
                 result[item[0]] = item[1]
     except Exception:
         pass
     return result
+
+
+async def _collect_docker_node_snapshot(
+    node: DockerNodeConfig,
+    *,
+    local_host_metrics: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Fetch containers, host info, and stats for a single Docker node with strict timeout isolation."""
+    timeout_sec = _REMOTE_NODE_TIMEOUT_SEC if node.is_remote else _LOCAL_NODE_TIMEOUT_SEC
+
+    async def _run() -> dict[str, Any]:
+        async with _build_docker_client(node, timeout_sec=timeout_sec) as http:
+            containers_req = http.get("/containers/json", params={"all": "1"})
+            info_req = http.get("/info")
+            containers_resp, info_resp = await asyncio.gather(containers_req, info_req, return_exceptions=True)
+
+            if isinstance(containers_resp, BaseException):
+                raise containers_resp
+            containers_resp.raise_for_status()
+            raw_list = containers_resp.json()
+            if not isinstance(raw_list, list):
+                raw_list = []
+
+            info_json: dict[str, Any] = {}
+            if not isinstance(info_resp, BaseException) and info_resp.status_code == 200:
+                with contextlib.suppress(Exception):
+                    parsed_info = info_resp.json()
+                    if isinstance(parsed_info, dict):
+                        info_json = parsed_info
+
+            running_names = [
+                ((c.get("Names") or [c.get("Id", "")[:12]])[0]).lstrip("/")
+                for c in raw_list
+                if str(c.get("State") or "").lower() == "running"
+            ]
+            stats_by_name = (
+                await _fetch_docker_stats_cached(running_names, node=node, http=http) if running_names else {}
+            )
+
+        if not node.is_remote:
+            hm = local_host_metrics or _read_host_metrics()
+            cpu_pct = round(float(hm.get("cpu_pct") or 0.0), 1)
+            ram_used_gb = round(float(hm.get("ram_used_mb") or 0.0) / 1024.0, 2)
+            ram_total_gb = round(float(hm.get("ram_total_mb") or 0.0) / 1024.0, 2)
+            ram_pct = round(float(hm.get("ram_pct") or 0.0), 1)
+        else:
+            mem_total_bytes = float(info_json.get("MemTotal") or 0.0)
+            ram_total_gb = round(mem_total_bytes / (1024.0**3), 2) if mem_total_bytes > 0 else 0.0
+            cpu_sum = sum(float(st.get("cpu_percent") or 0.0) for st in stats_by_name.values())
+            ram_used_mb_sum = sum(float(st.get("memory_mb") or 0.0) for st in stats_by_name.values())
+            ram_used_gb = round(ram_used_mb_sum / 1024.0, 2)
+            cpu_pct = round(min(100.0, max(0.0, cpu_sum)), 1)
+            ram_pct = (
+                round(min(100.0, max(0.0, (ram_used_gb / ram_total_gb) * 100.0)), 1) if ram_total_gb > 0 else 0.0
+            )
+
+        return {
+            "config": node,
+            "node": {
+                "id": node.id,
+                "name": node.name,
+                "is_remote": node.is_remote,
+                "location": node.location,
+                "status": "online",
+                "error": None,
+                "containers_count": len(raw_list),
+                "cpu_pct": cpu_pct,
+                "ram_used_gb": ram_used_gb,
+                "ram_total_gb": ram_total_gb,
+                "ram_pct": ram_pct,
+            },
+            "raw_containers": raw_list,
+            "stats_by_name": stats_by_name,
+        }
+
+    try:
+        return await asyncio.wait_for(_run(), timeout=timeout_sec + 0.4)
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "config": node,
+            "node": {
+                "id": node.id,
+                "name": node.name,
+                "is_remote": node.is_remote,
+                "location": node.location,
+                "status": "offline",
+                "error": _format_node_error(exc, timeout_sec),
+                "containers_count": 0,
+                "cpu_pct": None,
+                "ram_used_gb": None,
+                "ram_total_gb": None,
+                "ram_pct": None,
+            },
+            "raw_containers": [],
+            "stats_by_name": {},
+        }
+
+
+async def _collect_all_docker_nodes(
+    settings: Settings,
+    *,
+    local_host_metrics: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Query all configured Docker nodes concurrently without letting a failed node block others."""
+    nodes = settings.get_docker_nodes()
+    results = await asyncio.gather(
+        *(_collect_docker_node_snapshot(n, local_host_metrics=local_host_metrics) for n in nodes),
+        return_exceptions=True,
+    )
+    snapshots: list[dict[str, Any]] = []
+    for node, res in zip(nodes, results, strict=True):
+        if isinstance(res, BaseException):
+            timeout_sec = _REMOTE_NODE_TIMEOUT_SEC if node.is_remote else _LOCAL_NODE_TIMEOUT_SEC
+            snapshots.append(
+                {
+                    "config": node,
+                    "node": {
+                        "id": node.id,
+                        "name": node.name,
+                        "is_remote": node.is_remote,
+                        "location": node.location,
+                        "status": "offline",
+                        "error": _format_node_error(res, timeout_sec),
+                        "containers_count": 0,
+                        "cpu_pct": None,
+                        "ram_used_gb": None,
+                        "ram_total_gb": None,
+                        "ram_pct": None,
+                    },
+                    "raw_containers": [],
+                    "stats_by_name": {},
+                }
+            )
+        else:
+            snapshots.append(res)
+    return snapshots
 
 
 async def _resolve_integration_secret(
@@ -403,9 +646,21 @@ async def register_mt5_container(
     }
 
 
+@router.get("/nodes")
+async def list_docker_nodes(
+    _: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Return status, host metrics, and errors for all configured Docker nodes."""
+    host_metrics = _read_host_metrics()
+    snapshots = await _collect_all_docker_nodes(settings, local_host_metrics=host_metrics)
+    return {"nodes": [snap["node"] for snap in snapshots]}
+
+
 @router.get("/containers")
 async def list_managed_containers(
     q: str | None = Query(default=None),
+    node_id: str | None = Query(default=None),
     include_archived: bool = Query(default=False),
     archived_only: bool = Query(default=False),
     _: User = Depends(get_current_user),
@@ -413,9 +668,11 @@ async def list_managed_containers(
     settings: Settings = Depends(get_settings),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
-    """List allowlisted, labeled (exness-panel.managed=true), or DB-registered MT5/OS containers."""
+    """List allowlisted, labeled (exness-panel.managed=true), or DB-registered MT5/OS containers across all nodes."""
+    target_node = _resolve_docker_node(settings, node_id) if node_id else None
+
     registered = (await db.execute(select(DockerContainer))).scalars().all()
-    reg_map = {r.container_name: r for r in registered}
+    reg_by_id = {r.id: r for r in registered}
 
     acc_stmt = select(TradingAccount).where(TradingAccount.container_id.is_not(None))
     accounts = (await db.execute(acc_stmt)).scalars().all()
@@ -426,127 +683,134 @@ async def list_managed_containers(
                 {"id": acc.id, "name": acc.name, "mt5_login": acc.mt5_login, "currency": acc.currency}
             )
 
-    raw: list[dict[str, Any]] = []
-    docker_reachable = True
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as http:
-            resp = await http.get(f"{_docker_base_url()}/containers/json", params={"all": "1"})
-            resp.raise_for_status()
-            raw = resp.json()
-    except Exception:
-        raw = []
-        docker_reachable = False
-
-    import asyncio as _asyncio
+    host_metrics = _read_host_metrics()
+    snapshots = await _collect_all_docker_nodes(settings, local_host_metrics=host_metrics)
+    nodes = [snap["config"] for snap in snapshots]
+    default_node = _default_docker_node(nodes)
+    node_status_by_id = {snap["node"]["id"]: snap["node"]["status"] for snap in snapshots}
 
     from app.modules.ops.docker_drop import docker_drop_hub
 
-    stats_by_name: dict[str, dict[str, Any]] = {}
-    if docker_reachable and raw:
-        running_names = [
-            ((c.get("Names") or [c.get("Id", "")[:12]])[0]).lstrip("/")
-            for c in raw
-            if str(c.get("State") or "").lower() == "running"
-        ]
-        if running_names:
-
-            async def _fetch_one(name: str) -> tuple[str, dict[str, Any]]:
-                try:
-                    async with httpx.AsyncClient(timeout=3.5) as http:
-                        st = await http.get(f"{_docker_base_url()}/containers/{name}/stats", params={"stream": "false"})
-                        if st.status_code == 200:
-                            return name, _compute_docker_stats(st.json())
-                except Exception:
-                    pass
-                return name, {}
-
-            pairs = await _asyncio.gather(*(_fetch_one(n) for n in running_names[:16]), return_exceptions=True)
-            for item in pairs:
-                if isinstance(item, tuple) and item[1]:
-                    stats_by_name[item[0]] = item[1]
-
     out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for c in raw:
-        names = c.get("Names") or []
-        cname = (names[0] if names else c.get("Id", "")[:12]).lstrip("/")
-        labels = c.get("Labels") or {}
-        if not (_is_container_allowed(cname, labels, settings) or cname in reg_map):
+    seen_reg_ids: set[str] = set()
+    seen_node_names: set[tuple[str, str]] = set()
+
+    for snap in snapshots:
+        node: DockerNodeConfig = snap["config"]
+        if target_node is not None and node.id != target_node.id:
             continue
-        seen.add(cname)
-        ref = reg_map.get(cname)
-        networks = list(((c.get("NetworkSettings") or {}).get("Networks") or {}).keys())
-        st_data = stats_by_name.get(cname) or {}
-        status_str = str(c.get("Status") or "")
-        uptime_label = status_str.replace("Up ", "", 1) if status_str.startswith("Up ") else status_str
-        cid = ref.id if ref else c.get("Id", "")[:12]
+        is_default = node.id == default_node.id
+        node_online = snap["node"]["status"] == "online"
+        stats_by_name: dict[str, dict[str, Any]] = snap["stats_by_name"]
+
+        for c in snap["raw_containers"]:
+            names = c.get("Names") or []
+            cname = (names[0] if names else c.get("Id", "")[:12]).lstrip("/")
+            labels = c.get("Labels") or {}
+            ref = _match_db_container_record(registered, node, cname, is_default_node=is_default)
+            if not (_is_container_allowed(cname, labels, settings) or ref is not None):
+                continue
+            seen_node_names.add((node.id, cname))
+            if ref is not None:
+                seen_reg_ids.add(ref.id)
+            networks = list(((c.get("NetworkSettings") or {}).get("Networks") or {}).keys())
+            st_data = stats_by_name.get(cname) or {}
+            status_str = str(c.get("Status") or "")
+            uptime_label = status_str.replace("Up ", "", 1) if status_str.startswith("Up ") else status_str
+            cid = ref.id if ref else f"{node.id}:{c.get('Id', '')[:12] or cname}"
+            out.append(
+                {
+                    "id": cid,
+                    "docker_id": c.get("Id", "")[:12],
+                    "name": cname,
+                    "container_name": cname,
+                    "display_name": ref.display_name if ref else cname,
+                    "host_label": (ref.host_label if ref and ref.host_label not in ("", "vps-main") else node.name),
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "is_remote": node.is_remote,
+                    "node_location": node.location,
+                    "is_restart_allowed": ref.is_restart_allowed if ref else True,
+                    "auto_heal_enabled": bool(ref.auto_heal_enabled) if ref else False,
+                    "watchdog_threshold_sec": int(ref.watchdog_threshold_sec) if ref else 180,
+                    "drop_connected": docker_drop_hub.is_connected(ref.id if ref else cid),
+                    "drop_token_prefix": ref.drop_token_prefix if ref else None,
+                    "image": c.get("Image", ""),
+                    "state": c.get("State", "unknown"),
+                    "status": status_str,
+                    "uptime_label": uptime_label or "—",
+                    "cpu_pct": st_data.get("cpu_percent"),
+                    "mem_mb": st_data.get("memory_mb"),
+                    "mem_limit_mb": st_data.get("memory_limit_mb"),
+                    "mem_pct": st_data.get("memory_pct"),
+                    "net_io_label": st_data.get("net_io_label"),
+                    "registered": ref is not None,
+                    "networks": networks,
+                    "connected_to_ingest": "exness_mt5_ingest" in networks,
+                    "docker_reachable": node_online,
+                    "linked_accounts": linked_by_cid.get(ref.id, []) if ref else [],
+                    "is_archived": bool(getattr(ref, "is_archived", False)) if ref else False,
+                }
+            )
+
+    for ref in reg_by_id.values():
+        if ref.id in seen_reg_ids:
+            continue
+        # Resolve which node this registered container belongs to
+        ref_node = default_node
+        raw_cname = ref.container_name
+        for candidate in nodes:
+            if raw_cname.startswith(f"{candidate.id}:"):
+                ref_node = candidate
+                raw_cname = raw_cname[len(candidate.id) + 1 :]
+                break
+            if ref.host_label in (candidate.id, candidate.name):
+                ref_node = candidate
+                break
+        if target_node is not None and ref_node.id != target_node.id:
+            continue
+        if (ref_node.id, raw_cname) in seen_node_names:
+            continue
+        node_online = node_status_by_id.get(ref_node.id) == "online"
         out.append(
             {
-                "id": cid,
-                "docker_id": c.get("Id", "")[:12],
-                "name": cname,
-                "container_name": cname,
-                "display_name": ref.display_name if ref else cname,
-                "host_label": ref.host_label if ref else "vps-main",
-                "is_restart_allowed": ref.is_restart_allowed if ref else True,
-                "auto_heal_enabled": bool(ref.auto_heal_enabled) if ref else False,
-                "watchdog_threshold_sec": int(ref.watchdog_threshold_sec) if ref else 180,
-                "drop_connected": docker_drop_hub.is_connected(cid),
-                "drop_token_prefix": ref.drop_token_prefix if ref else None,
-                "image": c.get("Image", ""),
-                "state": c.get("State", "unknown"),
-                "status": status_str,
-                "uptime_label": uptime_label or "—",
-                "cpu_pct": st_data.get("cpu_percent"),
-                "mem_mb": st_data.get("memory_mb"),
-                "mem_limit_mb": st_data.get("memory_limit_mb"),
-                "mem_pct": st_data.get("memory_pct"),
-                "net_io_label": st_data.get("net_io_label"),
-                "registered": ref is not None,
-                "networks": networks,
-                "connected_to_ingest": "exness_mt5_ingest" in networks,
-                "docker_reachable": docker_reachable,
-                "linked_accounts": linked_by_cid.get(ref.id, []) if ref else [],
-                "is_archived": bool(getattr(ref, "is_archived", False)) if ref else False,
+                "id": ref.id,
+                "docker_id": "",
+                "name": raw_cname,
+                "container_name": raw_cname,
+                "display_name": ref.display_name,
+                "host_label": ref.host_label if ref.host_label not in ("", "vps-main") else ref_node.name,
+                "node_id": ref_node.id,
+                "node_name": ref_node.name,
+                "is_remote": ref_node.is_remote,
+                "node_location": ref_node.location,
+                "is_restart_allowed": ref.is_restart_allowed,
+                "auto_heal_enabled": bool(ref.auto_heal_enabled),
+                "watchdog_threshold_sec": int(ref.watchdog_threshold_sec or 180),
+                "drop_connected": docker_drop_hub.is_connected(ref.id),
+                "drop_token_prefix": ref.drop_token_prefix,
+                "image": "not found in docker-proxy yet",
+                "state": ref.last_status or "not_connected",
+                "status": (
+                    f"Docker proxy unreachable on {ref_node.name}"
+                    if not node_online
+                    else f"Container not found on {ref_node.name} — check exact docker ps name"
+                ),
+                "uptime_label": "—",
+                "cpu_pct": None,
+                "mem_mb": None,
+                "mem_limit_mb": None,
+                "mem_pct": None,
+                "net_io_label": None,
+                "registered": True,
+                "networks": [],
+                "connected_to_ingest": False,
+                "docker_reachable": node_online,
+                "linked_accounts": linked_by_cid.get(ref.id, []),
+                "is_archived": bool(getattr(ref, "is_archived", False)),
             }
         )
 
-    for cname, ref in reg_map.items():
-        if cname not in seen:
-            out.append(
-                {
-                    "id": ref.id,
-                    "docker_id": "",
-                    "name": cname,
-                    "container_name": cname,
-                    "display_name": ref.display_name,
-                    "host_label": ref.host_label,
-                    "is_restart_allowed": ref.is_restart_allowed,
-                    "auto_heal_enabled": bool(ref.auto_heal_enabled),
-                    "watchdog_threshold_sec": int(ref.watchdog_threshold_sec or 180),
-                    "drop_connected": docker_drop_hub.is_connected(ref.id),
-                    "drop_token_prefix": ref.drop_token_prefix,
-                    "image": "not found in docker-proxy yet",
-                    "state": ref.last_status or "not_connected",
-                    "status": (
-                        "Docker proxy unreachable — check terminal-docker-proxy"
-                        if not docker_reachable
-                        else "Container not found on VPS host — check exact docker ps name"
-                    ),
-                    "uptime_label": "—",
-                    "cpu_pct": None,
-                    "mem_mb": None,
-                    "mem_limit_mb": None,
-                    "mem_pct": None,
-                    "net_io_label": None,
-                    "registered": True,
-                    "networks": [],
-                    "connected_to_ingest": False,
-                    "docker_reachable": docker_reachable,
-                    "linked_accounts": linked_by_cid.get(ref.id, []),
-                    "is_archived": bool(getattr(ref, "is_archived", False)),
-                }
-            )
     for item in out:
         cname = item.get("container_name") or item.get("name")
         item["network_cmd"] = f"sudo docker network connect exness_mt5_ingest {cname}"
@@ -569,6 +833,8 @@ async def list_managed_containers(
             or needle in str(item.get("name", "")).lower()
             or needle in str(item.get("display_name", "")).lower()
             or needle in str(item.get("host_label", "")).lower()
+            or needle in str(item.get("node_id", "")).lower()
+            or needle in str(item.get("node_name", "")).lower()
             or needle in str(item.get("image", "")).lower()
             or needle in str(item.get("state", "")).lower()
         ]
@@ -578,14 +844,16 @@ async def list_managed_containers(
 @router.get("/containers/{id_or_name}")
 async def get_container_detail(
     id_or_name: str,
+    node_id: str | None = Query(default=None),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    allowed, ref, resolved_name = await _authorize_container(id_or_name, db, settings)
+    node = _resolve_docker_node(settings, node_id)
+    allowed, ref, resolved_name = await _authorize_container(id_or_name, db, settings, node=node)
     if not allowed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Container not found")
-    cname = ref.container_name if ref else resolved_name
+    cname = resolved_name
 
     linked_accounts: list[dict[str, Any]] = []
     if ref:
@@ -598,11 +866,12 @@ async def get_container_detail(
     inspect_data: dict[str, Any] = {}
     stats_data: dict[str, Any] = {}
     try:
-        async with httpx.AsyncClient(timeout=4.0) as http:
-            insp = await http.get(f"{_docker_base_url()}/containers/{cname}/json")
+        timeout_sec = _REMOTE_NODE_TIMEOUT_SEC if node.is_remote else _LOCAL_NODE_TIMEOUT_SEC
+        async with _build_docker_client(node, timeout_sec=timeout_sec) as http:
+            insp = await http.get(f"/containers/{cname}/json")
             if insp.status_code == 200:
                 inspect_data = insp.json()
-                st = await http.get(f"{_docker_base_url()}/containers/{cname}/stats", params={"stream": "false"})
+                st = await http.get(f"/containers/{cname}/stats", params={"stream": "false"})
                 if st.status_code == 200:
                     stats_data = _compute_docker_stats(st.json())
     except Exception:
@@ -616,7 +885,11 @@ async def get_container_detail(
         "name": cname,
         "container_name": cname,
         "display_name": ref.display_name if ref else cname,
-        "host_label": ref.host_label if ref else "vps-main",
+        "host_label": (ref.host_label if ref and ref.host_label not in ("", "vps-main") else node.name),
+        "node_id": node.id,
+        "node_name": node.name,
+        "is_remote": node.is_remote,
+        "node_location": node.location,
         "is_restart_allowed": ref.is_restart_allowed if ref else True,
         "auto_heal_enabled": bool(ref.auto_heal_enabled) if ref else False,
         "watchdog_threshold_sec": int(ref.watchdog_threshold_sec) if ref else 180,
@@ -695,12 +968,33 @@ async def archive_container(
     id_or_name: str,
     body: ContainerArchiveRequest,
     request: Request,
+    node_id: str | None = Query(default=None),
     user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    ref = await _resolve_container_record(db, id_or_name)
+    node = _resolve_docker_node(settings, node_id)
+    nodes = settings.get_docker_nodes()
+    is_default = node.id == _default_docker_node(nodes).id
+    ref = await _resolve_container_record(db, id_or_name, node=node, is_default_node=is_default)
     if not ref:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registered container not found")
+        allowed, _, resolved_name = await _authorize_container(id_or_name, db, settings, node=node)
+        if not allowed:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registered container not found")
+        existing_same_name = (
+            await db.execute(select(DockerContainer).where(DockerContainer.container_name == resolved_name))
+        ).scalar_one_or_none()
+        stored_name = f"{node.id}:{resolved_name}" if (existing_same_name or node.is_remote) else resolved_name
+        ref = DockerContainer(
+            container_name=stored_name,
+            display_name=resolved_name,
+            host_label=node.id,
+            is_restart_allowed=True,
+            is_archived=bool(body.is_archived),
+        )
+        db.add(ref)
+        await db.flush()
+
     ref.is_archived = bool(body.is_archived)
     if ref.is_archived:
         ref.auto_heal_enabled = False
@@ -711,14 +1005,14 @@ async def archive_container(
         resource_type="docker_container",
         resource_id=ref.container_name,
         ip_address=extract_client_ip(request),
-        details={"is_archived": ref.is_archived},
+        details={"is_archived": ref.is_archived, "node_id": node.id},
         request=request,
     )
     await db.commit()
     from app.core.ws_hub import ws_hub
 
     await ws_hub.broadcast_entity_changed(
-        "container", "updated", ref.id, {"id": ref.id, "is_archived": ref.is_archived}
+        "container", "updated", ref.id, {"id": ref.id, "node_id": node.id, "is_archived": ref.is_archived}
     )
     return {
         "id": ref.id,
@@ -726,6 +1020,8 @@ async def archive_container(
         "container_name": ref.container_name,
         "display_name": ref.display_name,
         "host_label": ref.host_label,
+        "node_id": node.id,
+        "node_name": node.name,
         "is_restart_allowed": ref.is_restart_allowed,
         "auto_heal_enabled": ref.auto_heal_enabled,
         "watchdog_threshold_sec": ref.watchdog_threshold_sec,
@@ -767,6 +1063,7 @@ async def control_managed_container(
     container_name: str,
     action: str,
     request: Request,
+    node_id: str | None = Query(default=None),
     user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -774,7 +1071,8 @@ async def control_managed_container(
     if action not in {"restart", "start", "stop"}:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported container action")
 
-    allowed, db_ref, resolved_name = await _authorize_container(container_name, db, settings)
+    node = _resolve_docker_node(settings, node_id)
+    allowed, db_ref, resolved_name = await _authorize_container(container_name, db, settings, node=node)
     if not allowed:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -788,11 +1086,20 @@ async def control_managed_container(
         )
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as http:
-            resp = await http.post(f"{_docker_base_url()}/containers/{resolved_name}/{action}")
+        timeout_sec = 10.0 if node.is_remote else 15.0
+        async with _build_docker_client(node, timeout_sec=timeout_sec) as http:
+            resp = await http.post(f"/containers/{resolved_name}/{action}")
+            if resp.status_code == 403:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        f"Нода '{node.name}' запретила операцию '{action}' "
+                        "(docker-socket-proxy работает в режиме POST=0 / только чтение)"
+                    ),
+                )
             if resp.status_code not in (200, 204, 304):
                 hint = (
-                    f" — verify container '{resolved_name}' exists on VPS (`sudo docker ps -a`)"
+                    f" — verify container '{resolved_name}' exists on '{node.name}' (`sudo docker ps -a`)"
                     if resp.status_code == 404
                     else ""
                 )
@@ -803,7 +1110,8 @@ async def control_managed_container(
         raise
     except Exception as exc:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Docker proxy unreachable: {exc}"
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Docker node '{node.name}' unreachable: {exc}",
         ) from exc
 
     if db_ref:
@@ -816,34 +1124,51 @@ async def control_managed_container(
         resource_type="docker_container",
         resource_id=resolved_name,
         ip_address=extract_client_ip(request),
+        details={"node_id": node.id, "node_name": node.name},
     )
     await db.commit()
-    return {"status": "ok", "container": resolved_name, "action": action}
+    return {
+        "status": "ok",
+        "container": resolved_name,
+        "action": action,
+        "node_id": node.id,
+        "node_name": node.name,
+    }
 
 
 @router.get("/containers/{container_name}/logs")
 async def get_container_logs(
     container_name: str,
     tail: int = Query(default=200, ge=10, le=1000),
+    node_id: str | None = Query(default=None),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    allowed, _, resolved_name = await _authorize_container(container_name, db, settings)
+    node = _resolve_docker_node(settings, node_id)
+    allowed, _, resolved_name = await _authorize_container(container_name, db, settings, node=node)
     if not allowed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Container not allowlisted")
     try:
-        async with httpx.AsyncClient(timeout=6.0) as http:
+        timeout_sec = _REMOTE_NODE_TIMEOUT_SEC if node.is_remote else 6.0
+        async with _build_docker_client(node, timeout_sec=timeout_sec) as http:
             resp = await http.get(
-                f"{_docker_base_url()}/containers/{resolved_name}/logs",
+                f"/containers/{resolved_name}/logs",
                 params={"stdout": "1", "stderr": "1", "tail": str(tail)},
             )
             resp.raise_for_status()
             clean_logs = _demux_docker_logs(resp.content)
-            return {"container": resolved_name, "logs": _redact_logs(clean_logs)}
+            return {
+                "container": resolved_name,
+                "node_id": node.id,
+                "node_name": node.name,
+                "is_remote": node.is_remote,
+                "logs": _redact_logs(clean_logs),
+            }
     except Exception as exc:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Docker proxy error: {exc}"
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Docker proxy error on '{node.name}': {exc}",
         ) from exc
 
 
@@ -1922,46 +2247,43 @@ async def get_infrastructure_overview(
         for r in robots[:20]
     ]
 
-    # 2. Tile: Active Docker Containers & Core Workers (real Docker Proxy + cached container stats)
+    # 2. Tile: Active Docker Containers & Core Workers (multi-node parallel aggregation)
     host_metrics = _read_host_metrics()
+    snapshots = await _collect_all_docker_nodes(settings, local_host_metrics=host_metrics)
+    nodes_summary = [snap["node"] for snap in snapshots]
+    default_node = _default_docker_node([snap["config"] for snap in snapshots])
+
     containers: list[dict[str, Any]] = []
-    docker_ok = False
-    try:
-        async with httpx.AsyncClient(timeout=3.5) as http:
-            r = await http.get(f"{_docker_base_url()}/containers/json", params={"all": "1"})
-            if r.status_code == 200 and isinstance(r.json(), list):
-                docker_ok = True
-                raw_list = r.json()
-                running_names = [
-                    ((c.get("Names") or [c.get("Id", "")[:12]])[0]).lstrip("/")
-                    for c in raw_list
-                    if str(c.get("State") or "").lower() == "running"
-                ]
-                stats_by_name = await _fetch_docker_stats_cached(running_names) if running_names else {}
-                for c in raw_list:
-                    names = c.get("Names") or []
-                    cname = (names[0] if names else c.get("Id", "")[:12]).lstrip("/")
-                    st = str(c.get("State") or "unknown").upper()
-                    status_label = (
-                        "HEALTHY"
-                        if "healthy" in str(c.get("Status") or "").lower()
-                        else ("UP" if st == "RUNNING" else "DOWN")
-                    )
-                    nets = list(((c.get("NetworkSettings") or {}).get("Networks") or {}).keys())[:2]
-                    st_data = stats_by_name.get(cname) or {}
-                    containers.append(
-                        {
-                            "service": cname,
-                            "status": status_label,
-                            "uptime": str(c.get("Status") or "—"),
-                            "cpu_pct": st_data.get("cpu_percent"),
-                            "ram_mb": st_data.get("memory_mb"),
-                            "ram_pct": st_data.get("memory_pct"),
-                            "network": ", ".join(nets),
-                        }
-                    )
-    except Exception:  # noqa: BLE001
-        docker_ok = False
+    docker_ok = any(n["status"] == "online" for n in nodes_summary)
+    for snap in snapshots:
+        node: DockerNodeConfig = snap["config"]
+        stats_by_name: dict[str, dict[str, Any]] = snap["stats_by_name"]
+        for c in snap["raw_containers"]:
+            names = c.get("Names") or []
+            cname = (names[0] if names else c.get("Id", "")[:12]).lstrip("/")
+            st = str(c.get("State") or "unknown").upper()
+            status_label = (
+                "HEALTHY"
+                if "healthy" in str(c.get("Status") or "").lower()
+                else ("UP" if st == "RUNNING" else "DOWN")
+            )
+            nets = list(((c.get("NetworkSettings") or {}).get("Networks") or {}).keys())[:2]
+            st_data = stats_by_name.get(cname) or {}
+            containers.append(
+                {
+                    "service": cname,
+                    "status": status_label,
+                    "uptime": str(c.get("Status") or "—"),
+                    "cpu_pct": st_data.get("cpu_percent"),
+                    "ram_mb": st_data.get("memory_mb"),
+                    "ram_pct": st_data.get("memory_pct"),
+                    "network": ", ".join(nets),
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "is_remote": node.is_remote,
+                    "node_location": node.location,
+                }
+            )
 
     if not containers:
         # Live in-process health probes so the container/worker table is never empty
@@ -1985,6 +2307,12 @@ async def get_infrastructure_overview(
             env_names=("TELEGRAM_BOT_INTERNAL_URL", "TELEGRAM_WEBHOOK_URL", "ALERTS_BOT_WEBHOOK_URL"),
         )
 
+        fallback_node_meta = {
+            "node_id": default_node.id,
+            "node_name": default_node.name,
+            "is_remote": default_node.is_remote,
+            "node_location": default_node.location,
+        }
         containers = [
             {
                 "service": "backend (FastAPI)",
@@ -1993,6 +2321,7 @@ async def get_infrastructure_overview(
                 "cpu_pct": 1.2,
                 "ram_mb": ram_mb,
                 "network": "huseynovlar_webhooks",
+                **fallback_node_meta,
             },
             {
                 "service": "postgres / db",
@@ -2001,6 +2330,7 @@ async def get_infrastructure_overview(
                 "cpu_pct": 0.6,
                 "ram_mb": 148.0,
                 "network": "internal",
+                **fallback_node_meta,
             },
             {
                 "service": "redis (ws-pubsub)",
@@ -2009,6 +2339,7 @@ async def get_infrastructure_overview(
                 "cpu_pct": 0.2,
                 "ram_mb": 24.5,
                 "network": "internal",
+                **fallback_node_meta,
             },
             {
                 "service": "telegram-bot",
@@ -2017,6 +2348,7 @@ async def get_infrastructure_overview(
                 "cpu_pct": 0.1,
                 "ram_mb": 42.0,
                 "network": "huseynovlar_webhooks",
+                **fallback_node_meta,
             },
             {
                 "service": "market-ingestor",
@@ -2025,6 +2357,7 @@ async def get_infrastructure_overview(
                 "cpu_pct": 0.9,
                 "ram_mb": 64.0,
                 "network": "exness_mt5_ingest",
+                **fallback_node_meta,
             },
             {
                 "service": "news-worker",
@@ -2033,6 +2366,7 @@ async def get_infrastructure_overview(
                 "cpu_pct": 0.3,
                 "ram_mb": 38.0,
                 "network": "internal",
+                **fallback_node_meta,
             },
         ]
 
@@ -2110,6 +2444,7 @@ async def get_infrastructure_overview(
         "updated_at_utc": now.isoformat(),
         "docker_proxy_connected": docker_ok,
         "host": host_metrics,
+        "nodes": nodes_summary,
         "bridge": {
             "version": "ExnessPanelBridge v2.33+",
             "status": bridge_status,

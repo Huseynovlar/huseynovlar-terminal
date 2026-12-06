@@ -11,6 +11,12 @@ import {
   TableSkeleton,
   useRequire2FA,
 } from "@/components/core";
+import {
+  DockerNodeBadge,
+  DockerNodeFilterBar,
+  type DockerNodeStatus,
+  DockerOfflineNodesBanner,
+} from "@/components/pro/DockerNodeBadge";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
@@ -43,6 +49,7 @@ interface InfraOverviewResponse {
     ram_total_mb: number;
     ram_pct: number;
   };
+  nodes?: DockerNodeStatus[];
   watchdog_install_cmd?: string;
   docker_drop_install_cmd?: string;
   bridge: {
@@ -69,6 +76,10 @@ interface InfraOverviewResponse {
     ram_mb: number | null;
     ram_pct?: number | null;
     network: string;
+    node_id?: string;
+    node_name?: string;
+    is_remote?: boolean;
+    node_location?: string | null;
   }>;
   gateways: Array<{
     name: string;
@@ -174,6 +185,13 @@ function InfrastructureHubPage() {
   });
 
   const [containerTab, setContainerTab] = useState<"mt5" | "system">("mt5");
+  const [selectedNodeId, setSelectedNodeId] = useState<string>("all");
+
+  const nodes = useMemo(() => data?.nodes ?? [], [data]);
+  const selectedNode = useMemo(
+    () => (selectedNodeId === "all" ? null : nodes.find((n) => n.id === selectedNodeId) ?? null),
+    [nodes, selectedNodeId],
+  );
 
   const filteredLogs = useMemo(() => {
     if (!data?.logs) return [];
@@ -181,38 +199,81 @@ function InfrastructureHubPage() {
     return data.logs.filter((l) => l.level === logFilter);
   }, [data, logFilter]);
 
-  const { mt5Containers, systemContainers, avgCpu, ramPct, ramMeta } = useMemo(() => {
-    const all = data?.containers ?? [];
-    const mt5 = all.filter((c) => c.service.toLowerCase().includes("mt5"));
-    const sys = all.filter((c) => !c.service.toLowerCase().includes("mt5"));
-    const cpuSum = all.reduce((acc, c) => acc + (c.cpu_pct ?? 0), 0);
-    const ramSum = all.reduce((acc, c) => acc + (c.ram_mb ?? 0), 0);
-    const hostCpu = data?.host?.cpu_pct;
-    const hostRamPct = data?.host?.ram_pct;
-    const resolvedCpu =
-      typeof hostCpu === "number" && hostCpu > 0
-        ? Math.min(100, Math.round(hostCpu * 10) / 10)
-        : Math.min(100, Math.round(cpuSum * 10) / 10);
-    const resolvedRamPct =
-      typeof hostRamPct === "number" && hostRamPct > 0
-        ? Math.min(100, Math.round(hostRamPct * 10) / 10)
-        : Math.min(100, Math.round((ramSum / 4096) * 1000) / 10);
-    const ramUsedMb = data?.host?.ram_used_mb;
-    const ramTotalMb = data?.host?.ram_total_mb;
-    const meta =
-      typeof ramUsedMb === "number" && typeof ramTotalMb === "number" && ramTotalMb > 0
-        ? `${(ramUsedMb / 1024).toFixed(1)} / ${(ramTotalMb / 1024).toFixed(1)} GB`
-        : ramSum > 0
-          ? `${ramSum.toFixed(0)} MB`
-          : "";
-    return {
-      mt5Containers: mt5,
-      systemContainers: sys,
-      avgCpu: resolvedCpu,
-      ramPct: resolvedRamPct,
-      ramMeta: meta,
-    };
-  }, [data]);
+  const { mt5Containers, systemContainers, avgCpu, ramPct, ramMeta, countsByNodeId, totalContainersCount } =
+    useMemo(() => {
+      const rawAll = data?.containers ?? [];
+      const counts: Record<string, number> = {};
+      for (const c of rawAll) {
+        const nid = c.node_id || "main";
+        counts[nid] = (counts[nid] ?? 0) + 1;
+      }
+      const scoped =
+        selectedNodeId === "all" ? rawAll : rawAll.filter((c) => (c.node_id || "main") === selectedNodeId);
+      const mt5 = scoped.filter((c) => c.service.toLowerCase().includes("mt5"));
+      const sys = scoped.filter((c) => !c.service.toLowerCase().includes("mt5"));
+      const cpuSum = scoped.reduce((acc, c) => acc + (c.cpu_pct ?? 0), 0);
+      const ramSum = scoped.reduce((acc, c) => acc + (c.ram_mb ?? 0), 0);
+
+      let resolvedCpu: number;
+      let resolvedRamPct: number;
+      let meta: string;
+
+      if (selectedNode) {
+        resolvedCpu =
+          typeof selectedNode.cpu_pct === "number"
+            ? Math.min(100, Math.max(0, Math.round(selectedNode.cpu_pct * 10) / 10))
+            : Math.min(100, Math.round(cpuSum * 10) / 10);
+        const nodeRamPct =
+          typeof selectedNode.ram_pct === "number"
+            ? selectedNode.ram_pct
+            : typeof selectedNode.ram_used_gb === "number" &&
+                typeof selectedNode.ram_total_gb === "number" &&
+                selectedNode.ram_total_gb > 0
+              ? (selectedNode.ram_used_gb / selectedNode.ram_total_gb) * 100
+              : null;
+        resolvedRamPct =
+          nodeRamPct !== null
+            ? Math.min(100, Math.max(0, Math.round(nodeRamPct * 10) / 10))
+            : Math.min(100, Math.round((ramSum / 4096) * 1000) / 10);
+        meta =
+          typeof selectedNode.ram_used_gb === "number" &&
+          typeof selectedNode.ram_total_gb === "number" &&
+          selectedNode.ram_total_gb > 0
+            ? `${selectedNode.ram_used_gb.toFixed(1)} / ${selectedNode.ram_total_gb.toFixed(1)} GB`
+            : ramSum > 0
+              ? `${ramSum.toFixed(0)} MB`
+              : "";
+      } else {
+        const hostCpu = data?.host?.cpu_pct;
+        const hostRamPct = data?.host?.ram_pct;
+        resolvedCpu =
+          typeof hostCpu === "number" && hostCpu > 0
+            ? Math.min(100, Math.round(hostCpu * 10) / 10)
+            : Math.min(100, Math.round(cpuSum * 10) / 10);
+        resolvedRamPct =
+          typeof hostRamPct === "number" && hostRamPct > 0
+            ? Math.min(100, Math.round(hostRamPct * 10) / 10)
+            : Math.min(100, Math.round((ramSum / 4096) * 1000) / 10);
+        const ramUsedMb = data?.host?.ram_used_mb;
+        const ramTotalMb = data?.host?.ram_total_mb;
+        meta =
+          typeof ramUsedMb === "number" && typeof ramTotalMb === "number" && ramTotalMb > 0
+            ? `${(ramUsedMb / 1024).toFixed(1)} / ${(ramTotalMb / 1024).toFixed(1)} GB`
+            : ramSum > 0
+              ? `${ramSum.toFixed(0)} MB`
+              : "";
+      }
+
+      return {
+        mt5Containers: mt5,
+        systemContainers: sys,
+        avgCpu: resolvedCpu,
+        ramPct: resolvedRamPct,
+        ramMeta: meta,
+        countsByNodeId: counts,
+        totalContainersCount: rawAll.length,
+      };
+    }, [data, selectedNode, selectedNodeId]);
 
   const visibleContainers = containerTab === "mt5" ? mt5Containers : systemContainers;
 
@@ -280,6 +341,11 @@ function InfrastructureHubPage() {
         </div>
       ) : data ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+          {nodes.some((n) => n.status === "offline") ? (
+            <div className="lg:col-span-12">
+              <DockerOfflineNodesBanner nodes={nodes} />
+            </div>
+          ) : null}
           {/* CPU & RAM ECharts Gauges + 1h Trend Mini-Chart Strip */}
           {(() => {
             const isDark = resolvedThemeMode !== "light";
@@ -289,11 +355,12 @@ function InfrastructureHubPage() {
             const gaugeScale = "#64748B";
             const cpuColor = avgCpu >= 85 ? "#EF4444" : avgCpu >= 65 ? "#F59E0B" : "#3B82F6";
             const ramColor = ramPct >= 85 ? "#EF4444" : ramPct >= 70 ? "#F59E0B" : "#10B981";
+            const hostScopeLabel = selectedNode ? selectedNode.name : "Docker Host";
             return (
           <div className="grid grid-cols-1 gap-3 lg:col-span-12 lg:grid-cols-3">
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
               <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                <span>Нагрузка CPU (Docker Host)</span>
+                <span>Нагрузка CPU ({hostScopeLabel})</span>
                 <span className="font-mono text-[11px] text-[var(--text-primary)] tabular-nums">{avgCpu.toFixed(1)}%</span>
               </div>
               <EChartBox
@@ -335,7 +402,7 @@ function InfrastructureHubPage() {
             </div>
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
               <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                <span>Потребление RAM (Docker Host)</span>
+                <span>Потребление RAM ({hostScopeLabel})</span>
                 {ramMeta ? (
                   <span className="font-mono text-[11px] text-[var(--text-primary)] tabular-nums">{ramMeta}</span>
                 ) : null}
@@ -556,11 +623,23 @@ function InfrastructureHubPage() {
               </span>
             </div>
 
+            {nodes.length > 0 ? (
+              <div className="border-b border-[var(--border-subtle)] px-3 py-1.5">
+                <DockerNodeFilterBar
+                  nodes={nodes}
+                  selectedNodeId={selectedNodeId}
+                  onChange={setSelectedNodeId}
+                  totalCount={totalContainersCount}
+                  countsByNodeId={countsByNodeId}
+                />
+              </div>
+            ) : null}
+
             <div className="p-2">
               <DataTable
                 tableId={`infra_containers_${containerTab}`}
                 data={visibleContainers}
-                getRowId={(c) => c.service}
+                getRowId={(c) => `${c.node_id || "main"}:${c.service}`}
                 selectable={false}
                 enableExport={false}
                 enableColumnManager={false}
@@ -572,7 +651,17 @@ function InfrastructureHubPage() {
                     header: "Сервис",
                     label: "Сервис",
                     sortable: true,
-                    render: (c) => <span className="font-semibold text-[var(--text-primary)]">{c.service}</span>,
+                    render: (c) => (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-[var(--text-primary)]">{c.service}</span>
+                        <DockerNodeBadge
+                          nodeId={c.node_id}
+                          nodeName={c.node_name}
+                          isRemote={c.is_remote}
+                          location={c.node_location}
+                        />
+                      </div>
+                    ),
                   },
                   {
                     id: "status",

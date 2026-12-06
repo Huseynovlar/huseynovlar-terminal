@@ -1,4 +1,4 @@
-import { type DragEvent, useCallback, useEffect, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -27,6 +27,12 @@ import {
   TerminalModal,
   useRequire2FA,
 } from "@/components/core";
+import {
+  DockerNodeBadge,
+  DockerNodeFilterBar,
+  type DockerNodeStatus,
+  DockerOfflineNodesBanner,
+} from "@/components/pro/DockerNodeBadge";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged, getAccessToken } from "@/framework/api-client";
 import { useLiveEvents } from "@/framework/use-live-socket";
@@ -42,6 +48,10 @@ interface ContainerItem {
   container_name?: string;
   display_name?: string;
   host_label?: string;
+  node_id?: string;
+  node_name?: string;
+  is_remote?: boolean;
+  node_location?: string | null;
   image?: string;
   state?: string;
   status?: string;
@@ -57,6 +67,7 @@ interface ContainerItem {
   drop_token_prefix?: string | null;
   drop_install_cmd?: string;
   connected_to_ingest?: boolean;
+  is_archived?: boolean;
 }
 
 interface AccountOption {
@@ -67,8 +78,18 @@ interface AccountOption {
   is_demo?: boolean;
 }
 
+interface LogsModalTarget {
+  name: string;
+  nodeId?: string;
+  nodeName?: string;
+  isRemote?: boolean;
+  nodeLocation?: string | null;
+}
+
 function ContainersListPage() {
   const [containers, setContainers] = useState<ContainerItem[]>([]);
+  const [nodes, setNodes] = useState<DockerNodeStatus[]>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<string>("all");
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -76,7 +97,7 @@ function ContainersListPage() {
   const [deleteTarget, setDeleteTarget] = useState<ContainerItem | null>(null);
 
   // Selected container detail view (beautiful institutional view + live WSS sparklines)
-  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [selectedRef, setSelectedRef] = useState<{ name: string; nodeId?: string } | null>(null);
   const [statsHistory, setStatsHistory] = useState<Record<string, Array<{ cpu: number; ram: number }>>>({});
   const [lastWssAt, setLastWssAt] = useState<string | null>(null);
   const [detailLogs, setDetailLogs] = useState("");
@@ -85,7 +106,7 @@ function ContainersListPage() {
   const [detailLogsLoading, setDetailLogsLoading] = useState(false);
 
   // Logs modal
-  const [logsTarget, setLogsTarget] = useState<string | null>(null);
+  const [logsTarget, setLogsTarget] = useState<LogsModalTarget | null>(null);
   const [logsText, setLogsText] = useState("");
 
   // Drop Token modal
@@ -116,14 +137,18 @@ function ContainersListPage() {
         const params = new URLSearchParams({ include_archived: "true" });
         if (search.trim()) params.set("q", search.trim());
         const qs = `?${params.toString()}`;
-        const [cRes, aList] = await Promise.all([
+        const [cRes, nRes, aList] = await Promise.all([
           apiRequestPaged<ContainerItem>(`/ops/containers${qs}`, 1, 100).catch(() => ({
             items: [] as ContainerItem[],
             total: 0,
           })),
+          apiRequest<{ nodes?: DockerNodeStatus[] }>("/ops/nodes").catch(() => ({
+            nodes: [] as DockerNodeStatus[],
+          })),
           apiRequest<AccountOption[]>("/accounts?env=all").catch(() => [] as AccountOption[]),
         ]);
         setContainers(cRes.items);
+        if (Array.isArray(nRes.nodes)) setNodes(nRes.nodes);
         setStatsHistory((prev) => {
           const next = { ...prev };
           for (const item of cRes.items) {
@@ -146,11 +171,13 @@ function ContainersListPage() {
     [search],
   );
 
-  const loadDetailLogs = useCallback(async (cname: string, tail: number) => {
+  const loadDetailLogs = useCallback(async (cname: string, tail: number, nodeId?: string) => {
     setDetailLogsLoading(true);
     try {
+      const qs = new URLSearchParams({ tail: String(tail) });
+      if (nodeId) qs.set("node_id", nodeId);
       const res = await apiRequest<{ logs: string }>(
-        `/ops/containers/${encodeURIComponent(cname)}/logs?tail=${tail}`,
+        `/ops/containers/${encodeURIComponent(cname)}/logs?${qs.toString()}`,
       );
       setDetailLogs(res.logs || "(логи пусты)");
     } catch (err) {
@@ -165,10 +192,10 @@ function ContainersListPage() {
   }, [loadAll]);
 
   useEffect(() => {
-    if (selectedName) {
-      void loadDetailLogs(selectedName, detailLogsTail);
+    if (selectedRef) {
+      void loadDetailLogs(selectedRef.name, detailLogsTail, selectedRef.nodeId);
     }
-  }, [selectedName, detailLogsTail, loadDetailLogs]);
+  }, [selectedRef, detailLogsTail, loadDetailLogs]);
 
   // Zero-Reload updates via /ws/account: live container stats every 5s + instant drop.status
   useLiveEvents(["container_event", "entity.changed"], () => void loadAll(true));
@@ -233,10 +260,11 @@ function ContainersListPage() {
     });
   });
 
-  const runAction = async (name: string, action: "start" | "stop" | "restart") => {
-    setBusyKey(`${name}:${action}`);
+  const runAction = async (name: string, action: "start" | "stop" | "restart", nodeId?: string) => {
+    setBusyKey(`${nodeId || "main"}:${name}:${action}`);
     try {
-      await apiRequest(`/ops/containers/${encodeURIComponent(name)}/${action}`, { method: "POST" });
+      const qs = nodeId ? `?node_id=${encodeURIComponent(nodeId)}` : "";
+      await apiRequest(`/ops/containers/${encodeURIComponent(name)}/${action}${qs}`, { method: "POST" });
       notify.success("Docker", `${name} → ${action.toUpperCase()}`);
       await loadAll(true);
     } catch (err) {
@@ -260,11 +288,22 @@ function ContainersListPage() {
     }
   };
 
-  const openLogs = async (cname: string) => {
-    setLogsTarget(cname);
+  const openLogs = async (c: ContainerItem) => {
+    const cname = c.container_name || c.name;
+    setLogsTarget({
+      name: cname,
+      nodeId: c.node_id,
+      nodeName: c.node_name,
+      isRemote: c.is_remote,
+      nodeLocation: c.node_location,
+    });
     setLogsText("Загрузка логов…");
     try {
-      const res = await apiRequest<{ logs: string }>(`/ops/containers/${encodeURIComponent(cname)}/logs?tail=250`);
+      const qs = new URLSearchParams({ tail: "250" });
+      if (c.node_id) qs.set("node_id", c.node_id);
+      const res = await apiRequest<{ logs: string }>(
+        `/ops/containers/${encodeURIComponent(cname)}/logs?${qs.toString()}`,
+      );
       setLogsText(res.logs || "(логи пусты)");
     } catch (err) {
       setLogsText(err instanceof Error ? err.message : String(err));
@@ -408,9 +447,35 @@ function ContainersListPage() {
     }
   };
 
-  const selectedContainer = selectedName
-    ? containers.find((c) => (c.container_name || c.name) === selectedName) ?? null
+  const selectedContainer = selectedRef
+    ? containers.find(
+        (c) =>
+          (c.container_name || c.name) === selectedRef.name &&
+          (!selectedRef.nodeId || (c.node_id || "main") === selectedRef.nodeId),
+      ) ?? null
     : null;
+
+  const { countsByNodeId, filteredContainers, activeCount, archivedCount } = useMemo(() => {
+    const byArchive = containers.filter((c) => {
+      const archived = Boolean(c.is_archived);
+      return showArchivedContainers ? archived : !archived;
+    });
+    const counts: Record<string, number> = {};
+    for (const c of byArchive) {
+      const nid = c.node_id || "main";
+      counts[nid] = (counts[nid] ?? 0) + 1;
+    }
+    const filtered =
+      selectedNodeId === "all" ? byArchive : byArchive.filter((c) => (c.node_id || "main") === selectedNodeId);
+    const activeCnt = containers.filter((c) => !c.is_archived).length;
+    const archivedCnt = containers.filter((c) => Boolean(c.is_archived)).length;
+    return {
+      countsByNodeId: counts,
+      filteredContainers: filtered,
+      activeCount: activeCnt,
+      archivedCount: archivedCnt,
+    };
+  }, [containers, selectedNodeId, showArchivedContainers]);
 
   const renderSparkline = (values: number[], stroke: string) => {
     const pts = values.length >= 2 ? values : [values[0] ?? 0, values[0] ?? 0];
@@ -438,6 +503,7 @@ function ContainersListPage() {
       {selectedContainer ? (
         (() => {
           const cname = selectedContainer.container_name || selectedContainer.name;
+          const cNodeId = selectedContainer.node_id || "main";
           const isRunning =
             (selectedContainer.state || "").toLowerCase() === "running" ||
             (selectedContainer.status || "").toLowerCase().startsWith("up");
@@ -457,7 +523,7 @@ function ContainersListPage() {
                 <div className="flex items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setSelectedName(null)}
+                    onClick={() => setSelectedRef(null)}
                     className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     ← Назад к контейнерам
@@ -465,10 +531,16 @@ function ContainersListPage() {
                   <div className="flex items-center gap-2">
                     <Server className="size-4 text-[var(--accent-blue)]" />
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold text-[var(--text-primary)]">
                           {selectedContainer.display_name || cname}
                         </span>
+                        <DockerNodeBadge
+                          nodeId={selectedContainer.node_id}
+                          nodeName={selectedContainer.node_name || selectedContainer.host_label}
+                          isRemote={selectedContainer.is_remote}
+                          location={selectedContainer.node_location}
+                        />
                         <span
                           className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
                           style={{
@@ -480,7 +552,7 @@ function ContainersListPage() {
                         </span>
                       </div>
                       <div className="font-mono text-[10.5px] text-[var(--text-muted)]">
-                        {cname} · {selectedContainer.host_label || "huseynovlar-main"}
+                        {cname} · {selectedContainer.node_name || selectedContainer.host_label || "huseynovlar-main"}
                         {selectedContainer.image ? ` · ${selectedContainer.image}` : ""}
                       </div>
                     </div>
@@ -502,8 +574,8 @@ function ContainersListPage() {
                   {!isRunning ? (
                     <button
                       type="button"
-                      disabled={busyKey === `${cname}:start`}
-                      onClick={() => void runAction(cname, "start")}
+                      disabled={busyKey === `${cNodeId}:${cname}:start`}
+                      onClick={() => void runAction(cname, "start", selectedContainer.node_id)}
                       className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] px-2.5 text-[11px] font-medium text-[var(--bull)]"
                     >
                       <Play className="size-3" />
@@ -512,8 +584,8 @@ function ContainersListPage() {
                   ) : null}
                   <button
                     type="button"
-                    disabled={busyKey === `${cname}:restart`}
-                    onClick={() => void runAction(cname, "restart")}
+                    disabled={busyKey === `${cNodeId}:${cname}:restart`}
+                    onClick={() => void runAction(cname, "restart", selectedContainer.node_id)}
                     className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
                   >
                     <RotateCcw className="size-3" />
@@ -522,8 +594,8 @@ function ContainersListPage() {
                   {isRunning ? (
                     <button
                       type="button"
-                      disabled={busyKey === `${cname}:stop`}
-                      onClick={() => void runAction(cname, "stop")}
+                      disabled={busyKey === `${cNodeId}:${cname}:stop`}
+                      onClick={() => void runAction(cname, "stop", selectedContainer.node_id)}
                       className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)]"
                     >
                       <Square className="size-3" />
@@ -705,9 +777,15 @@ function ContainersListPage() {
 
                 <div className="flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-8">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                       <Terminal className="size-3.5 text-[var(--accent-blue)]" />
                       <span>Логи контейнера</span>
+                      <DockerNodeBadge
+                        nodeId={selectedContainer.node_id}
+                        nodeName={selectedContainer.node_name || selectedContainer.host_label}
+                        isRemote={selectedContainer.is_remote}
+                        location={selectedContainer.node_location}
+                      />
                       {detailLogsLoading ? (
                         <span className="font-mono text-[10px] text-[var(--text-muted)]">загрузка…</span>
                       ) : null}
@@ -784,12 +862,11 @@ function ContainersListPage() {
             }
           />
 
+          <DockerOfflineNodesBanner nodes={nodes} />
+
           <DataTable<ContainerItem>
             tableId="docker_containers_management"
-            data={containers.filter((c) => {
-              const archived = Boolean((c as ContainerItem & { is_archived?: boolean }).is_archived);
-              return showArchivedContainers ? archived : !archived;
-            })}
+            data={filteredContainers}
             loading={loading && containers.length === 0}
             skeletonRows={5}
             selectable={false}
@@ -797,36 +874,43 @@ function ContainersListPage() {
             enableExport
             emptyText={showArchivedContainers ? "Архив контейнеров пуст" : "Контейнеры MT5 не зарегистрированы"}
             toolbarLeft={
-              <div className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setShowArchivedContainers(false)}
-                  className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
-                    !showArchivedContainers
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  Активные ({containers.filter((c) => !(c as ContainerItem & { is_archived?: boolean }).is_archived).length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowArchivedContainers(true)}
-                  className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2.5 font-medium transition-colors ${
-                    showArchivedContainers
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Archive className="size-3" />
-                  <span>
-                    Архив ({containers.filter((c) => Boolean((c as ContainerItem & { is_archived?: boolean }).is_archived)).length})
-                  </span>
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedContainers(false)}
+                    className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
+                      !showArchivedContainers
+                        ? "bg-[var(--accent-blue)] text-white"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    Активные ({activeCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedContainers(true)}
+                    className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2.5 font-medium transition-colors ${
+                      showArchivedContainers
+                        ? "bg-[var(--accent-blue)] text-white"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Archive className="size-3" />
+                    <span>Архив ({archivedCount})</span>
+                  </button>
+                </div>
+                <DockerNodeFilterBar
+                  nodes={nodes}
+                  selectedNodeId={selectedNodeId}
+                  onChange={setSelectedNodeId}
+                  totalCount={showArchivedContainers ? archivedCount : activeCount}
+                  countsByNodeId={countsByNodeId}
+                />
               </div>
             }
-            getRowId={(c) => c.id || c.container_name || c.name}
-            onRowClick={(c) => setSelectedName(c.container_name || c.name)}
+            getRowId={(c) => `${c.node_id || "main"}:${c.id || c.container_name || c.name}`}
+            onRowClick={(c) => setSelectedRef({ name: c.container_name || c.name, nodeId: c.node_id })}
             columns={[
               {
                 id: "id",
@@ -857,12 +941,19 @@ function ContainersListPage() {
                       onDrop={(e) => handleRowDrop(e, c)}
                       className={dragOverId === (c.id || cname) ? "rounded-[2px] bg-[var(--accent-blue)]/15 px-1" : ""}
                     >
-                      <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                      <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
                         <Server className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
                         <span>{c.display_name || cname}</span>
+                        <DockerNodeBadge
+                          nodeId={c.node_id}
+                          nodeName={c.node_name || c.host_label}
+                          isRemote={c.is_remote}
+                          location={c.node_location}
+                        />
                       </div>
                       <div className="font-mono text-[10px] text-[var(--text-muted)]">
-                        {cname} · {c.host_label || "vps-main"}
+                        {cname}
+                        {c.node_location ? ` · ${c.node_location}` : ""}
                       </div>
                     </div>
                   );
@@ -1015,6 +1106,8 @@ function ContainersListPage() {
                 sortable: false,
                 render: (c) => {
                   const cname = c.container_name || c.name;
+                  const cNodeId = c.node_id || "main";
+                  const nodeQs = c.node_id ? `?node_id=${encodeURIComponent(c.node_id)}` : "";
                   const isRunning =
                     (c.state || "").toLowerCase() === "running" ||
                     (c.status || "").toLowerCase().startsWith("up");
@@ -1034,8 +1127,8 @@ function ContainersListPage() {
                       {!isRunning ? (
                         <button
                           type="button"
-                          disabled={busyKey === `${cname}:start`}
-                          onClick={() => void runAction(cname, "start")}
+                          disabled={busyKey === `${cNodeId}:${cname}:start`}
+                          onClick={() => void runAction(cname, "start", c.node_id)}
                           className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] px-2 text-[10.5px] font-medium text-[var(--bull)]"
                         >
                           <Play className="size-3" />
@@ -1044,8 +1137,8 @@ function ContainersListPage() {
                       ) : null}
                       <button
                         type="button"
-                        disabled={busyKey === `${cname}:restart`}
-                        onClick={() => void runAction(cname, "restart")}
+                        disabled={busyKey === `${cNodeId}:${cname}:restart`}
+                        onClick={() => void runAction(cname, "restart", c.node_id)}
                         className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                       >
                         <RotateCcw className="size-3" />
@@ -1054,8 +1147,8 @@ function ContainersListPage() {
                       {isRunning ? (
                         <button
                           type="button"
-                          disabled={busyKey === `${cname}:stop`}
-                          onClick={() => void runAction(cname, "stop")}
+                          disabled={busyKey === `${cNodeId}:${cname}:stop`}
+                          onClick={() => void runAction(cname, "stop", c.node_id)}
                           className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--bear)] hover:border-[var(--bear)]"
                         >
                           <Square className="size-2.5" />
@@ -1064,17 +1157,17 @@ function ContainersListPage() {
                       ) : null}
                       <button
                         type="button"
-                        onClick={() => void openLogs(cname)}
+                        onClick={() => void openLogs(c)}
                         className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <Terminal className="size-3" />
                         Логи
                       </button>
-                      {(c as ContainerItem & { is_archived?: boolean }).is_archived ? (
+                      {c.is_archived ? (
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiRequest(`/ops/containers/${encodeURIComponent(c.id || cname)}/archive`, {
+                            await apiRequest(`/ops/containers/${encodeURIComponent(c.id || cname)}/archive${nodeQs}`, {
                               method: "PATCH",
                               body: JSON.stringify({ is_archived: false }),
                             });
@@ -1090,7 +1183,7 @@ function ContainersListPage() {
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiRequest(`/ops/containers/${encodeURIComponent(c.id || cname)}/archive`, {
+                            await apiRequest(`/ops/containers/${encodeURIComponent(c.id || cname)}/archive${nodeQs}`, {
                               method: "PATCH",
                               body: JSON.stringify({ is_archived: true }),
                             });
@@ -1126,9 +1219,28 @@ function ContainersListPage() {
       <TerminalModal
         open={Boolean(logsTarget)}
         onClose={() => setLogsTarget(null)}
-        title={`Логи контейнера · ${logsTarget || ""}`}
+        title={
+          logsTarget
+            ? `Логи контейнера · ${logsTarget.name} · ${
+                logsTarget.isRemote
+                  ? `REMOTE · ${logsTarget.nodeName || logsTarget.nodeId || ""}`
+                  : logsTarget.nodeName || logsTarget.nodeId || "huseynovlar-main"
+              }`
+            : "Логи контейнера"
+        }
         size="lg"
       >
+        {logsTarget ? (
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <DockerNodeBadge
+              nodeId={logsTarget.nodeId}
+              nodeName={logsTarget.nodeName}
+              isRemote={logsTarget.isRemote}
+              location={logsTarget.nodeLocation}
+            />
+            <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{logsTarget.name}</span>
+          </div>
+        ) : null}
         <pre className="pro-scroll max-h-[60vh] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] whitespace-pre-wrap text-[var(--text-primary)] select-text">
           {logsText}
         </pre>

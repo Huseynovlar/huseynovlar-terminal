@@ -1,14 +1,94 @@
 from __future__ import annotations
 
 import contextlib
+import json
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import Field
+from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_config_logger = logging.getLogger(__name__)
+
+
+class DockerNodeConfig(BaseModel):
+    """Validated configuration for a single local or remote Docker Engine / socket-proxy node."""
+
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=128)
+    url: str = Field(min_length=1, max_length=512)
+    is_remote: bool = False
+    location: str | None = Field(default=None, max_length=128)
+
+
+def default_local_docker_node(docker_host: str | None = None) -> DockerNodeConfig:
+    """Return the default single local Docker node for backwards compatibility."""
+    env_host = (docker_host if docker_host is not None else os.getenv("DOCKER_HOST", "")).strip()
+    url = env_host.rstrip("/") if env_host else "unix:///var/run/docker.sock"
+    return DockerNodeConfig(
+        id="main",
+        name="huseynovlar-main",
+        url=url,
+        is_remote=False,
+        location="Nuremberg",
+    )
+
+
+def parse_docker_nodes(raw_json: str | None, *, docker_host: str | None = None) -> list[DockerNodeConfig]:
+    """Parse DOCKER_NODES_JSON safely with full backwards compatibility."""
+    raw = (raw_json or "").strip()
+    if not raw:
+        return [default_local_docker_node(docker_host=docker_host)]
+
+    try:
+        parsed = json.loads(raw)
+    except Exception as exc:
+        _config_logger.warning("Invalid DOCKER_NODES_JSON (%s); falling back to default local node", exc)
+        return [default_local_docker_node(docker_host=docker_host)]
+
+    if not isinstance(parsed, list):
+        _config_logger.warning("DOCKER_NODES_JSON must be a JSON array; falling back to default local node")
+        return [default_local_docker_node(docker_host=docker_host)]
+
+    env_host = (docker_host if docker_host is not None else os.getenv("DOCKER_HOST", "")).strip()
+    nodes: list[DockerNodeConfig] = []
+    seen_ids: set[str] = set()
+    for entry in parsed:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            raw_url = str(entry.get("url") or "").strip()
+            if raw_url == "local-socket":
+                raw_url = env_host.rstrip("/") if env_host else "unix:///var/run/docker.sock"
+            elif raw_url.startswith(("http://", "https://")):
+                raw_url = raw_url.rstrip("/")
+            elif raw_url.startswith("unix://"):
+                pass
+            else:
+                _config_logger.warning("Skipping Docker node with unsupported URL scheme: %r", raw_url)
+                continue
+
+            node = DockerNodeConfig(
+                id=str(entry.get("id") or "").strip(),
+                name=str(entry.get("name") or "").strip(),
+                url=raw_url,
+                is_remote=bool(entry.get("is_remote", False)),
+                location=(str(entry["location"]).strip() if entry.get("location") is not None else None) or None,
+            )
+            if node.id in seen_ids:
+                continue
+            seen_ids.add(node.id)
+            nodes.append(node)
+        except Exception as exc:
+            _config_logger.warning("Skipping invalid DOCKER_NODES_JSON entry %r: %s", entry, exc)
+
+    if not nodes:
+        return [default_local_docker_node(docker_host=docker_host)]
+    return nodes
 
 
 def _resolve_default_config_dir() -> Path:
@@ -127,6 +207,7 @@ class Settings(BaseSettings):
 
     managed_container_label: str = Field(default="exness-panel.managed=true", alias="MANAGED_CONTAINER_LABEL")
     allowed_mt5_containers: str = Field(default="", alias="ALLOWED_MT5_CONTAINERS")
+    docker_nodes_json: str = Field(default="", alias="DOCKER_NODES_JSON")
 
     # External integrations (loaded from /etc/huseynovlar/config.env or fallback /opt/huseynovlar-terminal/.env)
     integrations_env_path: str = Field(
@@ -358,6 +439,7 @@ class Settings(BaseSettings):
                 ("BACKUP_S3_BUCKET", "backup_s3_bucket"),
                 ("DESKTOP_APP_SIGNATURE_SECRET", "desktop_app_signature_secret"),
                 ("DESKTOP_RELEASES_DIR", "desktop_releases_dir"),
+                ("DOCKER_NODES_JSON", "docker_nodes_json"),
             ):
                 val = etc_values.get(env_key)
                 if val:
@@ -391,6 +473,11 @@ class Settings(BaseSettings):
             self.itick_fx_ws_url,
             self.itick_rest_base,
         )
+
+    def get_docker_nodes(self) -> list[DockerNodeConfig]:
+        """Return validated Docker node list (or single local default node)."""
+        raw = self.docker_nodes_json or os.getenv("DOCKER_NODES_JSON", "")
+        return parse_docker_nodes(raw)
 
     def load_yaml_config(self, filename: str) -> dict[str, Any]:
         path = self.config_dir / filename
