@@ -138,12 +138,15 @@ export function DesktopRuntimeBridge({
           inWatchlist?: boolean;
         }>
       ).detail;
-      if (!detail?.symbol) return;
+      if (!detail?.symbol) {
+        setAssetCtx(null);
+        return;
+      }
       setAssetCtx({
         symbol: detail.symbol.toUpperCase(),
         price: detail.price ?? "—",
         changePct: typeof detail.changePct === "number" && Number.isFinite(detail.changePct) ? detail.changePct : 0,
-        timeframe: detail.timeframe ?? "H1",
+        timeframe: detail.timeframe ?? "M5",
         inWatchlist: Boolean(detail.inWatchlist),
       });
     };
@@ -359,15 +362,16 @@ export function DesktopRuntimeBridge({
       return;
     }
 
-    if (routeAssetSymbol) {
-      const ctxMatches = assetCtx && assetCtx.symbol === routeAssetSymbol;
+    const activeAssetSymbol = routeAssetSymbol ? (assetCtx?.symbol || routeAssetSymbol) : assetCtx?.symbol || null;
+
+    if (activeAssetSymbol) {
       void updateTouchBar({
         mode: "asset",
-        symbol: routeAssetSymbol,
-        price: ctxMatches ? assetCtx.price : "—",
-        change_pct: ctxMatches ? assetCtx.changePct : 0,
-        timeframe: ctxMatches ? assetCtx.timeframe : "H1",
-        in_watchlist: ctxMatches ? assetCtx.inWatchlist : false,
+        symbol: activeAssetSymbol,
+        price: assetCtx?.price || "—",
+        change_pct: assetCtx?.changePct ?? 0,
+        timeframe: assetCtx?.timeframe || "M5",
+        in_watchlist: assetCtx?.inWatchlist ?? false,
         privacy_mode: privacyMode,
         muted: !soundEnabled,
         locked: false,

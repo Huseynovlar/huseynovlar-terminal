@@ -202,7 +202,22 @@ static NSArray<NSString *> *ht_timeframes(void) {
 
     self.touchBar = bar;
     if ([window respondsToSelector:@selector(setTouchBar:)]) {
+        window.touchBar = nil;
         window.touchBar = bar;
+    }
+    NSView *contentView = window.contentView;
+    if (contentView && [contentView respondsToSelector:@selector(setTouchBar:)]) {
+        contentView.touchBar = nil;
+        contentView.touchBar = bar;
+    }
+    NSResponder *fr = window.firstResponder;
+    if (fr && fr != (NSResponder *)window && fr != (NSResponder *)contentView && [fr respondsToSelector:@selector(setTouchBar:)]) {
+        [(id)fr setTouchBar:nil];
+        [(id)fr setTouchBar:bar];
+    }
+    if (window.isKeyWindow && NSApp && [NSApp respondsToSelector:@selector(setTouchBar:)]) {
+        NSApp.touchBar = nil;
+        NSApp.touchBar = bar;
     }
 }
 

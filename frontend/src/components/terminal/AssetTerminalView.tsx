@@ -1117,6 +1117,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, [displayCode, displayPrice, changePct, activeTimeframe, inPortfolio]);
 
   useEffect(() => {
+    return () => {
+      window.dispatchEvent(new CustomEvent("ht:asset-context", { detail: { symbol: "" } }));
+    };
+  }, []);
+
+  useEffect(() => {
     const onTouchBarAction = (ev: Event) => {
       const detail = (ev as CustomEvent<{ action?: string; value?: string }>).detail;
       if (!detail?.action) return;

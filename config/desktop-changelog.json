@@ -1,6 +1,58 @@
 {
-  "current_version": "2.1.6",
+  "current_version": "2.1.7",
   "releases": [
+    {
+      "version": "2.1.7",
+      "build": 217,
+      "date": "2026-12-06",
+      "locales": {
+        "ru": {
+          "features": [
+            "Обновлённая вкладка «Опционы» в AssetTerminalView (T-таблица CALL | STRIKE | PUT с подсветкой ITM/ATM, выбором экспирации и диапазона ±10/Все) и правый инспектор опционных контрактов.",
+            "Агрегированный bootstrap-эндпоинт актива (/api/v1/assets/{symbol}/bootstrap), быстрая сериализация ORJSONResponse, uvloop/httptools и ускорение публичных каталогов через Redis raw-bytes."
+          ],
+          "improvements": [
+            "Полная адаптация правого SplitViewInspector под узкую колонку (~300–360px) без обрезки чисел во всех 6 вкладках, единые табличные скелетоны и динамическое масштабирование Y-оси свечного графика.",
+            "Подгрузка исторических свечей при прокрутке влево (before_ts + DB fallback), чип источника с именем MT5-счёта, порядок Auto → MT5 Exness и сохранение тикового буфера при переключении."
+          ],
+          "fixes": [
+            "Исправлено динамическое переключение macOS Apple Touch Bar на странице просмотра актива: NSTouchBar теперь обновляется по всей цепочке AppKit responder chain (WKWebView firstResponder, contentView, NSWindow, NSApp), работает для маршрутов /assets/:symbol и /portfolio/:id и мгновенно возвращается в общий режим при выходе.",
+            "Починены отображение вкладки «Сделки» в AssetTerminalView, гидратация списков роботов/новостей/позиций через bootstrap и убрана лишняя плашка «Рынок закрыт» на тиковом графике."
+          ],
+          "security": []
+        },
+        "en": {
+          "features": [
+            "Redesigned Options tab in AssetTerminalView (CALL | STRIKE | PUT T-board with ITM/ATM shading, expiration selector, ±10/All filter) integrated with the right-column SplitViewInspector.",
+            "Aggregated asset bootstrap endpoint (/api/v1/assets/{symbol}/bootstrap), ORJSONResponse serialization, uvloop/httptools, and Redis pre-serialized public catalog caching."
+          ],
+          "improvements": [
+            "Adapted right-column SplitViewInspector for narrow widths (~300–360px) with zero horizontal clipping across all 6 tabs, unified table skeletons, and dynamic candle Y-axis auto-scaling.",
+            "Historical bar loading on scroll-left (before_ts + DB fallback), MT5 account name chip, Auto → MT5 Exness provider order, and tick buffer preservation on source switch."
+          ],
+          "fixes": [
+            "Fixed dynamic macOS Apple Touch Bar switching on AssetTerminalView: NSTouchBar now updates across the full AppKit responder chain (WKWebView firstResponder, contentView, NSWindow, NSApp), supports both /assets/:symbol and /portfolio/:id routes, and resets to general mode immediately on exit.",
+            "Fixed Deals tab hydration in AssetTerminalView, bootstrap session loading for robots/news/positions, and removed redundant closed-market badge on the tick chart."
+          ],
+          "security": []
+        },
+        "az": {
+          "features": [
+            "AssetTerminalView-da yenilənmiş «Opsionlar» vərəqi (ITM/ATM vurğulu CALL | STRIKE | PUT cədvəli, ekspirasiya seçimi) və sağ SplitViewInspector inteqrasiyası.",
+            "Vahid aktiv bootstrap endpointi (/api/v1/assets/{symbol}/bootstrap), ORJSONResponse, uvloop/httptools və Redis raw-bytes keşləmə."
+          ],
+          "improvements": [
+            "Sağ SplitViewInspector dar sütuna (~300–360px) uyğunlaşdırıldı, bütün cədvəllər üçün vahid skeletlər və şam qrafikinin dinamik Y-oxu miqyaslanması əlavə edildi.",
+            "Sola sürüşdürərkən tarixi şamların yüklənməsi (before_ts), MT5 hesab adı nişanı və mənbə dəyişərkən tik buferinin qorunması."
+          ],
+          "fixes": [
+            "AssetTerminalView səhifəsində dinamik macOS Apple Touch Bar keçidi düzəldildi: NSTouchBar artıq bütün AppKit responder zəncirində (WKWebView firstResponder, contentView, NSWindow, NSApp) yenilənir və çıxışda ümumi rejimə qayıdır.",
+            "AssetTerminalView-da «Əməliyyatlar» cədvəlinin yüklənməsi, bootstrap sessiyası və tik qrafikində artıq «Bazar bağlıdır» nişanı düzəldildi."
+          ],
+          "security": []
+        }
+      }
+    },
     {
       "version": "2.1.6",
       "build": 216,
