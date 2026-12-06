@@ -325,6 +325,42 @@ export async function secureStoreDelete(key: string): Promise<void> {
   await invokeLogged("secure_store_delete", { key });
 }
 
+const KEYCHAIN_REFRESH_KEY = "desktop_session_refresh_token";
+
+export async function saveDesktopRefreshToken(token: string): Promise<void> {
+  if (!isTauriDesktop() || !token.trim()) return;
+  try {
+    await invokeLogged("desktop_save_refresh_token", { token: token.trim() });
+  } catch {
+    await secureStoreSet(KEYCHAIN_REFRESH_KEY, token.trim()).catch(() => {});
+  }
+}
+
+export async function getDesktopRefreshToken(): Promise<string | null> {
+  if (!isTauriDesktop()) return null;
+  try {
+    const val = await invokeLogged<string | null>("desktop_get_refresh_token");
+    if (val && val.trim()) return val.trim();
+  } catch {
+    // fallback to generic secure_store_get
+  }
+  try {
+    const val = await secureStoreGet(KEYCHAIN_REFRESH_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearDesktopRefreshToken(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await invokeLogged("desktop_clear_refresh_token");
+  } catch {
+    await secureStoreDelete(KEYCHAIN_REFRESH_KEY).catch(() => {});
+  }
+}
+
 const BIO_ENROLLED_CACHE_KEY = "ht_desktop_bio_enrolled_v1";
 
 export function getCachedBiometricEnrolled(): boolean {

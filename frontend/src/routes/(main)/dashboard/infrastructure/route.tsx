@@ -18,6 +18,7 @@ import { soundEngine } from "@/framework/sound-engine";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 export const Route = createFileRoute("/(main)/dashboard/infrastructure")({
   component: InfrastructureHubPage,
@@ -102,6 +103,7 @@ function statusBadgeColor(status: string): string {
 }
 
 function InfrastructureHubPage() {
+  const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
   const [data, setData] = useState<InfraOverviewResponse | null>(null);
   const [backup, setBackup] = useState<BackupStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -279,6 +281,15 @@ function InfrastructureHubPage() {
       ) : data ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
           {/* CPU & RAM ECharts Gauges + 1h Trend Mini-Chart Strip */}
+          {(() => {
+            const isDark = resolvedThemeMode !== "light";
+            const gaugeTrack = isDark ? "rgba(148, 163, 184, 0.14)" : "#E2E8F0";
+            const gaugeValue = isDark ? "#F8FAFC" : "#0F172A";
+            const gaugeTitle = isDark ? "#94A3B8" : "#475569";
+            const gaugeScale = "#64748B";
+            const cpuColor = avgCpu >= 85 ? "#EF4444" : avgCpu >= 65 ? "#F59E0B" : "#3B82F6";
+            const ramColor = ramPct >= 85 ? "#EF4444" : ramPct >= 70 ? "#F59E0B" : "#10B981";
+            return (
           <div className="grid grid-cols-1 gap-3 lg:col-span-12 lg:grid-cols-3">
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
               <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
@@ -288,6 +299,7 @@ function InfrastructureHubPage() {
               <EChartBox
                 height={175}
                 option={{
+                  backgroundColor: "transparent",
                   series: [
                     {
                       type: "gauge",
@@ -298,18 +310,21 @@ function InfrastructureHubPage() {
                       min: 0,
                       max: 100,
                       splitNumber: 5,
-                      progress: { show: true, width: 10 },
-                      axisLine: { lineStyle: { width: 10 } },
+                      progress: { show: true, width: 10, itemStyle: { color: cpuColor } },
+                      axisLine: { lineStyle: { width: 10, color: [[1, gaugeTrack]] } },
                       axisTick: { show: false },
-                      splitLine: { length: 5, distance: 2 },
-                      axisLabel: { distance: 15, fontSize: 10 },
-                      pointer: { length: "54%", width: 3.5 },
-                      title: { show: true, offsetCenter: [0, "84%"], fontSize: 11, fontWeight: 600 },
+                      splitLine: { length: 5, distance: 2, lineStyle: { color: gaugeScale, width: 1 } },
+                      axisLabel: { distance: 15, fontSize: 10, color: gaugeScale, fontFamily: '"IBM Plex Mono", monospace' },
+                      pointer: { length: "54%", width: 3.5, itemStyle: { color: cpuColor } },
+                      anchor: { show: true, size: 6, itemStyle: { color: gaugeValue, borderColor: cpuColor, borderWidth: 1.5 } },
+                      title: { show: true, offsetCenter: [0, "84%"], fontSize: 11, fontWeight: 600, color: gaugeTitle, fontFamily: '"IBM Plex Sans", sans-serif' },
                       detail: {
                         valueAnimation: true,
                         formatter: "{value}%",
                         fontSize: 17,
                         fontWeight: 700,
+                        color: gaugeValue,
+                        fontFamily: '"IBM Plex Mono", monospace',
                         offsetCenter: [0, "52%"],
                       },
                       data: [{ value: avgCpu, name: "CPU" }],
@@ -328,6 +343,7 @@ function InfrastructureHubPage() {
               <EChartBox
                 height={175}
                 option={{
+                  backgroundColor: "transparent",
                   series: [
                     {
                       type: "gauge",
@@ -338,18 +354,21 @@ function InfrastructureHubPage() {
                       min: 0,
                       max: 100,
                       splitNumber: 5,
-                      progress: { show: true, width: 10, itemStyle: { color: "#10B981" } },
-                      axisLine: { lineStyle: { width: 10 } },
+                      progress: { show: true, width: 10, itemStyle: { color: ramColor } },
+                      axisLine: { lineStyle: { width: 10, color: [[1, gaugeTrack]] } },
                       axisTick: { show: false },
-                      splitLine: { length: 5, distance: 2 },
-                      axisLabel: { distance: 15, fontSize: 10 },
-                      pointer: { length: "54%", width: 3.5 },
-                      title: { show: true, offsetCenter: [0, "84%"], fontSize: 11, fontWeight: 600 },
+                      splitLine: { length: 5, distance: 2, lineStyle: { color: gaugeScale, width: 1 } },
+                      axisLabel: { distance: 15, fontSize: 10, color: gaugeScale, fontFamily: '"IBM Plex Mono", monospace' },
+                      pointer: { length: "54%", width: 3.5, itemStyle: { color: ramColor } },
+                      anchor: { show: true, size: 6, itemStyle: { color: gaugeValue, borderColor: ramColor, borderWidth: 1.5 } },
+                      title: { show: true, offsetCenter: [0, "84%"], fontSize: 11, fontWeight: 600, color: gaugeTitle, fontFamily: '"IBM Plex Sans", sans-serif' },
                       detail: {
                         valueAnimation: true,
                         formatter: "{value}%",
                         fontSize: 17,
                         fontWeight: 700,
+                        color: gaugeValue,
+                        fontFamily: '"IBM Plex Mono", monospace',
                         offsetCenter: [0, "52%"],
                       },
                       data: [{ value: ramPct, name: "RAM" }],
@@ -420,6 +439,8 @@ function InfrastructureHubPage() {
               />
             </div>
           </div>
+            );
+          })()}
 
           {/* TILE 1: MT5 Bridge Telemetry */}
           <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-6">

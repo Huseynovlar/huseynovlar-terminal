@@ -45,7 +45,7 @@ async def test_chunk2_brokers_anti_phantom_bridge_set_kill_switch_drift_executio
             },
         )
     ).json()
-    assert acc["display_label"] == "#458114324 (IC Markets)"
+    assert acc["display_label"] == "Gold Cent (IC Markets)"
     mt5_h = {"X-Account-Api-Key": acc["api_key"]}
 
     # Filter accounts by ?broker=
@@ -200,7 +200,7 @@ async def test_chunk2_brokers_anti_phantom_bridge_set_kill_switch_drift_executio
         )
     ).json()
     assert len(journal["trades"]) == 1
-    assert journal["trades"][0]["account_display"] == "#458114324 (IC Markets)"
+    assert journal["trades"][0]["account_display"] == "Gold Cent (IC Markets)"
     assert journal["trades"][0]["net_pnl_usd"] == 120.0
 
     eq_res = (await client.get(f"/api/v1/analytics/execution-quality?broker={broker_id}", headers=auth_h)).json()

@@ -380,7 +380,7 @@ function ConsolePage() {
   }, [feed]);
 
   return (
-    <div className="flex h-[calc(100vh-56px)] flex-col gap-2 p-2">
+    <div className="flex h-[calc(100vh-56px)] flex-col gap-2">
       <PageHeader
         title="Командная консоль"
         badge="Interactive REPL · Макросы · Tab автодополнение"

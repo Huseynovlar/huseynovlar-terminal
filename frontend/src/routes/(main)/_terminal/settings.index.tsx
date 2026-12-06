@@ -276,6 +276,7 @@ function SettingsHubPage() {
   });
   const [testingAi, setTestingAi] = useState(false);
   const [marketKeys, setMarketKeys] = useState<MarketKeyItem[]>([]);
+  const [loadingMarketKeys, setLoadingMarketKeys] = useState(true);
   const [refreshingSources, setRefreshingSources] = useState(false);
   const [tgCfg, setTgCfg] = useState<TelegramSettingsDto>({
     internal_url: "",
@@ -295,6 +296,7 @@ function SettingsHubPage() {
   }, []);
 
   const loadBackendSettings = useCallback(async () => {
+    setLoadingMarketKeys(true);
     try {
       const [ai, mk, tg] = await Promise.all([
         apiRequest<AiSettingsDto>("/ops/settings/ai"),
@@ -308,6 +310,8 @@ function SettingsHubPage() {
       if (tg) setTgCfg(tg);
     } catch {
       // ignore if non-operator
+    } finally {
+      setLoadingMarketKeys(false);
     }
   }, []);
 
@@ -791,7 +795,8 @@ function SettingsHubPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
                   <div>
                     <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                      Источники рыночных и макроданных ({marketKeys.length})
+                      Источники рыночных и макроданных
+                      {!loadingMarketKeys && marketKeys.length > 0 ? ` (${marketKeys.length})` : ""}
                     </div>
                     <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                       Ключи хранятся на сервере в `/etc/huseynovlar/config.env`. Статус связи проверяется живыми запросами.
@@ -808,8 +813,36 @@ function SettingsHubPage() {
                   </AsyncButton>
                 </div>
 
+                {/* Skeleton Grid while loading providers (zero (0) flash) */}
+                {loadingMarketKeys && marketKeys.length === 0 ? (
+                  <div className="space-y-3" aria-hidden="true">
+                    <div className="flex flex-wrap items-center gap-3 rounded-[4px] bg-[var(--bg-canvas)] px-3 py-2">
+                      <div className="h-3 w-24 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                      <div className="h-3 w-24 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                      <div className="h-3 w-28 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                      {Array.from({ length: 8 }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-3 rounded-[4px] bg-[var(--bg-canvas)] px-3 py-2.5"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <div className="size-2.5 rounded-full bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                            <div className="space-y-1.5">
+                              <div className="h-3 w-28 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                              <div className="h-2.5 w-40 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                            </div>
+                          </div>
+                          <div className="h-5 w-16 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
                 {/* Live Connectivity Summary Strip */}
-                {marketKeys.length > 0 ? (
+                {!loadingMarketKeys && marketKeys.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[11px] tabular-nums">
                     <span className="flex items-center gap-1.5 text-[var(--bull)]">
                       <span className="inline-block size-2 rounded-full bg-[var(--bull)]" />

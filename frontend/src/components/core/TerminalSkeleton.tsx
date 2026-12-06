@@ -262,75 +262,100 @@ export function MapSkeleton({ className }: { className?: string }) {
     <div
       aria-hidden="true"
       className={cn(
-        "relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--bg-canvas)]",
+        "relative flex h-full w-full overflow-hidden bg-[var(--bg-canvas)]",
         className,
       )}
     >
-      {/* Subtle lat/lon graticule */}
-      <div className="pointer-events-none absolute inset-0 grid grid-cols-6 grid-rows-4 opacity-30">
-        {Array.from({ length: 24 }).map((_, i) => (
-          <div key={i} className="border-r border-b border-[var(--border-subtle)]" />
-        ))}
+      {/* Left Layers Sidebar Skeleton */}
+      <div className="hidden w-56 shrink-0 flex-col gap-2 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 md:flex">
+        <TerminalSkeleton className="h-3.5 w-28" rounded="xs" />
+        <TerminalSkeleton className="h-7 w-full" />
+        <div className="mt-1 space-y-2">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <div key={i} className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <TerminalSkeleton className="size-3.5" rounded="xs" />
+                <TerminalSkeleton className="h-3 w-24" rounded="xs" />
+              </div>
+              <TerminalSkeleton className="h-3.5 w-7" rounded="full" />
+            </div>
+          ))}
+        </div>
       </div>
 
-      {/* World continent silhouette shimmer */}
-      <div className="relative z-10 flex h-[78%] w-[88%] max-w-[1100px] items-center justify-center">
-        <svg viewBox="0 0 1000 460" className="h-full w-full" preserveAspectRatio="xMidYMid meet">
-          <defs>
-            <linearGradient id="ht-map-shimmer-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="var(--skeleton-base)" />
-              <stop offset="50%" stopColor="var(--skeleton-shimmer)" />
-              <stop offset="100%" stopColor="var(--skeleton-base)" />
-            </linearGradient>
-          </defs>
-          {/* North America */}
-          <path
-            d="M85,90 L185,55 L280,72 L305,125 L260,185 L220,215 L195,250 L165,245 L145,205 L105,165 Z"
-            fill="url(#ht-map-shimmer-grad)"
-            opacity="0.85"
-          />
-          {/* South America */}
-          <path
-            d="M235,260 L295,275 L335,325 L310,395 L270,435 L245,405 L235,335 Z"
-            fill="url(#ht-map-shimmer-grad)"
-            opacity="0.85"
-          />
-          {/* Europe */}
-          <path
-            d="M445,75 L535,60 L575,95 L555,145 L495,155 L455,135 Z"
-            fill="url(#ht-map-shimmer-grad)"
-            opacity="0.85"
-          />
-          {/* Africa */}
-          <path
-            d="M450,170 L535,165 L590,210 L585,295 L535,375 L490,365 L465,280 L435,220 Z"
-            fill="url(#ht-map-shimmer-grad)"
-            opacity="0.85"
-          />
-          {/* Asia */}
-          <path
-            d="M575,65 L755,55 L865,95 L885,165 L825,225 L750,245 L680,220 L610,195 L575,140 Z"
-            fill="url(#ht-map-shimmer-grad)"
-            opacity="0.85"
-          />
-          {/* Australia */}
-          <path
-            d="M775,305 L865,300 L900,350 L875,395 L795,385 L765,345 Z"
-            fill="url(#ht-map-shimmer-grad)"
-            opacity="0.85"
-          />
-        </svg>
-        <div className="pointer-events-none absolute inset-0 ht-shimmer-bar opacity-25" />
-      </div>
+      {/* Main Map Area */}
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* Top Filter Bar Skeleton */}
+        <div className="z-10 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3">
+          <div className="flex items-center gap-2">
+            <TerminalSkeleton className="h-6 w-36" />
+            <TerminalSkeleton className="h-6 w-20" />
+            <TerminalSkeleton className="h-6 w-20" />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <TerminalSkeleton className="h-6 w-24" />
+            <TerminalSkeleton className="h-6 w-16" />
+          </div>
+        </div>
 
-      {/* Corner telemetry shimmer pills */}
-      <div className="absolute top-3 left-3 flex items-center gap-1.5">
-        <TerminalSkeleton className="h-6 w-28" />
-        <TerminalSkeleton className="h-6 w-20" />
-      </div>
-      <div className="absolute right-3 bottom-3 flex items-center gap-1.5">
-        <TerminalSkeleton className="h-6 w-24" />
-        <TerminalSkeleton className="h-6 w-24" />
+        {/* Vector World Map Contour Silhouette */}
+        <div className="relative flex flex-1 items-center justify-center overflow-hidden">
+          {/* Subtle lat/lon graticule */}
+          <div className="pointer-events-none absolute inset-0 grid grid-cols-8 grid-rows-4 opacity-25">
+            {Array.from({ length: 32 }).map((_, i) => (
+              <div key={i} className="border-r border-b border-[var(--border-subtle)]" />
+            ))}
+          </div>
+
+          <div className="relative z-10 flex h-[84%] w-[92%] max-w-[1180px] items-center justify-center animate-pulse">
+            <svg viewBox="0 0 1000 480" className="h-full w-full" preserveAspectRatio="xMidYMid meet">
+              <g
+                fill="var(--skeleton-base)"
+                stroke="var(--border-subtle)"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+                opacity="0.9"
+              >
+                {/* Greenland */}
+                <path d="M352,24 L410,18 L434,42 L416,74 L378,78 L354,54 Z" />
+                {/* North America */}
+                <path d="M52,72 L130,52 L212,56 L282,74 L318,108 L294,148 L256,176 L224,204 L208,236 L186,252 L162,238 L150,204 L112,172 L78,136 L58,102 Z" />
+                {/* Central America & Caribbean */}
+                <path d="M188,248 L212,262 L226,274 L214,278 L192,262 Z" />
+                {/* South America */}
+                <path d="M226,272 L274,268 L322,298 L342,338 L314,386 L282,436 L258,452 L244,428 L240,368 L222,318 Z" />
+                {/* UK & Ireland */}
+                <path d="M442,96 L456,92 L462,112 L446,116 Z" />
+                {/* Europe */}
+                <path d="M456,126 L474,98 L508,68 L552,60 L586,78 L580,118 L556,142 L526,154 L490,152 L462,142 Z" />
+                {/* Africa */}
+                <path d="M452,170 L506,162 L558,176 L594,208 L602,248 L576,304 L548,368 L516,386 L490,356 L476,294 L444,242 L436,204 Z" />
+                {/* Madagascar */}
+                <path d="M594,316 L608,312 L606,348 L592,344 Z" />
+                {/* Middle East */}
+                <path d="M562,158 L612,162 L630,196 L598,214 L574,192 Z" />
+                {/* Asia */}
+                <path d="M584,74 L668,54 L764,58 L856,80 L908,116 L882,162 L846,196 L798,224 L758,246 L724,226 L696,244 L668,218 L636,204 L612,162 L580,126 Z" />
+                {/* Japan */}
+                <path d="M874,142 L890,136 L894,166 L876,174 Z" />
+                {/* SE Asia Islands */}
+                <path d="M754,256 L788,266 L780,278 L748,268 Z" />
+                <path d="M800,264 L840,268 L836,282 L796,276 Z" />
+                {/* Australia */}
+                <path d="M776,312 L848,302 L898,328 L904,376 L868,404 L816,396 L774,368 L766,336 Z" />
+                {/* New Zealand */}
+                <path d="M926,396 L944,386 L948,412 L928,420 Z" />
+              </g>
+            </svg>
+            <div className="pointer-events-none absolute inset-0 ht-shimmer-bar opacity-20" />
+          </div>
+
+          {/* Corner telemetry shimmer pills */}
+          <div className="absolute right-3 bottom-3 flex items-center gap-1.5">
+            <TerminalSkeleton className="h-6 w-24" />
+            <TerminalSkeleton className="h-6 w-24" />
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import * as echarts from "echarts";
 
@@ -252,8 +252,25 @@ export function SyncedEquityDrawdownCharts({
   );
 }
 
+const MONTH_NAMES_RU = [
+  "Январь",
+  "Февраль",
+  "Март",
+  "Апрель",
+  "Май",
+  "Июнь",
+  "Июль",
+  "Август",
+  "Сентябрь",
+  "Октябрь",
+  "Ноябрь",
+  "Декабрь",
+];
+const WEEKDAYS_RU = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
 /**
- * Calendar Heatmap of daily PnL (#EF4444 -> #1E293B -> #10B981). Click opens Journal for that day.
+ * Interactive Monthly Calendar Heatmap of daily PnL.
+ * Color scale: bull (profit), bear (loss), neutral (no trades). Click opens Journal filtered by selected date.
  */
 export function PnlCalendarHeatmap({
   daily,
@@ -262,102 +279,189 @@ export function PnlCalendarHeatmap({
   daily: DailyPnlPt[];
   onSelectDate?: (date: string) => void;
 }) {
-  const elRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
   const isDark = usePreferencesStore((s) => s.resolvedThemeMode) !== "light";
 
+  // Default to the month of the most recent trading day, or current UTC month
+  const defaultMonth = (() => {
+    const last = daily.length > 0 ? daily[daily.length - 1]?.date : "";
+    if (last && /^\d{4}-\d{2}/.test(last)) {
+      const [y, m] = last.split("-").map(Number);
+      if (y && m) return { year: y, month: m - 1 };
+    }
+    const now = new Date();
+    return { year: now.getUTCFullYear(), month: now.getUTCMonth() };
+  })();
+
+  const [cursor, setCursor] = useState<{ year: number; month: number }>(defaultMonth);
+
+  // When data reloads and the currently viewed month has no trades while data has trades, jump to latest trade month
+  const latestKey = daily.length > 0 ? (daily[daily.length - 1]?.date ?? "").slice(0, 7) : "";
   useEffect(() => {
-    if (!elRef.current) return;
-    const instance = echarts.init(elRef.current, undefined, { renderer: "canvas" });
-    chartRef.current = instance;
-    instance.on("click", (params: echarts.ECElementEvent) => {
-      const val = params.value as [string, number] | undefined;
-      if (val && typeof val[0] === "string" && onSelectDate) {
-        onSelectDate(val[0]);
-      }
+    if (!latestKey || !/^\d{4}-\d{2}$/.test(latestKey)) return;
+    const [y, m] = latestKey.split("-").map(Number);
+    if (y && m) setCursor({ year: y, month: m - 1 });
+  }, [latestKey]);
+
+  const byDate = new Map<string, DailyPnlPt>();
+  let maxAbs = 1;
+  for (const pt of daily) {
+    const key = String(pt.date || "").slice(0, 10);
+    if (!key) continue;
+    byDate.set(key, pt);
+    maxAbs = Math.max(maxAbs, Math.abs(pt.net_pnl_usd || 0));
+  }
+
+  const { year, month } = cursor;
+  const firstDow = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7; // Monday = 0
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+
+  const cells: Array<{ day: number | null; dateStr: string; pt?: DailyPnlPt }> = [];
+  for (let i = 0; i < firstDow; i++) {
+    cells.push({ day: null, dateStr: "" });
+  }
+  let monthNetPnl = 0;
+  let monthTrades = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const mm = String(month + 1).padStart(2, "0");
+    const dd = String(d).padStart(2, "0");
+    const dateStr = `${year}-${mm}-${dd}`;
+    const pt = byDate.get(dateStr);
+    if (pt) {
+      monthNetPnl += pt.net_pnl_usd || 0;
+      monthTrades += pt.trades || 0;
+    }
+    cells.push({ day: d, dateStr, pt });
+  }
+
+  const shiftMonth = (delta: number) => {
+    setCursor((prev) => {
+      const dt = new Date(Date.UTC(prev.year, prev.month + delta, 1));
+      return { year: dt.getUTCFullYear(), month: dt.getUTCMonth() };
     });
-    const ro = new ResizeObserver(() => instance.resize());
-    ro.observe(elRef.current);
-    return () => {
-      ro.disconnect();
-      instance.dispose();
-      chartRef.current = null;
+  };
+
+  const getCellStyle = (pt?: DailyPnlPt): CSSProperties => {
+    if (!pt || (pt.trades === 0 && pt.net_pnl_usd === 0)) {
+      return {
+        backgroundColor: isDark ? "rgba(148, 163, 184, 0.04)" : "#F8FAFC",
+        borderColor: "var(--border-subtle)",
+      };
+    }
+    const ratio = Math.min(1, Math.max(0.18, Math.abs(pt.net_pnl_usd) / maxAbs));
+    if (pt.net_pnl_usd > 0) {
+      const alpha = isDark ? 0.14 + ratio * 0.34 : 0.12 + ratio * 0.28;
+      return {
+        backgroundColor: `rgba(16, 185, 129, ${alpha.toFixed(2)})`,
+        borderColor: isDark ? "rgba(16, 185, 129, 0.45)" : "rgba(5, 150, 105, 0.45)",
+      };
+    }
+    if (pt.net_pnl_usd < 0) {
+      const alpha = isDark ? 0.14 + ratio * 0.34 : 0.12 + ratio * 0.28;
+      return {
+        backgroundColor: `rgba(239, 68, 68, ${alpha.toFixed(2)})`,
+        borderColor: isDark ? "rgba(239, 68, 68, 0.45)" : "rgba(225, 29, 72, 0.45)",
+      };
+    }
+    return {
+      backgroundColor: isDark ? "rgba(148, 163, 184, 0.10)" : "#E2E8F0",
+      borderColor: "var(--border-subtle)",
     };
-  }, [onSelectDate]);
-
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-    const font = getRootFont();
-    const textMuted = isDark ? "#8B949E" : "#475569";
-    const borderCol = isDark ? "#1E2634" : "#E2E8F0";
-    const emptyBg = isDark ? "#11161F" : "#F8FAFC";
-
-    const maxAbs = Math.max(
-      1,
-      ...daily.map((d) => Math.abs(d.net_pnl_usd)),
-    );
-    const nowYear = new Date().getUTCFullYear();
-    const firstDate = daily[0]?.date ?? `${nowYear}-01-01`;
-    const lastDate = daily[daily.length - 1]?.date ?? `${nowYear}-12-31`;
-
-    chart.setOption(
-      {
-        animation: false,
-        backgroundColor: "transparent",
-        textStyle: { fontFamily: font, color: textMuted },
-        tooltip: {
-          backgroundColor: isDark ? "#161C26" : "#FFFFFF",
-          borderColor: isDark ? "#2A3446" : "#CBD5E1",
-          borderWidth: 1,
-          textStyle: { color: isDark ? "#E8EDF5" : "#0F172A", fontSize: 11, fontFamily: font },
-          formatter: (params: unknown) => {
-            const val = (params as { value?: [string, number, number] })?.value;
-            if (!val) return "";
-            return `<div style="font-variant-numeric:tabular-nums;"><strong>${val[0]}</strong><br/>PnL: ${formatSignedUsd(val[1])}<br/>Сделок: ${val[2] ?? 0}</div>`;
-          },
-        },
-        visualMap: {
-          min: -maxAbs,
-          max: maxAbs,
-          show: false,
-          inRange: {
-            color: ["#EF4444", isDark ? "#1E293B" : "#E2E8F0", "#10B981"],
-          },
-        },
-        calendar: {
-          top: 24,
-          left: 34,
-          right: 14,
-          bottom: 10,
-          cellSize: ["auto", 15],
-          range: [firstDate, lastDate],
-          itemStyle: { borderWidth: 1, borderColor: borderCol, color: emptyBg },
-          splitLine: { lineStyle: { color: borderCol, width: 1 } },
-          yearLabel: { show: false },
-          monthLabel: { color: textMuted, fontSize: 10, fontFamily: font },
-          dayLabel: { color: textMuted, fontSize: 9, firstDay: 1, fontFamily: font },
-        },
-        series: [
-          {
-            type: "heatmap",
-            coordinateSystem: "calendar",
-            data: daily.map((d) => [d.date, d.net_pnl_usd, d.trades]),
-          },
-        ],
-      },
-      true,
-    );
-  }, [daily, isDark]);
+  };
 
   return (
     <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-      <div className="mb-1 flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-          Календарная тепловая карта PnL (клик → Журнал)
-        </span>
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+            Календарная тепловая карта PnL (клик → Журнал)
+          </span>
+          <span
+            className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums"
+            style={{ color: monthNetPnl > 0 ? "var(--bull)" : monthNetPnl < 0 ? "var(--bear)" : "var(--text-muted)" }}
+          >
+            {formatSignedUsd(monthNetPnl)} · {monthTrades} сд.
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => shiftMonth(-1)}
+            aria-label="Предыдущий месяц"
+            className="ht-pressable inline-flex h-6 w-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            ‹
+          </button>
+          <span className="min-w-[116px] text-center font-sans text-[11.5px] font-semibold text-[var(--text-primary)]">
+            {MONTH_NAMES_RU[month]} {year}
+          </span>
+          <button
+            type="button"
+            onClick={() => shiftMonth(1)}
+            aria-label="Следующий месяц"
+            className="ht-pressable inline-flex h-6 w-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            ›
+          </button>
+        </div>
       </div>
-      <div ref={elRef} className="h-[155px] w-full cursor-pointer" />
+
+      {/* Weekday Header */}
+      <div className="mb-1 grid grid-cols-7 gap-1">
+        {WEEKDAYS_RU.map((wd) => (
+          <div
+            key={wd}
+            className="text-center font-sans text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+          >
+            {wd}
+          </div>
+        ))}
+      </div>
+
+      {/* Calendar Grid */}
+      <div className="grid grid-cols-7 gap-1">
+        {cells.map((cell, idx) => {
+          if (cell.day === null) {
+            return <div key={`empty-${idx}`} className="h-[52px] rounded-[4px]" />;
+          }
+          const pt = cell.pt;
+          const hasActivity = Boolean(pt && (pt.trades > 0 || pt.net_pnl_usd !== 0));
+          const tooltip = pt
+            ? `${cell.dateStr} · PnL: ${formatSignedUsd(pt.net_pnl_usd)} · Сделок: ${pt.trades}`
+            : `${cell.dateStr} · Без сделок`;
+          return (
+            <button
+              key={cell.dateStr}
+              type="button"
+              title={tooltip}
+              onClick={() => onSelectDate?.(cell.dateStr)}
+              style={getCellStyle(pt)}
+              className="group flex h-[52px] flex-col justify-between rounded-[4px] border p-1.5 text-left transition-colors hover:border-[var(--accent-blue)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-blue)]"
+            >
+              <div className="flex w-full items-center justify-between">
+                <span className="font-mono text-[10px] font-medium text-[var(--text-muted)] tabular-nums">
+                  {cell.day}
+                </span>
+                {hasActivity ? (
+                  <span className="font-mono text-[9px] text-[var(--text-muted)] tabular-nums">
+                    {pt!.trades} сд.
+                  </span>
+                ) : null}
+              </div>
+              {hasActivity ? (
+                <div
+                  className="truncate font-mono text-[11px] font-semibold tabular-nums"
+                  style={{ color: pt!.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                >
+                  {formatSignedUsd(pt!.net_pnl_usd)}
+                </div>
+              ) : (
+                <div className="font-mono text-[10px] text-[var(--text-muted)]/40">—</div>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

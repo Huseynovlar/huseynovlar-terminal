@@ -25,15 +25,20 @@ import {
   DropSelect,
   EnvModeSwitcher,
   KpiGridSkeleton,
+  SplitViewInspector,
   TableSkeleton,
   TerminalSkeleton,
 } from "@/components/core";
+import { type RoundTripTrade } from "@/components/terminal/TradeExecutionInspector";
 import { AsyncButton } from "@/components/ui/async-button";
 import { notify } from "@/components/ui/toast";
 import { apiDownload, apiRequest } from "@/framework/api-client";
+import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
+import { formatTerminalDateTime } from "@/framework/use-utc-clock";
+import { formatAccountLabel } from "@/lib/account-label";
 import { formatSignedUsd } from "@/lib/format-currency";
 
 export const Route = createFileRoute("/(main)/dashboard/analytics")({
@@ -177,6 +182,41 @@ function AnalyticsLabPage() {
   const [aiOpen, setAiOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiReview, setAiReview] = useState<AiReviewResponse | null>(null);
+
+  // Robot / Manual Attribution SplitViewInspector state
+  const [inspectedRobot, setInspectedRobot] = useState<AnalyticsOverview["by_robot"][number] | null>(null);
+  const [robotTrades, setRobotTrades] = useState<RoundTripTrade[]>([]);
+  const [robotTradesLoading, setRobotTradesLoading] = useState(false);
+
+  useEffect(() => {
+    if (!inspectedRobot) {
+      setRobotTrades([]);
+      return;
+    }
+    let active = true;
+    setRobotTradesLoading(true);
+    const params = new URLSearchParams({
+      period: period === "1Y" ? "ALL" : period,
+      robot: inspectedRobot.magic_number === 0 ? "MANUAL" : String(inspectedRobot.magic_number),
+      sort_by: "close_time_msc",
+      sort_dir: "desc",
+    });
+    if (brokerId) params.set("broker", brokerId);
+    if (accountId) params.set("account_id", accountId);
+    apiRequest<{ trades?: RoundTripTrade[] }>(`/journal/trades?${params.toString()}`)
+      .then((res) => {
+        if (active) setRobotTrades(Array.isArray(res?.trades) ? res.trades : []);
+      })
+      .catch(() => {
+        if (active) setRobotTrades([]);
+      })
+      .finally(() => {
+        if (active) setRobotTradesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [inspectedRobot, period, brokerId, accountId]);
 
   useEffect(() => {
     apiRequest<Array<{ id: string; name: string }>>("/brokers")
@@ -489,7 +529,7 @@ function AnalyticsLabPage() {
                   { value: "", label: "Все счета" },
                   ...accounts.map((a) => ({
                     value: a.id,
-                    label: a.display_label || `${a.name} (#${a.mt5_login})`,
+                    label: a.display_label || formatAccountLabel(a),
                   })),
                 ]}
               />
@@ -616,7 +656,7 @@ function AnalyticsLabPage() {
               {/* Calendar Heatmap */}
               <PnlCalendarHeatmap
                 daily={data.daily_pnl}
-                onSelectDate={() => void navigate({ to: "/dashboard/journal" })}
+                onSelectDate={(date) => void navigate({ to: "/dashboard/journal", search: { date } as never })}
               />
 
               {/* Hourly (UTC) & Weekday Attribution */}
@@ -709,15 +749,24 @@ function AnalyticsLabPage() {
 
                 {/* By Robot vs Manual */}
                 <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                    Атрибуция по роботам и ручной торговле ($)
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                      Атрибуция по роботам и ручной торговле ($)
+                    </span>
+                    <span className="text-[10px] text-[var(--text-muted)]">Клик → инспектор робота</span>
                   </div>
                   <DataTable
+                    tableId="analytics-by-robot"
                     data={data.by_robot}
                     getRowId={(r, idx) => `${r.magic_number}-${idx}`}
                     searchable={data.by_robot.length > 5}
                     searchPlaceholder="Фильтр робота…"
-                    onRowClick={() => void navigate({ to: "/robots" as never })}
+                    onRowClick={(r) => setInspectedRobot(r)}
+                    rowClassName={(r) =>
+                      inspectedRobot && inspectedRobot.magic_number === r.magic_number && inspectedRobot.robot_name === r.robot_name
+                        ? "bg-[var(--bg-elevated)]"
+                        : ""
+                    }
                     columns={[
                       {
                         id: "robot_name",
@@ -777,6 +826,191 @@ function AnalyticsLabPage() {
                   />
                 </div>
               </div>
+
+              {/* Robot / Manual Attribution SplitViewInspector */}
+              {inspectedRobot ? (
+                (() => {
+                  const wins = robotTrades.filter((t) => t.net_pnl_usd > 0);
+                  const losses = robotTrades.filter((t) => t.net_pnl_usd < 0);
+                  const avgWin = wins.length ? wins.reduce((s, t) => s + t.net_pnl_usd, 0) / wins.length : 0;
+                  const avgLoss = losses.length ? losses.reduce((s, t) => s + t.net_pnl_usd, 0) / losses.length : 0;
+                  const bestTrade = robotTrades.length
+                    ? Math.max(...robotTrades.map((t) => t.net_pnl_usd))
+                    : 0;
+                  const worstTrade = robotTrades.length
+                    ? Math.min(...robotTrades.map((t) => t.net_pnl_usd))
+                    : 0;
+                  const tradedAssets = Array.from(
+                    new Set(robotTrades.map((t) => canonicalMarketSymbol(t.symbol) || t.symbol).filter(Boolean)),
+                  );
+                  const robotTitle =
+                    inspectedRobot.robot_name ||
+                    (inspectedRobot.magic_number === 0 ? "Ручная торговля" : `EA #${inspectedRobot.magic_number}`);
+                  return (
+                    <SplitViewInspector
+                      open={Boolean(inspectedRobot)}
+                      onClose={() => setInspectedRobot(null)}
+                      title={robotTitle}
+                      subtitle={
+                        inspectedRobot.magic_number === 0
+                          ? "Ручные сделки без Magic"
+                          : `Magic #${inspectedRobot.magic_number} · Атрибуция эффективности`
+                      }
+                      badge={`${inspectedRobot.total_trades} сд.`}
+                      icon={<Bot className="size-4" />}
+                      className="w-full lg:w-full"
+                    >
+                      <div className="space-y-3 text-xs">
+                        {/* Key Metrics Grid */}
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono tabular-nums">
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                            <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Чистый PnL</div>
+                            <div
+                              className="mt-0.5 text-[15px] font-semibold"
+                              style={{ color: inspectedRobot.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                            >
+                              {mask(formatSignedUsd(inspectedRobot.net_pnl_usd))}
+                            </div>
+                          </div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                            <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Winrate</div>
+                            <div className="mt-0.5 text-[15px] font-semibold text-[var(--text-primary)]">
+                              {inspectedRobot.win_rate_pct.toFixed(1)}%
+                            </div>
+                          </div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                            <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Profit Factor</div>
+                            <div className="mt-0.5 text-[15px] font-semibold text-[var(--text-primary)]">
+                              {inspectedRobot.profit_factor.toFixed(2)}
+                            </div>
+                          </div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                            <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Сделок</div>
+                            <div className="mt-0.5 text-[15px] font-semibold text-[var(--text-primary)]">
+                              {inspectedRobot.total_trades}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Avg Win / Loss & Best / Worst */}
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono text-[11px] tabular-nums">
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-muted)]">Средний профит</div>
+                            <div className="mt-0.5 font-semibold text-[var(--bull)]">{mask(formatSignedUsd(avgWin))}</div>
+                          </div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-muted)]">Средний убыток</div>
+                            <div className="mt-0.5 font-semibold text-[var(--bear)]">{mask(formatSignedUsd(avgLoss))}</div>
+                          </div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-muted)]">Лучшая сделка</div>
+                            <div className="mt-0.5 font-semibold text-[var(--bull)]">{mask(formatSignedUsd(bestTrade))}</div>
+                          </div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-muted)]">Худшая сделка</div>
+                            <div className="mt-0.5 font-semibold text-[var(--bear)]">{mask(formatSignedUsd(worstTrade))}</div>
+                          </div>
+                        </div>
+
+                        {/* Traded Assets — each ticker is an explicit clickable link */}
+                        {tradedAssets.length > 0 ? (
+                          <div>
+                            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                              Торгуемые активы
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {tradedAssets.map((sym) => (
+                                <button
+                                  key={sym}
+                                  type="button"
+                                  onClick={() =>
+                                    void navigate({
+                                      to: "/dashboard/tickers/$symbol",
+                                      params: { symbol: sym },
+                                    })
+                                  }
+                                  className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                                >
+                                  <AssetIcon symbol={sym} size={14} />
+                                  {sym}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {/* Recent Trades List */}
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                              Последние сделки ({robotTrades.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void navigate({
+                                  to: "/dashboard/journal",
+                                  search: {
+                                    robot:
+                                      inspectedRobot.magic_number === 0
+                                        ? "MANUAL"
+                                        : String(inspectedRobot.magic_number),
+                                  } as never,
+                                })
+                              }
+                              className="text-[10.5px] font-medium text-[var(--accent-blue)] hover:underline"
+                            >
+                              Открыть все в журнале →
+                            </button>
+                          </div>
+
+                          {robotTradesLoading ? (
+                            <TableSkeleton rows={5} columns={4} showFilterBar={false} showAvatar={false} borderless />
+                          ) : robotTrades.length === 0 ? (
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-center text-[11px] text-[var(--text-muted)]">
+                              Нет закрытых сделок за выбранный период
+                            </div>
+                          ) : (
+                            <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                              {robotTrades.slice(0, 10).map((tr) => (
+                                <div
+                                  key={tr.id}
+                                  className="grid grid-cols-[1fr_auto_auto] items-center gap-2 px-2.5 py-1.5 font-mono text-[11px] tabular-nums"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-semibold text-[var(--text-primary)]">{tr.symbol}</span>
+                                      <span
+                                        className="text-[10px] font-semibold"
+                                        style={{ color: tr.side === "LONG" ? "var(--bull)" : "var(--bear)" }}
+                                      >
+                                        {tr.side === "LONG" ? "BUY" : "SELL"}
+                                      </span>
+                                      <span className="text-[10px] text-[var(--text-muted)]">
+                                        {tr.volume_lots.toFixed(2)} л.
+                                      </span>
+                                    </div>
+                                    <div className="truncate font-sans text-[10px] text-[var(--text-muted)]">
+                                      {formatTerminalDateTime(tr.close_time_utc, { timezone: "UTC" })} ·{" "}
+                                      {tr.account_display || formatAccountLabel({ name: tr.account_name, mt5_login: tr.account_login, broker_name: tr.broker_name })}
+                                    </div>
+                                  </div>
+                                  <span
+                                    className="font-semibold"
+                                    style={{ color: tr.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                                  >
+                                    {mask(formatSignedUsd(tr.net_pnl_usd))}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </SplitViewInspector>
+                  );
+                })()
+              ) : null}
             </div>
           ) : null}
         </>

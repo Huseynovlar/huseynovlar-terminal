@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { DropSelect, KpiGridSkeleton, SplitViewInspector, TableSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 import { useLiveSocket } from "@/framework/use-live-socket";
+import { formatAccountLabel } from "@/lib/account-label";
 
 interface ExecutionMetrics {
   deals_count: number;
@@ -114,7 +115,15 @@ export function ExecutionQualityPanel({ brokerId, accountId }: ExecutionQualityP
     : slice === "broker"
       ? data.by_broker.map((b) => ({ label: b.broker_name, sub: `${b.accounts_count} сч.`, color: b.broker_color, m: b }))
       : slice === "account"
-        ? data.by_account.map((a) => ({ label: `#${a.account_login} (${a.broker_name || "MT5"})`, sub: a.account_name, m: a }))
+        ? data.by_account.map((a) => ({
+            label: formatAccountLabel({
+              name: a.account_name,
+              mt5_login: a.account_login,
+              broker_name: a.broker_name || "MT5",
+            }),
+            sub: a.account_login ? `#${a.account_login}` : undefined,
+            m: a,
+          }))
         : slice === "symbol"
           ? data.by_symbol.map((x) => ({ label: x.symbol, m: x }))
           : slice === "robot"

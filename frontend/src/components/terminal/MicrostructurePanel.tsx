@@ -8,6 +8,7 @@ import {
   type MarketLiquidationEvent,
   type MarketOrderbookEvent,
   type MarketTickEvent,
+  sourceMatchesProvider,
 } from "@/framework/use-market-stream";
 
 interface DepthRow {
@@ -85,6 +86,9 @@ interface MicrostructurePanelProps {
   feedHealth: MarketFeedHealth;
   feedProvider: string;
   feedLatencyMs: number | null;
+  activeProvider?: string;
+  sourceSwitchKey?: number;
+  sourceSwitching?: boolean;
 }
 
 export function MicrostructurePanel({
@@ -96,6 +100,9 @@ export function MicrostructurePanel({
   feedHealth,
   feedProvider,
   feedLatencyMs,
+  activeProvider,
+  sourceSwitchKey = 0,
+  sourceSwitching = false,
 }: MicrostructurePanelProps) {
   const canonSym = useMemo(() => canonicalMarketSymbol(symbol), [symbol]);
   const [topTab, setTopTab] = useState<"dom" | "tape" | "liq">("dom");
@@ -115,33 +122,47 @@ export function MicrostructurePanel({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dirtyRef = useRef(true);
   const lastUiSyncRef = useRef(0);
+  const hydrateReqIdRef = useRef(0);
 
   void feedHealth;
   void feedProvider;
   void feedLatencyMs;
 
-  // Hydrate initial ticks & orderbook strictly from direct market sources (`market_only=true`)
+  // Hydrate initial ticks & orderbook strictly from the selected data source (zero source mixing)
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    const reqId = ++hydrateReqIdRef.current;
+
     setLoadingHydrate(true);
     setRawBids([]);
     setRawAsks([]);
     setTapeRows([]);
     setHasTicks(false);
+    setServerSpread({ usd: 0, bps: 0 });
     ticksRef.current = [];
     hasL2Ref.current = false;
     dirtyRef.current = true;
 
-    apiRequest<TicksApiResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?limit=250&market_only=true`, {
+    const normProvider = (activeProvider || "").trim();
+    const wantsMt5 = normProvider.toLowerCase().startsWith("mt5") || normProvider.toLowerCase() === "exness";
+    const qs = new URLSearchParams({
+      limit: "250",
+      market_only: wantsMt5 ? "false" : "true",
+    });
+    if (normProvider && normProvider !== "auto") {
+      qs.set("provider", normProvider);
+    }
+
+    apiRequest<TicksApiResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?${qs.toString()}`, {
       signal: controller.signal,
     })
       .then((res) => {
-        if (!active) return;
+        if (!active || reqId !== hydrateReqIdRef.current) return;
         const list = Array.isArray(res.ticks) ? res.ticks : [];
         const hydrated: TickPoint[] = [];
         for (const item of list) {
-          if (item.source === "mt5_live") continue;
+          if (item.source && !sourceMatchesProvider(item.source, normProvider)) continue;
           const bid = Number(item.bid ?? item.price ?? 0);
           const ask = Number(item.ask ?? bid);
           if (!(bid > 0)) continue;
@@ -160,8 +181,10 @@ export function MicrostructurePanel({
           dirtyRef.current = true;
         }
         const lastPt = hydrated[hydrated.length - 1];
-        const obBids = res.orderbook?.bids ?? [];
-        const obAsks = res.orderbook?.asks ?? [];
+        const obSource = res.orderbook?.source;
+        const obAllowed = !obSource || sourceMatchesProvider(obSource, normProvider);
+        const obBids = obAllowed ? (res.orderbook?.bids ?? []) : [];
+        const obAsks = obAllowed ? (res.orderbook?.asks ?? []) : [];
         const obDepthMode = String((res.orderbook as { depth_mode?: string } | null | undefined)?.depth_mode ?? "").toUpperCase();
         const isRealL2 = obDepthMode === "L2" || (obDepthMode !== "L1" && (obBids.length > 1 || obAsks.length > 1));
         if (isRealL2 && (obBids.length > 0 || obAsks.length > 0)) {
@@ -191,17 +214,18 @@ export function MicrostructurePanel({
       })
       .catch(() => {})
       .finally(() => {
-        if (active) setLoadingHydrate(false);
+        if (active && reqId === hydrateReqIdRef.current) setLoadingHydrate(false);
       });
 
     return () => {
       active = false;
       controller.abort();
     };
-  }, [canonSym]);
+  }, [canonSym, activeProvider, sourceSwitchKey]);
 
-  // Seed 1 tick if completely empty and chart has initialPrice
+  // Seed 1 tick if completely empty, hydration finished, and chart has initialPrice from the new source
   useEffect(() => {
+    if (sourceSwitching || loadingHydrate) return;
     if (initialPrice && initialPrice > 0 && ticksRef.current.length === 0) {
       const sp = initialPrice < 10 ? 0.0001 : initialPrice > 1000 ? 0.12 : 0.02;
       const pt: TickPoint = {
@@ -216,11 +240,11 @@ export function MicrostructurePanel({
       setHasTicks(true);
       dirtyRef.current = true;
     }
-  }, [initialPrice]);
+  }, [initialPrice, sourceSwitching, loadingHydrate]);
 
-  // Append real-time tick from /ws/market — zero-lag ref push + throttled Tape/DOM sync
+  // Append real-time tick from /ws/market — strictly filtered to activeProvider
   useEffect(() => {
-    if (!latestTick || latestTick.source === "mt5_live") return;
+    if (!latestTick || !sourceMatchesProvider(latestTick.source, activeProvider)) return;
     const pt: TickPoint = {
       ts: latestTick.ts_ms,
       bid: latestTick.bid,
@@ -252,7 +276,7 @@ export function MicrostructurePanel({
         setRawAsks(synAsks);
       }
     }
-  }, [latestTick, hasTicks, topTab]);
+  }, [latestTick, hasTicks, topTab, activeProvider]);
 
   // Mark canvas dirty when tickWindow changes
   useEffect(() => {
@@ -266,9 +290,9 @@ export function MicrostructurePanel({
     }
   }, [topTab]);
 
-  // Apply real-time L2 orderbook from /ws/market (ignore L1 single-level overwrite so DOM keeps 6 levels)
+  // Apply real-time L2 orderbook from /ws/market — strictly filtered to activeProvider
   useEffect(() => {
-    if (!latestOrderbook || latestOrderbook.source === "mt5_live") return;
+    if (!latestOrderbook || !sourceMatchesProvider(latestOrderbook.source, activeProvider)) return;
     const depthMode = String((latestOrderbook as { depth_mode?: string }).depth_mode ?? "").toUpperCase();
     const isRealL2 =
       depthMode === "L2" ||
@@ -570,7 +594,7 @@ export function MicrostructurePanel({
 
             {/* ASKS (Dense rows directly below header, lowest ask closest to Spread) */}
             <div className="pro-scroll flex min-h-0 flex-1 flex-col justify-start gap-px overflow-y-auto pt-0.5">
-              {asksWithCum.length === 0 ? (
+              {sourceSwitching || asksWithCum.length === 0 ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <div key={`ask-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
                     <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
@@ -612,7 +636,7 @@ export function MicrostructurePanel({
 
             {/* BIDS (Dense rows directly below Spread) */}
             <div className="pro-scroll flex min-h-0 flex-1 flex-col justify-start gap-px overflow-y-auto pb-0.5">
-              {bidsWithCum.length === 0 ? (
+              {sourceSwitching || bidsWithCum.length === 0 ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <div key={`bid-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
                     <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
@@ -735,7 +759,7 @@ export function MicrostructurePanel({
         </div>
 
         <div className="relative min-h-0 flex-1 overflow-hidden p-1">
-          {hasTicks ? (
+          {!sourceSwitching && hasTicks ? (
             <canvas ref={canvasRef} className="block h-full w-full select-none" />
           ) : (
             <div className="flex h-full w-full items-center gap-2 px-2 py-3">

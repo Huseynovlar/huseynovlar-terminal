@@ -61,12 +61,33 @@ function redirectToLoginIfProtected() {
   }
 }
 
+async function persistDesktopRefreshIfPresent(refreshToken?: string | null): Promise<void> {
+  if (!refreshToken || !isTauriDesktop()) return;
+  try {
+    const { saveDesktopRefreshToken } = await import("@/services/tauriBridge");
+    await saveDesktopRefreshToken(refreshToken);
+  } catch {
+    // ignore keychain errors on unsupported environments
+  }
+}
+
 async function performSingleFlightRefresh(): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight;
 
   refreshInFlight = (async () => {
     try {
       const headers = await attachDesktopHeaders(new Headers(), "/auth/refresh");
+      if (isTauriDesktop()) {
+        try {
+          const { getDesktopRefreshToken } = await import("@/services/tauriBridge");
+          const persisted = await getDesktopRefreshToken();
+          if (persisted) {
+            headers.set("X-Refresh-Token", persisted);
+          }
+        } catch {
+          // ignore
+        }
+      }
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: "POST",
         headers,
@@ -74,9 +95,18 @@ async function performSingleFlightRefresh(): Promise<string | null> {
       });
       if (!res.ok) {
         clearAccessToken();
+        if (res.status === 401 && isTauriDesktop()) {
+          // Clear Keychain ONLY on explicit 401 Invalid/Revoked refresh token
+          void import("@/services/tauriBridge")
+            .then(({ clearDesktopRefreshToken }) => clearDesktopRefreshToken())
+            .catch(() => {});
+        }
         return null;
       }
-      const data = (await res.json()) as { access_token?: string };
+      const data = (await res.json()) as { access_token?: string; refresh_token?: string | null };
+      if (data?.refresh_token) {
+        await persistDesktopRefreshIfPresent(data.refresh_token);
+      }
       if (data?.access_token) {
         setAccessToken(data.access_token);
         return data.access_token;
@@ -528,14 +558,21 @@ export interface AuthTokenResponse {
   username: string;
   role: string;
   totp_enabled: boolean;
+  refresh_token?: string | null;
 }
 
 export const authApi = {
   status: () => apiRequest<{ initialized: boolean }>("/auth/status"),
-  bootstrap: (payload: { username: string; email: string; password: string; display_name: string }) =>
-    apiRequest<AuthTokenResponse>("/auth/bootstrap", { method: "POST", body: JSON.stringify(payload) }),
-  login: (payload: { username: string; password: string; totp_code?: string }) =>
-    apiRequest<AuthTokenResponse>("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  bootstrap: async (payload: { username: string; email: string; password: string; display_name: string }) => {
+    const res = await apiRequest<AuthTokenResponse>("/auth/bootstrap", { method: "POST", body: JSON.stringify(payload) });
+    await persistDesktopRefreshIfPresent(res.refresh_token);
+    return res;
+  },
+  login: async (payload: { username: string; password: string; totp_code?: string }) => {
+    const res = await apiRequest<AuthTokenResponse>("/auth/login", { method: "POST", body: JSON.stringify(payload) });
+    await persistDesktopRefreshIfPresent(res.refresh_token);
+    return res;
+  },
   refresh: () => performSingleFlightRefresh(),
   logout: async () => {
     try {
@@ -543,7 +580,8 @@ export const authApi = {
     } finally {
       clearAccessToken();
       if (isTauriDesktop()) {
-        const { clearDesktopSession } = await import("@/services/tauriBridge");
+        const { clearDesktopRefreshToken, clearDesktopSession } = await import("@/services/tauriBridge");
+        await clearDesktopRefreshToken().catch(() => {});
         await clearDesktopSession();
       }
     }
@@ -553,11 +591,14 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify({ username: username || null }),
     }),
-  webauthnLoginVerify: (challenge_key: string, credential: unknown) =>
-    apiRequest<AuthTokenResponse>("/auth/webauthn/login/verify", {
+  webauthnLoginVerify: async (challenge_key: string, credential: unknown) => {
+    const res = await apiRequest<AuthTokenResponse>("/auth/webauthn/login/verify", {
       method: "POST",
       body: JSON.stringify({ challenge_key, credential }),
-    }),
+    });
+    await persistDesktopRefreshIfPresent(res.refresh_token);
+    return res;
+  },
   biometricRegister: (payload: {
     device_id: string;
     public_key_b64: string;
@@ -577,11 +618,14 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify({ device_id }),
     }),
-  biometricVerify: (payload: { device_id: string; challenge_key: string; signature_b64: string }) =>
-    apiRequest<AuthTokenResponse>("/auth/biometric/verify", {
+  biometricVerify: async (payload: { device_id: string; challenge_key: string; signature_b64: string }) => {
+    const res = await apiRequest<AuthTokenResponse>("/auth/biometric/verify", {
       method: "POST",
       body: JSON.stringify(payload),
-    }),
+    });
+    await persistDesktopRefreshIfPresent(res.refresh_token);
+    return res;
+  },
   biometric2faVerify: (payload: { device_id: string; challenge: string; signature_b64: string; action?: string }) =>
     apiRequest<{ ok: boolean; verification_method: string }>("/auth/biometric/2fa-verify", {
       method: "POST",

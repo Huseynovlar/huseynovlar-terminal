@@ -49,6 +49,31 @@ const DARK_INVERT_SYMBOLS = new Set([
   "XRP",
   "XRPUSD",
   "XRPUSDT",
+  "DOT",
+  "DOTUSD",
+  "DOTUSDT",
+  "SOL",
+  "SOLUSD",
+  "SOLUSDT",
+  "TON",
+  "TONUSD",
+  "TONUSDT",
+  "ADA",
+  "ADAUSD",
+  "ADAUSDT",
+  "LINK",
+  "LINKUSD",
+  "LINKUSDT",
+  "UNI",
+  "UNIUSD",
+  "UNIUSDT",
+  "ATOM",
+  "NEAR",
+  "APT",
+  "SUI",
+  "HBAR",
+  "ALGO",
+  "XLM",
   "PLTR",
   "SQ",
   "XYZ",
@@ -84,26 +109,10 @@ const DARK_INVERT_SYMBOLS = new Set([
 ]);
 
 /**
- * Mixed dark-text + colored-accent logos (e.g. AMZN black letters + orange smile)
- * that need a subtle light inner chip in Dark Mode so dark letters remain legible
- * while preserving the colored brand accent.
+ * Mixed dark-text + colored-accent logos that previously used white square chips;
+ * AMZN is rendered as a native transparent dark-safe SVG vector (white wordmark + #FF9900 smile).
  */
-const DARK_LIGHT_CHIP_SYMBOLS = new Set([
-  "AMZN",
-  "CAT",
-  "UPS",
-  "FDX",
-  "EBAY",
-  "ETSY",
-  "BABA",
-  "JD",
-  "PDD",
-  "TMUS",
-  "VZ",
-  "T",
-  "CMCSA",
-  "CHTR",
-]);
+const DARK_LIGHT_CHIP_SYMBOLS = new Set<string>([]);
 
 function resolvePixelSize(size: "xs" | "sm" | "md" | number): number {
   if (typeof size === "number") return Math.max(14, size);
@@ -196,6 +205,49 @@ export function AssetIcon({ symbol, src, size = "sm", className }: AssetIconProp
         </span>
       );
     }
+  }
+
+  // 1b. Native transparent dark-safe SVG for AMZN (removes opaque white square in Dark Mode)
+  if (norm === "AMZN" || baseSym === "AMZN") {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]",
+          className,
+        )}
+        style={{ width: px, height: px, padding: px >= 24 ? 3 : 2 }}
+        title="AMZN"
+      >
+        <svg viewBox="0 0 32 32" className="h-full w-full" aria-hidden="true">
+          <text
+            x="16"
+            y="18.5"
+            textAnchor="middle"
+            fill="currentColor"
+            fontFamily="IBM Plex Sans, sans-serif"
+            fontWeight="700"
+            fontSize="16"
+          >
+            a
+          </text>
+          <path
+            d="M6.5 22.8C11.8 26.2 19.6 26.4 25.2 22.6"
+            fill="none"
+            stroke="#FF9900"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+          />
+          <path
+            d="M23.2 21.4L26.2 22.1L24.8 24.9"
+            fill="none"
+            stroke="#FF9900"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+    );
   }
 
   // 2. Same-origin backend logo proxy (always resolved even if src prop is omitted)

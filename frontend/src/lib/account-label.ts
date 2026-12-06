@@ -1,28 +1,43 @@
 export interface AccountLike {
   name?: string | null;
+  account_name?: string | null;
   mt5_login?: string | number | null;
+  account_login?: string | number | null;
   login?: string | number | null;
   broker_name?: string | null;
   profile_name?: string | null;
   broker?: string | null;
   provider?: string | null;
   exchange?: string | null;
+  display_label?: string | null;
+  account_display?: string | null;
   id?: string | null;
 }
 
 /**
- * Global institutional account display format: `Счёт #12345 (Exness)`, `Main Spot (Binance)`, `Flex Account (IBKR)`.
+ * Unified account display format: `name (Broker)` (e.g., `Gold Cent (Exness)`).
+ * Falls back to `#login (Broker)` only when no custom account name is set.
  * Avoids duplicating broker name if already present in parentheses.
  */
-export function formatAccountWithBroker(
+export function formatAccountLabel(
   account: AccountLike | null | undefined,
   brokerFallback?: string | null,
 ): string {
-  if (!account) return brokerFallback ? `Счёт (${brokerFallback})` : "—";
+  if (!account) return brokerFallback ? `(${brokerFallback})` : "—";
 
-  const rawName = (account.name ?? "").trim();
-  const login = account.mt5_login ?? account.login;
-  const baseName = rawName || (login ? `Счёт #${login}` : account.id ? `Счёт #${String(account.id).slice(0, 8)}` : "Счёт");
+  const rawName = (account.name ?? account.account_name ?? "").trim();
+  const rawLogin = String(account.mt5_login ?? account.account_login ?? account.login ?? "")
+    .trim()
+    .replace(/^#/, "");
+
+  const useName = Boolean(rawName) && rawName !== rawLogin && rawName !== `#${rawLogin}`;
+  const baseName = useName
+    ? rawName
+    : rawLogin
+      ? `#${rawLogin}`
+      : account.id
+        ? `#${String(account.id).slice(0, 8)}`
+        : "Счёт";
 
   const broker = (
     account.broker_name ??
@@ -39,3 +54,6 @@ export function formatAccountWithBroker(
   if (baseName.toLowerCase().includes(`(${escaped})`)) return baseName;
   return `${baseName} (${broker})`;
 }
+
+/** Alias kept for existing callers across the frontend. */
+export const formatAccountWithBroker = formatAccountLabel;

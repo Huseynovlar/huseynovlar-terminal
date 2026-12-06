@@ -172,6 +172,7 @@ class TokenResponse(BaseModel):
     username: str
     role: str
     totp_enabled: bool
+    refresh_token: str | None = None
 
 
 class ChangePasswordRequest(BaseModel):
@@ -298,6 +299,7 @@ async def _issue_session_tokens(
         username=user.username,
         role=user.role,
         totp_enabled=user.totp_enabled,
+        refresh_token=refresh_token if client_platform == "app" else None,
     )
 
 
@@ -500,7 +502,7 @@ async def refresh_session(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TokenResponse:
-    raw_refresh = request.cookies.get("ht_refresh_token")
+    raw_refresh = request.cookies.get("ht_refresh_token") or (request.headers.get("X-Refresh-Token") or "").strip()
     if not raw_refresh:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing refresh token")
     try:

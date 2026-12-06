@@ -1520,6 +1520,17 @@ async def get_treasury_report(
         )
     deals = [d for d in (await db.execute(deal_stmt)).scalars().all() if not _is_internal_transfer_deal(d)]
 
+    # Also query MT5 balance deals (`DEAL_TYPE_BALANCE`, deal_type == 2) so deposits/withdrawals
+    # synced via deal history are always aggregated even if not yet mirrored in balance_operations.
+    bal_deal_stmt = select(Deal).where(Deal.deal_type == 2).order_by(Deal.time_msc.desc())
+    if account_id:
+        bal_deal_stmt = bal_deal_stmt.where(Deal.account_id == account_id)
+    elif eff_broker or env != "all":
+        bal_deal_stmt = bal_deal_stmt.where(
+            Deal.account_id.in_(allowed_acc_ids) if allowed_acc_ids else Deal.account_id == "__none__"
+        )
+    balance_deals = (await db.execute(bal_deal_stmt)).scalars().all()
+
     # Detect paired opposite operations within 60 seconds across user's accounts (same USD amount)
     paired_internal_ids: set[str] = set()
     for i, a in enumerate(ops):
@@ -1535,14 +1546,15 @@ async def get_treasury_report(
                     paired_internal_ids.add(a.id)
                     paired_internal_ids.add(b.id)
 
+    _internal_keywords = ("allint", "internal", "transfer between", "transfer from", "transfer to", "int. transfer")
+
     def _effective_kind(o: BalanceOperation) -> str:
         if o.op_kind == "EXNESS_VAULT":
             return "EXNESS_VAULT"
         if o.op_kind == "INTERNAL_TRANSFER" or o.id in paired_internal_ids:
             return "INTERNAL_TRANSFER"
         c = (o.comment or "").lower()
-        keywords = ("allint", "internal", "transfer between", "transfer from", "transfer to", "int. transfer")
-        if any(k in c for k in keywords):
+        if any(k in c for k in _internal_keywords):
             return "INTERNAL_TRANSFER"
         if o.op_kind in ("REBATE", "BONUS", "FEE"):
             return o.op_kind
@@ -1553,6 +1565,7 @@ async def get_treasury_report(
         return o.op_kind
 
     classified_ops: list[dict[str, Any]] = []
+    seen_tickets: set[tuple[str, int]] = set()
     dep_list: list[float] = []
     wd_list: list[float] = []
     int_list: list[float] = []
@@ -1561,6 +1574,8 @@ async def get_treasury_report(
     monthly: dict[str, dict[str, float]] = defaultdict(lambda: {"deposits": 0.0, "withdrawals": 0.0})
 
     for o in ops:
+        if o.mt5_deal_ticket:
+            seen_tickets.add((o.account_id, int(o.mt5_deal_ticket)))
         eff = _effective_kind(o)
         row = _serialize_treasury_op(o, acc_map)
         row["effective_kind"] = eff
@@ -1578,6 +1593,53 @@ async def get_treasury_report(
             vault_list.append(abs(o.amount_usd))
         elif eff in ("REBATE", "BONUS"):
             rebate_list.append(o.amount_usd)
+
+    # Fold in MT5 DEAL_TYPE_BALANCE (deal_type == 2) deals not already mirrored in BalanceOperation
+    for bd in balance_deals:
+        if (bd.account_id, int(bd.mt5_deal_ticket or 0)) in seen_tickets:
+            continue
+        acc = acc_map.get(bd.account_id)
+        div = _deal_divisor(bd, acc_map)
+        raw_amt = float(bd.profit or 0.0) + float(bd.commission or 0.0) + float(bd.swap or 0.0) + float(bd.fee or 0.0)
+        amt_usd = round(raw_amt / div, 2)
+        if amt_usd == 0.0:
+            continue
+        c_low = (bd.comment or "").lower()
+        if _is_internal_transfer_deal(bd) or any(k in c_low for k in _internal_keywords):
+            eff = "INTERNAL_TRANSFER"
+        elif amt_usd > 0:
+            eff = "DEPOSIT"
+        else:
+            eff = "WITHDRAWAL"
+        ym = datetime.fromtimestamp(bd.time_msc / 1000, tz=UTC).strftime("%Y-%m")
+        if eff == "INTERNAL_TRANSFER":
+            int_list.append(abs(amt_usd))
+        elif eff == "DEPOSIT":
+            dep_list.append(abs(amt_usd))
+            monthly[ym]["deposits"] += abs(amt_usd)
+        elif eff == "WITHDRAWAL":
+            wd_list.append(abs(amt_usd))
+            monthly[ym]["withdrawals"] += abs(amt_usd)
+        classified_ops.append(
+            {
+                "id": f"deal-{bd.id}",
+                "account_id": bd.account_id,
+                "account_name": acc.name if acc else bd.account_id,
+                "account_login": acc.mt5_login if acc else "",
+                "currency": acc.currency if acc else "USD",
+                "mt5_deal_ticket": int(bd.mt5_deal_ticket or 0),
+                "op_kind": eff,
+                "effective_kind": eff,
+                "amount_raw": round(raw_amt, 2),
+                "amount_usd": amt_usd,
+                "comment": bd.comment or "MT5 Balance",
+                "notes": bd.notes or "",
+                "timestamp": datetime.fromtimestamp(bd.time_msc / 1000, tz=UTC).isoformat(),
+                "time_msc": bd.time_msc,
+                "is_manual": False,
+                "source": "DEAL_TYPE_BALANCE",
+            }
+        )
 
     rev = dir == "desc"
     if sort == "amount_usd":
@@ -1604,12 +1666,14 @@ async def get_treasury_report(
     for ym in sorted(monthly.keys()):
         dep = round(monthly[ym]["deposits"], 2)
         wd = round(monthly[ym]["withdrawals"], 2)
-        cum_net = round(cum_net + dep - wd, 2)
+        net_flow = round(dep - wd, 2)
+        cum_net = round(cum_net + net_flow, 2)
         cashflow_series.append(
             {
                 "month": ym,
                 "deposits_usd": dep,
                 "withdrawals_usd": wd,
+                "net_flow_usd": net_flow,
                 "net_invested_cum_usd": cum_net,
             }
         )

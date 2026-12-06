@@ -29,7 +29,13 @@ import {
   formatDynamicVolume,
   MicrostructurePanel,
 } from "@/components/terminal/MicrostructurePanel";
-import { DataTable, type DataTableColumn, SplitViewInspector, TerminalModal, TerminalSkeleton } from "@/components/core";
+import {
+  formatTradePrice,
+  type RoundTripTrade,
+  TradeExecutionInspector,
+} from "@/components/terminal/TradeExecutionInspector";
+import { DataTable, type DataTableColumn, SplitViewInspector, TableSkeleton, TerminalModal, TerminalSkeleton } from "@/components/core";
+import { formatAccountLabel } from "@/lib/account-label";
 import { DividendDetailCard } from "@/components/pro/DividendDetailCard";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { notify } from "@/components/ui/toast";
@@ -209,7 +215,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   // Domain state
   const [hub, setHub] = useState<AssetHubDetail | null>(null);
   const [tickerMeta, setTickerMeta] = useState<MarketTickerMeta | null>(null);
-  const [deals, setDeals] = useState<DealRow[]>([]);
+  const [deals, setDeals] = useState<RoundTripTrade[]>([]);
+  const [inspectedTrade, setInspectedTrade] = useState<RoundTripTrade | null>(null);
   const [marketNews, setMarketNews] = useState<NewsRow[]>([]);
   const [marketCalendar, setMarketCalendar] = useState<CalendarRow[]>([]);
   const [marketStats, setMarketStats] = useState<ChartMarketStats | null>(null);
@@ -221,13 +228,23 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       report_date: string;
       market: string;
       open_interest: number;
+      oi_change?: number | null;
       noncomm_long: number;
       noncomm_short: number;
       noncomm_net: number;
+      noncomm_net_change?: number | null;
+      comm_long?: number;
+      comm_short?: number;
       comm_net: number;
+      comm_net_change?: number | null;
     } | null;
     treasury: Array<{ security: string; rate_pct: number; date: string }>;
   } | null>(null);
+
+  // Synchronous data-source state (single source across Chart, DOM, Tick Chart, and Header Quote)
+  const [selectedProvider, setSelectedProvider] = useState<string>("");
+  const [sourceSwitchKey, setSourceSwitchKey] = useState<number>(0);
+  const [sourceSwitching, setSourceSwitching] = useState<boolean>(false);
 
   // Live market WS state
   const [latestTick, setLatestTick] = useState<MarketTickEvent | null>(null);
@@ -325,10 +342,26 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, [dockTab, canonSym]);
 
   // Dedicated `/api/v1/ws/market` stream with automatic `unsubscribe` on symbol change / unmount
+  const handleProviderChange = useCallback((nextProvider: string, isUserSwitch: boolean) => {
+    setSelectedProvider(nextProvider);
+    if (isUserSwitch) {
+      // Immediately clear all source-dependent widgets & show synchronous skeletons
+      setSourceSwitching(true);
+      setSourceSwitchKey((k) => k + 1);
+      setLatestTick(null);
+      setLatestOrderbook(null);
+      setLivePrice(null);
+      setMarketStats(null);
+      prevPriceRef.current = null;
+    }
+  }, []);
+
   const { health: feedHealth, provider: feedProvider, latencyMs: feedLatencyMs } = useMarketStream({
     symbol: canonSym,
+    provider: selectedProvider || undefined,
     onTick: (tk) => {
       setLatestTick(tk);
+      setSourceSwitching(false);
       const nextP = tk.price > 0 ? tk.price : tk.bid;
       if (nextP > 0) {
         const prev = prevPriceRef.current;
@@ -366,17 +399,17 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         try {
           const [h, dRes] = await Promise.all([
             apiRequest<AssetHubDetail>(`/assets/${encodeURIComponent(canonSym)}`, { signal: controller.signal }),
-            apiRequestPaged<DealRow>(`/journal/deals?symbol=${encodeURIComponent(canonSym)}`, 1, 50).catch(() => ({
-              items: [] as DealRow[],
-              total: 0,
-            })),
+            apiRequest<{ trades?: RoundTripTrade[] }>(
+              `/journal/trades?symbol=${encodeURIComponent(canonSym)}&period=ALL&sort_by=close_time_msc&sort_dir=desc`,
+              { signal: controller.signal },
+            ).catch(() => ({ trades: [] as RoundTripTrade[] })),
           ]);
           if (isStale()) return;
           setHub((previous) => ({ ...h, robots: h.robots.map((robot) => {
             const live = previous?.robots.find((r) => r.id === robot.id);
             return live && telemetryAge(live.live_state_json, Date.now()) < telemetryAge(robot.live_state_json, Date.now()) ? live : robot;
           }) }));
-          setDeals(dRes.items);
+          setDeals(Array.isArray(dRes?.trades) ? dRes.trades : []);
           setMarketNews(h.recent_news ?? []);
           setMarketCalendar(h.calendar_events ?? []);
         } catch (err) {
@@ -409,9 +442,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               if (foundHub && foundHub.id && canonicalMarketSymbol(foundHub.code) === canonSym) {
                 setHub(foundHub);
                 setInPortfolio(true);
-                void apiRequestPaged<DealRow>(`/journal/deals?symbol=${encodeURIComponent(canonSym)}`, 1, 50)
+                void apiRequest<{ trades?: RoundTripTrade[] }>(
+                  `/journal/trades?symbol=${encodeURIComponent(canonSym)}&period=ALL&sort_by=close_time_msc&sort_dir=desc`,
+                  { signal: controller.signal },
+                )
                   .then((dRes) => {
-                    if (!isStale()) setDeals(dRes.items ?? []);
+                    if (!isStale()) setDeals(Array.isArray(dRes?.trades) ? dRes.trades : []);
                   })
                   .catch(() => {});
               } else {
@@ -653,6 +689,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   });
 
   const handleBundleLoaded = useCallback((bundle: ChartBundleResponse) => {
+    setSourceSwitching(false);
     if (bundle.market_stats) {
       setMarketStats(bundle.market_stats);
       if (bundle.market_stats.price > 0 && prevPriceRef.current === null) {
@@ -1080,20 +1117,24 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   priceFlash === "bull" ? "ht-flash-bull" : priceFlash === "bear" ? "ht-flash-bear" : ""
                 }`}
               >
-                {displayPrice !== null ? (
+                {!sourceSwitching && displayPrice !== null ? (
                   formatQuotePrice(displayPrice)
                 ) : (
                   <span className="inline-block h-3.5 w-16 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar align-middle" />
                 )}
               </span>
-              <span
-                className={`text-[12px] font-medium ${
-                  changePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
-                }`}
-              >
-                {changePct >= 0 ? "+" : ""}
-                {changePct.toFixed(2)}%
-              </span>
+              {sourceSwitching ? (
+                <span className="inline-block h-3 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar align-middle" />
+              ) : (
+                <span
+                  className={`text-[12px] font-medium ${
+                    changePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                  }`}
+                >
+                  {changePct >= 0 ? "+" : ""}
+                  {changePct.toFixed(2)}%
+                </span>
+              )}
               {!marketSession.isOpen ? (
                 <span
                   title={marketSession.detail}
@@ -1412,6 +1453,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               feedProvider={feedProvider}
               feedLatencyMs={feedLatencyMs}
               onBundleLoaded={handleBundleLoaded}
+              onProviderChange={handleProviderChange}
             />
           </div>
 
@@ -1446,6 +1488,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           feedHealth={feedHealth}
           feedProvider={feedProvider}
           feedLatencyMs={feedLatencyMs}
+          activeProvider={selectedProvider || undefined}
+          sourceSwitchKey={sourceSwitchKey}
+          sourceSwitching={sourceSwitching}
         />
       }
       strip={null}
@@ -1784,77 +1829,180 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 ]}
               />
             ) : dockTab === "deals" && mode === "portfolio" ? (
-              <DataTable
-                tableId="asset-deals-v1"
-                data={deals}
-                loading={loadingMeta}
-                skeletonRows={4}
-                getRowId={(d) => d.id}
-                selectable={false}
-                enableColumnManager={false}
-                enableExport={false}
-                searchable
-                searchPlaceholder="Поиск по сделкам…"
-                emptyText={`История сделок по ${displayCode} пуста`}
-                columns={[
-                  {
-                    id: "timestamp",
-                    header: "Время (UTC)",
-                    sortable: true,
-                    accessor: (d) => d.timestamp,
-                    render: (d) => <span className="font-mono text-[var(--text-secondary)]">{formatTerminalDateTime(d.timestamp)}</span>,
-                  },
-                  {
-                    id: "symbol",
-                    header: "Символ",
-                    sortable: true,
-                    accessor: (d) => d.symbol,
-                    render: (d) => <span className="font-mono font-semibold">{d.symbol}</span>,
-                  },
-                  {
-                    id: "side",
-                    header: "Сторона",
-                    sortable: true,
-                    accessor: (d) => d.side,
-                    render: (d) => (
-                      <span className={`font-mono font-semibold ${d.side.toUpperCase() === "BUY" ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                        {d.side} {d.entry ? `(${d.entry})` : ""}
-                      </span>
-                    ),
-                  },
-                  {
-                    id: "volume",
-                    header: "Объём",
-                    numeric: true,
-                    align: "right",
-                    sortable: true,
-                    accessor: (d) => d.volume,
-                    render: (d) => <span className="font-mono tabular-nums">{d.volume.toFixed(2)}</span>,
-                  },
-                  {
-                    id: "price",
-                    header: "Цена",
-                    numeric: true,
-                    align: "right",
-                    sortable: true,
-                    accessor: (d) => d.price,
-                    render: (d) => <span className="font-mono tabular-nums text-[var(--text-secondary)]">{formatQuotePrice(d.price)}</span>,
-                  },
-                  {
-                    id: "net_profit_usd",
-                    header: "Net PnL (USD)",
-                    numeric: true,
-                    align: "right",
-                    sortable: true,
-                    accessor: (d) => d.net_profit_usd,
-                    render: (d) => (
-                      <span className={`font-mono font-semibold tabular-nums ${d.net_profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
-                        {formatSignedUsd(d.net_profit_usd, privacyMode)}
-                      </span>
-                    ),
-                  },
-                ]}
-              />
+              <div className={inspectedTrade ? "grid h-full min-h-0 grid-cols-1 gap-2 xl:grid-cols-12" : "h-full min-h-0"}>
+                <div className={inspectedTrade ? "min-h-0 xl:col-span-8" : "h-full min-h-0"}>
+                  <DataTable<RoundTripTrade>
+                    tableId="asset-deals-v2"
+                    data={deals}
+                    loading={loadingMeta}
+                    skeletonRows={5}
+                    getRowId={(d) => d.id}
+                    selectable={false}
+                    enableColumnManager={false}
+                    enableExport={false}
+                    searchable
+                    searchPlaceholder="Поиск по сделкам…"
+                    emptyText={`История сделок по ${displayCode} пуста`}
+                    onRowClick={(d) => setInspectedTrade(d)}
+                    rowClassName={(d) => (inspectedTrade?.id === d.id ? "bg-[var(--bg-elevated)]" : "")}
+                    columns={[
+                      {
+                        id: "position_id",
+                        header: "ID",
+                        sortable: true,
+                        accessor: (d) => d.position_id,
+                        render: (d) => (
+                          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                            #{d.position_id}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "time_range",
+                        header: "Вход / Выход (UTC)",
+                        sortable: true,
+                        accessor: (d) => d.close_time_msc,
+                        render: (d) => (
+                          <div className="font-mono text-[10.5px] leading-tight tabular-nums">
+                            <div className="text-[var(--text-secondary)]">
+                              {formatTerminalDateTime(d.open_time_utc, { timezone: "UTC" })}
+                            </div>
+                            <div className="text-[var(--text-muted)]">
+                              → {formatTerminalDateTime(d.close_time_utc, { timezone: "UTC" })}
+                            </div>
+                          </div>
+                        ),
+                      },
+                      {
+                        id: "account_display",
+                        header: "Счёт",
+                        sortable: true,
+                        accessor: (d) => d.account_display || d.account_name,
+                        render: (d) => (
+                          <span className="font-sans text-[11px] text-[var(--text-primary)]">
+                            {d.account_display ||
+                              formatAccountLabel({
+                                name: d.account_name,
+                                mt5_login: d.account_login,
+                                broker_name: d.broker_name,
+                                id: d.account_id,
+                              })}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "side",
+                        header: "Направление",
+                        sortable: true,
+                        accessor: (d) => d.side,
+                        render: (d) => {
+                          const isLong = String(d.side || "").toUpperCase() === "LONG" || String(d.side || "").toUpperCase() === "BUY";
+                          return (
+                            <span className={`font-mono text-[11px] font-semibold ${isLong ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                              {isLong ? "BUY" : "SELL"}
+                            </span>
+                          );
+                        },
+                      },
+                      {
+                        id: "volume_lots",
+                        header: "Объём",
+                        numeric: true,
+                        align: "right",
+                        sortable: true,
+                        accessor: (d) => d.volume_lots,
+                        render: (d) => <span className="font-mono text-[11px] tabular-nums">{Number(d.volume_lots || 0).toFixed(2)}</span>,
+                      },
+                      {
+                        id: "entry_price",
+                        header: "Цена входа",
+                        numeric: true,
+                        align: "right",
+                        sortable: true,
+                        accessor: (d) => d.entry_price,
+                        render: (d) => (
+                          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                            {formatTradePrice(d.entry_price)}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "exit_price",
+                        header: "Цена выхода",
+                        numeric: true,
+                        align: "right",
+                        sortable: true,
+                        accessor: (d) => d.exit_price,
+                        render: (d) => (
+                          <span className="font-mono text-[11px] text-[var(--text-primary)] tabular-nums">
+                            {formatTradePrice(d.exit_price)}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "commission_swap_usd",
+                        header: "Ком. / Своп",
+                        numeric: true,
+                        align: "right",
+                        sortable: true,
+                        accessor: (d) => d.commission_swap_usd ?? d.commission_usd + d.swap_usd,
+                        render: (d) => (
+                          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                            {formatSignedUsd(d.commission_swap_usd ?? d.commission_usd + d.swap_usd, privacyMode)}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: "net_pnl_usd",
+                        header: "Чистый PnL",
+                        numeric: true,
+                        align: "right",
+                        sortable: true,
+                        accessor: (d) => d.net_pnl_usd,
+                        render: (d) => {
+                          const isCent = (d.currency || "").toUpperCase() === "USC";
+                          return (
+                            <div className="font-mono leading-tight tabular-nums">
+                              <div className={`text-[11px] font-semibold ${d.net_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                                {formatSignedUsd(d.net_pnl_usd, privacyMode)}
+                              </div>
+                              {isCent && !privacyMode ? (
+                                <div className="text-[9.5px] text-[var(--text-muted)]">
+                                  {d.net_pnl_usd >= 0 ? "+" : "-"}
+                                  {Math.abs(d.net_pnl_usd * 100).toFixed(0)} USC
+                                </div>
+                              ) : null}
+                            </div>
+                          );
+                        },
+                      },
+                      {
+                        id: "robot_name",
+                        header: "Робот / Magic",
+                        sortable: true,
+                        accessor: (d) => d.robot_name || "Ручная",
+                        render: (d) => (
+                          <span className="font-sans text-[11px] text-[var(--text-secondary)]">
+                            {d.magic_number > 0 ? `${d.robot_name} (#${d.magic_number})` : "Ручная"}
+                          </span>
+                        ),
+                      },
+                    ]}
+                  />
+                </div>
+                {inspectedTrade ? (
+                  <TradeExecutionInspector
+                    trade={inspectedTrade}
+                    onClose={() => setInspectedTrade(null)}
+                    privacyMode={privacyMode}
+                    onOpenOnChart={() => {
+                      setInspectedTrade(null);
+                      setDockCollapsed(true);
+                    }}
+                    className="w-full xl:col-span-4 lg:w-full"
+                  />
+                ) : null}
+              </div>
             ) : dockTab === "news" ? (
               <DataTable
                 tableId="asset-news-v2"
@@ -2102,115 +2250,400 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 }
               />
             ) : dockTab === "derivatives" ? (
-              <div className="flex flex-col gap-2 px-2 py-1.5 font-mono text-[11px] tabular-nums">
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--border-subtle)] pb-1.5">
-                  <span className="font-semibold text-[var(--text-primary)]">
-                    Деривативы / Институциональные данные — {displayCode}
-                  </span>
-                  {derivativesData ? (
-                    <span className="max-w-full break-words text-[10px] text-[var(--text-muted)]">
-                      Источники: {derivativesData.sources?.length ? derivativesData.sources.join(" · ") : "CFTC / Fiscal Data"}
+              <div className="flex flex-col gap-3 px-2 py-2 font-sans">
+                {/* Clean Header with Full (Non-Truncated) Source Badges & Report Date */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                      Деривативы и позиционирование — {displayCode}
                     </span>
-                  ) : (
-                    <TerminalSkeleton className="h-3.5 w-40" />
-                  )}
+                    {derivativesData?.cot?.report_date ? (
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
+                        Отчёт от {derivativesData.cot.report_date}
+                      </span>
+                    ) : derivativesData?.treasury?.[0]?.date ? (
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
+                        Данные от {derivativesData.treasury[0].date}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {derivativesData ? (
+                      (derivativesData.sources?.length ? derivativesData.sources : ["CFTC COT", "U.S. Treasury"]).map((src) => (
+                        <span
+                          key={src}
+                          className="whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--text-secondary)]"
+                        >
+                          {src}
+                        </span>
+                      ))
+                    ) : (
+                      <TerminalSkeleton className="h-5 w-44" />
+                    )}
+                  </div>
                 </div>
 
                 {!derivativesData ? (
-                  <div className="grid grid-cols-1 gap-2 py-1.5 md:grid-cols-2">
-                    <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                      <TerminalSkeleton className="h-3.5 w-36" />
-                      <div className="grid grid-cols-3 gap-2">
-                        <TerminalSkeleton className="h-10 w-full" />
-                        <TerminalSkeleton className="h-10 w-full" />
-                        <TerminalSkeleton className="h-10 w-full" />
-                      </div>
-                    </div>
-                    <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                      <TerminalSkeleton className="h-3.5 w-44" />
-                      <TerminalSkeleton className="h-3.5 w-full" />
-                      <TerminalSkeleton className="h-3.5 w-5/6" />
-                      <TerminalSkeleton className="h-3.5 w-4/6" />
-                    </div>
-                  </div>
+                  <TableSkeleton rows={5} columns={4} showFilterBar={false} showAvatar={false} borderless />
                 ) : derivativesData.kind === "crypto" ? (
-                  <div className="grid grid-cols-2 gap-2 py-2 sm:grid-cols-5">
-                    <KpiInline
-                      label="Open Interest"
-                      value={
-                        derivativesData.metrics.open_interest
-                          ? formatDynamicVolume(derivativesData.metrics.open_interest)
-                          : "—"
-                      }
-                    />
-                    <KpiInline
-                      label="Funding Rate"
-                      value={
-                        derivativesData.metrics.funding_rate_pct !== undefined
-                          ? `${derivativesData.metrics.funding_rate_pct >= 0 ? "+" : ""}${derivativesData.metrics.funding_rate_pct.toFixed(4)}%`
-                          : "—"
-                      }
-                      tone={(derivativesData.metrics.funding_rate_pct ?? 0) >= 0 ? "bull" : "bear"}
-                    />
-                    <KpiInline
-                      label="Mark Price"
-                      value={formatQuotePrice(derivativesData.metrics.mark_price)}
-                    />
-                    <KpiInline
-                      label="Index Price"
-                      value={formatQuotePrice(derivativesData.metrics.index_price)}
-                    />
-                    <KpiInline
-                      label="Deribit HV"
-                      value={
-                        derivativesData.metrics.deribit_hv_pct
-                          ? `${derivativesData.metrics.deribit_hv_pct.toFixed(1)}%`
-                          : "—"
-                      }
-                    />
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-2 py-1.5 md:grid-cols-2">
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                      <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-                        <span>CFTC COT Positioning</span>
-                        <span>{derivativesData.cot?.report_date || "—"}</span>
+                  /* CRYPTO DERIVATIVES (Binance Futures / Deribit) */
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="text-[12px] text-[var(--text-secondary)]">Funding Rate (8ч)</div>
+                        <div
+                          className="mt-1 font-mono text-[20px] font-semibold leading-tight tabular-nums"
+                          style={{ color: (derivativesData.metrics.funding_rate_pct ?? 0) >= 0 ? "var(--bull)" : "var(--bear)" }}
+                        >
+                          {derivativesData.metrics.funding_rate_pct !== undefined
+                            ? `${derivativesData.metrics.funding_rate_pct >= 0 ? "+" : ""}${derivativesData.metrics.funding_rate_pct.toFixed(4)}%`
+                            : "—"}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          {(derivativesData.metrics.funding_rate_pct ?? 0) > 0
+                            ? "Лонги платят шортам"
+                            : (derivativesData.metrics.funding_rate_pct ?? 0) < 0
+                              ? "Шорты платят лонгам"
+                              : "Нейтральная ставка"}
+                        </div>
                       </div>
-                      {derivativesData.cot ? (
-                        <div className="grid grid-cols-3 gap-2">
-                          <KpiInline
-                            label="Funds Net"
-                            value={derivativesData.cot.noncomm_net.toLocaleString("en-US")}
-                            tone={derivativesData.cot.noncomm_net >= 0 ? "bull" : "bear"}
+
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="text-[12px] text-[var(--text-secondary)]">Открытый интерес (OI)</div>
+                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                          {derivativesData.metrics.open_interest
+                            ? formatDynamicVolume(derivativesData.metrics.open_interest)
+                            : "—"}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          Mark: {formatQuotePrice(derivativesData.metrics.mark_price)}
+                        </div>
+                      </div>
+
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="text-[12px] text-[var(--text-secondary)]">Long / Short Ratio</div>
+                        <div
+                          className="mt-1 font-mono text-[20px] font-semibold leading-tight tabular-nums"
+                          style={{
+                            color:
+                              (derivativesData.metrics.long_short_ratio ?? 1) >= 1
+                                ? "var(--bull)"
+                                : "var(--bear)",
+                          }}
+                        >
+                          {derivativesData.metrics.long_short_ratio
+                            ? derivativesData.metrics.long_short_ratio.toFixed(2)
+                            : "—"}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                          {derivativesData.metrics.long_account_pct
+                            ? `L ${derivativesData.metrics.long_account_pct.toFixed(1)}% / S ${(derivativesData.metrics.short_account_pct ?? 0).toFixed(1)}%`
+                            : "Аккаунты Binance 1ч"}
+                        </div>
+                      </div>
+
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="text-[12px] text-[var(--text-secondary)]">Ликвидации (лента)</div>
+                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--accent-amber)] tabular-nums">
+                          {liquidations.length > 0
+                            ? `$${formatDynamicVolume(liquidations.reduce((s, l) => s + (l.usd_value || 0), 0))}`
+                            : "$0"}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          {liquidations.length} событий в сессии
+                        </div>
+                      </div>
+
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="text-[12px] text-[var(--text-secondary)]">Deribit IV / HV</div>
+                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                          {derivativesData.metrics.deribit_hv_pct
+                            ? `${derivativesData.metrics.deribit_hv_pct.toFixed(1)}%`
+                            : "—"}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          Index: {formatQuotePrice(derivativesData.metrics.index_price)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {derivativesData.metrics.long_account_pct ? (
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="mb-1.5 flex items-center justify-between text-[12px]">
+                          <span className="font-medium text-[var(--bull)]">
+                            Long {derivativesData.metrics.long_account_pct.toFixed(1)}%
+                          </span>
+                          <span className="text-[11px] text-[var(--text-muted)]">Баланс позиций Binance Futures</span>
+                          <span className="font-medium text-[var(--bear)]">
+                            Short {(derivativesData.metrics.short_account_pct ?? 100 - derivativesData.metrics.long_account_pct).toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="flex h-2.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+                          <div
+                            className="h-full bg-[var(--bull)]"
+                            style={{ width: `${Math.min(100, Math.max(0, derivativesData.metrics.long_account_pct))}%` }}
                           />
-                          <KpiInline
-                            label="Comm Net"
-                            value={derivativesData.cot.comm_net.toLocaleString("en-US")}
-                            tone={derivativesData.cot.comm_net >= 0 ? "bull" : "bear"}
-                          />
-                          <KpiInline
-                            label="Open Interest"
-                            value={derivativesData.cot.open_interest.toLocaleString("en-US")}
+                          <div
+                            className="h-full bg-[var(--bear)]"
+                            style={{ width: `${Math.min(100, Math.max(0, 100 - derivativesData.metrics.long_account_pct))}%` }}
                           />
                         </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : derivativesData.kind === "equity" ? (
+                  /* US EQUITIES & ETFs OPTIONS METRICS */
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="text-[12px] text-[var(--text-secondary)]">Put / Call Ratio</div>
+                        <div
+                          className="mt-1 font-mono text-[20px] font-semibold leading-tight tabular-nums"
+                          style={{
+                            color:
+                              (derivativesData.metrics.put_call_ratio ?? 0) > 1
+                                ? "var(--bear)"
+                                : (derivativesData.metrics.put_call_ratio ?? 0) > 0
+                                  ? "var(--bull)"
+                                  : "var(--text-primary)",
+                          }}
+                        >
+                          {derivativesData.metrics.put_call_ratio
+                            ? derivativesData.metrics.put_call_ratio.toFixed(2)
+                            : "—"}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          {(derivativesData.metrics.put_call_ratio ?? 0) > 1
+                            ? "Перевес защитных путов"
+                            : "Бычий опционный настрой"}
+                        </div>
+                      </div>
+
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="text-[12px] text-[var(--text-secondary)]">Implied Volatility (IV)</div>
+                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                          {derivativesData.metrics.iv_pct ? `${derivativesData.metrics.iv_pct.toFixed(1)}%` : "—"}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">Средняя IV цепочки</div>
+                      </div>
+
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="text-[12px] text-[var(--text-secondary)]">Объём опционов</div>
+                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                          {derivativesData.metrics.options_volume
+                            ? formatDynamicVolume(derivativesData.metrics.options_volume)
+                            : "—"}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                          OI: {derivativesData.metrics.options_oi ? formatDynamicVolume(derivativesData.metrics.options_oi) : "—"}
+                        </div>
+                      </div>
+
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                        <div className="text-[12px] text-[var(--text-secondary)]">Max Pain</div>
+                        <div className="mt-1 font-mono text-[20px] font-semibold leading-tight text-[var(--accent-amber)] tabular-nums">
+                          {derivativesData.metrics.max_pain ? `$${derivativesData.metrics.max_pain.toFixed(2)}` : "—"}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">Уровень экспирации</div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  /* COMMODITIES / FX / INDICES: CFTC COT + U.S. TREASURY YIELDS */
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                    {/* CFTC COT Positioning Block */}
+                    <div className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 lg:col-span-7">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                            CFTC COT — Позиционирование крупных игроков
+                          </div>
+                          {derivativesData.cot?.market ? (
+                            <div className="text-[11px] text-[var(--text-muted)]">{derivativesData.cot.market}</div>
+                          ) : null}
+                        </div>
+                        {derivativesData.cot ? (
+                          <span
+                            className="rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              borderColor:
+                                derivativesData.cot.noncomm_net >= 0 ? "var(--bull)" : "var(--bear)",
+                              color:
+                                derivativesData.cot.noncomm_net >= 0 ? "var(--bull)" : "var(--bear)",
+                              backgroundColor:
+                                derivativesData.cot.noncomm_net >= 0 ? "var(--bull-bg)" : "var(--bear-bg)",
+                            }}
+                          >
+                            {derivativesData.cot.noncomm_net >= 0
+                              ? "Бычий перевес фондов"
+                              : "Медвежий перевес фондов"}
+                            {derivativesData.cot.comm_net < 0 ? " · Хеджеры в чистом шорте" : " · Хеджеры в чистом лонге"}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {derivativesData.cot ? (
+                        (() => {
+                          const cot = derivativesData.cot;
+                          const totalFund = Math.max(1, cot.noncomm_long + cot.noncomm_short);
+                          const longPct = (cot.noncomm_long / totalFund) * 100;
+                          const shortPct = 100 - longPct;
+                          const fmtDelta = (v?: number | null) => {
+                            if (v === null || v === undefined) return "—";
+                            return `${v >= 0 ? "+" : ""}${v.toLocaleString("en-US")}`;
+                          };
+                          return (
+                            <>
+                              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                                  <div className="text-[11.5px] text-[var(--text-secondary)]">Нетто фондов</div>
+                                  <div
+                                    className="mt-0.5 font-mono text-[19px] font-semibold leading-tight tabular-nums"
+                                    style={{ color: cot.noncomm_net >= 0 ? "var(--bull)" : "var(--bear)" }}
+                                  >
+                                    {cot.noncomm_net >= 0 ? "+" : ""}
+                                    {cot.noncomm_net.toLocaleString("en-US")}
+                                  </div>
+                                  <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">Managed Money</div>
+                                </div>
+
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                                  <div className="text-[11.5px] text-[var(--text-secondary)]">Нетто хеджеров</div>
+                                  <div
+                                    className="mt-0.5 font-mono text-[19px] font-semibold leading-tight tabular-nums"
+                                    style={{ color: cot.comm_net >= 0 ? "var(--bull)" : "var(--bear)" }}
+                                  >
+                                    {cot.comm_net >= 0 ? "+" : ""}
+                                    {cot.comm_net.toLocaleString("en-US")}
+                                  </div>
+                                  <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">Commercials</div>
+                                </div>
+
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                                  <div className="text-[11.5px] text-[var(--text-secondary)]">Открытый интерес</div>
+                                  <div className="mt-0.5 font-mono text-[19px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
+                                    {cot.open_interest.toLocaleString("en-US")}
+                                  </div>
+                                  <div className="mt-0.5 font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                                    OI Δ: {fmtDelta(cot.oi_change)}
+                                  </div>
+                                </div>
+
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                                  <div className="text-[11.5px] text-[var(--text-secondary)]">Изм. за неделю Δ</div>
+                                  <div
+                                    className="mt-0.5 font-mono text-[19px] font-semibold leading-tight tabular-nums"
+                                    style={{
+                                      color:
+                                        (cot.noncomm_net_change ?? 0) >= 0 ? "var(--bull)" : "var(--bear)",
+                                    }}
+                                  >
+                                    {fmtDelta(cot.noncomm_net_change)}
+                                  </div>
+                                  <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">Фонды (WoW)</div>
+                                </div>
+                              </div>
+
+                              {/* Visual Long vs Short Balance Bar */}
+                              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                                <div className="mb-1.5 flex items-center justify-between font-mono text-[11.5px] tabular-nums">
+                                  <span className="font-semibold text-[var(--bull)]">
+                                    Long {longPct.toFixed(1)}% ({cot.noncomm_long.toLocaleString("en-US")} контр.)
+                                  </span>
+                                  <span className="font-sans text-[11px] text-[var(--text-muted)]">
+                                    Баланс фондов Long vs Short
+                                  </span>
+                                  <span className="font-semibold text-[var(--bear)]">
+                                    Short {shortPct.toFixed(1)}% ({cot.noncomm_short.toLocaleString("en-US")} контр.)
+                                  </span>
+                                </div>
+                                <div className="flex h-3 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+                                  <div
+                                    className="h-full bg-[var(--bull)]"
+                                    style={{ width: `${longPct}%` }}
+                                  />
+                                  <div
+                                    className="h-full bg-[var(--bear)]"
+                                    style={{ width: `${shortPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </>
+                          );
+                        })()
                       ) : (
-                        <div className="text-[10px] text-[var(--text-muted)]">Нет отчёта CFTC для {displayCode}</div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[12px] text-[var(--text-muted)]">
+                          Отчёт CFTC COT недоступен для инструмента {displayCode}.
+                        </div>
                       )}
                     </div>
 
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                      <div className="mb-1 text-[10px] text-[var(--text-muted)]">U.S. Treasury Yields (Fiscal Data)</div>
+                    {/* U.S. Treasury Yields Block */}
+                    <div className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 lg:col-span-5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                          Доходности казначейства США
+                        </span>
+                        <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                          U.S. Treasury
+                        </span>
+                      </div>
+
                       {derivativesData.treasury?.length ? (
-                        <div className="space-y-0.5 text-[10px]">
-                          {derivativesData.treasury.slice(0, 3).map((t) => (
-                            <div key={t.security} className="flex items-center justify-between">
-                              <span className="truncate text-[var(--text-secondary)]">{t.security}</span>
-                              <span className="font-semibold text-[var(--text-primary)]">{t.rate_pct.toFixed(3)}%</span>
-                            </div>
-                          ))}
-                        </div>
+                        (() => {
+                          const bills = derivativesData.treasury.find((t) =>
+                            t.security.toLowerCase().includes("bills"),
+                          );
+                          const bonds = derivativesData.treasury.find((t) =>
+                            t.security.toLowerCase().includes("bonds"),
+                          );
+                          const spread =
+                            bills && bonds ? bonds.rate_pct - bills.rate_pct : null;
+                          const isMetal = ["XAUUSD", "XAGUSD", "GOLD", "SILVER"].includes(canonSym);
+                          const impactNote = isMetal
+                            ? "Рост доходностей Treasuries усиливает доллар и оказывает давление на золото; снижение ставок поддерживает рост металлов."
+                            : "Динамика кривой доходностей США задаёт стоимость капитала и спрос на доллар (USD) в кросс-активах.";
+                          return (
+                            <>
+                              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                {derivativesData.treasury.slice(0, 4).map((t) => (
+                                  <div
+                                    key={t.security}
+                                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-2"
+                                  >
+                                    <span className="text-[12px] text-[var(--text-secondary)]">
+                                      {t.security}
+                                    </span>
+                                    <span className="font-mono text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
+                                      {t.rate_pct.toFixed(2)}%
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {spread !== null ? (
+                                <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[12px]">
+                                  <span className="text-[var(--text-secondary)]">Спред Bonds − Bills</span>
+                                  <span
+                                    className="font-mono text-[14px] font-semibold tabular-nums"
+                                    style={{ color: spread >= 0 ? "var(--bull)" : "var(--bear)" }}
+                                  >
+                                    {spread >= 0 ? "+" : ""}
+                                    {spread.toFixed(2)}%
+                                  </span>
+                                </div>
+                              ) : null}
+
+                              <p className="text-[11.5px] leading-snug text-[var(--text-muted)]">
+                                {impactNote}
+                              </p>
+                            </>
+                          );
+                        })()
                       ) : (
-                        <div className="text-[10px] text-[var(--text-muted)]">Нет свежих данных по доходностям США</div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[12px] text-[var(--text-muted)]">
+                          Нет свежих данных по доходностям казначейства США.
+                        </div>
                       )}
                     </div>
                   </div>

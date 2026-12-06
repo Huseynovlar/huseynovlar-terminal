@@ -1,0 +1,358 @@
+import type * as React from "react";
+
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowRight, Clock, ExternalLink, TrendingDown, TrendingUp } from "lucide-react";
+
+import { SplitViewInspector } from "@/components/core";
+import { formatSignedUsd } from "@/components/m5/chart-indicators";
+import { canonicalMarketSymbol } from "@/framework/open-market-ws";
+import { formatTerminalDateTime } from "@/framework/use-utc-clock";
+import { formatAccountLabel } from "@/lib/account-label";
+
+export interface RoundTripTrade {
+  id: string;
+  account_id: string;
+  account_name: string;
+  account_login?: string;
+  broker_id?: string;
+  broker_name?: string;
+  account_display?: string;
+  currency: string;
+  position_id: number;
+  symbol: string;
+  side: "LONG" | "SHORT" | string;
+  open_time_utc: string;
+  close_time_utc: string;
+  close_time_msc: number;
+  duration_sec: number;
+  volume_lots: number;
+  entry_price: number;
+  exit_price: number;
+  mae_usd?: number;
+  mfe_usd?: number;
+  r_multiple?: number;
+  gross_pnl_usd: number;
+  commission_usd: number;
+  swap_usd: number;
+  commission_swap_usd?: number;
+  net_pnl_usd: number;
+  magic_number: number;
+  robot_name: string;
+  notes: string;
+  tags: string[];
+  rating: number | null;
+  comment: string;
+}
+
+export function formatTradeDuration(sec: number): string {
+  const s = Math.max(0, Math.floor(sec || 0));
+  if (s < 60) return `${s}с`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}м ${s % 60}с`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}ч ${m % 60}м`;
+  const d = Math.floor(h / 24);
+  return `${d}д ${h % 24}ч`;
+}
+
+export function formatTradePrice(price: number): string {
+  if (!Number.isFinite(price) || price === 0) return "—";
+  const abs = Math.abs(price);
+  if (abs >= 1000) return price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (abs >= 10) return price.toFixed(3);
+  return price.toFixed(5);
+}
+
+function formatLocalDateTime(iso: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+function formatUscSub(usd: number, currency?: string): string | null {
+  if ((currency || "").toUpperCase() !== "USC") return null;
+  const usc = usd * 100;
+  const sign = usc >= 0 ? "+" : "-";
+  return `${sign}${Math.abs(usc).toFixed(1)} USC`;
+}
+
+export interface TradeExecutionInspectorProps {
+  trade: RoundTripTrade | null;
+  onClose: () => void;
+  privacyMode?: boolean;
+  /** Optional handler when already inside Asset View to focus/scroll chart on this trade. */
+  onOpenOnChart?: (trade: RoundTripTrade) => void;
+  /** Optional extra sections (e.g., Journal rating/tags/notes editor). */
+  children?: React.ReactNode;
+  className?: string;
+}
+
+export function TradeExecutionInspector({
+  trade,
+  onClose,
+  privacyMode = false,
+  onOpenOnChart,
+  children,
+  className,
+}: TradeExecutionInspectorProps) {
+  const navigate = useNavigate();
+
+  if (!trade) return null;
+
+  const mask = (v: string) => (privacyMode ? "••••••" : v);
+  const sideUpper = String(trade.side || "").toUpperCase();
+  const isLong = sideUpper === "LONG" || sideUpper === "BUY";
+  const dirLabel = isLong ? "BUY" : "SELL";
+  const isCent = (trade.currency || "").toUpperCase() === "USC";
+
+  const accountLabel =
+    trade.account_display ||
+    formatAccountLabel({
+      name: trade.account_name,
+      mt5_login: trade.account_login,
+      broker_name: trade.broker_name,
+    });
+
+  const hasBothPrices =
+    Number.isFinite(trade.entry_price) &&
+    trade.entry_price > 0 &&
+    Number.isFinite(trade.exit_price) &&
+    trade.exit_price > 0;
+  const rawDelta = hasBothPrices ? trade.exit_price - trade.entry_price : 0;
+  const signedDelta = isLong ? rawDelta : -rawDelta;
+  const deltaPct = hasBothPrices ? (signedDelta / trade.entry_price) * 100 : 0;
+  const deltaSign = signedDelta >= 0 ? "+" : "";
+  const deltaColor = signedDelta >= 0 ? "var(--bull)" : "var(--bear)";
+
+  const openLocal = formatLocalDateTime(trade.open_time_utc);
+  const openUtc = formatTerminalDateTime(trade.open_time_utc, { timezone: "UTC" });
+  const closeLocal = formatLocalDateTime(trade.close_time_utc);
+  const closeUtc = formatTerminalDateTime(trade.close_time_utc, { timezone: "UTC" });
+
+  const commSwap = trade.commission_swap_usd ?? trade.commission_usd + trade.swap_usd;
+  const uscNet = formatUscSub(trade.net_pnl_usd, trade.currency);
+  const uscGross = formatUscSub(trade.gross_pnl_usd, trade.currency);
+
+  const handleOpenChart = () => {
+    if (onOpenOnChart) {
+      onOpenOnChart(trade);
+      return;
+    }
+    const sym = canonicalMarketSymbol(trade.symbol) || trade.symbol;
+    void navigate({
+      to: "/dashboard/tickers/$symbol",
+      params: { symbol: sym },
+      search: { position: String(trade.position_id || "") } as never,
+    });
+  };
+
+  return (
+    <SplitViewInspector
+      open={Boolean(trade)}
+      onClose={onClose}
+      title={`${trade.symbol} · ${dirLabel}`}
+      subtitle={`Pos #${trade.position_id} · ${accountLabel}`}
+      badge={isCent ? "USC" : trade.currency || "USD"}
+      assetSymbol={canonicalMarketSymbol(trade.symbol) || trade.symbol}
+      className={className}
+      footer={
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={handleOpenChart}
+            className="ht-pressable inline-flex w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)]/12 px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-blue)] transition-colors hover:bg-[var(--accent-blue)]/20"
+          >
+            <ExternalLink className="size-3.5" />
+            Открыть на графике
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-3 text-xs">
+        {/* Net PnL + Price Movement Summary */}
+        <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono tabular-nums">
+          <div>
+            <div className="font-sans text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              Чистый PnL (USD)
+            </div>
+            <div
+              className="mt-0.5 text-[16px] font-semibold leading-tight"
+              style={{ color: trade.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+            >
+              {mask(formatSignedUsd(trade.net_pnl_usd))}
+            </div>
+            {uscNet ? (
+              <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">{mask(uscNet)}</div>
+            ) : null}
+          </div>
+
+          <div className="text-right">
+            <div className="font-sans text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              Результат движения
+            </div>
+            <div
+              className="mt-0.5 inline-flex items-center justify-end gap-1 text-[13px] font-semibold leading-tight"
+              style={{ color: hasBothPrices ? deltaColor : "var(--text-muted)" }}
+            >
+              {hasBothPrices ? (
+                <>
+                  {signedDelta >= 0 ? <TrendingUp className="size-3.5" /> : <TrendingDown className="size-3.5" />}
+                  <span>
+                    {deltaSign}
+                    {Math.abs(signedDelta) >= 10 ? signedDelta.toFixed(2) : signedDelta.toFixed(4)}
+                  </span>
+                </>
+              ) : (
+                "—"
+              )}
+            </div>
+            <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-[var(--text-muted)]">
+              {hasBothPrices ? (
+                <span style={{ color: deltaColor }}>
+                  ({deltaSign}
+                  {deltaPct.toFixed(2)}%)
+                </span>
+              ) : null}
+              <span className="inline-flex items-center gap-0.5">
+                <Clock className="size-2.5" />
+                {formatTradeDuration(trade.duration_sec)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Structured Entry & Exit Block */}
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+          <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <span>Точка входа и выхода</span>
+            <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+              {formatTradeDuration(trade.duration_sec)}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            {/* Entry */}
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+              <div className="text-[10px] font-medium text-[var(--text-muted)]">Точка входа</div>
+              <div className="mt-0.5 font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums">
+                {formatTradePrice(trade.entry_price)}
+              </div>
+              <div
+                className="mt-1 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums"
+                title={`UTC: ${openUtc}`}
+              >
+                {openLocal}
+              </div>
+              <div className="font-mono text-[9.5px] text-[var(--text-muted)] tabular-nums">
+                UTC: {openUtc}
+              </div>
+            </div>
+
+            <ArrowRight className="size-3.5 shrink-0 text-[var(--text-muted)]" />
+
+            {/* Exit */}
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+              <div className="text-[10px] font-medium text-[var(--text-muted)]">Точка выхода</div>
+              <div className="mt-0.5 font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums">
+                {formatTradePrice(trade.exit_price)}
+              </div>
+              <div
+                className="mt-1 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums"
+                title={`UTC: ${closeUtc}`}
+              >
+                {closeLocal}
+              </div>
+              <div className="font-mono text-[9.5px] text-[var(--text-muted)] tabular-nums">
+                UTC: {closeUtc}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Execution Parameters */}
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+          <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Параметры исполнения
+          </div>
+          <div className="space-y-1.5 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--text-muted)]">Направление / Объём</span>
+              <span className="font-mono font-semibold tabular-nums">
+                <span style={{ color: isLong ? "var(--bull)" : "var(--bear)" }}>{dirLabel}</span>
+                <span className="text-[var(--text-primary)]"> · {Number(trade.volume_lots || 0).toFixed(2)} лот</span>
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--text-muted)]">Счёт</span>
+              <span className="text-right font-sans font-medium text-[var(--text-primary)]">
+                {accountLabel}
+                {trade.account_login ? (
+                  <span className="ml-1 font-mono text-[10px] text-[var(--text-muted)]">
+                    #{trade.account_login}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--text-muted)]">Робот / Magic</span>
+              <span className="font-sans text-[var(--text-primary)]">
+                {trade.magic_number > 0 ? (
+                  <>
+                    {trade.robot_name}{" "}
+                    <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                      (#{trade.magic_number})
+                    </span>
+                  </>
+                ) : (
+                  "Ручная торговля"
+                )}
+              </span>
+            </div>
+
+            <div className="my-1 border-t border-[var(--border-subtle)]" />
+
+            <div className="flex items-center justify-between gap-2 font-mono tabular-nums">
+              <span className="font-sans text-[var(--text-muted)]">Брутто PnL</span>
+              <span className="text-[var(--text-secondary)]">
+                {mask(formatSignedUsd(trade.gross_pnl_usd))}
+                {uscGross ? <span className="ml-1 text-[9.5px] text-[var(--text-muted)]">({mask(uscGross)})</span> : null}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 font-mono tabular-nums">
+              <span className="font-sans text-[var(--text-muted)]">Комиссия / Своп</span>
+              <span className="text-[var(--text-secondary)]">
+                {mask(formatSignedUsd(trade.commission_usd))} / {mask(formatSignedUsd(trade.swap_usd))}
+                <span className="ml-1 text-[9.5px] text-[var(--text-muted)]">
+                  (итого {mask(formatSignedUsd(commSwap))})
+                </span>
+              </span>
+            </div>
+
+            {typeof trade.r_multiple === "number" && trade.r_multiple !== 0 ? (
+              <div className="flex items-center justify-between gap-2 font-mono tabular-nums">
+                <span className="font-sans text-[var(--text-muted)]">R-Multiple</span>
+                <span style={{ color: trade.r_multiple >= 0 ? "var(--bull)" : "var(--bear)" }}>
+                  {trade.r_multiple >= 0 ? "+" : ""}
+                  {trade.r_multiple.toFixed(2)}R
+                </span>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {children}
+      </div>
+    </SplitViewInspector>
+  );
+}

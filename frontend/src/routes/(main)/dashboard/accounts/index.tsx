@@ -564,7 +564,7 @@ function AccountsAndBrokersPage() {
   };
 
   return (
-    <div className="flex flex-col gap-2 p-2">
+    <div className="flex flex-col gap-2">
       <PageHeader
         title="Счета и Брокеры"
         actions={

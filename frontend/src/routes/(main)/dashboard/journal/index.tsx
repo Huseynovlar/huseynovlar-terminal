@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import {
   ArrowDownUp,
   Download,
-  ExternalLink,
   Save,
   Search,
   Star,
@@ -13,6 +12,7 @@ import {
 
 import { AssetIcon, DataTable, DropSelect, TableSkeleton } from "@/components/core";
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
+import { type RoundTripTrade, TradeExecutionInspector } from "@/components/terminal/TradeExecutionInspector";
 import { AsyncButton } from "@/components/ui/async-button";
 import { Input } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
@@ -23,7 +23,7 @@ import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
-import { formatAccountWithBroker } from "@/lib/account-label";
+import { formatAccountLabel } from "@/lib/account-label";
 
 export const Route = createFileRoute("/(main)/dashboard/journal/")({
   component: JournalPage,
@@ -51,41 +51,6 @@ export interface JournalDeal {
   timestamp?: string;
   notes?: string;
   tags?: string[];
-}
-
-interface RoundTripTrade {
-  id: string;
-  account_id: string;
-  account_name: string;
-  account_login?: string;
-  broker_id?: string;
-  broker_name?: string;
-  account_display?: string;
-  currency: string;
-  position_id: number;
-  symbol: string;
-  side: "LONG" | "SHORT";
-  open_time_utc: string;
-  close_time_utc: string;
-  close_time_msc: number;
-  duration_sec: number;
-  volume_lots: number;
-  entry_price: number;
-  exit_price: number;
-  mae_usd?: number;
-  mfe_usd?: number;
-  r_multiple?: number;
-  gross_pnl_usd: number;
-  commission_usd: number;
-  swap_usd: number;
-  commission_swap_usd?: number;
-  net_pnl_usd: number;
-  magic_number: number;
-  robot_name: string;
-  notes: string;
-  tags: string[];
-  rating: number | null;
-  comment: string;
 }
 
 interface JournalResponse {
@@ -133,10 +98,16 @@ function formatDuration(sec: number): string {
 }
 
 function JournalPage() {
-  const navigate = useNavigate();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
 
   // Filters persisted in URL
+  const [dateFilter, setDateFilter] = useState(() => {
+    const d = readUrl("date");
+    if (d) return d;
+    const f = readUrl("from");
+    const t = readUrl("to");
+    return f && (!t || f === t) ? f : "";
+  });
   const [period, setPeriod] = useState<PeriodKey>(() => (readUrl("period", "30D") as PeriodKey) || "30D");
   const [brokerId, setBrokerId] = useState(() => readUrl("broker"));
   const [accountId, setAccountId] = useState(() => readUrl("account"));
@@ -182,6 +153,9 @@ function JournalPage() {
     if (typeof window === "undefined") return;
     const u = new URL(window.location.href);
     const pairs: Array<[string, string]> = [
+      ["date", dateFilter],
+      ["from", ""],
+      ["to", ""],
       ["period", period !== "30D" ? period : ""],
       ["broker", brokerId],
       ["account", accountId],
@@ -198,13 +172,21 @@ function JournalPage() {
       else u.searchParams.delete(k);
     }
     window.history.replaceState(null, "", u.toString());
-  }, [period, brokerId, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ, sortField, sortDir]);
+  }, [dateFilter, period, brokerId, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ, sortField, sortDir]);
 
   const loadTrades = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const params = new URLSearchParams({ period, sort_by: sortField, sort_dir: sortDir });
+        const params = new URLSearchParams({
+          period: dateFilter ? "ALL" : period,
+          sort_by: sortField,
+          sort_dir: sortDir,
+        });
+        if (dateFilter) {
+          params.set("from", dateFilter);
+          params.set("to", dateFilter);
+        }
         if (brokerId) params.set("broker", brokerId);
         if (accountId) params.set("account_id", accountId);
         if (robotFilter !== "ALL") params.set("robot", robotFilter);
@@ -220,7 +202,7 @@ function JournalPage() {
         if (!silent) setLoading(false);
       }
     },
-    [period, brokerId, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ, sortField, sortDir],
+    [dateFilter, period, brokerId, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ, sortField, sortDir],
   );
 
   useEffect(() => {
@@ -340,6 +322,20 @@ function JournalPage() {
             </button>
           ))}
         </div>
+
+        {dateFilter ? (
+          <div className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)]/12 px-2 font-mono text-[11px] font-medium text-[var(--accent-blue)]">
+            <span>Дата: {dateFilter}</span>
+            <button
+              type="button"
+              onClick={() => setDateFilter("")}
+              aria-label="Сбросить фильтр даты"
+              className="rounded-[2px] p-0.5 hover:bg-[var(--accent-blue)]/20"
+            >
+              <X className="size-3" />
+            </button>
+          </div>
+        ) : null}
 
         <div className="w-36">
           <DropSelect
@@ -474,7 +470,7 @@ function JournalPage() {
             selected ? "xl:col-span-8" : ""
           }`}
         >
-          <DataTable<JournalDeal>
+          <DataTable<RoundTripTrade>
             tableId="journal-deals"
             data={sortedTrades}
             getRowId={(tr) => tr.id}
@@ -506,8 +502,9 @@ function JournalPage() {
                 render: (tr) => (
                   <span className="font-sans text-[11px] text-[var(--text-primary)]">
                     {tr.account_display ||
-                      formatAccountWithBroker({
+                      formatAccountLabel({
                         name: tr.account_name,
+                        mt5_login: tr.account_login,
                         broker_name: tr.broker_name,
                         id: tr.account_id,
                       })}
@@ -655,178 +652,113 @@ function JournalPage() {
           />
         </div>
 
-        {/* Right Trade Detail Drawer */}
-        {selected && (
-          <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] xl:col-span-4">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-              <div className="flex items-center gap-2">
-                <AssetIcon symbol={canonicalMarketSymbol(selected.symbol)} size={18} />
-                <div>
-                  <div className="text-[12px] font-semibold text-[var(--text-primary)]">
-                    {selected.symbol} · {selected.side}
-                  </div>
-                  <div className="text-[10px] tabular-nums text-[var(--text-muted)]">
-                    Pos #{selected.position_id} · {selected.robot_name}
-                  </div>
-                </div>
+        {/* Right Trade Detail Inspector (SplitViewInspector) */}
+        {selected ? (
+          <TradeExecutionInspector
+            trade={selected}
+            onClose={() => setSelected(null)}
+            privacyMode={privacyMode}
+            className="w-full xl:col-span-4 lg:w-full"
+          >
+            {/* Rating 1-5 */}
+            <div>
+              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                Оценка исполнения (1–5)
               </div>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"
-              >
-                <X className="size-4" />
-              </button>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setRatingDraft(star)}
+                    className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1 hover:bg-[var(--bg-elevated)]"
+                  >
+                    <Star
+                      className="size-3.5"
+                      style={{
+                        color: star <= ratingDraft ? "var(--accent-amber)" : "var(--text-muted)",
+                        fill: star <= ratingDraft ? "var(--accent-amber)" : "none",
+                      }}
+                    />
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
-              {/* Breakdown Grid */}
-              <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px] tabular-nums">
-                <div>
-                  <span className="text-[10px] text-[var(--text-muted)]">Net PnL</span>
-                  <div
-                    className="text-[14px] font-semibold"
-                    style={{
-                      color: selected.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)",
-                    }}
-                  >
-                    {mask(formatSignedUsd(selected.net_pnl_usd))}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[var(--text-muted)]">Gross / Comm / Swap</span>
-                  <div className="text-[var(--text-secondary)]">
-                    {formatSignedUsd(selected.gross_pnl_usd)} / {formatSignedUsd(selected.commission_usd)} /{" "}
-                    {formatSignedUsd(selected.swap_usd)}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[var(--text-muted)]">Открытие (UTC)</span>
-                  <div className="text-[var(--text-secondary)]">
-                    {formatTerminalDateTime(selected.open_time_utc, { timezone: "UTC" })}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[var(--text-muted)]">Длительность</span>
-                  <div className="text-[var(--text-secondary)]">
-                    {formatDuration(selected.duration_sec)}
-                  </div>
-                </div>
+            {/* Tags */}
+            <div>
+              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                Теги
               </div>
-
-              {/* Rating 1-5 */}
-              <div>
-                <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-                  Оценка исполнения (1–5)
-                </div>
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4, 5].map((star) => (
+              <div className="flex flex-wrap gap-1">
+                {QUICK_TAGS.map((tg) => {
+                  const active = tagsDraft.includes(tg);
+                  return (
                     <button
-                      key={star}
+                      key={tg}
                       type="button"
-                      onClick={() => setRatingDraft(star)}
-                      className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1 hover:bg-[var(--bg-elevated)]"
+                      onClick={() => toggleQuickTag(tg)}
+                      className={`rounded-[3px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                        active
+                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                      }`}
                     >
-                      <Star
-                        className="size-3.5"
-                        style={{
-                          color: star <= ratingDraft ? "var(--accent-amber)" : "var(--text-muted)",
-                          fill: star <= ratingDraft ? "var(--accent-amber)" : "none",
-                        }}
-                      />
+                      {tg}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
-
-              {/* Tags */}
-              <div>
-                <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-                  Теги
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {QUICK_TAGS.map((tg) => {
-                    const active = tagsDraft.includes(tg);
-                    return (
-                      <button
-                        key={tg}
-                        type="button"
-                        onClick={() => toggleQuickTag(tg)}
-                        className={`rounded-[3px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                          active
-                            ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
-                        }`}
-                      >
-                        {tg}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="mt-1.5 flex gap-1">
-                  <Input
-                    value={customTag}
-                    onChange={(e) => setCustomTag(e.target.value)}
-                    placeholder="#свой-тег"
-                    className="h-7 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const clean = customTag.trim();
-                      if (clean && !tagsDraft.includes(clean)) {
-                        setTagsDraft((p) => [...p, clean]);
-                        setCustomTag("");
-                      }
-                    }}
-                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] hover:bg-[var(--bg-elevated)]"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
-              {/* Notes */}
-              <div>
-                <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-                  Заметки трейдера (Markdown)
-                </div>
-                <textarea
-                  rows={4}
-                  value={notesDraft}
-                  onChange={(e) => setNotesDraft(e.target.value)}
-                  placeholder="Разбор входа, контекст рынка, ошибки..."
-                  className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              <div className="mt-1.5 flex gap-1">
+                <Input
+                  value={customTag}
+                  onChange={(e) => setCustomTag(e.target.value)}
+                  placeholder="#свой-тег"
+                  className="h-7 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px]"
                 />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <AsyncButton
-                  size="sm"
-                  loading={savingNote}
-                  loadingText="Сохранение..."
-                  onClick={() => void handleSaveAnnotation()}
-                >
-                  <Save className="mr-1.5 size-3.5" />
-                  Сохранить
-                </AsyncButton>
                 <button
                   type="button"
-                  onClick={() =>
-                    void navigate({
-                      to: "/dashboard/tickers/$symbol",
-                      params: { symbol: canonicalMarketSymbol(selected.symbol) || selected.symbol },
-                    })
-                  }
-                  className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-blue)] hover:bg-[var(--bg-elevated)]"
+                  onClick={() => {
+                    const clean = customTag.trim();
+                    if (clean && !tagsDraft.includes(clean)) {
+                      setTagsDraft((p) => [...p, clean]);
+                      setCustomTag("");
+                    }
+                  }}
+                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] hover:bg-[var(--bg-elevated)]"
                 >
-                  Показать в терминале
-                  <ExternalLink className="size-3" />
+                  +
                 </button>
               </div>
             </div>
-          </div>
-        )}
+
+            {/* Notes */}
+            <div>
+              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                Заметки трейдера (Markdown)
+              </div>
+              <textarea
+                rows={4}
+                value={notesDraft}
+                onChange={(e) => setNotesDraft(e.target.value)}
+                placeholder="Разбор входа, контекст рынка, ошибки..."
+                className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              />
+            </div>
+
+            <div className="pt-1">
+              <AsyncButton
+                size="sm"
+                loading={savingNote}
+                loadingText="Сохранение..."
+                onClick={() => void handleSaveAnnotation()}
+              >
+                <Save className="mr-1.5 size-3.5" />
+                Сохранить заметку
+              </AsyncButton>
+            </div>
+          </TradeExecutionInspector>
+        ) : null}
       </div>
     </TerminalPageShell>
   );

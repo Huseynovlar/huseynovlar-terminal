@@ -29,11 +29,13 @@ import { trackRouteTransition } from "@/hooks/usePersistedRouteFilters";
 import { AccountSwitcher } from "@/routes/(main)/dashboard/-components/header/account-switcher";
 import { AppSidebar, type CurrentTerminalUser } from "@/routes/(main)/dashboard/-components/sidebar/app-sidebar";
 import {
-  isTauriDesktop,
+  getCachedBiometricEnrolled,
   getDesktopSessionState,
-  unlockDesktopSession,
+  isTauriDesktop,
+  lockDesktopSession,
   setNativeKeepAwake,
   syncNativeWindowTheme,
+  unlockDesktopSession,
 } from "@/services/tauriBridge";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { registerPreferencesServerSync } from "@/stores/preferences/preferences-store";
@@ -248,6 +250,16 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
           window.location.replace("/auth/v2/login");
           return;
         }
+        // On desktop cold-start restore, if screen lock / Touch ID lock is enabled, show Lock Screen instead of /login
+        if (isTauriDesktop()) {
+          const lockEnabled =
+            getCachedBiometricEnrolled() ||
+            (typeof window !== "undefined" && window.localStorage.getItem("ht_lock_on_startup") === "1");
+          if (lockEnabled) {
+            setLocked(true);
+            void lockDesktopSession().catch(() => {});
+          }
+        }
         setTokenReady(true);
       })
       .catch(() => {
@@ -259,7 +271,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     return () => {
       cancelled = true;
     };
-  }, [tokenReady]);
+  }, [tokenReady, setLocked]);
 
   const [syncingColdBoot, setSyncingColdBoot] = useState<boolean>(() => Boolean(cachedUser));
   const [tickerGroup, setTickerGroup] = useState<"none" | "blue" | "green" | "amber" | "purple">("none");

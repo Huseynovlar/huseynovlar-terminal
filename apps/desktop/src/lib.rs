@@ -140,6 +140,7 @@ fn clear_desktop_session(app: AppHandle) -> Result<(), String> {
     *session = DesktopSessionState { revision: next_revision, ..DesktopSessionState::default() };
     emit_session_state(&app, &session);
     drop(session);
+    let _ = secure_store::clear_persisted_refresh_token();
     for (label, window) in app.webview_windows() {
         if label != "main" && (is_terminal_window_label(&label) || label.starts_with("popout-") || label == "pip" || label == "menubar-popover") {
             let _ = window.close();
@@ -671,6 +672,9 @@ pub fn run() {
             secure_store::secure_store_set,
             secure_store::secure_store_get,
             secure_store::secure_store_delete,
+            secure_store::desktop_save_refresh_token,
+            secure_store::desktop_get_refresh_token,
+            secure_store::desktop_clear_refresh_token,
             biometric::biometric_status,
             biometric::biometric_has_key,
             biometric::biometric_register_device,

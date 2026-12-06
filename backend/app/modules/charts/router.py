@@ -391,36 +391,75 @@ def _estimate_half_spread(canon: str, ref_price: float) -> float:
     return round(max(ref_price * 0.00012, 0.01), 4)
 
 
+def _source_matches_provider(source: str, provider: str | None) -> bool:
+    if not provider or provider.lower() == "auto":
+        return True
+    s = (source or "").strip().lower()
+    p = provider.strip().lower()
+    if p.startswith("mt5") or p == "exness":
+        return s.startswith("mt5") or "exness" in s
+    if p.startswith("capital"):
+        return "capital" in s
+    if p.startswith("binance"):
+        return "binance" in s
+    if p.startswith("tiingo"):
+        return "tiingo" in s
+    if p.startswith("dukascopy"):
+        return "dukascopy" in s
+    if p.startswith("alpaca"):
+        return "alpaca" in s
+    return p in s or s in p
+
+
 @router.get("/charts/ticks/{symbol}")
 async def get_symbol_recent_ticks(
     symbol: str,
     limit: int = Query(default=140, ge=10, le=500),
     market_only: bool = Query(default=False),
+    provider: str | None = Query(default=None),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Return rolling live Bid/Ask ticks + latest L2 orderbook + server-computed spread."""
     canon = canonical_asset_code(symbol) or symbol.strip().upper()
+    norm_provider = (provider or "").strip().lower()
+    wants_mt5 = norm_provider.startswith("mt5") or norm_provider == "exness"
     live_ticks = market_ws_hub.get_recent_ticks(canon, limit=limit)
-    if market_only:
+    if norm_provider and norm_provider != "auto":
+        live_ticks = [t for t in live_ticks if _source_matches_provider(str(t.get("source") or ""), norm_provider)]
+    elif market_only:
         live_ticks = [t for t in live_ticks if str(t.get("source") or "") != "mt5_live"]
+
     ob = market_ws_hub.get_latest_orderbook(canon)
+    if (
+        ob
+        and norm_provider
+        and norm_provider != "auto"
+        and not _source_matches_provider(str(ob.get("source") or ""), norm_provider)
+    ):
+        ob = None
 
-    with contextlib.suppress(Exception):
-        from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_ticks
+    allow_mt5_fallback = wants_mt5 or (not norm_provider and not market_only)
+    if allow_mt5_fallback:
+        with contextlib.suppress(Exception):
+            from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_ticks
 
-        if mt5_feed_manager.is_connected():
-            await mt5_feed_manager.subscribe_dom(canon)
-            if len(live_ticks) < 24:
-                mt5_ticks = await request_mt5_ticks(canon, limit=limit, timeout=3.0)
-                if mt5_ticks:
-                    cutoff_ms = live_ticks[0]["ts_ms"] if live_ticks else int(datetime.now(UTC).timestamp() * 1000) + 1
-                    older_mt5 = [t for t in mt5_ticks if int(t.get("ts_ms") or 0) < cutoff_ms]
-                    live_ticks = (older_mt5 + live_ticks)[-limit:]
+            if mt5_feed_manager.is_connected():
+                await mt5_feed_manager.subscribe_dom(canon)
+                if len(live_ticks) < 24:
+                    mt5_ticks = await request_mt5_ticks(canon, limit=limit, timeout=3.0)
+                    if mt5_ticks:
+                        cutoff_ms = (
+                            live_ticks[0]["ts_ms"]
+                            if live_ticks
+                            else int(datetime.now(UTC).timestamp() * 1000) + 1
+                        )
+                        older_mt5 = [t for t in mt5_ticks if int(t.get("ts_ms") or 0) < cutoff_ms]
+                        live_ticks = (older_mt5 + live_ticks)[-limit:]
 
     if len(live_ticks) < 24:
         seed_bars: list[dict[str, Any]] = []
-        if not market_only:
+        if not market_only and (not norm_provider or wants_mt5):
             bars_db = (
                 (
                     await db.execute(

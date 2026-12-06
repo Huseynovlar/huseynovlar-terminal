@@ -454,7 +454,7 @@ button,
 
 .dark .ht-asset-logo-light-chip,
 [data-theme="dark"] .ht-asset-logo-light-chip {
-  background-color: #f1f5f9;
+  background-color: var(--bg-elevated);
   border-color: var(--border-subtle);
 }
 

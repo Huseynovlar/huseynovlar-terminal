@@ -109,16 +109,20 @@ def derive_ws_url(base_url: str) -> str:
 
 
 def serialize_broker_badge(broker_name: str, account_login: str, account_name: str = "") -> str:
-    """Format account display label as `#253752700 (Exness)` everywhere in the system."""
+    """Format account display label as `name (Broker)` everywhere in the system, falling back to `#login (Broker)`."""
     b = (broker_name or "").strip()
-    login = (account_login or "").strip()
-    if login and b:
-        return f"#{login} ({b})"
-    if login:
-        return f"#{login}"
-    if account_name and b:
-        return f"{account_name} ({b})"
-    return account_name or b or "—"
+    login = (account_login or "").strip().lstrip("#")
+    name = (account_name or "").strip()
+
+    use_name = bool(name) and name != login and name != f"#{login}"
+    base = name if use_name else (f"#{login}" if login else "")
+    if not base:
+        return b or "—"
+    if b:
+        if f"({b.lower()})" in base.lower():
+            return base
+        return f"{base} ({b})"
+    return base
 
 
 def format_kill_switch_summary(mode: str, scope_label: str, affected_accounts: int, actor: str) -> str:

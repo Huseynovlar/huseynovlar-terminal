@@ -239,7 +239,11 @@ async def list_discovered_robots(
                 "account_login": acc.mt5_login if acc else "",
                 "account_name": acc.name if acc else "",
                 "broker_name": brk.name if brk else "",
-                "account_display": serialize_broker_badge(brk.name if brk else "", acc.mt5_login if acc else ""),
+                "account_display": serialize_broker_badge(
+                    brk.name if brk else "",
+                    acc.mt5_login if acc else "",
+                    acc.name if acc else "",
+                ),
                 "magic_number": d.magic_number,
                 "ea_name": d.ea_name,
                 "symbol": d.symbol,

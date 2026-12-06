@@ -760,7 +760,7 @@ function RobotsAndBridgesPage() {
   };
 
   return (
-    <div className="flex flex-col gap-2 p-2">
+    <div className="flex flex-col gap-2">
       <PageHeader
         title="Торговые роботы и Мосты MT5"
         actions={

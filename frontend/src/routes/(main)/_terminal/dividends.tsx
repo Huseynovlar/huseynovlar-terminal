@@ -617,7 +617,7 @@ function DividendsPage() {
   const sortState: DataTableSortState = { field: search.sort, dir: search.dir };
 
   return (
-    <div className="space-y-2 p-2">
+    <div className="space-y-2">
       <PageHeader
         title="Дивиденды и Пассивный доход"
         badge={screener ? `${screener.total} бумаг · Ср. Yield ${screener.summary.avg_yield_pct.toFixed(2)}%` : undefined}

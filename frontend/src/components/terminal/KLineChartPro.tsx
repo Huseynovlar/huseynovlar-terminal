@@ -410,6 +410,7 @@ interface KLineChartProProps {
   feedProvider: string;
   feedLatencyMs: number | null;
   onBundleLoaded?: (bundle: ChartBundleResponse) => void;
+  onProviderChange?: (provider: string, isUserSwitch: boolean) => void;
 }
 
 type DrawingToolId =
@@ -430,6 +431,7 @@ export function KLineChartPro({
   feedProvider,
   feedLatencyMs,
   onBundleLoaded,
+  onProviderChange,
 }: KLineChartProProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
@@ -439,6 +441,8 @@ export function KLineChartPro({
   const lastBarRef = useRef<KLineData | null>(null);
   const overlayStackRef = useRef<string[]>([]);
   const redoStackRef = useRef<Array<{ name: string; points: unknown[] }>>([]);
+  const onProviderChangeRef = useRef(onProviderChange);
+  onProviderChangeRef.current = onProviderChange;
 
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
   const [provider, setProvider] = useState<string>("mt5_exness");
@@ -450,7 +454,11 @@ export function KLineChartPro({
   useEffect(() => {
     const fallback = getFallbackProvidersForSymbol(symbol);
     setAvailableProviders(fallback);
-    setProvider((prev) => (fallback.some((p) => p.id === prev) ? prev : fallback[0]?.id ?? "mt5_exness"));
+    setProvider((prev) => {
+      const next = fallback.some((p) => p.id === prev) ? prev : fallback[0]?.id ?? "mt5_exness";
+      onProviderChangeRef.current?.(next, false);
+      return next;
+    });
 
     let active = true;
     const cleanSym = canonicalMarketSymbol(symbol) || symbol.trim().toUpperCase();
@@ -460,9 +468,11 @@ export function KLineChartPro({
       .then((res) => {
         if (!active || !Array.isArray(res?.providers) || res.providers.length === 0) return;
         setAvailableProviders(res.providers);
-        setProvider((prev) =>
-          res.providers!.some((p) => p.id === prev) ? prev : res.providers![0]?.id ?? "mt5_exness",
-        );
+        setProvider((prev) => {
+          const next = res.providers!.some((p) => p.id === prev) ? prev : res.providers![0]?.id ?? "mt5_exness";
+          if (next !== prev) onProviderChangeRef.current?.(next, false);
+          return next;
+        });
       })
       .catch(() => {
         // fallback already set
@@ -1653,7 +1663,10 @@ export function KLineChartPro({
                 key={p.id}
                 type="button"
                 onClick={() => {
-                  setProvider(p.id);
+                  if (p.id !== provider) {
+                    setProvider(p.id);
+                    onProviderChangeRef.current?.(p.id, true);
+                  }
                   setProviderMenuOpen(false);
                 }}
                 className={`flex w-full items-center justify-between gap-2 rounded-[2px] px-2 py-1 font-mono text-[11px] hover:bg-[var(--bg-elevated)] ${

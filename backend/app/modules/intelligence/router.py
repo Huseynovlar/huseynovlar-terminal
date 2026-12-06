@@ -2793,6 +2793,20 @@ async def get_symbol_derivatives_and_cot(
                     result["metrics"]["next_funding_time_ms"] = int(pr.get("nextFundingTime") or 0)
             except Exception:
                 pass
+            try:
+                ls_resp = await http.get(
+                    "https://fapi.binance.com/futures/data/globalLongShortAccountRatio",
+                    params={"symbol": fapi_sym, "period": "1h", "limit": 1},
+                )
+                if ls_resp.status_code == 200:
+                    ls_rows = ls_resp.json() or []
+                    if ls_rows:
+                        r0 = ls_rows[0]
+                        result["metrics"]["long_short_ratio"] = round(float(r0.get("longShortRatio") or 0.0), 3)
+                        result["metrics"]["long_account_pct"] = round(float(r0.get("longAccount") or 0.0) * 100.0, 1)
+                        result["metrics"]["short_account_pct"] = round(float(r0.get("shortAccount") or 0.0) * 100.0, 1)
+            except Exception:
+                pass
             if canon in ("BTCUSD", "ETHUSD"):
                 ccy = "BTC" if canon == "BTCUSD" else "ETH"
                 try:
@@ -2816,34 +2830,89 @@ async def get_symbol_derivatives_and_cot(
                         params={
                             "$where": f"market_and_exchange_names='{cot_market}'",
                             "$order": "report_date_as_yyyy_mm_dd DESC",
-                            "$limit": 1,
+                            "$limit": 2,
                         },
                     )
                     if cot_resp.status_code == 200:
                         rows = cot_resp.json()
                         if rows:
                             row = rows[0]
+                            prev_row = rows[1] if len(rows) > 1 else None
                             nc_long = int(float(row.get("noncomm_positions_long_all") or 0))
                             nc_short = int(float(row.get("noncomm_positions_short_all") or 0))
                             c_long = int(float(row.get("comm_positions_long_all") or 0))
                             c_short = int(float(row.get("comm_positions_short_all") or 0))
                             oi = int(float(row.get("open_interest_all") or 0))
+                            nc_net = nc_long - nc_short
+                            c_net = c_long - c_short
+                            nc_net_chg: int | None = None
+                            c_net_chg: int | None = None
+                            oi_chg: int | None = None
+                            if prev_row:
+                                p_nc_net = int(float(prev_row.get("noncomm_positions_long_all") or 0)) - int(
+                                    float(prev_row.get("noncomm_positions_short_all") or 0)
+                                )
+                                p_c_net = int(float(prev_row.get("comm_positions_long_all") or 0)) - int(
+                                    float(prev_row.get("comm_positions_short_all") or 0)
+                                )
+                                p_oi = int(float(prev_row.get("open_interest_all") or 0))
+                                nc_net_chg = nc_net - p_nc_net
+                                c_net_chg = c_net - p_c_net
+                                oi_chg = oi - p_oi
                             result["cot"] = {
                                 "report_date": str(row.get("report_date_as_yyyy_mm_dd") or "")[:10],
                                 "market": cot_market,
                                 "open_interest": oi,
+                                "oi_change": oi_chg,
                                 "noncomm_long": nc_long,
                                 "noncomm_short": nc_short,
-                                "noncomm_net": nc_long - nc_short,
-                                "comm_net": c_long - c_short,
+                                "noncomm_net": nc_net,
+                                "noncomm_net_change": nc_net_chg,
+                                "comm_long": c_long,
+                                "comm_short": c_short,
+                                "comm_net": c_net,
+                                "comm_net_change": c_net_chg,
                             }
                             result["sources"].append("CFTC COT")
+                except Exception:
+                    pass
+            elif canon.isalpha() and 1 <= len(canon) <= 5:
+                # US Equity / ETF — attempt to include options summary (Put/Call, IV, Volume, Max Pain)
+                result["kind"] = "equity"
+                try:
+                    from app.modules.options.providers import fetch_options_chain
+
+                    chain = await fetch_options_chain(canon)
+                    if chain and isinstance(chain, dict):
+                        calls = chain.get("calls") or []
+                        puts = chain.get("puts") or []
+                        call_vol = sum(int(c.get("volume") or 0) for c in calls)
+                        put_vol = sum(int(p.get("volume") or 0) for p in puts)
+                        call_oi = sum(int(c.get("open_interest") or 0) for c in calls)
+                        put_oi = sum(int(p.get("open_interest") or 0) for p in puts)
+                        ivs = [float(x.get("iv") or 0.0) for x in (calls + puts) if float(x.get("iv") or 0.0) > 0]
+                        avg_iv_pct = round((sum(ivs) / len(ivs)) * 100.0, 2) if ivs else 0.0
+                        if call_vol > 0:
+                            pcr = round(put_vol / call_vol, 3)
+                        elif call_oi > 0:
+                            pcr = round(put_oi / call_oi, 3)
+                        else:
+                            pcr = 0.0
+                        result["metrics"]["put_call_ratio"] = pcr
+                        result["metrics"]["iv_pct"] = avg_iv_pct
+                        result["metrics"]["options_volume"] = float(call_vol + put_vol)
+                        result["metrics"]["options_oi"] = float(call_oi + put_oi)
+                        if chain.get("max_pain"):
+                            result["metrics"]["max_pain"] = float(chain["max_pain"])
+                        src_name = str(chain.get("source") or "Options Chain")
+                        if src_name not in result["sources"]:
+                            result["sources"].append(src_name)
                 except Exception:
                     pass
             try:
                 tr_resp = await http.get(
                     "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/avg_interest_rates",
-                    params={"sort": "-record_date", "page[size]": 4},
+                    params={"sort": "-record_date", "page[size]": 6},
                 )
                 if tr_resp.status_code == 200:
                     trows = tr_resp.json().get("data") or []
@@ -2853,7 +2922,7 @@ async def get_symbol_derivatives_and_cot(
                             "rate_pct": float(r.get("avg_interest_rate_amt") or 0.0),
                             "date": str(r.get("record_date") or ""),
                         }
-                        for r in trows[:4]
+                        for r in trows[:6]
                     ]
                     if trows:
                         result["sources"].append("U.S. Treasury")

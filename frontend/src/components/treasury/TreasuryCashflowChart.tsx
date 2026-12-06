@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 
+import { Link } from "@tanstack/react-router";
 import * as echarts from "echarts";
+import { Plus } from "lucide-react";
 
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -9,20 +11,23 @@ export interface CashflowPoint {
   month: string;
   deposits_usd: number;
   withdrawals_usd: number;
+  net_flow_usd?: number;
   net_invested_cum_usd: number;
 }
 
 interface TreasuryCashflowChartProps {
   series: CashflowPoint[];
+  addOperationTo?: string;
 }
 
-export function TreasuryCashflowChart({ series }: TreasuryCashflowChartProps) {
+export function TreasuryCashflowChart({ series, addOperationTo = "/dashboard/treasury/new" }: TreasuryCashflowChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const themeMode = usePreferencesStore((s) => s.resolvedThemeMode);
   const isDark = themeMode !== "light";
 
   useEffect(() => {
+    if (series.length === 0) return;
     const el = containerRef.current;
     if (!el) return;
     const instance = echarts.init(el, undefined, { renderer: "canvas" });
@@ -34,11 +39,11 @@ export function TreasuryCashflowChart({ series }: TreasuryCashflowChartProps) {
       instance.dispose();
       chartRef.current = null;
     };
-  }, []);
+  }, [series.length]);
 
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart) return;
+    if (!chart || series.length === 0) return;
 
     const rootFont =
       typeof window !== "undefined"
@@ -78,11 +83,13 @@ export function TreasuryCashflowChart({ series }: TreasuryCashflowChartProps) {
           const first = list[0] as { dataIndex?: number } | undefined;
           const pt = series[first?.dataIndex ?? -1];
           if (!pt) return "";
+          const netFlow = pt.net_flow_usd ?? pt.deposits_usd - pt.withdrawals_usd;
           return [
             `<div style="font-weight:600;margin-bottom:4px;">${pt.month}</div>`,
-            `<div style="font-variant-numeric:tabular-nums;color:${bull}">Депозиты: +${formatUsd(pt.deposits_usd)}</div>`,
+            `<div style="font-variant-numeric:tabular-nums;color:${bull}">Пополнения: +${formatUsd(pt.deposits_usd)}</div>`,
             `<div style="font-variant-numeric:tabular-nums;color:${bear}">Выводы: -${formatUsd(pt.withdrawals_usd)}</div>`,
-            `<div style="font-variant-numeric:tabular-nums;color:${blue};font-weight:600">Net Invested: ${formatSignedUsd(pt.net_invested_cum_usd)}</div>`,
+            `<div style="font-variant-numeric:tabular-nums;color:${netFlow >= 0 ? bull : bear}">Чистый поток за мес.: ${formatSignedUsd(netFlow)}</div>`,
+            `<div style="font-variant-numeric:tabular-nums;color:${blue};font-weight:600">Накопл. Net Invested: ${formatSignedUsd(pt.net_invested_cum_usd)}</div>`,
           ].join("");
         },
       },
@@ -105,7 +112,7 @@ export function TreasuryCashflowChart({ series }: TreasuryCashflowChartProps) {
       },
       series: [
         {
-          name: "Депозиты",
+          name: "Пополнения",
           type: "bar",
           barMaxWidth: 20,
           itemStyle: { color: bull, borderRadius: [2, 2, 0, 0] },
@@ -135,16 +142,36 @@ export function TreasuryCashflowChart({ series }: TreasuryCashflowChartProps) {
 
   return (
     <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-      <div className="mb-1.5 flex items-center justify-between">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
           Движение капитала по месяцам (USD · без ALLINT)
+        </span>
+        <span className="font-mono text-[10px] text-[var(--text-muted)]">
+          DEAL_TYPE_BALANCE · &gt;0 Пополнение · &lt;0 Вывод
         </span>
       </div>
       {series.length > 0 ? (
         <div ref={containerRef} className="h-[220px] w-full" />
       ) : (
-        <div className="flex h-[180px] items-center justify-center text-[11px] text-[var(--text-muted)]">
-          Нет внешних депозитов или выводов за период
+        <div className="flex h-[180px] flex-col items-center justify-center gap-2 rounded-[4px] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 text-center">
+          <div className="text-[12px] font-medium text-[var(--text-primary)]">
+            Нет внешних пополнений или выводов за выбранный период
+          </div>
+          <p className="max-w-lg text-[11px] text-[var(--text-muted)]">
+            Агрегируются балансовые операции MT5 (<code className="font-mono">DEAL_TYPE_BALANCE</code>,{" "}
+            <span className="text-[var(--bull)]">&gt;0</span> пополнение,{" "}
+            <span className="text-[var(--bear)]">&lt;0</span> вывод) с конвертацией USC → USD. Внутренние переводы{" "}
+            <code className="font-mono">ALLINT</code> исключаются автоматически.
+          </p>
+          {addOperationTo ? (
+            <Link
+              to={addOperationTo as never}
+              className="mt-1 inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)]/12 px-2.5 text-[11px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)]/20"
+            >
+              <Plus className="size-3.5" />
+              Добавить операцию ввода / вывода
+            </Link>
+          ) : null}
         </div>
       )}
     </div>

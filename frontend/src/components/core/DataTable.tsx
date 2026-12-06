@@ -563,8 +563,11 @@ function DataTableInner<T>({
   if (loading) {
     return (
       <TableSkeleton
-        rows={skeletonRows}
+        rows={Math.max(5, skeletonRows)}
         columns={Math.max(4, Math.min(orderedVisibleColumns.length, 8))}
+        showFilterBar={false}
+        showAvatar={false}
+        borderless
         className={className}
       />
     );

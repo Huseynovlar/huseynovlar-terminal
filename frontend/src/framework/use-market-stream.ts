@@ -36,19 +36,37 @@ export interface MarketLiquidationEvent {
 
 export interface UseMarketStreamOptions {
   symbol: string;
+  provider?: string;
   onTick?: (tick: MarketTickEvent) => void;
   onOrderbook?: (ob: MarketOrderbookEvent) => void;
   onLiquidation?: (liq: MarketLiquidationEvent) => void;
 }
 
+export function sourceMatchesProvider(frameSource: string, selectedProvider?: string): boolean {
+  const p = (selectedProvider || "").trim().toLowerCase();
+  const s = (frameSource || "").trim().toLowerCase();
+  if (!p || p === "auto") {
+    return s !== "mt5_live";
+  }
+  if (p.startsWith("mt5") || p === "exness") {
+    return s.startsWith("mt5") || s.includes("exness");
+  }
+  if (p.startsWith("capital")) return s.includes("capital");
+  if (p.startsWith("binance")) return s.includes("binance");
+  if (p.startsWith("tiingo")) return s.includes("tiingo");
+  if (p.startsWith("dukascopy")) return s.includes("dukascopy");
+  if (p.startsWith("alpaca")) return s.includes("alpaca");
+  return s.includes(p) || p.includes(s);
+}
+
 /**
  * Dedicated subscription-based WebSocket hook for `/api/v1/ws/market`.
- * - Sends explicit `subscribe` for the active canonical symbol
- * - Immediately sends `unsubscribe` on symbol change or component unmount
- * - Strictly ignores any MT5 Bridge ticks (`source === "mt5_live"`)
+ * - Sends explicit `subscribe` for the active canonical symbol & selected provider
+ * - Immediately sends `unsubscribe` on symbol/provider change or component unmount
+ * - Strictly filters incoming ticks/orderbooks to match the selected provider (zero source mixing)
  * - Tracks live RTT latency & auto-transitions to `stale` if silent for >10s
  */
-export function useMarketStream({ symbol, onTick, onOrderbook, onLiquidation }: UseMarketStreamOptions) {
+export function useMarketStream({ symbol, provider: selectedProvider, onTick, onOrderbook, onLiquidation }: UseMarketStreamOptions) {
   const canonSym = canonicalMarketSymbol(symbol);
   const [health, setHealth] = useState<MarketFeedHealth>("connecting");
   const [provider, setProvider] = useState<string>("Market WS");
@@ -57,9 +75,11 @@ export function useMarketStream({ symbol, onTick, onOrderbook, onLiquidation }: 
   const onTickRef = useRef(onTick);
   const onOrderbookRef = useRef(onOrderbook);
   const onLiquidationRef = useRef(onLiquidation);
+  const selectedProviderRef = useRef(selectedProvider);
   onTickRef.current = onTick;
   onOrderbookRef.current = onOrderbook;
   onLiquidationRef.current = onLiquidation;
+  selectedProviderRef.current = selectedProvider;
 
   useEffect(() => {
     if (typeof window === "undefined" || !canonSym) return;
@@ -96,7 +116,14 @@ export function useMarketStream({ symbol, onTick, onOrderbook, onLiquidation }: 
           lastFrameAt = Date.now();
           setHealth("live");
           try {
-            socket.send(JSON.stringify({ type: "subscribe", channel: "market", symbol: canonSym }));
+            socket.send(
+              JSON.stringify({
+                type: "subscribe",
+                channel: "market",
+                symbol: canonSym,
+                ...(selectedProvider ? { provider: selectedProvider } : {}),
+              }),
+            );
             pingSentAt = performance.now();
             socket.send(JSON.stringify({ type: "ping", client_ts: Date.now() }));
           } catch {
@@ -135,7 +162,7 @@ export function useMarketStream({ symbol, onTick, onOrderbook, onLiquidation }: 
 
             const d = (raw.data && typeof raw.data === "object" ? raw.data : raw) as Record<string, unknown>;
             const src = String(d.source || "");
-            if (src === "mt5_live") return;
+            if (!sourceMatchesProvider(src, selectedProviderRef.current)) return;
 
             const evtSym = canonicalMarketSymbol(String(d.symbol || d.asset_code || ""));
             if (evtSym && evtSym !== canonSym) return;
@@ -234,7 +261,7 @@ export function useMarketStream({ symbol, onTick, onOrderbook, onLiquidation }: 
         ws.close();
       }
     };
-  }, [canonSym]);
+  }, [canonSym, selectedProvider]);
 
   return { health, provider, latencyMs };
 }

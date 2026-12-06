@@ -527,7 +527,7 @@ function CalculatorsPage() {
 
   return (
     <div
-      className="space-y-2 p-2"
+      className="space-y-2"
       onContextMenu={(e) =>
         openMenu(
           e,

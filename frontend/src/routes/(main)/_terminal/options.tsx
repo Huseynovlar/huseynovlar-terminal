@@ -556,7 +556,7 @@ function OptionsVolatilityPage() {
   }, [payoff?.points]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1 p-1">
+    <div className="flex h-full min-h-0 flex-col gap-1">
       <PageHeader
         title="Опционы и Волатильность"
         badge={chain ? `${chain.symbol} · ${fmtUsd(chain.spot)}` : symbol}
