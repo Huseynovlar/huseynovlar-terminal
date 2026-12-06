@@ -1792,17 +1792,32 @@ async def get_treasury_operation(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     op = await db.get(BalanceOperation, op_id)
-    if not op:
+    synthetic_deal: Deal | None = None
+    if not op and op_id.startswith("deal-"):
+        synthetic_deal = await db.get(Deal, op_id[5:])
+        if synthetic_deal is not None:
+            op = (
+                await db.execute(
+                    select(BalanceOperation).where(
+                        BalanceOperation.account_id == synthetic_deal.account_id,
+                        BalanceOperation.mt5_deal_ticket == int(synthetic_deal.mt5_deal_ticket or 0),
+                    )
+                )
+            ).scalar_one_or_none()
+    if not op and synthetic_deal is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Treasury operation not found")
-    acc = await db.get(TradingAccount, op.account_id)
+
+    target_account_id = op.account_id if op else synthetic_deal.account_id  # type: ignore[union-attr]
+    target_time_msc = op.time_msc if op else int(synthetic_deal.time_msc or 0)  # type: ignore[union-attr]
+    acc = await db.get(TradingAccount, target_account_id)
     acc_map = {acc.id: acc} if acc else {}
 
     prior_ops = (
         (
             await db.execute(
                 select(BalanceOperation).where(
-                    BalanceOperation.account_id == op.account_id,
-                    BalanceOperation.time_msc < op.time_msc,
+                    BalanceOperation.account_id == target_account_id,
+                    BalanceOperation.time_msc < target_time_msc,
                 )
             )
         )
@@ -1813,9 +1828,9 @@ async def get_treasury_operation(
         (
             await db.execute(
                 select(Deal).where(
-                    Deal.account_id == op.account_id,
+                    Deal.account_id == target_account_id,
                     Deal.entry_type.in_([1, 2]),
-                    Deal.time_msc <= op.time_msc,
+                    Deal.time_msc <= target_time_msc,
                 )
             )
         )
@@ -1826,8 +1841,42 @@ async def get_treasury_operation(
         sum(p.amount_usd for p in prior_ops) + sum(_deal_net_usd(d, acc_map) for d in prior_deals),
         2,
     )
-    balance_after = round(balance_before + op.amount_usd, 2)
-    payload = _serialize_treasury_op(op, acc_map)
+    if op is not None:
+        balance_after = round(balance_before + op.amount_usd, 2)
+        payload = _serialize_treasury_op(op, acc_map)
+    else:
+        assert synthetic_deal is not None
+        div = _deal_divisor(synthetic_deal, acc_map)
+        raw_amt = (
+            float(synthetic_deal.profit or 0.0)
+            + float(synthetic_deal.commission or 0.0)
+            + float(synthetic_deal.swap or 0.0)
+            + float(synthetic_deal.fee or 0.0)
+        )
+        amt_usd = round(raw_amt / div, 2)
+        eff = (
+            "INTERNAL_TRANSFER"
+            if _is_internal_transfer_deal(synthetic_deal)
+            else ("DEPOSIT" if amt_usd >= 0 else "WITHDRAWAL")
+        )
+        balance_after = round(balance_before + amt_usd, 2)
+        payload = {
+            "id": f"deal-{synthetic_deal.id}",
+            "account_id": synthetic_deal.account_id,
+            "account_name": acc.name if acc else synthetic_deal.account_id,
+            "account_login": acc.mt5_login if acc else "",
+            "currency": acc.currency if acc else "USD",
+            "mt5_deal_ticket": int(synthetic_deal.mt5_deal_ticket or 0),
+            "op_kind": eff,
+            "effective_kind": eff,
+            "amount": round(raw_amt, 2),
+            "amount_usd": amt_usd,
+            "comment": synthetic_deal.comment or "MT5 Balance",
+            "notes": synthetic_deal.notes or "",
+            "timestamp": datetime.fromtimestamp(target_time_msc / 1000, tz=UTC).isoformat(),
+            "time_msc": target_time_msc,
+            "is_manual": False,
+        }
     payload["balance_before_usd"] = balance_before
     payload["balance_after_usd"] = balance_after
     return payload

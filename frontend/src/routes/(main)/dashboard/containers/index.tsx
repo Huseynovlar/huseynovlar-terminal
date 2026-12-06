@@ -1215,12 +1215,17 @@ function ContainersListPage() {
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiRequest(`/ops/containers/${encodeURIComponent(c.id || cname)}/archive${nodeQs}`, {
-                              method: "PATCH",
-                              body: JSON.stringify({ is_archived: false }),
-                            });
-                            notify.success("Контейнер восстановлен из архива");
-                            void loadAll(true);
+                            const archiveKey = c.registered ? c.id : cname;
+                            try {
+                              await apiRequest(`/ops/containers/${encodeURIComponent(archiveKey)}/archive${nodeQs}`, {
+                                method: "PATCH",
+                                body: JSON.stringify({ is_archived: false }),
+                              });
+                              notify.success("Контейнер восстановлен из архива");
+                              void loadAll(true);
+                            } catch (err) {
+                              notify.error("Ошибка архивации", err instanceof Error ? err.message : String(err));
+                            }
                           }}
                           className="rounded-[3px] p-1 text-[var(--bull)] hover:bg-[var(--bull-bg)]"
                           title="Восстановить из архива"
@@ -1231,12 +1236,17 @@ function ContainersListPage() {
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiRequest(`/ops/containers/${encodeURIComponent(c.id || cname)}/archive${nodeQs}`, {
-                              method: "PATCH",
-                              body: JSON.stringify({ is_archived: true }),
-                            });
-                            notify.success("Контейнер перенесён в архив");
-                            void loadAll(true);
+                            const archiveKey = c.registered ? c.id : cname;
+                            try {
+                              await apiRequest(`/ops/containers/${encodeURIComponent(archiveKey)}/archive${nodeQs}`, {
+                                method: "PATCH",
+                                body: JSON.stringify({ is_archived: true }),
+                              });
+                              notify.success("Контейнер перенесён в архив");
+                              void loadAll(true);
+                            } catch (err) {
+                              notify.error("Ошибка архивации", err instanceof Error ? err.message : String(err));
+                            }
                           }}
                           className="rounded-[3px] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           title="В архив / Отключить"

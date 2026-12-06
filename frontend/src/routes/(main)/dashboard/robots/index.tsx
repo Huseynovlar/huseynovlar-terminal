@@ -367,33 +367,37 @@ function RobotsAndBridgesPage() {
         const aid = String(d.account_id ?? "");
         const ping = Number(d.ping_ms ?? d.last_ping_ms ?? 0);
         if (aid) {
+          const nextOnline = typeof d.terminal_connected === "boolean" ? d.terminal_connected : undefined;
           setAccounts((prev) =>
-            prev.map((a) =>
-              a.id === aid
-                ? {
-                    ...a,
-                    terminal_connected: Boolean(d.terminal_connected ?? true),
-                    last_ping_ms: ping || a.last_ping_ms,
-                    last_heartbeat_at: nowIso,
-                  }
-                : a,
-            ),
+            prev.map((a) => {
+              if (a.id !== aid) return a;
+              const online = nextOnline ?? a.terminal_connected;
+              return {
+                ...a,
+                terminal_connected: online,
+                last_ping_ms: online ? (ping > 0 ? ping : a.last_ping_ms) : 0,
+                last_heartbeat_at: nowIso,
+              };
+            }),
           );
           setRobots((prev) =>
-            prev.map((r) =>
-              r.account_id === aid
-                ? {
-                    ...r,
-                    account_connected: Boolean(d.terminal_connected ?? true),
-                    account_ping_ms: ping || r.account_ping_ms,
-                    ...(r.is_bridge || r.robot_type === "BRIDGE"
-                      ? { last_heartbeat_at: nowIso, heartbeat_age_sec: 0,
-                          is_online: Boolean(d.terminal_connected ?? true),
-                          live_status: Boolean(d.terminal_connected ?? true) ? "RUNNING" : "OFFLINE" }
-                      : {}),
-                  }
-                : r,
-            ),
+            prev.map((r) => {
+              if (r.account_id !== aid) return r;
+              const online = nextOnline ?? r.account_connected ?? false;
+              return {
+                ...r,
+                account_connected: online,
+                account_ping_ms: online ? (ping > 0 ? ping : r.account_ping_ms) : 0,
+                ...(r.is_bridge || r.robot_type === "BRIDGE"
+                  ? {
+                      last_heartbeat_at: nowIso,
+                      heartbeat_age_sec: 0,
+                      is_online: online,
+                      live_status: online ? "RUNNING" : "OFFLINE",
+                    }
+                  : {}),
+              };
+            }),
           );
         }
       } else if (evt.type === "entity.changed") {
@@ -537,7 +541,7 @@ function RobotsAndBridgesPage() {
           connected,
           bridgeHealth,
           bridgeAgeSec: bridgeAge,
-          pingMs: g.bridge?.account_ping_ms || g.account?.last_ping_ms || g.bridge?.last_execution_ms || 0,
+          pingMs: connected ? (g.bridge?.account_ping_ms || g.account?.last_ping_ms || g.bridge?.last_execution_ms || 0) : 0,
           seq: Number((g.bridge?.live_state_json as Record<string, unknown>)?.seq ?? 0),
         };
       })

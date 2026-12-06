@@ -179,7 +179,7 @@ function AccountDetailPage() {
           <div><span className="text-muted-foreground">Encrypted .set Key Ready:</span> <Badge variant="outline">{account.has_encrypted_key ? t.common.yes : t.common.no}</Badge></div>
           <div><span className="text-muted-foreground">Leverage:</span> <span className="font-mono">1:{account.leverage}</span></div>
           <div><span className="text-muted-foreground">Algo Trading:</span> <Badge variant={account.algo_trading_enabled ? "default" : "secondary"}>{account.algo_trading_enabled ? t.common.enabled : t.common.disabled}</Badge></div>
-          <div><span className="text-muted-foreground">Last Ping:</span> <span className="font-mono">{account.last_ping_ms} ms</span></div>
+          <div><span className="text-muted-foreground">Last Ping:</span> <span className="font-mono">{account.terminal_connected && account.last_ping_ms ? `${account.last_ping_ms} ms` : "—"}</span></div>
           <div><span className="text-muted-foreground">Last Seen:</span> <span className="font-mono">{account.last_seen_at ?? "—"}</span></div>
         </CardContent>
       </Card>

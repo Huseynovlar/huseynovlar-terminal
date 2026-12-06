@@ -28,23 +28,27 @@ function ContainerEditPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const urlNodeId =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("node_id") || undefined : undefined;
+  const nodeQs = urlNodeId ? `?node_id=${encodeURIComponent(urlNodeId)}` : "";
+
   useEffect(() => {
-    apiRequest<{ display_name?: string; name?: string; host_label?: string }>(
-      `/ops/containers/${encodeURIComponent(containerId)}`,
+    apiRequest<{ display_name?: string; name?: string; host_label?: string; node_id?: string }>(
+      `/ops/containers/${encodeURIComponent(containerId)}${nodeQs}`,
     )
       .then((res) => {
         setDisplayName(res.display_name || res.name || containerId);
-        setHostLabel(res.host_label || "vps-prod-1");
+        setHostLabel(res.host_label || res.node_id || "main");
       })
       .catch((err) => notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err)))
       .finally(() => setLoading(false));
-  }, [containerId, t.common.errorTitle]);
+  }, [containerId, nodeQs, t.common.errorTitle]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      await apiRequest(`/ops/containers/${encodeURIComponent(containerId)}`, {
+      await apiRequest(`/ops/containers/${encodeURIComponent(containerId)}${nodeQs}`, {
         method: "PATCH",
         body: JSON.stringify({ display_name: displayName.trim(), host_label: hostLabel.trim() }),
       });
