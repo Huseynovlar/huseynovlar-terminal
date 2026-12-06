@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import Settings, get_settings
 from app.core.database import Base, get_db
+from app.core.raw_json_cache import clear_local_raw_cache
 from app.main import create_app
 
 
@@ -26,6 +27,7 @@ def test_settings() -> Settings:
 
 @pytest.fixture
 async def client(test_settings: Settings) -> AsyncGenerator[AsyncClient, None]:
+    clear_local_raw_cache()
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", future=True)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -50,5 +52,6 @@ async def client(test_settings: Settings) -> AsyncGenerator[AsyncClient, None]:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
             yield ac
     finally:
+        clear_local_raw_cache()
         db_mod._session_factory = prev_factory
         await engine.dispose()
