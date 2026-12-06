@@ -570,20 +570,13 @@ class ServerMarketWsHub:
             self._maybe_prune_caches(now_mono)
 
     def is_mt5_primary_for(self, symbol: str) -> bool:
-        """Return True if MT5 Exness Feeder is actively streaming this symbol (locks out lower-priority feeds)."""
+        """Return True ONLY if MT5 Exness Feeder actually delivered a live tick for this symbol within the last 20s."""
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if not canon:
             return False
         primary_map: dict[str, tuple[int, float]] = getattr(self, "_writer_prio", {})
         entry = primary_map.get(canon)
-        if entry is not None and entry[0] == 0 and (time.monotonic() - entry[1]) < 20.0:
-            return True
-        with contextlib.suppress(Exception):
-            from app.modules.mt5_feed.router import mt5_feed_manager
-
-            if mt5_feed_manager.is_connected() and canon in mt5_feed_manager._active_symbols:
-                return True
-        return False
+        return bool(entry is not None and entry[0] == 0 and (time.monotonic() - entry[1]) < 20.0)
 
     async def start(self, settings: Settings | None = None) -> None:
         if self._tasks:
@@ -973,6 +966,29 @@ class ServerMarketWsHub:
                             )
                             if entry and self._allow_emit(f"tk:{canon}", canon, 0.18):
                                 await ws_hub.broadcast("tick", entry)
+                            elif (
+                                entry is None
+                                and ws_hub.has_provider_subscriber(canon, "tiingo")
+                                and self._allow_emit(f"tk:tiingo:{canon}", canon, 0.18)
+                            ):
+                                eff_ask = ask if ask >= bid else bid
+                                await ws_hub.broadcast(
+                                    "tick",
+                                    {
+                                        "ts_ms": int(time.time() * 1000),
+                                        "symbol": canon,
+                                        "bid": bid,
+                                        "ask": eff_ask,
+                                        "price": round((bid + eff_ask) / 2.0, 5),
+                                        "bid_size": bid_sz,
+                                        "ask_size": ask_sz,
+                                        "side": "buy",
+                                        "source": "tiingo_fx",
+                                        "provider": "tiingo_fx",
+                                        "instrument_type": "fx_spot",
+                                        "is_delayed": False,
+                                    },
+                                )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

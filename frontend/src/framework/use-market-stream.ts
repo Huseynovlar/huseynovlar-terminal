@@ -45,7 +45,15 @@ export interface UseMarketStreamOptions {
 export function sourceMatchesProvider(frameSource: string, selectedProvider?: string): boolean {
   const p = (selectedProvider || "").trim().toLowerCase();
   const s = (frameSource || "").trim().toLowerCase();
-  if (!p || p === "auto") {
+  if (
+    !p ||
+    p === "auto" ||
+    p === "market ws" ||
+    p === "market_ws" ||
+    p === "market feed" ||
+    p === "market_history" ||
+    p === "unavailable"
+  ) {
     return s !== "mt5_live";
   }
   if (p.startsWith("mt5") || p === "exness") {
@@ -53,6 +61,9 @@ export function sourceMatchesProvider(frameSource: string, selectedProvider?: st
   }
   if (p.startsWith("capital")) return s.includes("capital");
   if (p.startsWith("binance")) return s.includes("binance");
+  if (p.startsWith("okx")) return s.includes("okx");
+  if (p.startsWith("bybit")) return s.includes("bybit");
+  if (p.startsWith("kraken")) return s.includes("kraken");
   if (p.startsWith("tiingo")) return s.includes("tiingo");
   if (p.startsWith("dukascopy")) return s.includes("dukascopy");
   if (p.startsWith("alpaca")) return s.includes("alpaca");

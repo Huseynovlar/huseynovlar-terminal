@@ -461,13 +461,23 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   const effectiveStreamProvider = useMemo(() => {
     const selNorm = resolveEffectiveSource(selectedProvider);
-    const statsNorm = resolveEffectiveSource(marketStats?.provider);
-    if (selNorm === "mt5_exness" && statsNorm !== "auto" && statsNorm !== "mt5_exness") {
-      // Backend fell back from MT5 Exness to a live market provider (e.g. Binance on Crypto)
-      return statsNorm;
+    // In Auto mode, let backend market_ws_hub's priority stream flow uninterrupted (never lock to stale/REST stats)
+    if (selNorm === "auto") return undefined;
+    if (selNorm === "mt5_exness") {
+      const statsNorm = resolveEffectiveSource(marketStats?.provider);
+      const isLiveFallbackWs =
+        statsNorm === "binance" ||
+        statsNorm === "capital_com" ||
+        statsNorm === "tiingo" ||
+        statsNorm === "alpaca" ||
+        statsNorm === "okx";
+      if (isLiveFallbackWs) {
+        // Backend fell back from MT5 Exness to a live WS provider (e.g. Binance on Crypto)
+        return statsNorm;
+      }
+      return "mt5_exness";
     }
-    const resolved = resolveEffectiveSource(selectedProvider, marketStats?.provider);
-    return resolved === "auto" ? undefined : resolved;
+    return selNorm;
   }, [selectedProvider, marketStats?.provider]);
 
   const { health: feedHealth, provider: feedProvider, latencyMs: feedLatencyMs } = useMarketStream({
@@ -2108,8 +2118,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             feedHealth={feedHealth}
             feedProvider={feedProvider}
             feedLatencyMs={feedLatencyMs}
-            activeProvider={effectiveStreamProvider || selectedProvider || undefined}
-            resolvedProvider={marketStats?.provider || feedProvider}
+            activeProvider={effectiveStreamProvider}
+            resolvedProvider={marketStats?.provider || undefined}
             sourceSwitchKey={sourceSwitchKey}
             sourceSwitching={sourceSwitching}
             initialTicks={bootstrapTicks}

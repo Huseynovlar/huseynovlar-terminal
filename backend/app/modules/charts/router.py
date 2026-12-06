@@ -1095,12 +1095,24 @@ async def get_asset_chart_bundle(
                 if ub.get("time") and ub.get("close") and (before is None or int(ub["time"]) < int(before))
             ]
             ydata_source = str(ydata.get("source") or "market_history")
+            wants_mt5_provider = (provider or "").strip().lower() in ("mt5_exness", "mt5", "exness")
+            keep_fresh_mt5_db = bool(
+                wants_mt5_provider
+                and not market_only
+                and before is None
+                and mt5_bars
+                and not db_bars_stale
+                and not ydata_source.startswith("mt5")
+            )
             prefer_upstream = (
-                market_only
-                or before is not None
-                or explicit_provider
-                or not mt5_bars
-                or ydata_source.startswith("mt5")
+                not keep_fresh_mt5_db
+                and (
+                    market_only
+                    or before is not None
+                    or explicit_provider
+                    or not mt5_bars
+                    or ydata_source.startswith("mt5")
+                )
             )
             if prefer_upstream and up_raw:
                 dedup_up: dict[int, dict[str, Any]] = {ub["time"]: ub for ub in up_raw}
@@ -1223,6 +1235,7 @@ async def get_asset_chart_bundle(
         spread_usd = round(hs * 2.0, 5)
         spread_bps = round((spread_usd / last_price) * 10_000.0, 2)
 
+    actual_provider = source if source and source not in ("unavailable", "market_history") else provider
     market_stats = {
         "price": round(last_price, 5),
         "change_pct": change_24h_pct,
@@ -1231,7 +1244,7 @@ async def get_asset_chart_bundle(
         "volume_24h": round(vol_24h, 2),
         "spread_usd": spread_usd,
         "spread_bps": spread_bps,
-        "provider": provider if provider != "auto" else source,
+        "provider": actual_provider,
         "latency_ms": latency_ms,
     }
 

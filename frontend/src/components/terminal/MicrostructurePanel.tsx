@@ -97,7 +97,23 @@ interface MicrostructurePanelProps {
 
 function normalizeProviderKey(raw?: string): string {
   const s = (raw || "").trim().toLowerCase();
-  if (!s || s === "auto") return "auto";
+  if (
+    !s ||
+    s === "auto" ||
+    s === "market ws" ||
+    s === "market_ws" ||
+    s === "market feed" ||
+    s === "market_history" ||
+    s === "unavailable" ||
+    s === "history_seed" ||
+    s.endsWith("_cached") ||
+    s.startsWith("frankfurter") ||
+    s.startsWith("finnhub") ||
+    s.startsWith("fred") ||
+    s.startsWith("stooq")
+  ) {
+    return "auto";
+  }
   if (s === "exness" || s.startsWith("mt5")) return "mt5_exness";
   if (s.startsWith("binance")) return "binance";
   if (s.startsWith("okx")) return "okx";
@@ -105,7 +121,6 @@ function normalizeProviderKey(raw?: string): string {
   if (s.startsWith("capital")) return "capital_com";
   if (s.startsWith("tiingo")) return "tiingo";
   if (s.startsWith("alpaca")) return "alpaca";
-  if (s.startsWith("finnhub")) return "finnhub";
   if (s.startsWith("kraken")) return "kraken";
   return s;
 }
@@ -127,12 +142,9 @@ export function MicrostructurePanel({
   bootstrapLoading = false,
 }: MicrostructurePanelProps) {
   const canonSym = useMemo(() => canonicalMarketSymbol(symbol), [symbol]);
-  const effectiveProvider = useMemo(() => {
-    const normActive = normalizeProviderKey(activeProvider);
-    if (normActive !== "auto") return normActive;
-    const normResolved = normalizeProviderKey(resolvedProvider || feedProvider);
-    return normResolved !== "auto" ? normResolved : "auto";
-  }, [activeProvider, resolvedProvider, feedProvider]);
+  // In Auto mode (activeProvider is undefined/"auto"), keep effectiveProvider="auto" so live WS ticks are never dropped
+  const effectiveProvider = useMemo(() => normalizeProviderKey(activeProvider), [activeProvider]);
+  void resolvedProvider;
 
   const [topTab, setTopTab] = useState<"dom" | "tape" | "liq">("dom");
   const [tickWindow, setTickWindow] = useState<10 | 50 | 100 | 250>(50);

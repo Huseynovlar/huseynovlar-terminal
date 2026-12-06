@@ -396,3 +396,59 @@ def test_chart_providers_list_includes_mt5_exness() -> None:
     assert market_ws_hub.is_mt5_primary_for("NVDA") is True
     assert market_ws_hub.record_tick("BTCUSD", 95000.0, 95010.0, source="mt5_exness", min_interval=0.0) is not None
     assert market_ws_hub.record_tick("BTCUSD", 95020.0, 95030.0, source="binance_vision", min_interval=0.0) is None
+
+
+@pytest.mark.asyncio
+async def test_mt5_non_ticking_symbol_does_not_lock_out_other_feeds_and_ws_isolation() -> None:
+    """Verify non-ticking MT5 symbols never block other feeds and mt5_live never mixes with active mt5_exness."""
+    from app.core.ws_hub import LiveWebSocketHub
+
+    mt5_feed_manager.reset_for_tests()
+    market_ws_hub._writer_prio.pop("ETHUSD", None)  # type: ignore[attr-defined]
+    market_ws_hub._writer_prio.pop("XAUUSD", None)  # type: ignore[attr-defined]
+
+    class _DummySock:
+        async def send_json(self, _payload: dict[str, Any]) -> None:
+            return None
+
+    sock = _DummySock()
+    await mt5_feed_manager.register(sock)  # type: ignore[arg-type]
+    try:
+        # Feeder announces ETHUSD in hello, but never sends a live tick for ETHUSD
+        await mt5_feed_manager.handle_message({"type": "hello", "symbols": ["ETHUSD", "XAUUSD"]})
+        assert market_ws_hub.is_mt5_primary_for("ETHUSD") is False
+
+        # Live tick with broker UTC+3 offset (+10_800_000 ms) must normalize to current UTC ms
+        import time as _time
+
+        now_ms = int(_time.time() * 1000)
+        await mt5_feed_manager.handle_message(
+            {"type": "tick", "symbol": "XAUUSD", "bid": 2650.0, "ask": 2650.2, "time_msc": now_ms + 10_800_000}
+        )
+        recent = market_ws_hub.get_recent_ticks("XAUUSD", limit=5)
+        assert recent
+        assert abs(int(recent[-1]["ts_ms"]) - now_ms) < 5_000
+        assert market_ws_hub.is_mt5_primary_for("XAUUSD") is True
+
+        # ws_hub isolation: mt5_live allowed when mt5_exness is NOT primary, blocked when mt5_exness IS primary
+        hub = LiveWebSocketHub()
+        ws_mt5 = _DummySock()
+        ws_auto = _DummySock()
+        hub._conn_channels[ws_mt5] = {"market"}  # type: ignore[index]
+        hub._conn_channels[ws_auto] = {"market"}  # type: ignore[index]
+        hub._conn_market_symbols[ws_mt5] = {"XAUUSD", "ETHUSD"}  # type: ignore[index]
+        hub._conn_market_symbols[ws_auto] = {"XAUUSD", "ETHUSD"}  # type: ignore[index]
+        hub._conn_market_providers = {  # type: ignore[attr-defined]
+            ws_mt5: {"XAUUSD": "mt5_exness", "ETHUSD": "mt5_exness"},
+            ws_auto: {"XAUUSD": "auto", "ETHUSD": "auto"},
+        }
+        # XAUUSD has active mt5_exness -> mt5_live suppressed to prevent mixing
+        assert hub._should_deliver(ws_mt5, "tick", {"symbol": "XAUUSD", "source": "mt5_live"}) is False  # type: ignore[arg-type]
+        assert hub._should_deliver(ws_mt5, "tick", {"symbol": "XAUUSD", "source": "mt5_exness"}) is True  # type: ignore[arg-type]
+        # ETHUSD has no active mt5_exness -> mt5_live delivered to explicit mt5_exness subscriber, blocked for Auto
+        assert hub._should_deliver(ws_mt5, "tick", {"symbol": "ETHUSD", "source": "mt5_live"}) is True  # type: ignore[arg-type]
+        assert hub._should_deliver(ws_auto, "tick", {"symbol": "ETHUSD", "source": "mt5_live"}) is False  # type: ignore[arg-type]
+    finally:
+        await mt5_feed_manager.unregister(sock)  # type: ignore[arg-type]
+        mt5_feed_manager.reset_for_tests()
+

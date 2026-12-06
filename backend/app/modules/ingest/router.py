@@ -1136,17 +1136,20 @@ async def _process_mt5_ticks(symbol: str, ticks: list[TickItem]) -> int:
         return 0
     recorded = 0
     last_entry: dict[str, Any] | None = None
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
     for t in ticks[-80:]:
         if t.bid <= 0:
             continue
         eff_ask = t.ask if t.ask >= t.bid else t.bid
+        raw_ts = int(t.time_msc or 0)
+        eff_ts = now_ms if (raw_ts <= 0 or abs(now_ms - raw_ts) > 600_000) else raw_ts
         entry = market_ws_hub.record_tick(
             canon_sym,
             t.bid,
             eff_ask,
             source="mt5_live",
             min_interval=0.0,
-            ts_ms=t.time_msc if t.time_msc > 0 else None,
+            ts_ms=eff_ts,
         )
         if entry:
             last_entry = entry

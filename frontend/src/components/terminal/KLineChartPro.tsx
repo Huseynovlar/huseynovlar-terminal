@@ -1711,14 +1711,22 @@ export function KLineChartPro({
       return;
     }
 
-    // Ignore stale ticks older than the last candle's bucket start
-    if (bucketMs < prev.timestamp) return;
+    let effBucketMs = bucketMs;
+    // Ignore stale ticks older than the last candle's bucket start, UNLESS prev.timestamp is ahead of wall-clock UTC
+    // (e.g. MT5 broker server timezone UTC+2/+3 bars paired with UTC live ticks)
+    if (effBucketMs < prev.timestamp) {
+      if (prev.timestamp > Date.now() + tfMs) {
+        effBucketMs = prev.timestamp;
+      } else {
+        return;
+      }
+    }
 
     let nextBar: KLineData;
-    const isNewBar = bucketMs > prev.timestamp;
+    const isNewBar = effBucketMs > prev.timestamp;
     if (!isNewBar) {
       nextBar = {
-        timestamp: bucketMs,
+        timestamp: effBucketMs,
         open: prev.open,
         high: Math.max(prev.high, price),
         low: Math.min(prev.low, price),
@@ -1727,10 +1735,10 @@ export function KLineChartPro({
       };
     } else {
       // Never stitch open to a stale close across a >2x timeframe gap (avoids giant jumping spikes)
-      const hasLargeGap = bucketMs - prev.timestamp > 2 * tfMs;
+      const hasLargeGap = effBucketMs - prev.timestamp > 2 * tfMs;
       const openPx = hasLargeGap ? price : prev.close;
       nextBar = {
-        timestamp: bucketMs,
+        timestamp: effBucketMs,
         open: openPx,
         high: Math.max(openPx, price),
         low: Math.min(openPx, price),
@@ -1756,7 +1764,7 @@ export function KLineChartPro({
         applyCandleYAxisAutoScale(chartRef.current);
       }
     }
-  }, [latestTick, symbol, timeframe]);
+  }, [latestTick, symbol, timeframe, provider]);
 
   // Persistent Chart Drawings (PostgreSQL + cross-window sync via /ws/account)
   const saveDrawingsToServer = useCallback(() => {

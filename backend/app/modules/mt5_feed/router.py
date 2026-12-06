@@ -226,8 +226,10 @@ class MT5FeedManager:
             self._last_message_at = now_ms
             market_ws_hub._update_provider_telemetry(PROVIDER_ID, status="connected")
 
-        # Re-subscribe any currently viewed DOM symbols after reconnect
-        for sym in list(self._subscribed_dom):
+        # Re-subscribe all currently active /ws/market and DOM symbols after reconnect
+        targets = set(self._subscribed_dom) | ws_hub.active_market_symbols()
+        self._subscribed_dom.update(targets)
+        for sym in list(targets):
             await self._send_json({"type": "subscribe_dom", "symbol": sym})
 
     async def unregister(self, ws: WebSocket) -> None:
@@ -296,15 +298,17 @@ class MT5FeedManager:
                 bid = float(msg.get("bid") or 0.0)
                 ask = float(msg.get("ask") or bid)
                 vol = float(msg.get("volume") or 1.0)
-                ts_ms = int(msg.get("time_msc") or now_ms)
+                raw_ts_ms = int(msg.get("time_msc") or now_ms)
             except (TypeError, ValueError):
                 return
             if not (math.isfinite(bid) and bid > 0 and math.isfinite(ask)):
                 return
             eff_ask = ask if ask >= bid else bid
             self._active_symbols.add(canon)
-            if ts_ms > 0:
-                self._latency_ms = max(0, min(60_000, now_ms - ts_ms))
+            # Normalize broker server timezone offset (e.g. UTC+2/UTC+3) to true UTC ms for live changed ticks
+            ts_ms = now_ms if (raw_ts_ms <= 0 or abs(now_ms - raw_ts_ms) > 600_000) else raw_ts_ms
+            if raw_ts_ms > 0 and abs(now_ms - raw_ts_ms) <= 600_000:
+                self._latency_ms = max(0, min(60_000, now_ms - raw_ts_ms))
 
             # Zero 250ms artificial throttle: min_interval=0.0 pushes changed ticks immediately
             entry = market_ws_hub.record_tick(

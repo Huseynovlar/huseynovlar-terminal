@@ -552,6 +552,8 @@ class MT5MarketFeeder:
                     max_size=4 * 1024 * 1024,
                 ) as ws:
                     backoff = self.config.reconnect_min_sec
+                    self._last_tick_sig.clear()
+                    self._last_dom_sig.clear()
                     logger.info("mt5_feeder: connected to %s", self.config.ws_url)
 
                     async def _send(payload: dict[str, Any]) -> None:
