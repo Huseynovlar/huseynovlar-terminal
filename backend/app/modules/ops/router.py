@@ -1357,7 +1357,17 @@ async def get_container_ui_status(
             "node_id": node_cfg.id,
             "container": resolved_name,
         }
-    except HTTPException:
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE and "exec" in str(exc.detail).lower():
+            return {
+                "supported": False,
+                "ui_enabled": False,
+                "exec_denied": True,
+                "error": str(exc.detail),
+                "services": {},
+                "node_id": node_cfg.id,
+                "container": resolved_name,
+            }
         raise
     except Exception:
         return {

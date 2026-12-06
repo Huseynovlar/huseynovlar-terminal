@@ -972,7 +972,15 @@ function InfrastructureHubPage() {
                     </span>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ContainerUiToggleButton
+                    nodeId={inspectorTarget.item.node_id}
+                    containerName={inspectorTarget.item.service}
+                    isRunning={
+                      (inspectorTarget.item.status || "").toLowerCase() === "running" ||
+                      (inspectorTarget.item.status || "").toLowerCase().startsWith("up")
+                    }
+                  />
                   <Link
                     to="/dashboard/containers/$containerId/edit"
                     params={{ containerId: inspectorTarget.item.service }}

@@ -564,6 +564,9 @@ async def ingest_snapshot(
         account.last_equity = body.equity
         account.last_floating_pnl = body.floating_pnl
         account.last_margin_level = body.margin_level
+    balance_usd = account_amount_to_usd(account.last_balance, account.currency, div)
+    equity_usd = account_amount_to_usd(account.last_equity, account.currency, div)
+    floating_usd = account_amount_to_usd(account.last_floating_pnl, account.currency, div)
 
     updated_robots: list[Robot] = []
     discovered_candidates: list[DiscoveredRobot] = []
@@ -758,7 +761,7 @@ async def ingest_snapshot(
         "margin_level": body.margin_level,
         "algo_trading_enabled": body.algo_trading_enabled,
         "terminal_connected": body.terminal_connected,
-        "ping_ms": max(0, body.ping_ms),
+        "ping_ms": max(0, body.ping_ms) if body.terminal_connected else None,
         "symbol": body.symbol.upper(),
         "bid": body.bid,
         "ask": body.ask,

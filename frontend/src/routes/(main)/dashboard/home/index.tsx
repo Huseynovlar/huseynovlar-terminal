@@ -251,28 +251,25 @@ function HomeCommandCenterPage() {
 
         if (evt.type === "account_update" && d.account_id) {
           const accId = String(d.account_id);
+          const nextConnected = typeof d.terminal_connected === "boolean" ? d.terminal_connected : undefined;
+          const incomingBal = typeof d.balance_usd === "number" ? d.balance_usd : undefined;
+          const incomingEq = typeof d.equity_usd === "number" ? d.equity_usd : undefined;
           setSummary((prev) => {
             if (!prev) return prev;
-            const nextAccounts = prev.accounts_pulse.map((a) =>
-              a.id === accId
-                ? {
-                    ...a,
-                    balance_usd:
-                      d.balance_usd != null ? Number(d.balance_usd) : a.balance_usd,
-                    equity_usd:
-                      d.equity_usd != null ? Number(d.equity_usd) : a.equity_usd,
-                    floating_pnl_usd:
-                      d.floating_pnl_usd != null
-                        ? Number(d.floating_pnl_usd)
-                        : a.floating_pnl_usd,
-                    terminal_connected:
-                      d.terminal_connected != null
-                        ? Boolean(d.terminal_connected)
-                        : true,
-                    last_seen_at: new Date().toISOString(),
-                  }
-                : a,
-            );
+            const nextAccounts = prev.accounts_pulse.map((a) => {
+              if (a.id !== accId) return a;
+              const online = nextConnected ?? a.terminal_connected;
+              const keepPrevBal = !online || (incomingBal === 0 && a.balance_usd > 0);
+              return {
+                ...a,
+                balance_usd: !keepPrevBal && incomingBal !== undefined ? incomingBal : a.balance_usd,
+                equity_usd: !keepPrevBal && incomingEq !== undefined ? incomingEq : a.equity_usd,
+                floating_pnl_usd:
+                  d.floating_pnl_usd != null ? Number(d.floating_pnl_usd) : a.floating_pnl_usd,
+                terminal_connected: online,
+                last_seen_at: new Date().toISOString(),
+              };
+            });
             return { ...prev, accounts_pulse: nextAccounts };
           });
         }

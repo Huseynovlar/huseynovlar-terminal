@@ -46,6 +46,20 @@ from app.db.models import (
 from app.modules.accounts.bridge_tools import serialize_broker_badge
 from app.modules.analytics.execution_and_portfolios import ext_router
 
+ACCOUNT_BRIDGE_ONLINE_TTL_SEC = 90
+
+
+def _account_is_bridge_online(a: TradingAccount, now: datetime | None = None) -> bool:
+    if not bool(getattr(a, "terminal_connected", False)):
+        return False
+    hb = getattr(a, "last_heartbeat_at", None) or a.last_seen_at
+    if hb is None:
+        return False
+    hb_utc = hb if hb.tzinfo is not None else hb.replace(tzinfo=UTC)
+    ref_now = now or datetime.now(UTC)
+    return (ref_now - hb_utc).total_seconds() <= ACCOUNT_BRIDGE_ONLINE_TTL_SEC
+
+
 router = APIRouter(tags=["analytics"])
 router.include_router(ext_router)
 
@@ -548,7 +562,7 @@ async def get_home_summary(
             "profit_factor_30d": stats_30d["profit_factor"],
             "expectancy_30d_usd": expectancy_30d,
             "accounts_count": len(accounts),
-            "connected_accounts_count": sum(1 for a in accounts if a.terminal_connected),
+            "connected_accounts_count": sum(1 for a in accounts if _account_is_bridge_online(a, now)),
             "open_positions_count": len(open_positions),
             "active_robots_count": sum(1 for r in robots if r.is_active),
             "stale_robots_count": stale_robots_count,
@@ -563,7 +577,7 @@ async def get_home_summary(
                 "balance_usd": account_amount_to_usd(a.last_balance, a.currency, a.currency_divisor),
                 "equity_usd": account_amount_to_usd(a.last_equity, a.currency, a.currency_divisor),
                 "floating_pnl_usd": account_amount_to_usd(a.last_floating_pnl, a.currency, a.currency_divisor),
-                "terminal_connected": a.terminal_connected,
+                "terminal_connected": _account_is_bridge_online(a, now),
                 "algo_trading_enabled": a.algo_trading_enabled,
                 "last_seen_at": a.last_seen_at.isoformat() if a.last_seen_at else None,
             }

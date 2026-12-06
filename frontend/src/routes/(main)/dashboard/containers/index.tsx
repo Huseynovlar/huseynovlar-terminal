@@ -234,6 +234,7 @@ function ContainersListPage() {
       ts?: string;
       items?: Array<{
         id?: string;
+        node_id?: string;
         container_name: string;
         status?: string;
         cpu_percent?: number;
@@ -248,11 +249,13 @@ function ContainersListPage() {
     const items = Array.isArray(d.items) ? d.items : [];
     if (items.length === 0) return;
     if (d.ts) setLastWssAt(d.ts);
+    const byNodeName = new Map(items.map((it) => [`${it.node_id || "main"}:${it.container_name}`, it]));
     const byName = new Map(items.map((it) => [it.container_name, it]));
     setContainers((prev) =>
       prev.map((c) => {
-        const key = c.container_name || c.name;
-        const live = byName.get(key);
+        const cname = c.container_name || c.name;
+        const cNode = c.node_id || "main";
+        const live = byNodeName.get(`${cNode}:${cname}`) ?? (!c.is_remote ? byName.get(cname) : undefined);
         if (!live) return c;
         return {
           ...c,
@@ -605,6 +608,11 @@ function ContainersListPage() {
                     <Send className="size-3.5" />
                     Передать в контейнер
                   </button>
+                  <ContainerUiToggleButton
+                    nodeId={selectedContainer.node_id}
+                    containerName={cname}
+                    isRunning={isRunning}
+                  />
                   {!isRunning ? (
                     <button
                       type="button"
