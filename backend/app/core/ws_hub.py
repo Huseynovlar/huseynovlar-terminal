@@ -11,6 +11,8 @@ from typing import Any
 
 from fastapi import WebSocket
 
+from app.core.orjson_response import orjson_dumps_str
+
 logger = logging.getLogger(__name__)
 
 REDIS_CHANNEL = "terminal:live"
@@ -382,8 +384,8 @@ class LiveWebSocketHub:
             targets = [ws for ws in self._connections if self._should_deliver(ws, event_type, data)]
         if not targets:
             return
-        # Serialize payload ONCE for all recipients instead of N times
-        raw = json.dumps(payload, default=str, separators=(",", ":"), ensure_ascii=False)
+        # Serialize payload ONCE via orjson for all recipients instead of N times
+        raw = orjson_dumps_str(payload)
         dead: list[WebSocket] = []
 
         async def _send_one(ws: WebSocket) -> None:
@@ -417,7 +419,7 @@ class LiveWebSocketHub:
         if self._redis is not None and self._redis_connected:
             envelope = {"type": event_type, "data": data, "_origin": self._instance_id}
             try:
-                await self._redis.publish(self._channel, json.dumps(envelope))
+                await self._redis.publish(self._channel, orjson_dumps_str(envelope))
             except Exception as exc:
                 logger.warning("ws_hub: Redis publish failed (%s)", exc)
 

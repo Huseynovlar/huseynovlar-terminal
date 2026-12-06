@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -2471,50 +2471,55 @@ async def get_market_treemap(
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
-) -> dict[str, Any]:
-    """Return real Market Treemap data grouped by sector (backed by MarketCache)."""
+) -> Response:
+    """Return real Market Treemap data grouped by sector (backed by MarketCache + pre-serialized Redis cache)."""
+    from app.core.raw_json_cache import cached_json_response
+
     norm_period = {"24H": "1D", "7D": "1W"}.get(period, period)
-    cache_key = f"treemap:{universe}:{norm_period}"
-    cache_row = await db.get(MarketCache, cache_key)
-    now = datetime.now(UTC)
-    payload: dict[str, Any] | None = None
-
-    if cache_row and cache_row.payload_json:
-        updated = cache_row.updated_at
-        if updated.tzinfo is None:
-            updated = updated.replace(tzinfo=UTC)
-        if (now - updated).total_seconds() <= 300:
-            payload = dict(cache_row.payload_json)
-
-    if payload is None:
-        payload = await refresh_treemap_universe(db, settings, universe, norm_period)
-
-    # Apply sector, search query, and size_by weight calculation cleanly
     sec_filter = sector.strip().lower() if sector and sector.strip() else None
     ql = q.strip().lower() if q and q.strip() else None
+    raw_key = f"raw:heatmap:treemap:{universe}:{period}:{sec_filter or ''}:{size_by}:{ql or ''}"
 
-    filtered_sectors: list[dict[str, Any]] = []
-    for sec in payload.get("sectors", []):
-        if sec_filter and sec_filter not in str(sec.get("sector", "")).lower():
-            continue
-        items_out: list[dict[str, Any]] = []
-        for item in sec.get("items", []):
-            if ql and ql not in f"{item.get('ticker', '')} {item.get('name', '')}".lower():
+    async def _build() -> dict[str, Any]:
+        cache_key = f"treemap:{universe}:{norm_period}"
+        cache_row = await db.get(MarketCache, cache_key)
+        now = datetime.now(UTC)
+        payload: dict[str, Any] | None = None
+
+        if cache_row and cache_row.payload_json:
+            updated = cache_row.updated_at
+            if updated.tzinfo is None:
+                updated = updated.replace(tzinfo=UTC)
+            if (now - updated).total_seconds() <= 300:
+                payload = dict(cache_row.payload_json)
+
+        if payload is None:
+            payload = await refresh_treemap_universe(db, settings, universe, norm_period)
+
+        filtered_sectors: list[dict[str, Any]] = []
+        for sec in payload.get("sectors", []):
+            if sec_filter and sec_filter not in str(sec.get("sector", "")).lower():
                 continue
-            row = dict(item)
-            if "canonical_symbol" not in row:
-                row["canonical_symbol"] = canonical_asset_code(str(row.get("ticker") or ""))
-            if size_by == "equal":
-                row["weight"] = 10.0
-            elif size_by == "volume":
-                row["weight"] = round((row.get("volume") or 0) / 1e6, 2) or 10.0
-            else:
-                row["weight"] = round((row.get("market_cap") or 0) / 1e9, 2) or float(row.get("weight") or 10.0)
-            items_out.append(row)
-        if items_out:
-            filtered_sectors.append({"sector": sec["sector"], "items": items_out})
+            items_out: list[dict[str, Any]] = []
+            for item in sec.get("items", []):
+                if ql and ql not in f"{item.get('ticker', '')} {item.get('name', '')}".lower():
+                    continue
+                row = dict(item)
+                if "canonical_symbol" not in row:
+                    row["canonical_symbol"] = canonical_asset_code(str(row.get("ticker") or ""))
+                if size_by == "equal":
+                    row["weight"] = 10.0
+                elif size_by == "volume":
+                    row["weight"] = round((row.get("volume") or 0) / 1e6, 2) or 10.0
+                else:
+                    row["weight"] = round((row.get("market_cap") or 0) / 1e9, 2) or float(row.get("weight") or 10.0)
+                items_out.append(row)
+            if items_out:
+                filtered_sectors.append({"sector": sec["sector"], "items": items_out})
 
-    return {**payload, "period": period, "size_by": size_by, "sectors": filtered_sectors}
+        return {**payload, "period": period, "size_by": size_by, "sectors": filtered_sectors}
+
+    return await cached_json_response(raw_key, 10, _build)
 
 
 @router.post("/treemap/refresh")
@@ -2528,6 +2533,9 @@ async def refresh_market_treemap(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    from app.core.raw_json_cache import invalidate_raw_cache_prefix
+
+    invalidate_raw_cache_prefix(f"raw:heatmap:treemap:{universe}:")
     norm_period = {"24H": "1D", "7D": "1W"}.get(period, period)
     return await refresh_treemap_universe(db, settings, universe, norm_period)
 

@@ -19,3 +19,6 @@ openpyxl>=3.1.5,<4.0.0
 websockets>=13.0,<16.0
 sgp4>=2.23,<3.0.0
 pandas-market-calendars>=4.4.0,<6.0.0
+orjson>=3.10.0,<4.0.0
+uvloop>=0.21.0,<1.0.0; sys_platform != "win32"
+httptools>=0.6.4,<1.0.0

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -13,6 +15,7 @@ from app.core.equity_ws_bridge import equity_ws_bridge
 from app.core.http_pool import close_shared_http_client
 from app.core.market_ws_hub import market_ws_hub
 from app.core.module_registry import ModuleSpec, register_modules
+from app.core.orjson_response import TerminalORJSONResponse
 from app.core.watchdog import mt5_watchdog
 from app.core.ws_hub import ws_hub
 from app.db import models as _models  # noqa: F401
@@ -40,6 +43,9 @@ from app.modules.search.router import router as search_router
 from app.modules.stat_arb.router import router as stat_arb_router
 from app.modules.users.router import router as users_router
 from app.modules.wiki.router import router as wiki_router
+
+logger = logging.getLogger(__name__)
+SLOW_ENDPOINT_WARN_MS = 300.0
 
 
 @asynccontextmanager
@@ -89,6 +95,9 @@ async def _lifespan(_app: FastAPI):
             await capitalcom_manager.stop()
             await market_ws_hub.stop()
             await ws_hub.stop_redis_bridge()
+        from app.core.raw_json_cache import close_shared_raw_cache_redis
+
+        await close_shared_raw_cache_redis()
         await close_shared_http_client()
 
 
@@ -99,6 +108,7 @@ def create_app() -> FastAPI:
         version=settings.app_version,
         docs_url="/api/docs" if settings.environment != "production" else None,
         redoc_url=None,
+        default_response_class=TerminalORJSONResponse,
         lifespan=_lifespan,
     )
 
@@ -110,6 +120,31 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def process_time_observability(request, call_next):
+        """Attach X-Process-Time-Ms header on REST responses and warn when > 300ms."""
+        path = request.url.path or "/"
+        started = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        content_type = (response.headers.get("content-type") or "").lower()
+        is_stream = (
+            "text/event-stream" in content_type
+            or path.startswith("/ws/")
+            or path.startswith("/api/v1/ws/")
+        )
+        if not is_stream:
+            response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+            if elapsed_ms > SLOW_ENDPOINT_WARN_MS:
+                logger.warning(
+                    "slow_endpoint method=%s path=%s status=%s duration_ms=%.2f",
+                    request.method,
+                    path,
+                    response.status_code,
+                    elapsed_ms,
+                )
+        return response
 
     register_modules(
         app,

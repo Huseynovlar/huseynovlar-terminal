@@ -274,7 +274,7 @@ interface ChartOpenPosition {
 
 const TIMEFRAMES: ChartTimeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
 
-interface ChartProviderOption {
+export interface ChartProviderOption {
   id: string;
   label: string;
   configured?: boolean;
@@ -409,6 +409,9 @@ interface KLineChartProProps {
   feedHealth: MarketFeedHealth;
   feedProvider: string;
   feedLatencyMs: number | null;
+  initialBundle?: ChartBundleResponse | null;
+  initialProviders?: ChartProviderOption[] | null;
+  bootstrapLoading?: boolean;
   onBundleLoaded?: (bundle: ChartBundleResponse) => void;
   onProviderChange?: (provider: string, isUserSwitch: boolean) => void;
 }
@@ -430,6 +433,9 @@ export function KLineChartPro({
   feedHealth,
   feedProvider,
   feedLatencyMs,
+  initialBundle = null,
+  initialProviders = null,
+  bootstrapLoading = false,
   onBundleLoaded,
   onProviderChange,
 }: KLineChartProProps) {
@@ -445,6 +451,9 @@ export function KLineChartPro({
   const redoStackRef = useRef<Array<{ name: string; points: unknown[] }>>([]);
   const onProviderChangeRef = useRef(onProviderChange);
   onProviderChangeRef.current = onProviderChange;
+  const initialBundleRef = useRef<ChartBundleResponse | null>(initialBundle);
+  initialBundleRef.current = initialBundle;
+  const consumedBootstrapKeyRef = useRef<string>("");
 
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
   const [provider, setProvider] = useState<string>("mt5_exness");
@@ -454,7 +463,24 @@ export function KLineChartPro({
   const [providerMenuOpen, setProviderMenuOpen] = useState(false);
 
   useEffect(() => {
+    consumedBootstrapKeyRef.current = "";
+  }, [symbol]);
+
+  useEffect(() => {
     const fallback = getFallbackProvidersForSymbol(symbol);
+    if (bootstrapLoading) {
+      setAvailableProviders(fallback);
+      return;
+    }
+    if (Array.isArray(initialProviders) && initialProviders.length > 0) {
+      setAvailableProviders(initialProviders);
+      setProvider((prev) => {
+        const next = initialProviders.some((p) => p.id === prev) ? prev : initialProviders[0]?.id ?? "mt5_exness";
+        onProviderChangeRef.current?.(next, false);
+        return next;
+      });
+      return;
+    }
     setAvailableProviders(fallback);
     setProvider((prev) => {
       const next = fallback.some((p) => p.id === prev) ? prev : fallback[0]?.id ?? "mt5_exness";
@@ -482,7 +508,7 @@ export function KLineChartPro({
     return () => {
       active = false;
     };
-  }, [symbol]);
+  }, [symbol, bootstrapLoading, initialProviders]);
   const [activeTool, setActiveTool] = useState<DrawingToolId>("cursor");
   const [magnetMode, setMagnetMode] = useState<OverlayMode>("normal");
   const [drawingsLocked, setDrawingsLocked] = useState(false);
@@ -904,6 +930,11 @@ export function KLineChartPro({
       return Array.from(byTs.values()).sort((a, b) => a.timestamp - b.timestamp);
     };
 
+    if (bootstrapLoading) {
+      setLoadingBars(true);
+      return;
+    }
+
     chart.setDataLoader({
       getBars: async ({ type, timestamp, callback }) => {
         if (type === "backward") {
@@ -917,19 +948,40 @@ export function KLineChartPro({
           setLoadingBars(true);
         }
         try {
-          const qs = new URLSearchParams({
-            timeframe,
-            limit: "1000",
-            market_only: "true",
-            provider,
-          });
-          if (isOlderChunk) {
-            qs.set("before", String(Math.floor(timestamp / 1000)));
+          let bundle: ChartBundleResponse;
+          const bootKey = `${cleanSym}:${timeframe}`;
+          const bootCandidate = initialBundleRef.current;
+          const bootSource = (bootCandidate?.market_stats?.provider || bootCandidate?.source || "").toLowerCase();
+          const providerMatchesBoot =
+            !provider ||
+            provider === "auto" ||
+            !bootSource ||
+            bootSource === provider.toLowerCase() ||
+            (provider.startsWith("mt5") && bootSource.startsWith("mt5"));
+          if (
+            !isOlderChunk &&
+            timeframe === "M5" &&
+            bootCandidate &&
+            consumedBootstrapKeyRef.current !== bootKey &&
+            providerMatchesBoot
+          ) {
+            consumedBootstrapKeyRef.current = bootKey;
+            bundle = bootCandidate;
+          } else {
+            const qs = new URLSearchParams({
+              timeframe,
+              limit: "1000",
+              market_only: "true",
+              provider,
+            });
+            if (isOlderChunk) {
+              qs.set("before", String(Math.floor(timestamp / 1000)));
+            }
+            bundle = await apiRequest<ChartBundleResponse>(
+              `/charts/${encodeURIComponent(cleanSym)}?${qs.toString()}`,
+              { signal: controller.signal },
+            );
           }
-          const bundle = await apiRequest<ChartBundleResponse>(
-            `/charts/${encodeURIComponent(cleanSym)}?${qs.toString()}`,
-            { signal: controller.signal },
-          );
 
           // Discard stale response if symbol/timeframe changed while request was in flight
           if (
@@ -1011,7 +1063,7 @@ export function KLineChartPro({
       controller.abort();
       liveCallbackRef.current = null;
     };
-  }, [symbol, timeframe, provider, autoHealTick]);
+  }, [symbol, timeframe, provider, autoHealTick, bootstrapLoading]);
 
   // Render portfolio BUY/SELL deal entry/exit markers on chart in mode="portfolio" (no per-bar deduplication)
   useEffect(() => {

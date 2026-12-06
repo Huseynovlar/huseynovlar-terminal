@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hashlib
 import html
@@ -891,98 +892,116 @@ def _compute_market_session(symbol: str, asset_class: str, now_utc: datetime | N
     return "OFFLINE"
 
 
+_TICKERS_HEADER_META: dict[str, tuple[str, str]] = {}
+
+
 @router.get("/tickers")
 async def list_market_tickers(
-    response: Response,
     q: str | None = Query(default=None, max_length=64),
     asset_class: str | None = Query(default=None, max_length=32),
     page: Page = Depends(),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
-) -> list[dict[str, Any]]:
+) -> Response:
     """Master reference directory of all available market tickers with news_keywords & broker_symbols."""
-    await _ensure_core_tickers(db)
-    stmt = select(MarketTicker)
-    if asset_class and asset_class.strip().lower() not in ("", "all"):
-        stmt = stmt.where(MarketTicker.asset_class == asset_class.strip().lower())
+    from app.core.raw_json_cache import get_or_set_raw_json, get_shared_raw_cache_redis
 
+    cls_norm = asset_class.strip().lower() if asset_class and asset_class.strip().lower() not in ("", "all") else "all"
     q_clean = q.strip() if q and q.strip() else ""
     q_up = q_clean.upper()
-    synonym_sym = _SEARCH_SYNONYMS.get(q_up) or canonical_asset_code(q_up)
-    if q_clean:
-        pat = f"%{q_clean}%"
-        conds = [MarketTicker.symbol.ilike(pat), MarketTicker.name.ilike(pat)]
-        if synonym_sym and synonym_sym != q_up:
-            conds.append(MarketTicker.symbol.ilike(f"%{synonym_sym}%"))
-        stmt = stmt.where(or_(*conds))
+    raw_key = f"raw:markets:tickers:{cls_norm}:{q_up}:{page.offset}:{page.limit}"
 
-    total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one() or 0)
-    response.headers["X-Total-Count"] = str(total)
+    async def _build() -> list[dict[str, Any]]:
+        await _ensure_core_tickers(db)
+        stmt = select(MarketTicker)
+        if cls_norm != "all":
+            stmt = stmt.where(MarketTicker.asset_class == cls_norm)
 
-    # Always rank exact/synonym matches and core institutional instruments (XAUUSD, USTEC, EURUSD, BTCUSD, NVDA) first!
-    core_rank = case((MarketTicker.source == "core", 0), else_=1)
-    if q_up:
-        exact_rank = case(
-            (MarketTicker.symbol == q_up, 0),
-            (MarketTicker.symbol == synonym_sym, 1),
-            (MarketTicker.symbol.ilike(f"{q_up}%"), 2),
-            else_=3,
-        )
-        ordered_stmt = (
-            stmt.order_by(exact_rank, core_rank, MarketTicker.symbol.asc()).limit(page.limit).offset(page.offset)
-        )
-    else:
-        ordered_stmt = stmt.order_by(core_rank, MarketTicker.symbol.asc()).limit(page.limit).offset(page.offset)
+        synonym_sym = _SEARCH_SYNONYMS.get(q_up) or canonical_asset_code(q_up)
+        if q_clean:
+            pat = f"%{q_clean}%"
+            conds = [MarketTicker.symbol.ilike(pat), MarketTicker.name.ilike(pat)]
+            if synonym_sym and synonym_sym != q_up:
+                conds.append(MarketTicker.symbol.ilike(f"%{synonym_sym}%"))
+            stmt = stmt.where(or_(*conds))
 
-    rows = (await db.execute(ordered_stmt)).scalars().all()
-    page_syms = [r.symbol for r in rows]
-    mt5_quotes: dict[str, dict[str, Any]] = {}
-    with contextlib.suppress(Exception):
-        from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_quotes
+        total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one() or 0)
 
-        if mt5_feed_manager.is_connected() and page_syms:
-            mt5_quotes = await request_mt5_quotes(page_syms, timeout=2.5)
+        # Always rank exact/synonym matches and core institutional instruments first!
+        core_rank = case((MarketTicker.source == "core", 0), else_=1)
+        if q_up:
+            exact_rank = case(
+                (MarketTicker.symbol == q_up, 0),
+                (MarketTicker.symbol == synonym_sym, 1),
+                (MarketTicker.symbol.ilike(f"{q_up}%"), 2),
+                else_=3,
+            )
+            ordered_stmt = (
+                stmt.order_by(exact_rank, core_rank, MarketTicker.symbol.asc()).limit(page.limit).offset(page.offset)
+            )
+        else:
+            ordered_stmt = stmt.order_by(core_rank, MarketTicker.symbol.asc()).limit(page.limit).offset(page.offset)
 
-    stats_24h = await _fetch_batch_24h_stats(page_syms, settings)
-    now_utc = datetime.now(UTC)
-    out_tickers: list[dict[str, Any]] = []
-    for idx, r in enumerate(rows):
-        canon = canonical_asset_code(r.symbol) or r.symbol.upper()
-        mt5_q = mt5_quotes.get(canon)
-        recent = market_ws_hub.get_recent_ticks(canon, limit=2)
-        last_tick = mt5_q or (recent[-1] if recent else None)
-        bid = float(last_tick.get("bid") or 0.0) if isinstance(last_tick, dict) else 0.0
-        ask = float(last_tick.get("ask") or 0.0) if isinstance(last_tick, dict) else 0.0
-        spread_bps = round(((ask - bid) / ((ask + bid) / 2)) * 10_000, 2) if bid > 0 and ask >= bid else None
-        st24 = stats_24h.get(canon) or stats_24h.get(r.symbol.upper()) or {}
-        out_tickers.append(
-            {
-                "id": page.offset + idx + 1,
-                "symbol": r.symbol,
-                "name": r.name,
-                "asset_class": r.asset_class,
-                "exchange": r.exchange,
-                "source": r.source,
-                "logo_url": f"/api/v1/assets/logo/{r.symbol}",
-                "broker_symbols": build_ticker_broker_symbols(r.symbol, r.asset_class),
-                "news_keywords": build_ticker_news_keywords(r.symbol, r.name, r.asset_class, r.exchange),
-                "price": (last_tick.get("price") if isinstance(last_tick, dict) else None) or st24.get("price"),
-                "change_pct_24h": st24.get("change_pct_24h"),
-                "high_24h": st24.get("high_24h"),
-                "low_24h": st24.get("low_24h"),
-                "volume_24h": st24.get("volume_24h"),
-                "spread_bps": spread_bps,
-                "ws_source": (last_tick.get("source") if isinstance(last_tick, dict) else None)
-                or st24.get("ws_source"),
-                "market_session": _compute_market_session(r.symbol, r.asset_class, now_utc),
-            }
-        )
-    first_sym = out_tickers[0]["symbol"] if out_tickers else ""
-    etag_seed = f"{total}:{page.offset}:{page.limit}:{len(out_tickers)}:{first_sym}"
-    response.headers["ETag"] = f'W/"tickers-{hashlib.sha1(etag_seed.encode("utf-8")).hexdigest()[:16]}"'
-    response.headers["Cache-Control"] = "private, max-age=30, stale-while-revalidate=60"
-    return out_tickers
+        rows = (await db.execute(ordered_stmt)).scalars().all()
+        page_syms = [r.symbol for r in rows]
+        mt5_quotes: dict[str, dict[str, Any]] = {}
+        with contextlib.suppress(Exception):
+            from app.modules.mt5_feed.router import mt5_feed_manager, request_mt5_quotes
+
+            if mt5_feed_manager.is_connected() and page_syms:
+                mt5_quotes = await request_mt5_quotes(page_syms, timeout=2.5)
+
+        stats_24h = await _fetch_batch_24h_stats(page_syms, settings)
+        now_utc = datetime.now(UTC)
+        out_tickers: list[dict[str, Any]] = []
+        for idx, r in enumerate(rows):
+            canon = canonical_asset_code(r.symbol) or r.symbol.upper()
+            mt5_q = mt5_quotes.get(canon)
+            recent = market_ws_hub.get_recent_ticks(canon, limit=2)
+            last_tick = mt5_q or (recent[-1] if recent else None)
+            bid = float(last_tick.get("bid") or 0.0) if isinstance(last_tick, dict) else 0.0
+            ask = float(last_tick.get("ask") or 0.0) if isinstance(last_tick, dict) else 0.0
+            spread_bps = round(((ask - bid) / ((ask + bid) / 2)) * 10_000, 2) if bid > 0 and ask >= bid else None
+            st24 = stats_24h.get(canon) or stats_24h.get(r.symbol.upper()) or {}
+            out_tickers.append(
+                {
+                    "id": page.offset + idx + 1,
+                    "symbol": r.symbol,
+                    "name": r.name,
+                    "asset_class": r.asset_class,
+                    "exchange": r.exchange,
+                    "source": r.source,
+                    "logo_url": f"/api/v1/assets/logo/{r.symbol}",
+                    "broker_symbols": build_ticker_broker_symbols(r.symbol, r.asset_class),
+                    "news_keywords": build_ticker_news_keywords(r.symbol, r.name, r.asset_class, r.exchange),
+                    "price": (last_tick.get("price") if isinstance(last_tick, dict) else None) or st24.get("price"),
+                    "change_pct_24h": st24.get("change_pct_24h"),
+                    "high_24h": st24.get("high_24h"),
+                    "low_24h": st24.get("low_24h"),
+                    "volume_24h": st24.get("volume_24h"),
+                    "spread_bps": spread_bps,
+                    "ws_source": (last_tick.get("source") if isinstance(last_tick, dict) else None)
+                    or st24.get("ws_source"),
+                    "market_session": _compute_market_session(r.symbol, r.asset_class, now_utc),
+                }
+            )
+        first_sym = out_tickers[0]["symbol"] if out_tickers else ""
+        etag_seed = f"{total}:{page.offset}:{page.limit}:{len(out_tickers)}:{first_sym}"
+        etag_val = f'W/"tickers-{hashlib.sha1(etag_seed.encode("utf-8")).hexdigest()[:16]}"'
+        _TICKERS_HEADER_META[raw_key] = (str(total), etag_val)
+        return out_tickers
+
+    client = await get_shared_raw_cache_redis()
+    raw_bytes = await get_or_set_raw_json(client, raw_key, 8, _build)
+    fallback_etag = f'W/"tickers-{hashlib.sha1(raw_bytes).hexdigest()[:16]}"'
+    total_str, etag_val = _TICKERS_HEADER_META.get(raw_key, ("0", fallback_etag))
+    headers = {
+        "X-Total-Count": total_str,
+        "ETag": etag_val,
+        "Cache-Control": "private, max-age=30, stale-while-revalidate=60",
+    }
+    return Response(content=raw_bytes, media_type="application/json", headers=headers)
 
 
 class ManualTickerCreateRequest(BaseModel):
@@ -1000,6 +1019,8 @@ async def create_market_ticker(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Manually add a rare or custom instrument to the master MarketTicker directory."""
+    from app.core.raw_json_cache import invalidate_raw_cache_prefix
+
     sym = body.symbol.strip().upper().replace(" ", "")
     if not sym:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Symbol is required")
@@ -1015,6 +1036,8 @@ async def create_market_ticker(
     )
     db.add(tk)
     await db.commit()
+    invalidate_raw_cache_prefix("raw:markets:tickers:")
+    _TICKERS_HEADER_META.clear()
     return {
         "symbol": tk.symbol,
         "name": tk.name,
@@ -1032,6 +1055,10 @@ async def sync_market_tickers(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Sync live master ticker directory from Binance (Crypto) + Alpaca (US Stocks/ETFs) + Core FX/Metals/Indices."""
+    from app.core.raw_json_cache import invalidate_raw_cache_prefix
+
+    invalidate_raw_cache_prefix("raw:markets:tickers:")
+    _TICKERS_HEADER_META.clear()
     await _ensure_core_tickers(db)
     added = 0
     sources_synced: list[str] = ["core"]
@@ -1382,6 +1409,359 @@ def _build_ephemeral_asset(code_raw: str) -> AssetHub | None:
         notes="",
         created_at=datetime.now(UTC),
     )
+
+
+@contextlib.asynccontextmanager
+async def _bootstrap_scoped_session(db: AsyncSession, db_lock: asyncio.Lock):
+    """Yield an independent AsyncSession on PostgreSQL for true concurrency, or lock-guarded db on SQLite."""
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        async with AsyncSession(bind=bind, expire_on_commit=False) as child_db:
+            yield child_db
+    else:
+        async with db_lock:
+            yield db
+
+
+async def _bootstrap_fetch_asset(
+    canon: str,
+    user: User,
+    db: AsyncSession,
+    db_lock: asyncio.Lock,
+) -> dict[str, Any] | None:
+    async with _bootstrap_scoped_session(db, db_lock) as sdb:
+        try:
+            return await get_asset_detail(canon, _=user, db=sdb)
+        except HTTPException as exc:
+            if exc.status_code == status.HTTP_404_NOT_FOUND:
+                return None
+            raise
+
+
+async def _bootstrap_fetch_ticker_meta(
+    canon: str,
+    db: AsyncSession,
+    db_lock: asyncio.Lock,
+) -> dict[str, Any] | None:
+    async with _bootstrap_scoped_session(db, db_lock) as sdb:
+        row = (
+            await sdb.execute(select(MarketTicker).where(MarketTicker.symbol == canon).limit(1))
+        ).scalar_one_or_none()
+        if row is None:
+            return None
+        return {
+            "symbol": row.symbol,
+            "name": row.name,
+            "asset_class": row.asset_class,
+            "exchange": row.exchange,
+            "broker_symbols": build_ticker_broker_symbols(row.symbol, row.asset_class),
+            "news_keywords": build_ticker_news_keywords(row.symbol, row.name, row.asset_class, row.exchange),
+        }
+
+
+async def _bootstrap_fetch_bars(
+    canon: str,
+    timeframe: str,
+    provider: str,
+    user: User,
+    db: AsyncSession,
+    db_lock: asyncio.Lock,
+) -> dict[str, Any]:
+    from app.modules.charts.router import get_asset_chart_bundle
+
+    async with _bootstrap_scoped_session(db, db_lock) as sdb:
+        return await get_asset_chart_bundle(
+            asset_code=canon,
+            timeframe=timeframe,
+            account_id=None,
+            magic_number=None,
+            limit=1000,
+            market_only=True,
+            provider=provider,
+            before=None,
+            user=user,
+            db=sdb,
+        )
+
+
+async def _bootstrap_fetch_ticks(
+    canon: str,
+    provider: str,
+    wants_mt5: bool,
+    user: User,
+    db: AsyncSession,
+    db_lock: asyncio.Lock,
+) -> dict[str, Any]:
+    from app.modules.charts.router import get_symbol_recent_ticks
+
+    async with _bootstrap_scoped_session(db, db_lock) as sdb:
+        return await get_symbol_recent_ticks(
+            symbol=canon,
+            limit=250,
+            market_only=not wants_mt5,
+            provider=provider,
+            _=user,
+            db=sdb,
+        )
+
+
+async def _bootstrap_fetch_deals(
+    canon: str,
+    user: User,
+    db: AsyncSession,
+    db_lock: asyncio.Lock,
+) -> dict[str, Any]:
+    from app.modules.analytics.router import list_journal_round_trip_trades
+
+    async with _bootstrap_scoped_session(db, db_lock) as sdb:
+        return await list_journal_round_trip_trades(
+            period="ALL",
+            broker=None,
+            broker_id=None,
+            account_id=None,
+            symbol=canon,
+            robot=None,
+            side=None,
+            result=None,
+            tag=None,
+            q=None,
+            sort_by="close_time_msc",
+            sort_dir="desc",
+            from_date=None,
+            to_date=None,
+            _=user,
+            db=sdb,
+        )
+
+
+async def _bootstrap_fetch_news(
+    canon: str,
+    page_size: int,
+    user: User,
+    db: AsyncSession,
+    db_lock: asyncio.Lock,
+    settings: Settings,
+) -> list[dict[str, Any]]:
+    from app.modules.intelligence.router import explore_symbol_news
+
+    async with _bootstrap_scoped_session(db, db_lock) as sdb:
+        return await explore_symbol_news(
+            symbol=canon,
+            q=None,
+            verified_only=False,
+            limit=max(page_size, 30),
+            _=user,
+            db=sdb,
+            settings=settings,
+        )
+
+
+async def _bootstrap_fetch_calendar(
+    page_size: int,
+    user: User,
+    db: AsyncSession,
+    db_lock: asyncio.Lock,
+    settings: Settings,
+) -> list[dict[str, Any]]:
+    from app.modules.intelligence.router import list_economic_calendar
+
+    async with _bootstrap_scoped_session(db, db_lock) as sdb:
+        return await list_economic_calendar(
+            impact=None,
+            currency=None,
+            asset=None,
+            portfolio_only=False,
+            from_date=None,
+            to_date=None,
+            sort="event_time",
+            sort_dir="desc",
+            limit=max(page_size, 25),
+            _=user,
+            db=sdb,
+            settings=settings,
+            page=Page(page=1, page_size=max(page_size, 25)),
+        )
+
+
+async def _bootstrap_fetch_derivatives(canon: str, user: User) -> dict[str, Any]:
+    from app.modules.intelligence.router import get_symbol_derivatives_and_cot
+
+    return await asyncio.wait_for(get_symbol_derivatives_and_cot(symbol=canon, _=user), timeout=4.0)
+
+
+async def _bootstrap_fetch_mtf_confluence(
+    canon: str,
+    user: User,
+    db: AsyncSession,
+    db_lock: asyncio.Lock,
+) -> dict[str, Any]:
+    from app.modules.charts.router import get_mtf_confluence
+
+    async with _bootstrap_scoped_session(db, db_lock) as sdb:
+        return await asyncio.wait_for(get_mtf_confluence(symbol=canon, _=user, db=sdb), timeout=4.0)
+
+
+@router.get("/{symbol}/bootstrap")
+async def get_asset_bootstrap(
+    symbol: str,
+    timeframe: str = Query(default="M5", pattern="^(M1|M5|M15|M30|H1|H4|D1|W1)$"),
+    source: str = Query(default="auto", max_length=32),
+    deals_limit: int = Query(default=500, ge=1, le=2000),
+    page_size: int = Query(default=25, ge=1, le=100),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Single-request asset terminal bootstrap gathering all panels concurrently (zero TTL on live MT5 data)."""
+    from app.core import market_data
+
+    raw_sym = symbol.strip().upper()
+    canon = canonical_asset_code(raw_sym) or raw_sym
+    if not canon:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Symbol is required")
+
+    providers_meta = market_data.list_chart_providers_for_symbol(canon, settings=settings)
+    providers_list = list(providers_meta.get("providers") or [])
+    norm_source = (source or "auto").strip().lower()
+    if not norm_source or norm_source == "auto":
+        effective_provider = str(providers_list[0]["id"]) if providers_list else "auto"
+    else:
+        effective_provider = norm_source
+    wants_mt5 = effective_provider in ("auto", "exness") or effective_provider.startswith("mt5")
+
+    db_lock = asyncio.Lock()
+    (
+        asset_res,
+        ticker_res,
+        bars_res,
+        ticks_res,
+        deals_res,
+        news_res,
+        cal_res,
+        deriv_res,
+        mtf_res,
+    ) = await asyncio.gather(
+        _bootstrap_fetch_asset(canon, user, db, db_lock),
+        _bootstrap_fetch_ticker_meta(canon, db, db_lock),
+        _bootstrap_fetch_bars(canon, timeframe, effective_provider, user, db, db_lock),
+        _bootstrap_fetch_ticks(canon, effective_provider, wants_mt5, user, db, db_lock),
+        _bootstrap_fetch_deals(canon, user, db, db_lock),
+        _bootstrap_fetch_news(canon, page_size, user, db, db_lock, settings),
+        _bootstrap_fetch_calendar(page_size, user, db, db_lock, settings),
+        _bootstrap_fetch_derivatives(canon, user),
+        _bootstrap_fetch_mtf_confluence(canon, user, db, db_lock),
+        return_exceptions=True,
+    )
+
+    errors: dict[str, str] = {}
+
+    def _unwrap(name: str, val: Any, fallback: Any) -> Any:
+        if isinstance(val, BaseException):
+            errors[name] = type(val).__name__
+            return fallback
+        return val
+
+    asset_detail = _unwrap("asset", asset_res, None)
+    ticker_meta = _unwrap("ticker_meta", ticker_res, None)
+    bars_bundle = _unwrap("bars", bars_res, None)
+    ticks_payload = _unwrap("ticks", ticks_res, None)
+    deals_payload = _unwrap("deals", deals_res, {})
+    news_raw = _unwrap("news", news_res, [])
+    cal_raw = _unwrap("calendar", cal_res, [])
+    derivatives_payload = _unwrap("derivatives", deriv_res, None)
+    mtf_payload = _unwrap("mtf_confluence", mtf_res, None)
+
+    in_portfolio = bool(
+        isinstance(asset_detail, dict)
+        and asset_detail.get("id")
+        and not str(asset_detail.get("id")).startswith("ephemeral-")
+    )
+
+    # Live open positions (prefer portfolio asset detail, fallback to chart bundle open_positions)
+    positions_list: list[dict[str, Any]] = []
+    if isinstance(asset_detail, dict) and isinstance(asset_detail.get("open_positions"), list):
+        positions_list = asset_detail["open_positions"]
+    elif isinstance(bars_bundle, dict) and isinstance(bars_bundle.get("open_positions"), list):
+        positions_list = bars_bundle["open_positions"]
+
+    # Live robots (EA states) for this canonical symbol
+    robots_list: list[dict[str, Any]] = (
+        asset_detail["robots"]
+        if isinstance(asset_detail, dict) and isinstance(asset_detail.get("robots"), list)
+        else []
+    )
+
+    # Deals (round-trip trades + paginated first page + chart markers)
+    all_trades = deals_payload.get("trades", []) if isinstance(deals_payload, dict) else []
+    if not isinstance(all_trades, list):
+        all_trades = []
+    chart_markers = (
+        bars_bundle.get("deals", [])
+        if isinstance(bars_bundle, dict) and isinstance(bars_bundle.get("deals"), list)
+        else []
+    )
+
+    # News & Calendar: prefer portfolio-matched items when in portfolio and non-empty, else explored news/calendar
+    asset_news = (
+        asset_detail.get("recent_news", [])
+        if isinstance(asset_detail, dict) and isinstance(asset_detail.get("recent_news"), list)
+        else []
+    )
+    news_list = asset_news if (in_portfolio and asset_news) else (news_raw if isinstance(news_raw, list) else [])
+
+    asset_cal = (
+        asset_detail.get("calendar_events", [])
+        if isinstance(asset_detail, dict) and isinstance(asset_detail.get("calendar_events"), list)
+        else []
+    )
+    cal_list = asset_cal if (in_portfolio and asset_cal) else (cal_raw if isinstance(cal_raw, list) else [])
+
+    active_provider = effective_provider
+    if isinstance(bars_bundle, dict):
+        mstats = bars_bundle.get("market_stats")
+        stats_prov = mstats.get("provider") if isinstance(mstats, dict) else None
+        active_provider = str(stats_prov or bars_bundle.get("source") or effective_provider)
+
+    return {
+        "symbol": canon,
+        "timeframe": timeframe,
+        "source": source,
+        "active_provider": active_provider,
+        "providers": providers_list,
+        "in_portfolio": in_portfolio,
+        "asset": asset_detail,
+        "ticker_meta": ticker_meta,
+        "bars": bars_bundle,
+        "ticks": ticks_payload,
+        "positions": positions_list,
+        "deals": {
+            "items": all_trades[:page_size],
+            "trades": all_trades[:deals_limit],
+            "markers": chart_markers,
+            "total": len(all_trades),
+            "page": 1,
+            "page_size": page_size,
+        },
+        "robots": {
+            "items": robots_list,
+            "total": len(robots_list),
+        },
+        "news": {
+            "items": news_list[:page_size],
+            "total": len(news_list),
+            "page": 1,
+            "page_size": page_size,
+        },
+        "calendar": {
+            "items": cal_list[:page_size],
+            "total": len(cal_list),
+            "page": 1,
+            "page_size": page_size,
+        },
+        "derivatives": derivatives_payload,
+        "mtf_confluence": mtf_payload,
+        "errors": errors,
+    }
 
 
 @router.get("/{id_or_code}")

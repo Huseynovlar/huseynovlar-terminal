@@ -21,6 +21,7 @@ import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import {
   type ChartBundleResponse,
   type ChartMarketStats,
+  type ChartProviderOption,
   KLineChartPro,
   type Mt5ZoneLevels,
   type Mt5ZonePoint,
@@ -28,6 +29,7 @@ import {
 import {
   formatDynamicVolume,
   MicrostructurePanel,
+  type TicksApiResponse,
 } from "@/components/terminal/MicrostructurePanel";
 import {
   formatTradePrice,
@@ -340,9 +342,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     setDerivativesData(null);
   }, [mode, canonSym]);
 
-  // Lazy-load live derivatives / CFTC COT / US Treasury when tab is active
+  // Lazy-load live derivatives / CFTC COT / US Treasury when tab is active (skip if already hydrated from /bootstrap)
   useEffect(() => {
-    if (dockTab !== "derivatives" || !canonSym) return;
+    if (dockTab !== "derivatives" || !canonSym || derivativesData) return;
     let active = true;
     apiRequest<typeof derivativesData>(`/intelligence/derivatives/${encodeURIComponent(canonSym)}`)
       .then((res) => {
@@ -352,7 +354,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     return () => {
       active = false;
     };
-  }, [dockTab, canonSym]);
+  }, [dockTab, canonSym, derivativesData]);
 
   // Dedicated `/api/v1/ws/market` stream with automatic `unsubscribe` on symbol change / unmount
   const handleProviderChange = useCallback((nextProvider: string, isUserSwitch: boolean) => {
@@ -394,8 +396,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     },
   });
 
-  // Load initial portfolio or market metadata with AbortController + full state isolation
+  // Load initial portfolio or market state via single-request /assets/{symbol}/bootstrap (1 round-trip)
   const [loadingMeta, setLoadingMeta] = useState(true);
+  const [bootstrapLoading, setBootstrapLoading] = useState(true);
+  const [bootstrapBars, setBootstrapBars] = useState<ChartBundleResponse | null>(null);
+  const [bootstrapProviders, setBootstrapProviders] = useState<ChartProviderOption[] | null>(null);
+  const [bootstrapTicks, setBootstrapTicks] = useState<TicksApiResponse | null>(null);
   const metaAbortRef = useRef<AbortController | null>(null);
   const metaSeqRef = useRef<number>(0);
 
@@ -407,7 +413,78 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     const isStale = () => controller.signal.aborted || seq !== metaSeqRef.current;
 
     setLoadingMeta(true);
+    setBootstrapLoading(true);
     try {
+      const boot = await apiRequest<{
+        symbol: string;
+        active_provider?: string;
+        providers?: ChartProviderOption[];
+        in_portfolio?: boolean;
+        asset?: AssetHubDetail | null;
+        ticker_meta?: MarketTickerMeta | null;
+        bars?: ChartBundleResponse | null;
+        ticks?: TicksApiResponse | null;
+        deals?: { trades?: RoundTripTrade[]; items?: RoundTripTrade[]; total?: number };
+        news?: { items?: NewsRow[]; total?: number };
+        calendar?: { items?: CalendarRow[]; total?: number };
+        derivatives?: typeof derivativesData;
+        mtf_confluence?: typeof mtfConfluence;
+      }>(
+        `/assets/${encodeURIComponent(canonSym)}/bootstrap?timeframe=M5&source=auto&deals_limit=500&page_size=25`,
+        { signal: controller.signal },
+      );
+      if (isStale()) return;
+
+      if (Array.isArray(boot.providers) && boot.providers.length > 0) {
+        setBootstrapProviders(boot.providers);
+      } else {
+        setBootstrapProviders(null);
+      }
+      setBootstrapBars(boot.bars ?? null);
+      setBootstrapTicks(boot.ticks ?? null);
+
+      const bootAsset = boot.asset ?? null;
+      const isPortfolioAsset = Boolean(
+        boot.in_portfolio ||
+          (mode === "portfolio" && bootAsset && bootAsset.id && canonicalMarketSymbol(bootAsset.code) === canonSym),
+      );
+      if (bootAsset && (mode === "portfolio" || isPortfolioAsset)) {
+        setHub((previous) => ({
+          ...bootAsset,
+          robots: (bootAsset.robots ?? []).map((robot) => {
+            const live = previous?.robots.find((r) => r.id === robot.id);
+            return live && telemetryAge(live.live_state_json, Date.now()) < telemetryAge(robot.live_state_json, Date.now())
+              ? live
+              : robot;
+          }),
+        }));
+        setInPortfolio(isPortfolioAsset);
+      } else {
+        setHub(null);
+        setInPortfolio(mode === "portfolio");
+      }
+
+      if (boot.ticker_meta) {
+        setTickerMeta(boot.ticker_meta);
+      }
+      const bootTrades = boot.deals?.trades ?? boot.deals?.items ?? [];
+      setDeals(Array.isArray(bootTrades) ? bootTrades : []);
+      const bootNews = boot.news?.items ?? bootAsset?.recent_news ?? [];
+      setMarketNews(Array.isArray(bootNews) ? bootNews : []);
+      const bootCal = boot.calendar?.items ?? bootAsset?.calendar_events ?? [];
+      setMarketCalendar(Array.isArray(bootCal) ? bootCal : []);
+      if (boot.derivatives) {
+        setDerivativesData(boot.derivatives);
+      }
+      if (boot.mtf_confluence && Array.isArray(boot.mtf_confluence.timeframes)) {
+        setMtfConfluence(boot.mtf_confluence);
+      }
+    } catch {
+      if (isStale()) return;
+      // Clean fallback to individual endpoints if /bootstrap fails
+      setBootstrapBars(null);
+      setBootstrapProviders(null);
+      setBootstrapTicks(null);
       if (mode === "portfolio") {
         try {
           const [h, dRes] = await Promise.all([
@@ -418,10 +495,15 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             ).catch(() => ({ trades: [] as RoundTripTrade[] })),
           ]);
           if (isStale()) return;
-          setHub((previous) => ({ ...h, robots: h.robots.map((robot) => {
-            const live = previous?.robots.find((r) => r.id === robot.id);
-            return live && telemetryAge(live.live_state_json, Date.now()) < telemetryAge(robot.live_state_json, Date.now()) ? live : robot;
-          }) }));
+          setHub((previous) => ({
+            ...h,
+            robots: h.robots.map((robot) => {
+              const live = previous?.robots.find((r) => r.id === robot.id);
+              return live && telemetryAge(live.live_state_json, Date.now()) < telemetryAge(robot.live_state_json, Date.now())
+                ? live
+                : robot;
+            }),
+          }));
           setDeals(Array.isArray(dRes?.trades) ? dRes.trades : []);
           setMarketNews(h.recent_news ?? []);
           setMarketCalendar(h.calendar_events ?? []);
@@ -448,7 +530,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           setTickerMeta(exact);
           setMarketNews(Array.isArray(nRes) ? nRes : []);
           setMarketCalendar(Array.isArray(cRes.items) ? cRes.items : []);
-          // Auto-detect portfolio asset without ever polluting another symbol's state
           apiRequest<AssetHubDetail>(`/assets/${encodeURIComponent(canonSym)}`, { signal: controller.signal })
             .then((foundHub) => {
               if (isStale()) return;
@@ -478,7 +559,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           // ignore
         }
       }
-      // Load MTF Confluence (M5 | M15 | H1 | H4 | D1)
       apiRequest<{
         overall: string;
         timeframes: Array<{
@@ -495,7 +575,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         })
         .catch(() => {});
     } finally {
-      if (!isStale()) setLoadingMeta(false);
+      if (!isStale()) {
+        setLoadingMeta(false);
+        setBootstrapLoading(false);
+      }
     }
   }, [mode, canonSym]);
 
@@ -509,6 +592,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     setMarketStats(null);
     setDerivativesData(null);
     setMtfConfluence(null);
+    setBootstrapBars(null);
+    setBootstrapProviders(null);
+    setBootstrapTicks(null);
     setSelectedRobotId(null);
     setSelectedAccountId("ALL");
     setLatestTick(null);
@@ -1484,6 +1570,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               feedHealth={feedHealth}
               feedProvider={feedProvider}
               feedLatencyMs={feedLatencyMs}
+              initialBundle={bootstrapBars}
+              initialProviders={bootstrapProviders}
+              bootstrapLoading={bootstrapLoading}
               onBundleLoaded={handleBundleLoaded}
               onProviderChange={handleProviderChange}
             />
@@ -1786,6 +1875,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             activeProvider={selectedProvider || undefined}
             sourceSwitchKey={sourceSwitchKey}
             sourceSwitching={sourceSwitching}
+            initialTicks={bootstrapTicks}
+            bootstrapLoading={bootstrapLoading}
           />
         )
       }

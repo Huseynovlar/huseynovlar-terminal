@@ -12,7 +12,10 @@ terminal.huseynovlar.org {
 	@admins remote_ip 100.104.0.0/16
 
 	handle @admins {
-		reverse_proxy 127.0.0.1:18443
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:18443 {
+			flush_interval -1
+		}
 	}
 
 	respond "Not Found" 404

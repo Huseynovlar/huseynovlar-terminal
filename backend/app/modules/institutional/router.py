@@ -10,13 +10,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.raw_json_cache import cached_json_response
 from app.db.models import MarketCache, NewsItem, User
 
 router = APIRouter(prefix="/institutional", tags=["institutional"])
@@ -140,10 +141,17 @@ async def get_macro_yield_overview(
     range_key: str = Query(default="5Y", alias="range", pattern="^(1Y|5Y|10Y|MAX)$"),
     horizon: str | None = Query(default=None, pattern="^(1Y|5Y|10Y|MAX)$"),
     _: User = Depends(get_current_user),
-) -> dict[str, Any]:
+) -> Response:
     """Macroeconomics, U.S. Treasury Yield Curve (Today / 1M / 1Y), FRED indicators, and World Bank country table."""
-    if horizon:
-        range_key = horizon
+    eff_range = horizon or range_key
+    return await cached_json_response(
+        f"raw:macro:overview:{series}:{eff_range}",
+        60,
+        lambda: _build_macro_yield_overview(series, eff_range),
+    )
+
+
+async def _build_macro_yield_overview(series: str, range_key: str) -> dict[str, Any]:
     ck = f"inst:macro:{series}:{range_key}"
     cached = _cache_get(ck)
     if cached is not None:
@@ -2488,11 +2496,15 @@ async def delete_onchain_wallet(
 async def get_open_macro_desk_endpoint(
     us10y: float = Query(default=4.38, ge=0.0, le=20.0),
     _: User = Depends(get_current_user),
-) -> dict[str, Any]:
+) -> Response:
     """Chunk 8 open macro desk: BIS, ECB, EIA, GIE, BLS, USDA, Treasury, FedWatch, COMEX, NY Fed, Cboe, TIC, OECD."""
     from app.modules.institutional.open_apis_service import get_macro_open_desk
 
-    return await get_macro_open_desk(us10y_yield=us10y)
+    return await cached_json_response(
+        f"raw:macro:open-desk:{round(us10y, 3)}",
+        60,
+        lambda: get_macro_open_desk(us10y_yield=us10y),
+    )
 
 
 @router.get("/fx/frankfurter")
@@ -2509,11 +2521,11 @@ async def get_frankfurter_fx_endpoint(
 @router.get("/bmap/layers")
 async def get_bmap_layers_endpoint(
     _: User = Depends(get_current_user),
-) -> dict[str, Any]:
+) -> Response:
     """BMAP Section 2 geopolitical layers: NASA FIRMS, USGS M>=4.5 earthquakes, Cloudflare Radar outages."""
     from app.modules.institutional.open_apis_service import get_bmap_geopolitical_layers
 
-    return await get_bmap_geopolitical_layers()
+    return await cached_json_response("raw:bmap:layers", 45, get_bmap_geopolitical_layers)
 
 
 @router.get("/bmap/satellites")
@@ -2538,32 +2550,35 @@ async def get_bmap_satellites_endpoint(
 @router.get("/bmap/weather")
 async def get_bmap_weather_endpoint(
     _: User = Depends(get_current_user),
-) -> dict[str, Any]:
+) -> Response:
     """Open-Meteo + NOAA NHC + NWS Alerts commodities weather & storms layer."""
     from app.modules.institutional.open_apis_service import get_bmap_weather_and_storms
 
-    return await get_bmap_weather_and_storms()
+    return await cached_json_response("raw:bmap:weather", 60, get_bmap_weather_and_storms)
 
 
 @router.get("/bmap/portwatch")
 async def get_bmap_portwatch_endpoint(
     _: User = Depends(get_current_user),
-) -> dict[str, Any]:
+) -> Response:
     """IMF PortWatch maritime chokepoints transit index & recent disruptions."""
     from app.modules.institutional.open_apis_service import get_imf_portwatch
 
-    return await get_imf_portwatch()
+    return await cached_json_response("raw:bmap:portwatch", 60, get_imf_portwatch)
 
 
 @router.get("/bmap/countries")
 async def get_bmap_countries_endpoint(
     metric: str = Query(default="oil_reserves_bb", max_length=40),
     _: User = Depends(get_current_user),
-) -> dict[str, Any]:
+) -> Response:
     """BMAP Country Choropleth dataset (World Bank + IMF + BIS + EIA + USGS Minerals + TIC)."""
     from app.modules.institutional.open_apis_service import get_country_choropleth_data
 
-    return get_country_choropleth_data(metric=metric)
+    async def _build() -> dict[str, Any]:
+        return get_country_choropleth_data(metric=metric)
+
+    return await cached_json_response(f"raw:bmap:countries:{metric.strip().lower()}", 60, _build)
 
 
 @router.get("/bmap/countries/{iso3}")
@@ -2748,32 +2763,38 @@ async def get_onchain_dex_analytics_endpoint(
 @router.get("/bmap/earth-observation")
 async def get_bmap_earth_observation_endpoint(
     _: User = Depends(get_current_user),
-) -> dict[str, Any]:
+) -> Response:
     """NASA EONET v3 natural events + NASA GIBS raster tile configs + optional Copernicus Data Space STAC/OAuth2."""
     from app.modules.institutional.bmap_feeds import (
         fetch_copernicus_stac_scenes,
         fetch_nasa_eonet_events,
     )
 
-    eonet, copernicus = await asyncio.gather(
-        fetch_nasa_eonet_events(),
-        fetch_copernicus_stac_scenes(),
-    )
-    return {"eonet": eonet, "copernicus": copernicus}
+    async def _build() -> dict[str, Any]:
+        eonet, copernicus = await asyncio.gather(
+            fetch_nasa_eonet_events(),
+            fetch_copernicus_stac_scenes(),
+        )
+        return {"eonet": eonet, "copernicus": copernicus}
+
+    return await cached_json_response("raw:bmap:earth-observation", 60, _build)
 
 
 @router.get("/bmap/conflicts")
 async def get_bmap_conflicts_endpoint(
     _: User = Depends(get_current_user),
-) -> dict[str, Any]:
+) -> Response:
     """UCDP GED (verified) vs Candidate events (CC BY 4.0) + optional ACLED OAuth conflict events."""
     from app.modules.institutional.bmap_feeds import (
         fetch_acled_conflicts,
         fetch_ucdp_conflicts,
     )
 
-    ucdp, acled = await asyncio.gather(
-        fetch_ucdp_conflicts(),
-        fetch_acled_conflicts(),
-    )
-    return {"ucdp": ucdp, "acled": acled}
+    async def _build() -> dict[str, Any]:
+        ucdp, acled = await asyncio.gather(
+            fetch_ucdp_conflicts(),
+            fetch_acled_conflicts(),
+        )
+        return {"ucdp": ucdp, "acled": acled}
+
+    return await cached_json_response("raw:bmap:conflicts", 60, _build)

@@ -25,7 +25,7 @@ interface TickPoint {
   qty: number;
 }
 
-interface TicksApiResponse {
+export interface TicksApiResponse {
   symbol: string;
   ticks?: Array<{
     ts_ms?: number;
@@ -90,6 +90,8 @@ interface MicrostructurePanelProps {
   activeProvider?: string;
   sourceSwitchKey?: number;
   sourceSwitching?: boolean;
+  initialTicks?: TicksApiResponse | null;
+  bootstrapLoading?: boolean;
 }
 
 export function MicrostructurePanel({
@@ -104,6 +106,8 @@ export function MicrostructurePanel({
   activeProvider,
   sourceSwitchKey = 0,
   sourceSwitching = false,
+  initialTicks = null,
+  bootstrapLoading = false,
 }: MicrostructurePanelProps) {
   const canonSym = useMemo(() => canonicalMarketSymbol(symbol), [symbol]);
   const [topTab, setTopTab] = useState<"dom" | "tape" | "liq">("dom");
@@ -125,6 +129,8 @@ export function MicrostructurePanel({
   const dirtyRef = useRef(true);
   const lastUiSyncRef = useRef(0);
   const hydrateReqIdRef = useRef(0);
+  const initialTicksRef = useRef<TicksApiResponse | null>(initialTicks);
+  initialTicksRef.current = initialTicks;
 
   void feedHealth;
   void feedProvider;
@@ -132,6 +138,11 @@ export function MicrostructurePanel({
 
   // Hydrate initial ticks & orderbook strictly from the selected data source (zero source mixing)
   useEffect(() => {
+    if (bootstrapLoading && sourceSwitchKey === 0) {
+      setLoadingHydrate(true);
+      return;
+    }
+
     const controller = new AbortController();
     let active = true;
     const reqId = ++hydrateReqIdRef.current;
@@ -150,6 +161,76 @@ export function MicrostructurePanel({
     const normProvider = (activeProvider || "auto").trim();
     const isAuto = !normProvider || normProvider.toLowerCase() === "auto";
     const wantsMt5 = isAuto || normProvider.toLowerCase().startsWith("mt5") || normProvider.toLowerCase() === "exness";
+
+    const applyHydrateResponse = (res: TicksApiResponse) => {
+      if (!active || reqId !== hydrateReqIdRef.current) return;
+      const list = Array.isArray(res.ticks) ? res.ticks : [];
+      const hydrated: TickPoint[] = [];
+      for (const item of list) {
+        const isHistoryFallback = item.source === "history_seed" || item.source === "mt5_history";
+        if (item.source && !isHistoryFallback && !sourceMatchesProvider(item.source, normProvider)) continue;
+        const bid = Number(item.bid ?? item.price ?? 0);
+        const ask = Number(item.ask ?? bid);
+        if (!(bid > 0)) continue;
+        hydrated.push({
+          ts: Number(item.ts_ms ?? Date.now()),
+          bid,
+          ask: ask >= bid ? ask : bid,
+          side: item.side === "sell" ? "sell" : "buy",
+          qty: Number(item.bid_size ?? 1),
+        });
+      }
+      if (typeof res.market_closed_session === "boolean") {
+        setMarketClosedSession(res.market_closed_session);
+      }
+      if (hydrated.length > 0 && ticksRef.current.length === 0) {
+        ticksRef.current = hydrated.slice(-300);
+        setTapeRows([...ticksRef.current].reverse().slice(0, 30));
+        setHasTicks(true);
+        dirtyRef.current = true;
+      }
+      const lastPt = hydrated[hydrated.length - 1];
+      const obSource = res.orderbook?.source;
+      const obAllowed = !obSource || sourceMatchesProvider(obSource, normProvider);
+      const obBids = obAllowed ? (res.orderbook?.bids ?? []) : [];
+      const obAsks = obAllowed ? (res.orderbook?.asks ?? []) : [];
+      const obDepthMode = String((res.orderbook as { depth_mode?: string } | null | undefined)?.depth_mode ?? "").toUpperCase();
+      const isRealL2 = obDepthMode === "L2" || (obDepthMode !== "L1" && (obBids.length > 1 || obAsks.length > 1));
+      if (isRealL2 && (obBids.length > 0 || obAsks.length > 0)) {
+        hasL2Ref.current = true;
+        setRawBids(obBids.slice(0, 10));
+        setRawAsks(obAsks.slice(0, 10));
+      } else if (lastPt || obBids.length > 0 || obAsks.length > 0) {
+        const refBid = Number(obBids[0]?.[0] ?? lastPt?.bid ?? 0);
+        const refAsk = Number(obAsks[0]?.[0] ?? lastPt?.ask ?? refBid);
+        const refQty = Math.max(0.01, Number(obBids[0]?.[1] ?? lastPt?.qty ?? 1));
+        if (refBid > 0) {
+          const effAsk = refAsk >= refBid ? refAsk : refBid;
+          const step = refBid < 10 ? 0.00005 : refBid > 1000 ? 0.1 : 0.01;
+          const synBids: Array<[number, number]> = [];
+          const synAsks: Array<[number, number]> = [];
+          for (let i = 0; i < 6; i += 1) {
+            synBids.push([refBid - i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
+            synAsks.push([effAsk + i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
+          }
+          setRawBids(synBids);
+          setRawAsks(synAsks);
+        }
+      }
+      if (typeof res.spread_usd === "number" && typeof res.spread_bps === "number") {
+        setServerSpread({ usd: res.spread_usd, bps: res.spread_bps });
+      }
+    };
+
+    if (sourceSwitchKey === 0 && initialTicksRef.current) {
+      applyHydrateResponse(initialTicksRef.current);
+      setLoadingHydrate(false);
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+
     const qs = new URLSearchParams({
       limit: "250",
       market_only: wantsMt5 ? "false" : "true",
@@ -159,65 +240,7 @@ export function MicrostructurePanel({
     apiRequest<TicksApiResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?${qs.toString()}`, {
       signal: controller.signal,
     })
-      .then((res) => {
-        if (!active || reqId !== hydrateReqIdRef.current) return;
-        const list = Array.isArray(res.ticks) ? res.ticks : [];
-        const hydrated: TickPoint[] = [];
-        for (const item of list) {
-          const isHistoryFallback = item.source === "history_seed" || item.source === "mt5_history";
-          if (item.source && !isHistoryFallback && !sourceMatchesProvider(item.source, normProvider)) continue;
-          const bid = Number(item.bid ?? item.price ?? 0);
-          const ask = Number(item.ask ?? bid);
-          if (!(bid > 0)) continue;
-          hydrated.push({
-            ts: Number(item.ts_ms ?? Date.now()),
-            bid,
-            ask: ask >= bid ? ask : bid,
-            side: item.side === "sell" ? "sell" : "buy",
-            qty: Number(item.bid_size ?? 1),
-          });
-        }
-        if (typeof res.market_closed_session === "boolean") {
-          setMarketClosedSession(res.market_closed_session);
-        }
-        if (hydrated.length > 0 && ticksRef.current.length === 0) {
-          ticksRef.current = hydrated.slice(-300);
-          setTapeRows([...ticksRef.current].reverse().slice(0, 30));
-          setHasTicks(true);
-          dirtyRef.current = true;
-        }
-        const lastPt = hydrated[hydrated.length - 1];
-        const obSource = res.orderbook?.source;
-        const obAllowed = !obSource || sourceMatchesProvider(obSource, normProvider);
-        const obBids = obAllowed ? (res.orderbook?.bids ?? []) : [];
-        const obAsks = obAllowed ? (res.orderbook?.asks ?? []) : [];
-        const obDepthMode = String((res.orderbook as { depth_mode?: string } | null | undefined)?.depth_mode ?? "").toUpperCase();
-        const isRealL2 = obDepthMode === "L2" || (obDepthMode !== "L1" && (obBids.length > 1 || obAsks.length > 1));
-        if (isRealL2 && (obBids.length > 0 || obAsks.length > 0)) {
-          hasL2Ref.current = true;
-          setRawBids(obBids.slice(0, 10));
-          setRawAsks(obAsks.slice(0, 10));
-        } else if (lastPt || obBids.length > 0 || obAsks.length > 0) {
-          const refBid = Number(obBids[0]?.[0] ?? lastPt?.bid ?? 0);
-          const refAsk = Number(obAsks[0]?.[0] ?? lastPt?.ask ?? refBid);
-          const refQty = Math.max(0.01, Number(obBids[0]?.[1] ?? lastPt?.qty ?? 1));
-          if (refBid > 0) {
-            const effAsk = refAsk >= refBid ? refAsk : refBid;
-            const step = refBid < 10 ? 0.00005 : refBid > 1000 ? 0.1 : 0.01;
-            const synBids: Array<[number, number]> = [];
-            const synAsks: Array<[number, number]> = [];
-            for (let i = 0; i < 6; i += 1) {
-              synBids.push([refBid - i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
-              synAsks.push([effAsk + i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
-            }
-            setRawBids(synBids);
-            setRawAsks(synAsks);
-          }
-        }
-        if (typeof res.spread_usd === "number" && typeof res.spread_bps === "number") {
-          setServerSpread({ usd: res.spread_usd, bps: res.spread_bps });
-        }
-      })
+      .then((res) => applyHydrateResponse(res))
       .catch(() => {})
       .finally(() => {
         if (active && reqId === hydrateReqIdRef.current) setLoadingHydrate(false);
@@ -227,7 +250,7 @@ export function MicrostructurePanel({
       active = false;
       controller.abort();
     };
-  }, [canonSym, activeProvider, sourceSwitchKey]);
+  }, [canonSym, activeProvider, sourceSwitchKey, bootstrapLoading]);
 
   // Seed 1 tick if completely empty, hydration finished, and chart has initialPrice from the new source
   useEffect(() => {

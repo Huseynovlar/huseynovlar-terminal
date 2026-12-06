@@ -148,8 +148,21 @@ END $$;
 """
 
 
+# Idempotent composite indexes for hot ORDER BY queries (PostgreSQL & SQLite compatible)
+INDEX_MIGRATIONS: list[tuple[str, str, str]] = [
+    ("ix_deals_account_symbol_time_desc", "deals", "account_id, symbol, time_msc DESC"),
+    ("ix_deals_account_time_desc", "deals", "account_id, time_msc DESC"),
+    ("ix_deals_symbol_time_desc", "deals", "symbol, time_msc DESC"),
+    ("ix_robots_account_magic_heartbeat_desc", "robots", "account_id, magic_number, last_heartbeat_at DESC"),
+    ("ix_open_positions_account_symbol_updated_desc", "open_positions_live", "account_id, symbol, updated_at DESC"),
+    ("ix_market_bars_sym_tf_time_desc", "market_bars", "symbol, timeframe, bar_time DESC"),
+    ("ix_news_items_published_at_desc", "news_items", "published_at DESC"),
+    ("ix_economic_events_event_time_desc", "economic_events", "event_time DESC"),
+]
+
+
 async def reconcile_schema(engine: AsyncEngine) -> None:
-    """Idempotently create missing tables, add missing columns, and clean phantom robots on startup.
+    """Idempotently create missing tables, add missing columns, indexes, and clean phantom robots on startup.
 
     Uses pg_advisory_xact_lock(884210) on PostgreSQL to prevent concurrent multi-worker
     DDL races, and falls back to PRAGMA table_info inspection on SQLite.
@@ -165,6 +178,8 @@ async def reconcile_schema(engine: AsyncEngine) -> None:
             for table_name, col_name, pg_ddl, _sqlite_ddl in COLUMN_MIGRATIONS:
                 stmt = f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {pg_ddl}"
                 await conn.execute(text(stmt))
+            for idx_name, table_name, cols_expr in INDEX_MIGRATIONS:
+                await conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table_name} ({cols_expr})"))
             # One-time idempotent cleanup of phantom (null)/vauto/PERIOD_CURRENT robots (deals stay intact)
             res = await conn.execute(text(PHANTOM_ROBOTS_CLEANUP_SQL))
             if res.rowcount:
@@ -183,6 +198,8 @@ async def reconcile_schema(engine: AsyncEngine) -> None:
                     stmt = f"ALTER TABLE {table_name} ADD COLUMN {col_name} {sqlite_ddl}"
                     await conn.execute(text(stmt))
                     table_cols_cache[table_name].add(col_name)
+            for idx_name, table_name, cols_expr in INDEX_MIGRATIONS:
+                await conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table_name} ({cols_expr})"))
             await conn.execute(text(PHANTOM_ROBOTS_CLEANUP_SQL))
             rss_res = await conn.execute(text(DEAD_RSS_SOURCES_CLEANUP_SQLITE_SQL))
             if rss_res.rowcount:
