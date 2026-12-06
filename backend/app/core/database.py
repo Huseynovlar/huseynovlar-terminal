@@ -13,7 +13,22 @@ class Base(DeclarativeBase):
 
 
 def build_engine(database_url: str):
-    return create_async_engine(database_url, echo=False, future=True)
+    settings = get_settings()
+    kwargs: dict[str, object] = {
+        "echo": False,
+        "future": True,
+        "pool_pre_ping": bool(settings.db_pool_pre_ping),
+    }
+    if not database_url.startswith("sqlite"):
+        kwargs.update(
+            {
+                "pool_size": max(1, int(settings.db_pool_size)),
+                "max_overflow": max(0, int(settings.db_max_overflow)),
+                "pool_timeout": max(1, int(settings.db_pool_timeout)),
+                "pool_recycle": max(60, int(settings.db_pool_recycle)),
+            }
+        )
+    return create_async_engine(database_url, **kwargs)
 
 
 _engine = None

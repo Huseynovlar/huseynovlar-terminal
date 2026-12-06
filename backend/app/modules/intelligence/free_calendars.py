@@ -45,6 +45,7 @@ from app.core.feed_runtime import (
     resilient_get,
     utc_now_iso,
 )
+from app.core.http_pool import get_shared_http_client
 
 logger = logging.getLogger(__name__)
 
@@ -273,8 +274,8 @@ async def fetch_bls_official_calendar(
     """Fetch and parse BLS official `bls.ics` calendar with browser UA + automatic FRED/BLS v2 fallback on 403."""
     if _is_test_env():
         return []
-    own_client = client is None
-    http = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
+    own_client = False
+    http = client or get_shared_http_client()
     try:
         text, code, _ = await resilient_get(
             http,
@@ -398,8 +399,8 @@ async def fetch_fred_release_dates(
     now = datetime.now(UTC)
     start_str = now.strftime("%Y-%m-%d")
     end_str = (now + timedelta(days=horizon_days)).strftime("%Y-%m-%d")
-    own_client = client is None
-    http = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
+    own_client = False
+    http = client or get_shared_http_client()
     try:
         payload, code, _ = await resilient_get(
             http,
@@ -496,8 +497,8 @@ async def fetch_bea_gdp_pce_actuals(
             ),
         }
 
-    own_client = client is None
-    http = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
+    own_client = False
+    http = client or get_shared_http_client()
     try:
         payload, code, _ = await resilient_get(
             http,
@@ -651,8 +652,8 @@ async def fetch_alpha_vantage_corporate_calendars(
             ),
         }
 
-    own_client = client is None
-    http = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
+    own_client = False
+    http = client or get_shared_http_client()
     earnings: list[dict[str, Any]] = []
     ipos: list[dict[str, Any]] = []
     dividends: list[dict[str, Any]] = []
@@ -743,8 +744,8 @@ async def fetch_usda_wasde_schedule(client: httpx.AsyncClient | None = None) -> 
             ),
         }
 
-    own_client = client is None
-    http = client or httpx.AsyncClient(timeout=8.0, follow_redirects=True)
+    own_client = False
+    http = client or get_shared_http_client()
     try:
         payload, code, _ = await resilient_get(
             http,
@@ -804,8 +805,8 @@ async def fetch_eia_wpsr_operational_csv(client: httpx.AsyncClient | None = None
                 status="test_skipped",
             ),
         }
-    own_client = client is None
-    http = client or httpx.AsyncClient(timeout=8.0, follow_redirects=True)
+    own_client = False
+    http = client or get_shared_http_client()
     try:
         text, code, _ = await resilient_get(
             http,

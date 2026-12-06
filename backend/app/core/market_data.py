@@ -589,8 +589,10 @@ async def fetch_quotes(
     result: dict[str, dict[str, Any]] = {}
     if not uniq:
         return result
-    owns = http is None
-    client = http or new_client()
+    from app.core.http_pool import get_shared_http_client
+
+    owns = False
+    client = http or get_shared_http_client()
     try:
         if period == "1D":
             try:
@@ -1219,9 +1221,10 @@ async def fetch_chart_with_fallback(
     """
     from app.core import dukascopy_feed
     from app.core.config import get_settings
+    from app.core.http_pool import get_shared_http_client
 
-    owns = http is None
-    client = http or new_client()
+    owns = False
+    client = http or get_shared_http_client()
     pref = (provider or "auto").strip().lower()
     _ = (interval, rng)  # retained in signature for backwards compatibility
 

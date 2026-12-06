@@ -4,6 +4,7 @@ import asyncio
 import math
 import os
 import time
+from collections import OrderedDict
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
@@ -16,24 +17,64 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_operator
+from app.core.http_pool import gather_bounded, get_shared_http_client, get_with_retry
 from app.core.symbols import canonical_asset_code
 from app.db.models import User
 
 router = APIRouter(prefix="/stat-arb", tags=["stat-arb"])
 
 _HTTP_HEADERS = {"User-Agent": "HuseynovlarTerminal/2.0 (QuantEngine)"}
-_CACHE: dict[str, tuple[float, Any]] = {}
+_CACHE_MAX_SIZE = 512
+_STAT_ARB_CONCURRENCY = 6
+_CACHE: OrderedDict[str, tuple[float, Any]] = OrderedDict()
+_SINGLE_FLIGHT_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _get_flight_lock(key: str) -> asyncio.Lock:
+    lock = _SINGLE_FLIGHT_LOCKS.get(key)
+    if lock is None:
+        if len(_SINGLE_FLIGHT_LOCKS) > _CACHE_MAX_SIZE * 2:
+            # Prune unlocked entries to keep lock map bounded
+            for k in list(_SINGLE_FLIGHT_LOCKS.keys()):
+                if not _SINGLE_FLIGHT_LOCKS[k].locked() and k not in _CACHE:
+                    _SINGLE_FLIGHT_LOCKS.pop(k, None)
+        lock = asyncio.Lock()
+        _SINGLE_FLIGHT_LOCKS[key] = lock
+    return lock
+
+
+def _prune_cache(now_mono: float) -> None:
+    expired = [k for k, (exp, _) in _CACHE.items() if exp <= now_mono]
+    for k in expired:
+        _CACHE.pop(k, None)
+        lock = _SINGLE_FLIGHT_LOCKS.get(k)
+        if lock is not None and not lock.locked():
+            _SINGLE_FLIGHT_LOCKS.pop(k, None)
+    while len(_CACHE) > _CACHE_MAX_SIZE:
+        evicted_k, _ = _CACHE.popitem(last=False)
+        lock = _SINGLE_FLIGHT_LOCKS.get(evicted_k)
+        if lock is not None and not lock.locked():
+            _SINGLE_FLIGHT_LOCKS.pop(evicted_k, None)
 
 
 def _cache_get(key: str) -> Any | None:
+    now_mono = time.monotonic()
     row = _CACHE.get(key)
-    if row and row[0] > time.monotonic():
+    if row is None:
+        return None
+    if row[0] > now_mono:
+        _CACHE.move_to_end(key)
         return row[1]
+    _CACHE.pop(key, None)
     return None
 
 
 def _cache_set(key: str, val: Any, ttl_sec: float = 180.0) -> Any:
-    _CACHE[key] = (time.monotonic() + ttl_sec, val)
+    now_mono = time.monotonic()
+    _CACHE[key] = (now_mono + max(1.0, float(ttl_sec)), val)
+    _CACHE.move_to_end(key)
+    if len(_CACHE) > _CACHE_MAX_SIZE:
+        _prune_cache(now_mono)
     return val
 
 
@@ -206,60 +247,76 @@ async def _fetch_closes(
     tf: str,
     lookback: int,
 ) -> tuple[list[int], list[float], str]:
-    """Fetch aligned (timestamps, closes, source) for a symbol with TTL cache."""
+    """Fetch aligned (timestamps, closes, source) for a symbol with bounded TTL cache & single-flight lock."""
     sym = canonical_asset_code(symbol)
-    ck = f"sa:bars:{sym}:{tf}:{lookback}"
+    n = max(60, min(1000, lookback))
+    ck = f"sa:bars:{sym}:{tf}:{n}"
     cached = _cache_get(ck)
     if cached is not None:
         return cached
 
-    n = max(60, min(1000, lookback))
-    tf_min = _TF_MINUTES.get(tf, 60)
+    lock = _get_flight_lock(ck)
+    async with lock:
+        cached_after = _cache_get(ck)
+        if cached_after is not None:
+            return cached_after
 
-    # 1. Binance for crypto
-    if _is_crypto(sym):
-        bsym = sym.replace("USD", "USDT") if sym.endswith("USD") and not sym.endswith("USDT") else sym
-        if not bsym.endswith("USDT"):
-            bsym = f"{bsym}USDT"
+        tf_min = _TF_MINUTES.get(tf, 60)
+
+        # 1. Binance for crypto
+        if _is_crypto(sym):
+            bsym = sym.replace("USD", "USDT") if sym.endswith("USD") and not sym.endswith("USDT") else sym
+            if not bsym.endswith("USDT"):
+                bsym = f"{bsym}USDT"
+            try:
+                r = await get_with_retry(
+                    "https://api.binance.com/api/v3/klines",
+                    client=http,
+                    params={"symbol": bsym, "interval": _BINANCE_TF.get(tf, "1h"), "limit": str(n)},
+                    headers=_HTTP_HEADERS,
+                    timeout=httpx.Timeout(6.0, connect=3.0),
+                    max_retries=2,
+                )
+                if r.status_code == 200 and isinstance(r.json(), list) and len(r.json()) >= 40:
+                    rows = r.json()
+                    ts = [int(x[0]) // 1000 for x in rows]
+                    closes = [float(x[4]) for x in rows]
+                    return _cache_set(ck, (ts, closes, "binance"), 120.0)
+            except Exception:  # noqa: BLE001
+                pass
+
+        # 2. Yahoo Finance for equities / FX / metals / indices
+        ysym = _YAHOO_MAP.get(sym, sym)
+        y_interval = {"M5": "5m", "M15": "15m", "H1": "60m", "H4": "60m", "D1": "1d"}.get(tf, "60m")
+        y_range = {"M5": "5d", "M15": "1mo", "H1": "3mo", "H4": "6mo", "D1": "2y"}.get(tf, "3mo")
         try:
-            r = await http.get(
-                "https://api.binance.com/api/v3/klines",
-                params={"symbol": bsym, "interval": _BINANCE_TF.get(tf, "1h"), "limit": str(n)},
+            r = await get_with_retry(
+                f"https://query1.finance.yahoo.com/v8/finance/chart/{ysym}",
+                client=http,
+                params={"interval": y_interval, "range": y_range},
                 headers=_HTTP_HEADERS,
+                timeout=httpx.Timeout(6.0, connect=3.0),
+                max_retries=2,
             )
-            if r.status_code == 200 and isinstance(r.json(), list) and len(r.json()) >= 40:
-                rows = r.json()
-                ts = [int(x[0]) // 1000 for x in rows]
-                closes = [float(x[4]) for x in rows]
-                return _cache_set(ck, (ts, closes, "binance"), 120.0)
+            if r.status_code == 200:
+                res = ((r.json() or {}).get("chart") or {}).get("result") or []
+                if res:
+                    raw_ts = res[0].get("timestamp") or []
+                    raw_cl = (((res[0].get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+                    pairs = [
+                        (int(t), float(c))
+                        for t, c in zip(raw_ts, raw_cl, strict=False)
+                        if c is not None and c > 0
+                    ]
+                    if len(pairs) >= 40:
+                        pairs = pairs[-n:]
+                        return _cache_set(ck, ([p[0] for p in pairs], [p[1] for p in pairs], "yahoo"), 180.0)
         except Exception:  # noqa: BLE001
             pass
 
-    # 2. Yahoo Finance for equities / FX / metals / indices
-    ysym = _YAHOO_MAP.get(sym, sym)
-    y_interval = {"M5": "5m", "M15": "15m", "H1": "60m", "H4": "60m", "D1": "1d"}.get(tf, "60m")
-    y_range = {"M5": "5d", "M15": "1mo", "H1": "3mo", "H4": "6mo", "D1": "2y"}.get(tf, "3mo")
-    try:
-        r = await http.get(
-            f"https://query1.finance.yahoo.com/v8/finance/chart/{ysym}",
-            params={"interval": y_interval, "range": y_range},
-            headers=_HTTP_HEADERS,
-        )
-        if r.status_code == 200:
-            res = ((r.json() or {}).get("chart") or {}).get("result") or []
-            if res:
-                raw_ts = res[0].get("timestamp") or []
-                raw_cl = (((res[0].get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
-                pairs = [(int(t), float(c)) for t, c in zip(raw_ts, raw_cl, strict=False) if c is not None and c > 0]
-                if len(pairs) >= 40:
-                    pairs = pairs[-n:]
-                    return _cache_set(ck, ([p[0] for p in pairs], [p[1] for p in pairs], "yahoo"), 180.0)
-    except Exception:  # noqa: BLE001
-        pass
-
-    # 3. Deterministic fallback when sandbox/offline/rate-limited
-    ts, closes = _synthetic_series(sym, n, tf_min)
-    return _cache_set(ck, (ts, closes, "model_cache"), 60.0)
+        # 3. Deterministic fallback when sandbox/offline/rate-limited
+        ts, closes = _synthetic_series(sym, n, tf_min)
+        return _cache_set(ck, (ts, closes, "model_cache"), 60.0)
 
 
 # ---------------------------------------------------------------------------
@@ -620,9 +677,20 @@ async def get_stat_arb_screener(
     pairs: list[tuple[str, str]] = uni["pairs"]
     unique_syms = sorted({s for pair in pairs for s in pair})
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-        fetched = await asyncio.gather(*[_fetch_closes(http, s, tf, eff_lookback) for s in unique_syms])
-    bar_map = dict(zip(unique_syms, fetched, strict=True))
+    http = get_shared_http_client()
+    fetched = await gather_bounded(
+        (_fetch_closes(http, s, tf, eff_lookback) for s in unique_syms),
+        limit=_STAT_ARB_CONCURRENCY,
+        return_exceptions=True,
+    )
+    tf_min = _TF_MINUTES.get(tf, 60)
+    bar_map: dict[str, tuple[list[int], list[float], str]] = {}
+    for sym, res in zip(unique_syms, fetched, strict=True):
+        if isinstance(res, tuple):
+            bar_map[sym] = res
+        else:
+            ts_fb, px_fb = _synthetic_series(sym, eff_lookback, tf_min)
+            bar_map[sym] = (ts_fb, px_fb, "model_cache")
 
     rows: list[dict[str, Any]] = []
     for a, b in pairs:
@@ -669,11 +737,26 @@ async def analyze_stat_arb_pair(
     if sym_a == sym_b:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Asset A и Asset B должны различаться")
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-        (ts_a, pa, src_a), (ts_b, pb, src_b) = await asyncio.gather(
+    http = get_shared_http_client()
+    results = await gather_bounded(
+        (
             _fetch_closes(http, sym_a, tf, eff_lookback),
             _fetch_closes(http, sym_b, tf, eff_lookback),
-        )
+        ),
+        limit=2,
+        return_exceptions=True,
+    )
+    tf_min = _TF_MINUTES.get(tf, 60)
+    if isinstance(results[0], tuple):
+        ts_a, pa, src_a = results[0]
+    else:
+        ts_a, pa = _synthetic_series(sym_a, eff_lookback, tf_min)
+        src_a = "model_cache"
+    if isinstance(results[1], tuple):
+        ts_b, pb, src_b = results[1]
+    else:
+        ts_b, pb = _synthetic_series(sym_b, eff_lookback, tf_min)
+        src_b = "model_cache"
 
     res = _compute_pair_analytics(
         sym_a, sym_b, ts_a, pa, ts_b, pb, tf, entry_z, exit_z, stop_z, fee_pct=fee_pct, full_series=True
@@ -703,56 +786,73 @@ async def get_stat_arb_matrix(
     if cached is not None:
         return cached
 
-    uni = _UNIVERSES[universe]
-    assets: list[str] = uni["assets"]
+    lock = _get_flight_lock(ck)
+    async with lock:
+        cached_after = _cache_get(ck)
+        if cached_after is not None:
+            return cached_after
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
-        fetched = await asyncio.gather(*[_fetch_closes(http, s, tf, eff_lookback) for s in assets])
-    bar_map = dict(zip(assets, fetched, strict=True))
+        uni = _UNIVERSES[universe]
+        assets: list[str] = uni["assets"]
 
-    n = len(assets)
-    corr_cells: list[list[Any]] = []
-    coint_cells: list[list[Any]] = []
-    z_cells: list[list[Any]] = []
+        http = get_shared_http_client()
+        fetched = await gather_bounded(
+            (_fetch_closes(http, s, tf, eff_lookback) for s in assets),
+            limit=_STAT_ARB_CONCURRENCY,
+            return_exceptions=True,
+        )
+        tf_min = _TF_MINUTES.get(tf, 60)
+        bar_map: dict[str, tuple[list[int], list[float], str]] = {}
+        for sym, res in zip(assets, fetched, strict=True):
+            if isinstance(res, tuple):
+                bar_map[sym] = res
+            else:
+                ts_fb, px_fb = _synthetic_series(sym, eff_lookback, tf_min)
+                bar_map[sym] = (ts_fb, px_fb, "model_cache")
 
-    for i in range(n):
-        for j in range(n):
-            if i == j:
-                corr_cells.append([i, j, 1.0])
-                coint_cells.append([i, j, 0.0])
-                z_cells.append([i, j, 0.0])
-                continue
-            _, pa, _ = bar_map[assets[i]]
-            _, pb, _ = bar_map[assets[j]]
-            m = min(len(pa), len(pb))
-            la = [math.log(max(1e-9, x)) for x in pa[-m:]]
-            lb = [math.log(max(1e-9, x)) for x in pb[-m:]]
-            c_val = round(_pearson_corr(la, lb), 2)
-            _, _, sp = _ols_log_hedge(pa[-m:], pb[-m:])
-            p_val = round(_adf_pvalue(sp), 3)
-            mu = _mean(sp)
-            sd = _std(sp, mu) or 1e-9
-            abs_z = round(abs((sp[-1] - mu) / sd), 2)
+        n = len(assets)
+        corr_cells: list[list[Any]] = []
+        coint_cells: list[list[Any]] = []
+        z_cells: list[list[Any]] = []
 
-            corr_cells.append([i, j, c_val])
-            coint_cells.append([i, j, p_val])
-            z_cells.append([i, j, abs_z])
+        for i in range(n):
+            for j in range(n):
+                if i == j:
+                    corr_cells.append([i, j, 1.0])
+                    coint_cells.append([i, j, 0.0])
+                    z_cells.append([i, j, 0.0])
+                    continue
+                _, pa, _ = bar_map[assets[i]]
+                _, pb, _ = bar_map[assets[j]]
+                m = min(len(pa), len(pb))
+                la = [math.log(max(1e-9, x)) for x in pa[-m:]]
+                lb = [math.log(max(1e-9, x)) for x in pb[-m:]]
+                c_val = round(_pearson_corr(la, lb), 2)
+                _, _, sp = _ols_log_hedge(pa[-m:], pb[-m:])
+                p_val = round(_adf_pvalue(sp), 3)
+                mu = _mean(sp)
+                sd = _std(sp, mu) or 1e-9
+                abs_z = round(abs((sp[-1] - mu) / sd), 2)
 
-    return _cache_set(
-        ck,
-        {
-            "universe": universe,
-            "tf": tf,
-            "period": period or "30D",
-            "lookback": eff_lookback,
-            "assets": assets,
-            "correlation": corr_cells,
-            "cointegration": coint_cells,
-            "abs_zscore": z_cells,
-            "updated_at_utc": datetime.now(UTC).isoformat(),
-        },
-        180.0,
-    )
+                corr_cells.append([i, j, c_val])
+                coint_cells.append([i, j, p_val])
+                z_cells.append([i, j, abs_z])
+
+        return _cache_set(
+            ck,
+            {
+                "universe": universe,
+                "tf": tf,
+                "period": period or "30D",
+                "lookback": eff_lookback,
+                "assets": assets,
+                "correlation": corr_cells,
+                "cointegration": coint_cells,
+                "abs_zscore": z_cells,
+                "updated_at_utc": datetime.now(UTC).isoformat(),
+            },
+            180.0,
+        )
 
 
 class StatArbAlertRequest(BaseModel):
@@ -807,20 +907,21 @@ async def dispatch_stat_arb_telegram_alert(
     )
 
     try:
-        async with httpx.AsyncClient(timeout=8.0) as http:
-            headers = {"X-Trading-Webhook-Secret": webhook_secret} if webhook_secret else {}
-            r = await http.post(
-                webhook_url,
-                headers=headers,
-                json={
-                    "category": "stat_arb",
-                    "severity": "high",
-                    "title": title,
-                    "message": message,
-                    "source": "huseynovlar-stat-arb",
-                },
-            )
-            r.raise_for_status()
-            return {"ok": True, "target": urlparse(webhook_url).hostname or "huseynovlar-core"}
+        http = get_shared_http_client()
+        headers = {"X-Trading-Webhook-Secret": webhook_secret} if webhook_secret else {}
+        r = await http.post(
+            webhook_url,
+            headers=headers,
+            timeout=8.0,
+            json={
+                "category": "stat_arb",
+                "severity": "high",
+                "title": title,
+                "message": message,
+                "source": "huseynovlar-stat-arb",
+            },
+        )
+        r.raise_for_status()
+        return {"ok": True, "target": urlparse(webhook_url).hostname or "huseynovlar-core"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc)[:200]}

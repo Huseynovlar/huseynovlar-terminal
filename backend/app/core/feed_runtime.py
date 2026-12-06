@@ -17,6 +17,7 @@ import hashlib
 import logging
 import random
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -329,7 +330,33 @@ class FeedHealthRegistry:
 
 feed_health = FeedHealthRegistry()
 
-_CONDITIONAL_CACHE: dict[str, _ConditionalEntry] = {}
+_CONDITIONAL_CACHE_MAX_SIZE = 512
+_CONDITIONAL_CACHE_TTL_SEC = 86400.0
+_CONDITIONAL_CACHE: OrderedDict[str, _ConditionalEntry] = OrderedDict()
+
+
+def _conditional_cache_get(ck: str, now_mono: float | None = None) -> _ConditionalEntry | None:
+    now = time.monotonic() if now_mono is None else now_mono
+    entry = _CONDITIONAL_CACHE.get(ck)
+    if entry is None:
+        return None
+    if (now - entry.fetched_mono) > _CONDITIONAL_CACHE_TTL_SEC:
+        _CONDITIONAL_CACHE.pop(ck, None)
+        return None
+    _CONDITIONAL_CACHE.move_to_end(ck)
+    return entry
+
+
+def _conditional_cache_set(ck: str, entry: _ConditionalEntry) -> None:
+    now = entry.fetched_mono or time.monotonic()
+    _CONDITIONAL_CACHE[ck] = entry
+    _CONDITIONAL_CACHE.move_to_end(ck)
+    if len(_CONDITIONAL_CACHE) > _CONDITIONAL_CACHE_MAX_SIZE:
+        expired = [k for k, v in _CONDITIONAL_CACHE.items() if (now - v.fetched_mono) > _CONDITIONAL_CACHE_TTL_SEC]
+        for k in expired:
+            _CONDITIONAL_CACHE.pop(k, None)
+        while len(_CONDITIONAL_CACHE) > _CONDITIONAL_CACHE_MAX_SIZE:
+            _CONDITIONAL_CACHE.popitem(last=False)
 
 
 def parse_retry_after(header_value: str | None, default_sec: float = 1.0) -> float:
@@ -386,7 +413,7 @@ async def resilient_get(
     Returns `(payload, status_code, from_not_modified_cache)`.
     """
     ck = cache_key or url
-    cached = _CONDITIONAL_CACHE.get(ck)
+    cached = _conditional_cache_get(ck)
 
     if limiter is not None and not limiter.try_acquire():
         if cached is not None:
@@ -408,6 +435,7 @@ async def resilient_get(
             if resp.status_code == 304 and cached is not None:
                 cached.fetched_mono = time.monotonic()
                 cached.fetched_iso = utc_now_iso()
+                _conditional_cache_set(ck, cached)
                 return cached.payload, 304, True
             if resp.status_code == 429 or 500 <= resp.status_code < 600:
                 if attempt < max_retries:
@@ -422,12 +450,15 @@ async def resilient_get(
                 return (cached.payload if cached is not None else None), resp.status_code, False
             if resp.status_code == 200:
                 payload = resp.json() if as_json else resp.text
-                _CONDITIONAL_CACHE[ck] = _ConditionalEntry(
-                    etag=resp.headers.get("ETag"),
-                    last_modified=resp.headers.get("Last-Modified"),
-                    payload=payload,
-                    fetched_mono=time.monotonic(),
-                    fetched_iso=utc_now_iso(),
+                _conditional_cache_set(
+                    ck,
+                    _ConditionalEntry(
+                        etag=resp.headers.get("ETag"),
+                        last_modified=resp.headers.get("Last-Modified"),
+                        payload=payload,
+                        fetched_mono=time.monotonic(),
+                        fetched_iso=utc_now_iso(),
+                    ),
                 )
                 return payload, 200, False
             return (cached.payload if cached is not None else None), resp.status_code, False

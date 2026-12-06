@@ -217,6 +217,13 @@ class ServerMarketWsHub:
     - Optional SiftingIO WS -> 5-symbol LRU pool (XAUUSD, XAGUSD, WTIUSD->USOIL, UKOUSD->UKOIL, NATGAS)
     """
 
+    _MAX_SYMBOL_CACHE = 512
+    _MAX_EMIT_CACHE = 1024
+    _EMIT_TTL_SEC = 600.0
+    _TICK_STATE_TTL_SEC = 3600.0
+    _ORDERBOOK_TTL_SEC = 600.0
+    _PRUNE_INTERVAL_SEC = 60.0
+
     def __init__(self) -> None:
         self._tasks: list[asyncio.Task[None]] = []
         self._stop_event = asyncio.Event()
@@ -226,6 +233,10 @@ class ServerMarketWsHub:
         self._prev_mid: dict[str, float] = {}
         self._tick_ring: dict[str, deque[dict[str, Any]]] = {}
         self._orderbook_cache: dict[str, dict[str, Any]] = {}
+        self._orderbook_updated_at: dict[str, float] = {}
+        self._writer_prio: dict[str, tuple[int, float]] = {}
+        self._pending_outlier: dict[str, tuple[float, int]] = {}
+        self._last_prune_at: float = 0.0
         self._tiingo_key: str = ""
         self._tiingo_fx_ws_url: str = TIINGO_FX_WS_URL
         self._alpaca_key: str = ""
@@ -240,6 +251,101 @@ class ServerMarketWsHub:
         self._okx_public_ws_url: str = OKX_PUBLIC_WS_URL
         self._finnhub_key: str = ""
         self._provider_telemetry: dict[str, dict[str, Any]] = {}
+
+    def prune_caches(self, now_mono: float | None = None) -> int:
+        """Evict expired/unsubscribed entries and enforce bounded max sizes without touching active/MT5 symbols."""
+        now = time.monotonic() if now_mono is None else now_mono
+        self._last_prune_at = now
+        active_syms = set(ws_hub.active_market_symbols())
+        evicted = 0
+
+        # 1. TTL eviction on emit/ring throttle maps
+        for m in (self._last_emit, self._last_ring):
+            stale_keys = [k for k, ts in m.items() if (now - ts) > self._EMIT_TTL_SEC]
+            for k in stale_keys:
+                m.pop(k, None)
+                evicted += 1
+            if len(m) > self._MAX_EMIT_CACHE:
+                excess = len(m) - self._MAX_EMIT_CACHE
+                for k, _ in sorted(m.items(), key=lambda kv: kv[1])[:excess]:
+                    m.pop(k, None)
+                    evicted += 1
+
+        # 2. TTL + max-size eviction on orderbook cache (skip active subscribed symbols)
+        stale_ob = [
+            sym
+            for sym, ts in self._orderbook_updated_at.items()
+            if sym not in active_syms and (now - ts) > self._ORDERBOOK_TTL_SEC
+        ]
+        for sym in stale_ob:
+            self._orderbook_updated_at.pop(sym, None)
+            self._orderbook_cache.pop(sym, None)
+            evicted += 1
+        if len(self._orderbook_cache) > self._MAX_SYMBOL_CACHE:
+            candidates = sorted(
+                (
+                    (sym, self._orderbook_updated_at.get(sym, 0.0))
+                    for sym in self._orderbook_cache
+                    if sym not in active_syms
+                ),
+                key=lambda kv: kv[1],
+            )
+            excess = len(self._orderbook_cache) - self._MAX_SYMBOL_CACHE
+            for sym, _ in candidates[:excess]:
+                self._orderbook_cache.pop(sym, None)
+                self._orderbook_updated_at.pop(sym, None)
+                evicted += 1
+
+        # 3. TTL + max-size eviction on per-symbol tick state (_last_live_tick_at, _prev_mid, _tick_ring, _writer_prio)
+        stale_syms = [
+            sym
+            for sym, ts in self._last_live_tick_at.items()
+            if sym not in active_syms and (now - ts) > self._TICK_STATE_TTL_SEC
+        ]
+        for sym in stale_syms:
+            self._last_live_tick_at.pop(sym, None)
+            self._prev_mid.pop(sym, None)
+            self._tick_ring.pop(sym, None)
+            self._writer_prio.pop(sym, None)
+            self._pending_outlier.pop(sym, None)
+            evicted += 1
+
+        if len(self._last_live_tick_at) > self._MAX_SYMBOL_CACHE:
+            candidates = sorted(
+                ((sym, ts) for sym, ts in self._last_live_tick_at.items() if sym not in active_syms),
+                key=lambda kv: kv[1],
+            )
+            excess = len(self._last_live_tick_at) - self._MAX_SYMBOL_CACHE
+            for sym, _ in candidates[:excess]:
+                self._last_live_tick_at.pop(sym, None)
+                self._prev_mid.pop(sym, None)
+                self._tick_ring.pop(sym, None)
+                self._writer_prio.pop(sym, None)
+                self._pending_outlier.pop(sym, None)
+                evicted += 1
+
+        # Keep _prev_mid / _tick_ring bounded even if populated directly
+        for sym_map in (self._prev_mid, self._tick_ring):
+            if len(sym_map) > self._MAX_SYMBOL_CACHE:
+                candidates = sorted(
+                    ((sym, self._last_live_tick_at.get(sym, 0.0)) for sym in sym_map if sym not in active_syms),
+                    key=lambda kv: kv[1],
+                )
+                excess = len(sym_map) - self._MAX_SYMBOL_CACHE
+                for sym, _ in candidates[:excess]:
+                    sym_map.pop(sym, None)
+                    evicted += 1
+
+        return evicted
+
+    def _maybe_prune_caches(self, now_mono: float) -> None:
+        if (
+            (now_mono - self._last_prune_at) >= self._PRUNE_INTERVAL_SEC
+            or len(self._last_emit) > self._MAX_EMIT_CACHE
+            or len(self._orderbook_cache) > self._MAX_SYMBOL_CACHE
+            or len(self._last_live_tick_at) > self._MAX_SYMBOL_CACHE
+        ):
+            self.prune_caches(now_mono)
 
     def _update_provider_telemetry(
         self,
@@ -412,6 +518,7 @@ class ServerMarketWsHub:
                 buf = deque(maxlen=500)
                 self._tick_ring[canon] = buf
             buf.append(entry)
+        self._maybe_prune_caches(now_mono)
         return entry
 
     def get_recent_ticks(self, symbol: str, limit: int = 160) -> list[dict[str, Any]]:
@@ -428,7 +535,10 @@ class ServerMarketWsHub:
     def set_orderbook(self, symbol: str, payload: dict[str, Any]) -> None:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if canon:
+            now_mono = time.monotonic()
             self._orderbook_cache[canon] = payload
+            self._orderbook_updated_at[canon] = now_mono
+            self._maybe_prune_caches(now_mono)
 
     def is_mt5_primary_for(self, symbol: str) -> bool:
         """Return True if MT5 Exness Feeder is actively streaming this symbol (locks out lower-priority feeds)."""
@@ -1045,38 +1155,41 @@ class ServerMarketWsHub:
 
     async def _run_on_demand_quote_loop(self) -> None:
         """Streams live ticks ONLY for currently subscribed symbols that have no active WS tick in last 2s."""
-        async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=2.0)) as http:
-            while not self._stop_event.is_set():
-                active_syms = ws_hub.active_market_symbols()
-                if not active_syms:
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(self._stop_event.wait(), timeout=1.0)
-                    continue
+        from app.core.http_pool import get_shared_http_client
 
-                now_mono = time.monotonic()
-                for sym in list(active_syms):
-                    if self._stop_event.is_set():
-                        break
-                    # Skip if a direct WS stream (Binance / Tiingo / Alpaca WS) already delivered a tick < 2.2s ago
-                    if now_mono - self._last_live_tick_at.get(sym, 0.0) < 2.2:
-                        continue
-                    quote = await self._fetch_on_demand_quote(http, sym)
-                    if quote is not None:
-                        bid, ask, bsz, asz, src = quote
-                        entry = self.record_tick(
-                            sym,
-                            bid,
-                            ask,
-                            bid_size=bsz,
-                            ask_size=asz,
-                            source=src,
-                            min_interval=0.5,
-                        )
-                        if entry and ws_hub.has_market_subscriber(sym):
-                            await ws_hub.broadcast("tick", entry)
-
+        http = get_shared_http_client()
+        while not self._stop_event.is_set():
+            now_mono = time.monotonic()
+            self._maybe_prune_caches(now_mono)
+            active_syms = ws_hub.active_market_symbols()
+            if not active_syms:
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._stop_event.wait(), timeout=2.0)
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=1.0)
+                continue
+
+            for sym in list(active_syms):
+                if self._stop_event.is_set():
+                    break
+                # Skip if a direct WS stream (Binance / Tiingo / Alpaca WS) already delivered a tick < 2.2s ago
+                if now_mono - self._last_live_tick_at.get(sym, 0.0) < 2.2:
+                    continue
+                quote = await self._fetch_on_demand_quote(http, sym)
+                if quote is not None:
+                    bid, ask, bsz, asz, src = quote
+                    entry = self.record_tick(
+                        sym,
+                        bid,
+                        ask,
+                        bid_size=bsz,
+                        ask_size=asz,
+                        source=src,
+                        min_interval=0.5,
+                    )
+                    if entry and ws_hub.has_market_subscriber(sym):
+                        await ws_hub.broadcast("tick", entry)
+
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stop_event.wait(), timeout=2.0)
 
     async def _run_binance_liquidations_loop(self) -> None:
         import websockets

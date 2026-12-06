@@ -400,7 +400,15 @@ class EquitySnapshot(Base):
 
 
 class MarketBar(Base):
-    """Exact Exness MT5 OHLCV candles (M1, M5, M15, M30, H1, H4, D1, W1)."""
+    """Exact Exness MT5 OHLCV candles (M1, M5, M15, M30, H1, H4, D1, W1).
+
+    Index audit note (Opt Wave 1):
+    `uq_bar_sym_tf_time` creates a composite unique B-tree index on `(symbol, timeframe, bar_time)`,
+    which already satisfies leftmost-prefix lookups on `(symbol)`, `(symbol, timeframe)`, and
+    `(symbol, timeframe, bar_time)`. The standalone `ix_market_bars_symbol` and low-cardinality
+    `ix_market_bars_timeframe` indexes are retained for migration compatibility and should only be
+    dropped via a dedicated Alembic migration after checking `pg_stat_user_indexes`.
+    """
 
     __tablename__ = "market_bars"
     __table_args__ = (UniqueConstraint("symbol", "timeframe", "bar_time", name="uq_bar_sym_tf_time"),)

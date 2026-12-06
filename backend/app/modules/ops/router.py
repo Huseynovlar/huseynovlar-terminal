@@ -1242,7 +1242,7 @@ async def test_ai_settings_connection(
 
 _MARKET_DATA_KEYS: list[tuple[str, str, tuple[str, ...]]] = [
     ("tiingo", "Tiingo FX (Forex & Metals)", ("TIINGO_API_KEY",)),
-    ("alpaca", "Alpaca IEX & Options (US Stocks / ETFs)", ("ALPACA_API_KEY", "ALPACA_KEY_ID")),
+    ("alpaca", "Alpaca IEX & Options (US Stocks / ETFs)", ("ALPACA_API_KEY", "ALPACA_KEY_ID", "APCA_API_KEY_ID")),
     ("finnhub", "Finnhub API (Quotes & News)", ("FINNHUB_API_KEY",)),
     ("oanor", "Oanor (US ETF / Equity Options)", ("OANOR_API_KEY",)),
     ("fred", "FRED Macro & Volatility (VIX/GVZ/OVX)", ("FRED_API_KEY",)),
@@ -1358,11 +1358,16 @@ async def _probe_public_provider(
                 req_headers["Digitraffic-User"] = "HuseynovlarTerminal/2.1"
             if headers:
                 req_headers.update(headers)
-            async with httpx.AsyncClient(timeout=timeout_sec, follow_redirects=True) as http:
-                resp = await http.get(url, headers=req_headers)
-                latency_ms = max(1, int((time.monotonic() - t0) * 1000))
-                ok = 200 <= resp.status_code < 400
-                reason = f"HTTP {resp.status_code}"
+            from app.core.http_pool import _REAL_ASYNC_CLIENT, get_shared_http_client
+
+            http = get_shared_http_client()
+            req_kwargs: dict[str, Any] = {"headers": req_headers}
+            if isinstance(http, _REAL_ASYNC_CLIENT):
+                req_kwargs["timeout"] = timeout_sec
+            resp = await http.get(url, **req_kwargs)
+            latency_ms = max(1, int((time.monotonic() - t0) * 1000))
+            ok = 200 <= resp.status_code < 400
+            reason = f"HTTP {resp.status_code}"
     except httpx.TimeoutException:
         ok = False
         latency_ms = None
@@ -1404,15 +1409,18 @@ async def _probe_keyed_provider(
         secret = (
             os.getenv("ALPACA_API_SECRET", "")
             or os.getenv("ALPACA_SECRET_KEY", "")
+            or os.getenv("APCA_API_SECRET_KEY", "")
             or env_file.get("ALPACA_API_SECRET", "")
             or env_file.get("ALPACA_SECRET_KEY", "")
+            or env_file.get("APCA_API_SECRET_KEY", "")
             or settings.alpaca_api_secret
-        )
+        ).strip()
         headers = {
-            "APCA-API-KEY-ID": api_key,
+            "APCA-API-KEY-ID": api_key.strip(),
             "APCA-API-SECRET-KEY": secret,
         }
-        url = "https://data.alpaca.markets/v2/stocks/SPY/quotes/latest?feed=iex"
+        # Works identically for both PK (Paper) and AK (Live) keys without feed=opra or api.alpaca.markets/v2/account
+        url = "https://data.alpaca.markets/v2/stocks/AAPL/trades/latest"
     elif slug == "finnhub":
         url = f"https://finnhub.io/api/v1/quote?symbol=AAPL&token={api_key}"
     elif slug == "oanor":
@@ -1445,20 +1453,24 @@ async def get_market_data_keys(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     from app.core import dukascopy_feed
+    from app.core.http_pool import gather_bounded
     from app.core.market_ws_hub import market_ws_hub
     from app.modules.mt5_feed.router import mt5_feed_manager
 
     env_file = load_integrations_env(settings.integrations_env_path)
+    if not env_file and settings.integrations_env_path == "/etc/huseynovlar/config.env":
+        env_file = load_integrations_env("/opt/huseynovlar-terminal/.env")
     telemetry_map = market_ws_hub.get_provider_telemetry()
     runtime_status = dukascopy_feed.get_provider_runtime_status()
     items: list[dict[str, Any]] = []
 
     # 1. Public keyless feeds (crypto, options, maritime, geopolitics, macro)
-    probe_results = await asyncio.gather(
-        *(
+    probe_results = await gather_bounded(
+        (
             _probe_public_provider(slug, url, force_refresh=refresh) if refresh else _probe_public_provider(slug, url)
             for slug, _, url in _PUBLIC_MARKET_PROVIDERS
         ),
+        limit=6,
         return_exceptions=True,
     )
     for (slug, label, _url), probe in zip(_PUBLIC_MARKET_PROVIDERS, probe_results, strict=True):
@@ -1568,6 +1580,14 @@ async def get_market_data_keys(
         "tiingo": "tiingo_fx",
         "finnhub": "finnhub",
     }
+    _settings_key_attr = {
+        "tiingo": "tiingo_api_key",
+        "alpaca": "alpaca_api_key",
+        "finnhub": "finnhub_api_key",
+        "oanor": "oanor_api_key",
+        "fred": "fred_api_key",
+        "eia": "eia_api_key",
+    }
 
     resolved_keyed: list[tuple[str, str, str, str, dict[str, Any], dict[str, Any]]] = []
     for slug, label, env_names in _MARKET_DATA_KEYS:
@@ -1575,11 +1595,18 @@ async def get_market_data_keys(
         source = "vault" if val else "none"
         if not val:
             for en in env_names:
-                cand = os.getenv(en, "") or env_file.get(en, "")
+                cand = (os.getenv(en, "") or env_file.get(en, "")).strip()
                 if cand:
                     val = cand
                     source = "env"
                     break
+        if not val:
+            attr = _settings_key_attr.get(slug)
+            if attr:
+                cand = str(getattr(settings, attr, "") or "").strip()
+                if cand:
+                    val = cand
+                    source = "env"
         tel_key = _tel_slug_map.get(slug, slug)
         tel = telemetry_map.get(tel_key) or {}
         rt = runtime_status.get(tel_key) or runtime_status.get(slug) or {}
@@ -1602,8 +1629,9 @@ async def get_market_data_keys(
             force_refresh=refresh,
         )
 
-    keyed_probes = await asyncio.gather(
-        *(_run_keyed_probe(entry) for entry in resolved_keyed),
+    keyed_probes = await gather_bounded(
+        (_run_keyed_probe(entry) for entry in resolved_keyed),
+        limit=6,
         return_exceptions=True,
     )
 

@@ -89,10 +89,11 @@ def _can_fire(cooldown_state: dict[str, float], key: str, cooldown_sec: int, now
 async def sync_news_cycle(db: AsyncSession, settings: Settings) -> dict[str, Any]:
     stats = await run_news_refresh(db, settings)
     logger.info(
-        "News cycle: inserted=%s corroborated=%s checked=%s failed=%s",
+        "News cycle: inserted=%s corroborated=%s checked=%s skipped=%s failed=%s",
         stats["inserted"],
         stats["corroborated"],
         stats["sources_checked"],
+        stats.get("sources_skipped", 0),
         len(stats["failed_sources"]),
     )
     return stats
@@ -405,7 +406,7 @@ async def run_worker_loop() -> None:
                         await sync_news_cycle(db, settings)
 
                 if _dispatch_job("news", _job_news):
-                    next_news = now_mono + _jitter(180.0)
+                    next_news = now_mono + _jitter(60.0)
 
             if now_mono >= next_cal:
                 async def _job_cal() -> None:
