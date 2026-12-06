@@ -694,6 +694,8 @@ function DiversificationPage() {
         </div>
       ) : null}
 
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1 space-y-3">
       {/* TAB: DEEP ETF COMPARISON (2-3) */}
       {activeTab === "compare" ? <EtfDeepComparePanel /> : null}
 
@@ -1144,9 +1146,41 @@ function DiversificationPage() {
             </span>
           }
           onRowClick={(st) => {
-            if (st.most_vulnerable_asset && st.most_vulnerable_asset !== "N/A") {
-              void navigate({ to: "/markets/$symbol", params: { symbol: st.most_vulnerable_asset } });
-            }
+            setInspectedItem({
+              title: st.scenario,
+              subtitle: `Исторический стресс-тест · Восстановление ~${st.recovery_months} мес.`,
+              symbol:
+                st.most_vulnerable_asset && st.most_vulnerable_asset !== "N/A"
+                  ? st.most_vulnerable_asset
+                  : undefined,
+              metrics: [
+                {
+                  label: "Просадка портфеля (%)",
+                  value: `${st.drawdown_pct >= 0 ? "+" : ""}${st.drawdown_pct.toFixed(1)}%`,
+                },
+                {
+                  label: "Потеря капитала ($)",
+                  value: `-${formatUsd(Math.abs(st.drawdown_usd))}`,
+                },
+                {
+                  label: "Срок восстановления",
+                  value: `${st.recovery_months} мес.`,
+                },
+                {
+                  label: "Уязвимый актив",
+                  value: st.most_vulnerable_asset || "—",
+                },
+                {
+                  label: "Удар по уязвимому активу",
+                  value: `${st.most_vulnerable_impact_pct >= 0 ? "+" : ""}${st.most_vulnerable_impact_pct.toFixed(1)}%`,
+                },
+                {
+                  label: "База расчёта",
+                  value: formatUsd(capitalUsd),
+                },
+              ],
+              description: `В историческом сценарии «${st.scenario}» расчётная просадка портфеля составляет ${st.drawdown_pct.toFixed(1)}% (-${formatUsd(Math.abs(st.drawdown_usd))}) с ориентировочным сроком восстановления ${st.recovery_months} мес. Наибольший риск сосредоточен в активе ${st.most_vulnerable_asset || "—"} (${st.most_vulnerable_impact_pct.toFixed(1)}%).`,
+            });
           }}
         />
       ) : null}
@@ -1312,6 +1346,36 @@ function DiversificationPage() {
           ) : null}
         </div>
       ) : null}
+        </div>
+
+        <SplitViewInspector
+          open={Boolean(inspectedItem)}
+          onClose={() => setInspectedItem(null)}
+          title={inspectedItem?.title ?? ""}
+          subtitle={inspectedItem?.subtitle}
+          assetSymbol={inspectedItem?.symbol}
+          className="sticky top-0 max-h-[calc(100vh-120px)]"
+        >
+          {inspectedItem ? (
+            <div className="space-y-3 text-[12px]">
+              <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+                {inspectedItem.metrics.map((m) => (
+                  <div
+                    key={m.label}
+                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
+                  >
+                    <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                    <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
+                  </div>
+                ))}
+              </div>
+              {inspectedItem.description ? (
+                <p className="leading-relaxed text-[var(--text-secondary)]">{inspectedItem.description}</p>
+              ) : null}
+            </div>
+          ) : null}
+        </SplitViewInspector>
+      </div>
 
       {/* CSV Import Modal */}
       <TerminalModal
@@ -1361,35 +1425,6 @@ function DiversificationPage() {
           </button>
         </form>
       </TerminalModal>
-
-      {inspectedItem ? (
-        <div className="fixed right-3 bottom-3 z-40 max-h-[75vh] w-[400px] max-w-[calc(100vw-1.5rem)]">
-          <SplitViewInspector
-            open={Boolean(inspectedItem)}
-            onClose={() => setInspectedItem(null)}
-            title={inspectedItem.title}
-            subtitle={inspectedItem.subtitle}
-            assetSymbol={inspectedItem.symbol}
-          >
-            <div className="space-y-3 text-[12px]">
-              <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
-                {inspectedItem.metrics.map((m) => (
-                  <div
-                    key={m.label}
-                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
-                  >
-                    <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
-                    <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
-                  </div>
-                ))}
-              </div>
-              {inspectedItem.description ? (
-                <p className="leading-relaxed text-[var(--text-secondary)]">{inspectedItem.description}</p>
-              ) : null}
-            </div>
-          </SplitViewInspector>
-        </div>
-      ) : null}
 
       {contextMenuNode}
     </div>

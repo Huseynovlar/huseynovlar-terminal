@@ -165,6 +165,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
             type="button"
             onClick={onClose}
             aria-label="Закрыть карточку дивидендов"
+            title="Закрыть (Esc)"
             className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             <X className="size-3.5" />
@@ -218,6 +219,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
               type="button"
               onClick={onClose}
               aria-label="Закрыть карточку дивидендов"
+              title="Закрыть (Esc)"
               className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <X className="size-3.5" />

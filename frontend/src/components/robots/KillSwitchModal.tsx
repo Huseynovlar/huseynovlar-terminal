@@ -265,7 +265,7 @@ export function KillSwitchModal({
                 onClick={onClose}
                 className="h-8 rounded-[4px] border border-[var(--border-subtle)] px-3 text-xs text-[var(--text-secondary)]"
               >
-                Закрыть
+                Отмена
               </button>
               <button
                 type="button"

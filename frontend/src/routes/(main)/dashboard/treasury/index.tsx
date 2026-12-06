@@ -10,6 +10,7 @@ import {
   type DataTableSortState,
   DropSelect,
   EnvModeSwitcher,
+  SplitViewInspector,
 } from "@/components/core";
 import { OnchainWalletsPanel } from "@/components/institutional/OnchainWalletsPanel";
 import {
@@ -627,18 +628,13 @@ function TreasuryListPage() {
             </div>
 
             {selectedOp ? (
-              <div className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[12px] lg:col-span-4">
-                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
-                  <span className="font-semibold text-[var(--text-primary)]">Детали казначейской операции</span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedOp(null)}
-                    className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  >
-                    Закрыть
-                  </button>
-                </div>
-
+              <SplitViewInspector
+                open={Boolean(selectedOp)}
+                onClose={() => setSelectedOp(null)}
+                title="Детали казначейской операции"
+                badge={KIND_BADGE[selectedOp.effective_kind || selectedOp.op_kind]?.label ?? selectedOp.op_kind}
+                className="w-full lg:col-span-4 lg:w-full"
+              >
                 <div className="space-y-1.5 font-mono text-[11.5px] tabular-nums">
                   <div className="flex justify-between gap-2">
                     <span className="font-sans text-[var(--text-muted)]">Дата (UTC)</span>
@@ -686,7 +682,7 @@ function TreasuryListPage() {
                     </div>
                   </div>
                 </div>
-              </div>
+              </SplitViewInspector>
             ) : null}
           </div>
         </div>

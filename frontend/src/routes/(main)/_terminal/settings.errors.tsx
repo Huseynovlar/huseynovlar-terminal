@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, Copy, Download, Search, Trash2 } from "lucide-react";
+import { Check, Copy, Download, Search, Trash2, X } from "lucide-react";
 
 import { DataTable, type DataTableColumn, PageHeader } from "@/components/core";
 import { notify } from "@/components/ui/toast";
@@ -265,9 +265,11 @@ function SettingsErrorsPage() {
                 <button
                   type="button"
                   onClick={() => setExpandedId(null)}
-                  className="ht-pressable inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  aria-label="Закрыть инспектор"
+                  title="Закрыть (Esc)"
+                  className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
                 >
-                  Закрыть
+                  <X className="size-3.5" />
                 </button>
               </div>
             </div>

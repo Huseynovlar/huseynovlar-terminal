@@ -166,6 +166,11 @@ function CommoditiesPage() {
     symbol?: string;
     metrics: Array<{ label: string; value: string }>;
     description?: string;
+    bmapAction?: {
+      layer: "chokepoints" | "weather";
+      focus: string;
+      label?: string;
+    };
   } | null>(null);
 
   const depositories = useMemo(
@@ -701,7 +706,32 @@ function CommoditiesPage() {
                   Показать на BMAP →
                 </button>
               }
-              onRowClick={(cp) => void navigate({ to: "/bmap", search: { q: cp.name ?? "" } as never })}
+              onRowClick={(cp) =>
+                setInspectedItem({
+                  title: cp.name,
+                  subtitle: "IMF PortWatch · Морской пролив / узкое горлышко",
+                  symbol: "USOIL",
+                  metrics: [
+                    { label: "Транзит судов / день", value: String(cp.daily_transits ?? "—") },
+                    {
+                      label: "Отклонение от нормы",
+                      value: `${(cp.change_pct ?? 0) >= 0 ? "+" : ""}${(cp.change_pct ?? 0).toFixed(1)}%`,
+                    },
+                    { label: "Статус пролива", value: cp.status || "Норма" },
+                    {
+                      label: "Уровень угрозы",
+                      value: (cp.change_pct ?? 0) <= -15 ? "Высокий" : (cp.change_pct ?? 0) <= -5 ? "Повышенный" : "Норма",
+                    },
+                  ],
+                  description:
+                    "Суточный мониторинг пропускной способности морских артерий IMF PortWatch. Снижение транзита напрямую влияет на фрахтовые ставки, Brent/WTI и поставки СПГ.",
+                  bmapAction: {
+                    layer: "chokepoints",
+                    focus: cp.id || cp.name,
+                    label: "Показать на карте BMAP ↗",
+                  },
+                })
+              }
             />
           </div>
 
@@ -713,7 +743,9 @@ function CommoditiesPage() {
               </div>
               <button
                 type="button"
-                onClick={() => void navigate({ to: "/bmap", search: { layer: "weather" } as never })}
+                onClick={() =>
+                  void navigate({ to: "/bmap", search: { layer: "weather", from: "commodities" } as never })
+                }
                 className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10.5px] text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
               >
                 Слой погоды BMAP →
@@ -754,16 +786,42 @@ function CommoditiesPage() {
                 <div className="space-y-1.5">
                   {items.map((st, idx) => {
                     const isHigh = st?.severity === "high";
+                    const catLabel = st?.category ?? ("classification" in st ? st.classification : undefined) ?? "Шторм";
+                    const windKt = st?.wind_kt ?? 0;
+                    const waveM = "wave_m" in st && st.wave_m != null ? Number(st.wave_m) : null;
+                    const openStormInspector = () =>
+                      setInspectedItem({
+                        title: st?.name ?? "Штормовая система",
+                        subtitle: `${st?.source || "NOAA NHC / Open-Meteo"} · ${st?.basin ?? "Океанический бассейн"}`,
+                        symbol: ("tickers" in st && st.tickers?.[0]) || "NG",
+                        metrics: [
+                          { label: "Категория", value: String(catLabel) },
+                          { label: "Ветер", value: windKt > 0 ? `${windKt} kt (~${Math.round(windKt * 1.852)} км/ч)` : "—" },
+                          { label: "Высота волны", value: waveM != null && waveM > 0 ? `${waveM.toFixed(1)} м` : "Мониторинг" },
+                          {
+                            label: "Уровень угрозы",
+                            value: isHigh ? "Высокий (Опасно)" : st?.severity === "medium" ? "Средний" : "Низкий",
+                          },
+                        ],
+                        description:
+                          st?.energy_impact ||
+                          `Активный метео-риск в бассейне ${st?.basin ?? "—"}. Возможны сбои добычи на шельфе, отгрузок СПГ и морских маршрутов.`,
+                        bmapAction: {
+                          layer: "weather",
+                          focus: st?.id || st?.name || `storm-${idx}`,
+                          label: "Показать на карте BMAP ↗",
+                        },
+                      });
                     return (
                       <div
                         key={st?.id ?? idx}
                         role="button"
                         tabIndex={0}
-                        onClick={() => void navigate({ to: "/bmap", search: { layer: "weather" } as never })}
+                        onClick={openStormInspector}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
-                            void navigate({ to: "/bmap", search: { layer: "weather" } as never });
+                            openStormInspector();
                           }
                         }}
                         className="cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 transition-colors hover:border-[var(--accent-blue)] hover:bg-[var(--bg-elevated)]"
@@ -793,9 +851,9 @@ function CommoditiesPage() {
                                 : "border-[var(--accent-amber)]/40 bg-[var(--bg-panel)] text-[var(--accent-amber)]"
                             }`}
                           >
-                            {st?.category ?? ("classification" in st ? st.classification : undefined) ?? "—"}
-                            {(st?.wind_kt ?? 0) > 0 ? ` · ${st.wind_kt} kt` : ""}
-                            {"wave_m" in st && (st.wave_m ?? 0) > 0 ? ` · ${Number(st.wave_m).toFixed(1)} м` : ""}
+                            {catLabel}
+                            {windKt > 0 ? ` · ${windKt} kt` : ""}
+                            {waveM != null && waveM > 0 ? ` · ${waveM.toFixed(1)} м` : ""}
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
@@ -819,6 +877,28 @@ function CommoditiesPage() {
         title={inspectedItem?.title ?? ""}
         subtitle={inspectedItem?.subtitle}
         assetSymbol={inspectedItem?.symbol}
+        footer={
+          inspectedItem?.bmapAction ? (
+            <button
+              type="button"
+              onClick={() => {
+                const act = inspectedItem.bmapAction!;
+                void navigate({
+                  to: "/bmap",
+                  search: {
+                    layer: act.layer,
+                    focus: act.focus,
+                    from: "commodities",
+                  } as never,
+                });
+              }}
+              className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-amber)] hover:bg-[var(--accent-amber)]/25"
+            >
+              <Globe className="size-3.5" />
+              <span>{inspectedItem.bmapAction.label ?? "Показать на карте BMAP ↗"}</span>
+            </button>
+          ) : null
+        }
       >
         {inspectedItem ? (
           <div className="space-y-3 text-[12px]">

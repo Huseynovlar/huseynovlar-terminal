@@ -25,6 +25,8 @@ export {
   type FeedFreshnessTag,
   FreshnessBadge,
   type FreshnessBadgeProps,
+  LastUpdatedMeta,
+  type LastUpdatedMetaProps,
 } from "./FreshnessBadge";
 export {
   LivePriceCell,

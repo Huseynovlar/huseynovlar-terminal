@@ -413,10 +413,11 @@ export function AiInspectorDrawer() {
               <button
                 type="button"
                 onClick={close}
-                className="ml-1 rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="ht-pressable ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
                 aria-label="Закрыть AI-инспектор"
+                title="Закрыть (Esc)"
               >
-                <X className="size-4" />
+                <X className="size-3.5" />
               </button>
             </div>
           </div>

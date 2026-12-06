@@ -454,7 +454,7 @@ function JournalPage() {
       )}
 
       {/* Main Split: Table + Right Trade Detail Drawer */}
-      <div className={`grid grid-cols-1 gap-3 ${selected ? "xl:grid-cols-12" : ""}`}>
+      <div className={`grid grid-cols-1 gap-3 ${selected ? "xl:grid-cols-12 items-start" : ""}`}>
         <div
           className={`max-h-[65vh] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
             selected ? "xl:col-span-8" : ""
@@ -648,7 +648,7 @@ function JournalPage() {
             trade={selected}
             onClose={() => setSelected(null)}
             privacyMode={privacyMode}
-            className="w-full xl:col-span-4 lg:w-full"
+            className="sticky top-0 max-h-[calc(100vh-120px)] w-full overflow-y-auto xl:col-span-4 lg:w-full"
           >
             {/* Rating 1-5 */}
             <div>

@@ -207,6 +207,7 @@ export function TerminalModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Закрыть окно"
+                  title="Закрыть (Esc)"
                   className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
                 >
                   <X className="size-3.5" />

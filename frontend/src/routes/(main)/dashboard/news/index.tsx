@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, ExternalLink, Search, ShieldCheck, X } from "lucide-react";
 
-import { SegmentedTabs, SplitViewInspector, TableSkeleton, useContextMenu } from "@/components/core";
+import { LastUpdatedMeta, SegmentedTabs, SplitViewInspector, TableSkeleton, useContextMenu } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
@@ -101,6 +101,7 @@ function NewsWirePage() {
   const [searchInput, setSearchInput] = useState(searchQuery);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
 
   const wireListRef = useRef<HTMLDivElement | null>(null);
   const debounceRef = useRef<number | null>(null);
@@ -154,10 +155,11 @@ function NewsWirePage() {
         setArticles(nextItems);
         setTotal(res.total);
         setPendingItems([]);
+        setLastUpdatedAt(new Date());
         setSelectedId((prev) => {
           if (urlSel && nextItems.some((a) => a.id === urlSel)) return urlSel;
           if (prev && nextItems.some((a) => a.id === prev)) return prev;
-          return nextItems[0]?.id ?? null;
+          return null;
         });
       } catch (err) {
         if (!silent) notify.error("Ошибка загрузки ленты", err instanceof Error ? err.message : String(err));
@@ -257,6 +259,7 @@ function NewsWirePage() {
     <TerminalPageShell
       title="Лента новостей"
       badge={`90 ДНЕЙ · ${total}`}
+      meta={<LastUpdatedMeta updatedAt={lastUpdatedAt} />}
       actions={
         <Link
           to="/dashboard/news/sources"

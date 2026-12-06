@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { AssetIcon, DropSelect, TableSkeleton } from "@/components/core";
+import { AssetIcon, DataTable, type DataTableColumn, DropSelect, TableSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 
 interface CompareFund {
@@ -35,6 +35,11 @@ interface CompareResponse {
     highest_yield_pct: number;
     avg_overlap_pct: number;
   };
+}
+
+interface CorrRow {
+  symbol: string;
+  values: Record<string, number>;
 }
 
 export function EtfDeepComparePanel() {
@@ -77,6 +82,79 @@ export function EtfDeepComparePanel() {
       active = false;
     };
   }, [sym1, sym2, sym3]);
+
+  const corrRows = React.useMemo<CorrRow[]>(() => {
+    if (!data) return [];
+    return data.symbols.map((rSym) => ({
+      symbol: rSym,
+      values: data.correlation_matrix[rSym] ?? {},
+    }));
+  }, [data]);
+
+  const corrColumns = React.useMemo<DataTableColumn<CorrRow>[]>(() => {
+    const syms = data?.symbols ?? [];
+    return [
+      {
+        id: "symbol",
+        header: "ETF",
+        mono: true,
+        sortable: true,
+        accessor: (r) => r.symbol,
+        render: (r) => <span className="font-semibold text-[var(--text-primary)]">{r.symbol}</span>,
+      },
+      ...syms.map<DataTableColumn<CorrRow>>((cSym) => ({
+        id: `corr_${cSym}`,
+        header: cSym,
+        align: "right",
+        mono: true,
+        sortable: true,
+        accessor: (r) => r.values[cSym] ?? 0,
+        render: (r) => {
+          const val = r.values[cSym] ?? 0;
+          const color =
+            r.symbol === cSym
+              ? "text-[var(--text-muted)]"
+              : val >= 0.75
+                ? "text-[var(--bear)]"
+                : val <= 0.25
+                  ? "text-[var(--bull)]"
+                  : "text-[var(--text-primary)]";
+          return <span className={`font-semibold ${color}`}>{val.toFixed(2)}</span>;
+        },
+      })),
+    ];
+  }, [data?.symbols]);
+
+  const holdingsColumns = React.useMemo<DataTableColumn<Record<string, unknown>>[]>(() => {
+    const syms = data?.symbols ?? [];
+    return [
+      {
+        id: "ticker",
+        header: "Тикер",
+        mono: true,
+        sortable: true,
+        accessor: (row) => String(row.ticker ?? ""),
+        render: (row) => (
+          <div className="flex items-center gap-1.5">
+            <AssetIcon symbol={String(row.ticker ?? "")} size={16} />
+            <span className="font-semibold text-[var(--text-primary)]">{String(row.ticker ?? "")}</span>
+          </div>
+        ),
+      },
+      ...syms.map<DataTableColumn<Record<string, unknown>>>((s) => ({
+        id: `w_${s}`,
+        header: `${s} %`,
+        align: "right",
+        mono: true,
+        sortable: true,
+        accessor: (row) => Number(row[s] || 0),
+        render: (row) => {
+          const w = Number(row[s] || 0);
+          return <span className="text-[var(--text-secondary)]">{w > 0 ? `${w.toFixed(2)}%` : "—"}</span>;
+        },
+      })),
+    ];
+  }, [data?.symbols]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -183,78 +261,32 @@ export function EtfDeepComparePanel() {
 
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
               <div className="mb-2 text-[11px] font-semibold text-[var(--text-primary)]">Матрица корреляций</div>
-              <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
-                    <th className="py-1 text-left">ETF</th>
-                    {data.symbols.map((s) => (
-                      <th key={s} className="py-1 text-right">
-                        {s}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.symbols.map((rSym) => (
-                    <tr key={rSym} className="border-b border-[var(--border-subtle)]/50">
-                      <td className="py-1.5 font-semibold text-[var(--text-primary)]">{rSym}</td>
-                      {data.symbols.map((cSym) => {
-                        const val = data.correlation_matrix[rSym]?.[cSym] ?? 0;
-                        const color =
-                          rSym === cSym
-                            ? "text-[var(--text-muted)]"
-                            : val >= 0.75
-                              ? "text-[var(--bear)]"
-                              : val <= 0.25
-                                ? "text-[var(--bull)]"
-                                : "text-[var(--text-primary)]";
-                        return (
-                          <td key={cSym} className={`py-1.5 text-right font-semibold ${color}`}>
-                            {val.toFixed(2)}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable<CorrRow>
+                tableId="etf-compare-correlation"
+                columns={corrColumns}
+                data={corrRows}
+                getRowId={(r) => r.symbol}
+                emptyText="Нет данных корреляции"
+              />
             </div>
           </div>
 
-          {/* Holdings Comparison Table */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-            <div className="mb-2 text-[11px] font-semibold text-[var(--text-primary)]">
+          {/* Holdings Comparison Table (Unified DataTable) */}
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
               Веса топ-бумаг по сравниваемым ETF (%)
             </div>
-            <div className="overflow-auto">
-              <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
-                <thead className="bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
-                  <tr className="border-b border-[var(--border-subtle)]">
-                    <th className="px-2 py-1 text-left">Тикер</th>
-                    {data.symbols.map((s) => (
-                      <th key={s} className="px-2 py-1 text-right">
-                        {s} %
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.holdings_matrix.map((row) => (
-                    <tr key={String(row.ticker)} className="h-[27px] border-b border-[var(--border-subtle)]/50">
-                      <td className="px-2 font-semibold text-[var(--text-primary)]">{String(row.ticker)}</td>
-                      {data.symbols.map((s) => {
-                        const w = Number(row[s] || 0);
-                        return (
-                          <td key={s} className="px-2 text-right text-[var(--text-secondary)]">
-                            {w > 0 ? `${w.toFixed(2)}%` : "—"}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<Record<string, unknown>>
+              tableId="etf-compare-holdings"
+              columns={holdingsColumns}
+              data={data.holdings_matrix}
+              getRowId={(row) => String(row.ticker ?? "")}
+              searchable
+              searchPlaceholder="Поиск тикера в составе ETF..."
+              enableExport
+              exportFilename="etf_compare_holdings"
+              emptyText="Нет общих бумаг"
+            />
           </div>
         </>
       )}

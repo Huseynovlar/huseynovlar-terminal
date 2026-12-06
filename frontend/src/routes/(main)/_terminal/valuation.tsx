@@ -1011,8 +1011,9 @@ function ValuationPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedEftsHit(null)}
-                    className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    title="Закрыть панель деталей"
+                    aria-label="Закрыть инспектор"
+                    className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                    title="Закрыть (Esc)"
                   >
                     <X className="size-3.5" />
                   </button>

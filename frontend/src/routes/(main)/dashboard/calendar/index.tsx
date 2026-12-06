@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Clock, ExternalLink } from "lucide-react";
 
-import { SegmentedTabs, SplitViewInspector, TableSkeleton } from "@/components/core";
+import { LastUpdatedMeta, SegmentedTabs, SplitViewInspector, TableSkeleton } from "@/components/core";
 import { CalendarFdaNowcastStrip } from "@/components/institutional/CalendarFdaNowcastStrip";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
@@ -207,6 +207,7 @@ function CalendarsHubPage() {
   const [thinMarketToday, setThinMarketToday] = useState(false);
   const [holidayWarning, setHolidayWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -228,6 +229,7 @@ function CalendarsHubPage() {
         setHolidays(Array.isArray(res?.items) ? res.items : []);
         setThinMarketToday(Boolean(res?.thin_market_today));
         setHolidayWarning(res?.upcoming_48h_alert?.warning_text || null);
+        setLastUpdatedAt(new Date());
       } catch (err) {
         if (!silent) notify.error("Ошибка загрузки праздников", err instanceof Error ? err.message : String(err));
       } finally {
@@ -254,6 +256,7 @@ function CalendarsHubPage() {
         const rows = await apiRequest<MacroCalendarEvent[]>(`/intelligence/calendar?${qs.toString()}`);
         const list = Array.isArray(rows) ? rows : [];
         setMacroEvents(list);
+        setLastUpdatedAt(new Date());
         if (urlSelectedId) {
           const found = list.find((ev) => ev.id === urlSelectedId);
           if (found) {
@@ -288,6 +291,7 @@ function CalendarsHubPage() {
           `/intelligence/calendar/unlocks?sort=${validSort}&dir=${sortDir}`,
         );
         setUnlocks(Array.isArray(res?.items) ? res.items : []);
+        setLastUpdatedAt(new Date());
       } catch (err) {
         if (!silent) notify.error("Ошибка загрузки анлоков", err instanceof Error ? err.message : String(err));
       } finally {
@@ -315,6 +319,7 @@ function CalendarsHubPage() {
         ]);
         setEarnings(Array.isArray(eRes?.items) ? eRes.items : []);
         setCorporateEvents(Array.isArray(cRes?.items) ? cRes.items : []);
+        setLastUpdatedAt(new Date());
       } catch (err) {
         if (!silent) notify.error("Ошибка загрузки отчётности", err instanceof Error ? err.message : String(err));
       } finally {
@@ -390,6 +395,7 @@ function CalendarsHubPage() {
     <TerminalPageShell
       title="Календари"
       badge={thinMarketToday ? "ТОНКИЙ РЫНОК (ВЫХОДНОЙ)" : `СОРТИРОВКА ${sortDir.toUpperCase()} · UTC`}
+      meta={<LastUpdatedMeta updatedAt={lastUpdatedAt} />}
       actions={
         nextHighEvent ? (
           <div className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-[var(--accent-amber)]">

@@ -177,6 +177,8 @@ function OnchainDerivativesPage() {
     symbol?: string;
     metrics: Array<{ label: string; value: string }>;
     description?: string;
+    externalUrl?: string;
+    externalLabel?: string;
   } | null>(null);
   const lastWsPatchRef = useRef(0);
 
@@ -990,66 +992,210 @@ function OnchainDerivativesPage() {
                 <CexNetFlowChart flows={data.cex_flows} />
               </div>
 
-              <DataTable
-                tableId="onchain-cex-flows-v1"
-                columns={cexColumns}
-                data={data.cex_flows}
-                getRowId={(c) => c.exchange}
-                searchable
-                searchPlaceholder="Поиск биржи…"
-                enableExport
-                exportFilename="huseynovlar-cex-flows.csv"
-                toolbarLeft={
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                    Прозрачность резервов CEX (Clean Assets, Flows, Spot/Perps Vol &amp; OI)
-                  </span>
-                }
-                onRowClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: "BTCUSD" } })}
-              />
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+                <div className="min-w-0 flex-1">
+                  <DataTable
+                    tableId="onchain-cex-flows-v1"
+                    columns={cexColumns}
+                    data={data.cex_flows}
+                    getRowId={(c) => c.exchange}
+                    searchable
+                    searchPlaceholder="Поиск биржи…"
+                    enableExport
+                    exportFilename="huseynovlar-cex-flows.csv"
+                    toolbarLeft={
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                        Прозрачность резервов CEX (Clean Assets, Flows, Spot/Perps Vol &amp; OI)
+                      </span>
+                    }
+                    onRowClick={(c) =>
+                      setInspectedItem({
+                        title: c.exchange,
+                        subtitle: "DefiLlama CEX Transparency · Резервы и потоки",
+                        symbol: "BTCUSD",
+                        metrics: [
+                          { label: "Clean Assets", value: `$${c.clean_assets_b.toFixed(2)}B` },
+                          {
+                            label: "Net Flow 24ч",
+                            value: `${c.net_flow_24h_m >= 0 ? "+" : ""}$${c.net_flow_24h_m.toFixed(1)}M`,
+                          },
+                          {
+                            label: "Net Flow 7д",
+                            value: `${c.net_flow_7d_m >= 0 ? "+" : ""}$${c.net_flow_7d_m.toFixed(1)}M`,
+                          },
+                          { label: "Spot Vol 24ч", value: `$${c.spot_vol_24h_b.toFixed(2)}B` },
+                          { label: "Perps Vol 24ч", value: `$${c.perps_vol_24h_b.toFixed(2)}B` },
+                          { label: "Open Interest", value: `$${c.open_interest_b.toFixed(2)}B` },
+                        ],
+                        description:
+                          c.net_flow_24h_m < 0
+                            ? `На бирже ${c.exchange} зафиксирован чистый вывод средств ($${Math.abs(c.net_flow_24h_m).toFixed(1)}M за 24ч), что обычно указывает на накопление и снижение навеса продаж.`
+                            : `На бирже ${c.exchange} зафиксирован чистый приток средств (+$${c.net_flow_24h_m.toFixed(1)}M за 24ч), что может формировать краткосрочное давление продаж.`,
+                      })
+                    }
+                    rowClassName={(c) => (inspectedItem?.title === c.exchange ? "bg-[var(--bg-elevated)]" : "")}
+                  />
+                </div>
+                <SplitViewInspector
+                  open={Boolean(inspectedItem)}
+                  onClose={() => setInspectedItem(null)}
+                  title={inspectedItem?.title ?? ""}
+                  subtitle={inspectedItem?.subtitle}
+                  assetSymbol={inspectedItem?.symbol}
+                  className="sticky top-0 max-h-[calc(100vh-120px)]"
+                >
+                  {inspectedItem ? (
+                    <div className="space-y-3 text-[12px]">
+                      <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+                        {inspectedItem.metrics.map((m) => (
+                          <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                            <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
+                          </div>
+                        ))}
+                      </div>
+                      {inspectedItem.description ? (
+                        <p className="leading-relaxed text-[var(--text-secondary)]">{inspectedItem.description}</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </SplitViewInspector>
+              </div>
             </div>
           ) : null}
 
           {/* TAB 3: Cross-Chain Bridges + Top-25 DeFi + Hacks Monitor */}
           {tab === "bridges" ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-                <div className="lg:col-span-7">
-                  <DataTable
-                    tableId="onchain-bridges-v1"
-                    columns={bridgesColumns}
-                    data={data.bridges}
-                    getRowId={(b) => b.chain}
-                    searchable
-                    searchPlaceholder="Поиск сети или моста…"
-                    toolbarLeft={
-                      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                        Потоки через мосты (Cross-Chain Bridges Net Flows)
-                      </span>
-                    }
-                    onRowClick={(b) => void navigate({ to: "/markets/$symbol", params: { symbol: b.chain.toUpperCase() } })}
-                  />
-                </div>
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+              <div className="min-w-0 flex-1 space-y-3">
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                  <div className="lg:col-span-7">
+                    <DataTable
+                      tableId="onchain-bridges-v1"
+                      columns={bridgesColumns}
+                      data={data.bridges}
+                      getRowId={(b) => b.chain}
+                      searchable
+                      searchPlaceholder="Поиск сети или моста…"
+                      toolbarLeft={
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                          Потоки через мосты (Cross-Chain Bridges Net Flows)
+                        </span>
+                      }
+                      onRowClick={(b) => {
+                        const up = b.chain.toUpperCase();
+                        const sym =
+                          up === "ETHEREUM"
+                            ? "ETHUSD"
+                            : up === "SOLANA"
+                              ? "SOLUSD"
+                              : up === "BITCOIN"
+                                ? "BTCUSD"
+                                : up === "ARBITRUM"
+                                  ? "ARBUSD"
+                                  : up === "OPTIMISM"
+                                    ? "OPUSD"
+                                    : undefined;
+                        setInspectedItem({
+                          title: b.chain,
+                          subtitle: `Cross-Chain Bridges Net Flows · Лидер: ${b.top_bridge}`,
+                          symbol: sym,
+                          metrics: [
+                            {
+                              label: "Net Flow 24ч",
+                              value: `${b.net_flow_24h_m >= 0 ? "+" : ""}$${b.net_flow_24h_m.toFixed(1)}M`,
+                            },
+                            {
+                              label: "Net Flow 7д",
+                              value: `${b.net_flow_7d_m >= 0 ? "+" : ""}$${b.net_flow_7d_m.toFixed(1)}M`,
+                            },
+                            { label: "Ключевой мост", value: b.top_bridge || "—" },
+                            {
+                              label: "Направление потока",
+                              value: b.net_flow_24h_m >= 0 ? "Приток ликвидности" : "Отток ликвидности",
+                            },
+                          ],
+                          description:
+                            b.net_flow_24h_m >= 0
+                              ? `Чистый приток капитала в экосистему ${b.chain} через кроссчейн-мосты (основной канал: ${b.top_bridge}). Устойчивый приток поддерживает рост TVL и ончейн-активности.`
+                              : `Зафиксирован чистый отток ликвидности из сети ${b.chain} за последние 24 часа через мост ${b.top_bridge}.`,
+                        });
+                      }}
+                      rowClassName={(b) => (inspectedItem?.title === b.chain ? "bg-[var(--bg-elevated)]" : "")}
+                    />
+                  </div>
 
-                <div className="lg:col-span-5">
-                  <DataTable
-                    tableId="onchain-hacks-v1"
-                    columns={hacksColumns}
-                    data={data.hacks}
-                    getRowId={(h) => h.protocol + h.date}
-                    searchable
-                    searchPlaceholder="Поиск инцидента…"
-                    toolbarLeft={
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                        <AlertTriangle className="size-3.5 text-[var(--bear)]" />
-                        Лента взломов и инцидентов (DefiLlama Hacks)
-                      </span>
-                    }
-                    onRowClick={(h) => {
-                      if (h.source_url) window.open(h.source_url, "_blank", "noopener,noreferrer");
-                    }}
-                  />
+                  <div className="lg:col-span-5">
+                    <DataTable
+                      tableId="onchain-hacks-v1"
+                      columns={hacksColumns}
+                      data={data.hacks}
+                      getRowId={(h) => h.protocol + h.date}
+                      searchable
+                      searchPlaceholder="Поиск инцидента…"
+                      toolbarLeft={
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                          <AlertTriangle className="size-3.5 text-[var(--bear)]" />
+                          Лента взломов и инцидентов (DefiLlama Hacks)
+                        </span>
+                      }
+                      onRowClick={(h) =>
+                        setInspectedItem({
+                          title: h.protocol,
+                          subtitle: `DefiLlama Hacks · ${h.date} · ${h.chain}`,
+                          metrics: [
+                            { label: "Ущерб ($)", value: fmtCompact(h.amount_usd) },
+                            { label: "Сеть", value: h.chain || "—" },
+                            { label: "Вектор атаки", value: h.classification || "—" },
+                            { label: "Дата инцидента", value: h.date || "—" },
+                          ],
+                          description: `Инцидент безопасности в протоколе ${h.protocol} (сеть ${h.chain}). Классификация: ${h.classification || "эксплойт"}. Оценочный ущерб: ${fmtCompact(h.amount_usd)}.`,
+                          externalUrl: h.source_url || undefined,
+                          externalLabel: "Отчёт об инциденте ↗",
+                        })
+                      }
+                      rowClassName={(h) => (inspectedItem?.title === h.protocol ? "bg-[var(--bg-elevated)]" : "")}
+                    />
+                  </div>
                 </div>
               </div>
+
+              <SplitViewInspector
+                open={Boolean(inspectedItem)}
+                onClose={() => setInspectedItem(null)}
+                title={inspectedItem?.title ?? ""}
+                subtitle={inspectedItem?.subtitle}
+                assetSymbol={inspectedItem?.symbol}
+                className="sticky top-0 max-h-[calc(100vh-120px)]"
+                footer={
+                  inspectedItem?.externalUrl ? (
+                    <a
+                      href={inspectedItem.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ht-pressable inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                    >
+                      <span>{inspectedItem.externalLabel ?? "Источник ↗"}</span>
+                    </a>
+                  ) : null
+                }
+              >
+                {inspectedItem ? (
+                  <div className="space-y-3 text-[12px]">
+                    <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+                      {inspectedItem.metrics.map((m) => (
+                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                          <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {inspectedItem.description ? (
+                      <p className="leading-relaxed text-[var(--text-secondary)]">{inspectedItem.description}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </SplitViewInspector>
             </div>
           ) : null}
 

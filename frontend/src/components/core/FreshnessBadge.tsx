@@ -68,3 +68,40 @@ export const FreshnessBadge: React.FC<FreshnessBadgeProps> = ({
     </span>
   );
 };
+
+export interface LastUpdatedMetaProps {
+  updatedAt: Date | string | number | null | undefined;
+  className?: string;
+}
+
+/**
+ * Compact header timestamp showing exact last refresh time and elapsed minutes:
+ * `Обновлено: HH:MM:SS (X мин назад)` in IBM Plex Mono tabular-nums.
+ */
+export const LastUpdatedMeta: React.FC<LastUpdatedMetaProps> = ({ updatedAt, className = "" }) => {
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+
+  React.useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  if (!updatedAt) return null;
+  const d = updatedAt instanceof Date ? updatedAt : new Date(updatedAt);
+  if (Number.isNaN(d.getTime())) return null;
+
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  const diffMin = Math.max(0, Math.floor((nowMs - d.getTime()) / 60_000));
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums ${className}`}
+      title={`Последнее обновление: ${d.toLocaleString("ru-RU")}`}
+    >
+      Обновлено: {hh}:{mm}:{ss} ({diffMin} мин назад)
+    </span>
+  );
+};
+

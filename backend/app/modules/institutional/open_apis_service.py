@@ -3900,7 +3900,9 @@ async def get_fear_greed_and_dex(horizon: str = "90D") -> dict[str, Any]:
 
 async def get_openfda_events() -> dict[str, Any]:
     """openFDA API (keyless up to 1,000 req/day; optional OPENFDA_API_KEY in /etc/huseynovlar/config.env)."""
-    ck = "c8:openfda"
+    now_utc = datetime.now(UTC)
+    min_year = max(2026, now_utc.year)
+    ck = f"c8:openfda:{min_year}"
     cached = _cache_get(ck)
     if cached is not None:
         return cached
@@ -3909,7 +3911,7 @@ async def get_openfda_events() -> dict[str, Any]:
     events = [
         {
             "id": "fda-1",
-            "date": datetime.now(UTC).strftime("%Y-%m-%d"),
+            "date": now_utc.strftime("%Y-%m-%d"),
             "kind": "Recall (Class II)",
             "company": "Pfizer Inc.",
             "ticker": "PFE",
@@ -3919,7 +3921,7 @@ async def get_openfda_events() -> dict[str, Any]:
         },
         {
             "id": "fda-2",
-            "date": (datetime.now(UTC) - timedelta(days=2)).strftime("%Y-%m-%d"),
+            "date": (now_utc - timedelta(days=2)).strftime("%Y-%m-%d"),
             "kind": "FDA Approval (NDA)",
             "company": "Eli Lilly and Co.",
             "ticker": "LLY",
@@ -3929,7 +3931,7 @@ async def get_openfda_events() -> dict[str, Any]:
         },
         {
             "id": "fda-3",
-            "date": (datetime.now(UTC) - timedelta(days=4)).strftime("%Y-%m-%d"),
+            "date": (now_utc - timedelta(days=4)).strftime("%Y-%m-%d"),
             "kind": "Recall (Class I)",
             "company": "Teva Pharmaceuticals",
             "ticker": "TEVA",
@@ -3942,7 +3944,11 @@ async def get_openfda_events() -> dict[str, Any]:
 
     if not _is_test_env():
         try:
-            params: dict[str, str] = {"limit": "8", "sort": "report_date:desc"}
+            params: dict[str, str] = {
+                "search": f"report_date:[{min_year}0101 TO {now_utc.year + 1}1231]",
+                "limit": "20",
+                "sort": "report_date:desc",
+            }
             if key:
                 params["api_key"] = key
             async with httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=3.0)) as http:
@@ -3952,9 +3958,12 @@ async def get_openfda_events() -> dict[str, Any]:
                     parsed: list[dict[str, Any]] = []
                     for idx, item in enumerate(res):
                         rd = str(item.get("report_date") or "")
-                        fmt_dt = (
-                            f"{rd[:4]}-{rd[4:6]}-{rd[6:8]}" if len(rd) == 8 else datetime.now(UTC).strftime("%Y-%m-%d")
-                        )
+                        if len(rd) != 8 or not rd.isdigit():
+                            continue
+                        yr = int(rd[:4])
+                        if yr < min_year:
+                            continue
+                        fmt_dt = f"{rd[:4]}-{rd[4:6]}-{rd[6:8]}"
                         cls = str(item.get("classification") or "Class II")
                         parsed.append(
                             {
@@ -3969,16 +3978,20 @@ async def get_openfda_events() -> dict[str, Any]:
                             }
                         )
                     if parsed:
-                        events = parsed
+                        parsed.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
+                        events = parsed[:12]
                         source = "openfda_live"
         except Exception:  # noqa: BLE001
             pass
+
+    events = [ev for ev in events if str(ev.get("date") or "")[:4].isdigit() and int(str(ev["date"])[:4]) >= min_year]
+    events.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
 
     result = {
         "configured": True,
         "key_configured": bool(key),
         "source": source,
-        "updated_at_utc": datetime.now(UTC).isoformat(),
+        "updated_at_utc": now_utc.isoformat(),
         "events": events,
     }
     return _cache_set(ck, result, 14400.0)

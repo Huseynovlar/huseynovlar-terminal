@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Scale } from "lucide-react";
 
-import { TableSkeleton } from "@/components/core";
+import { DataTable, type DataTableColumn, SplitViewInspector } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 
 interface PolymarketItem {
@@ -11,34 +11,43 @@ interface PolymarketItem {
   category: string;
   yes_prob_pct: number;
   delta_24h_pct: number;
+  delta_period_pct?: number;
   volume_usd: number;
+  total_volume_usd?: number;
+  liquidity_usd?: number;
+  description?: string;
   end_date: string;
   url: string;
 }
 
 interface PolymarketResponse {
   source: string;
+  period?: string;
+  period_label?: string;
   updated_at: string;
   items: PolymarketItem[];
 }
 
-function fmtUsdCompact(v: number): string {
+function fmtUsdCompact(v: number | undefined): string {
   if (!v || !Number.isFinite(v)) return "—";
   if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
   if (v >= 1e3) return `$${(v / 1e3).toFixed(0)}K`;
   return `$${v.toFixed(0)}`;
 }
 
-export function PolymarketMacroCard({ horizon }: { horizon?: string }) {
+export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
   const [data, setData] = useState<PolymarketResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<PolymarketItem | null>(null);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    apiRequest<PolymarketResponse>("/pro/polymarket")
+    apiRequest<PolymarketResponse>(`/pro/polymarket?period=${encodeURIComponent(horizon)}`)
       .then((res) => {
-        if (alive) setData(res);
+        if (!alive) return;
+        setData(res);
+        setSelected((prev) => (prev ? (res.items.find((m) => m.id === prev.id) ?? null) : null));
       })
       .catch(() => {
         if (alive) setData(null);
@@ -51,105 +60,228 @@ export function PolymarketMacroCard({ horizon }: { horizon?: string }) {
     };
   }, [horizon]);
 
-  return (
-    <section className="min-w-0 w-full overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-        <h3 className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-          Вероятности макро-событий (Polymarket CLOB)
-        </h3>
-        <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
-          {data?.items?.length ? `${data.items.length} рынков` : "CLOB"}
-        </span>
-      </div>
+  const periodLabel = data?.period_label || horizon;
 
-      {loading && !data ? (
-        <div className="p-3">
-          <TableSkeleton rows={5} columns={6} />
+  const columns = useMemo<DataTableColumn<PolymarketItem>[]>(
+    () => [
+      {
+        id: "question",
+        header: "Вопрос / Событие",
+        accessor: (m) => m.question,
+        sortable: true,
+        render: (m) => (
+          <span className="line-clamp-1 font-medium text-[var(--text-primary)]" title={m.question}>
+            {m.question}
+          </span>
+        ),
+      },
+      {
+        id: "category",
+        header: "Категория",
+        accessor: (m) => m.category,
+        sortable: true,
+        render: (m) => (
+          <span className="inline-block rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+            {m.category}
+          </span>
+        ),
+      },
+      {
+        id: "yes_prob_pct",
+        header: "Вероятность YES (%)",
+        align: "right",
+        mono: true,
+        accessor: (m) => m.yes_prob_pct,
+        sortable: true,
+        render: (m) => {
+          const barColor = m.yes_prob_pct >= 55 ? "var(--bull)" : "var(--accent-blue)";
+          return (
+            <div className="ml-auto w-[130px] font-mono tabular-nums">
+              <div className="flex items-center justify-between text-[10.5px] font-semibold">
+                <span style={{ color: barColor }}>{m.yes_prob_pct.toFixed(1)}%</span>
+                <span className="text-[9.5px] text-[var(--text-muted)]">NO {(100 - m.yes_prob_pct).toFixed(1)}%</span>
+              </div>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
+                <div
+                  className="h-full rounded-[2px]"
+                  style={{
+                    width: `${Math.min(100, Math.max(2, m.yes_prob_pct))}%`,
+                    backgroundColor: barColor,
+                  }}
+                />
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: "delta_period_pct",
+        header: `Δ (${horizon})`,
+        align: "right",
+        mono: true,
+        accessor: (m) => m.delta_period_pct ?? m.delta_24h_pct,
+        sortable: true,
+        render: (m) => {
+          const d = m.delta_period_pct ?? m.delta_24h_pct;
+          return (
+            <span className="font-semibold" style={{ color: d >= 0 ? "var(--bull)" : "var(--bear)" }}>
+              {d >= 0 ? "+" : ""}
+              {d.toFixed(1)}%
+            </span>
+          );
+        },
+      },
+      {
+        id: "volume_usd",
+        header: `Объём (${horizon})`,
+        align: "right",
+        mono: true,
+        accessor: (m) => m.volume_usd,
+        sortable: true,
+        render: (m) => <span className="text-[var(--text-primary)]">{fmtUsdCompact(m.volume_usd)}</span>,
+      },
+      {
+        id: "end_date",
+        header: "Экспирация",
+        align: "right",
+        mono: true,
+        accessor: (m) => m.end_date,
+        sortable: true,
+        render: (m) => <span className="text-[var(--text-muted)]">{m.end_date}</span>,
+      },
+    ],
+    [horizon],
+  );
+
+  return (
+    <div className={`grid grid-cols-1 gap-3 ${selected ? "lg:grid-cols-12 items-start" : ""}`}>
+      <section
+        className={`min-w-0 w-full overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
+          selected ? "lg:col-span-8" : ""
+        }`}
+      >
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
+          <h3 className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+            Вероятности макро-событий (Polymarket CLOB)
+          </h3>
+          <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+            Период: {periodLabel} · {data?.items?.length ? `${data.items.length} рынков` : "CLOB"}
+          </span>
         </div>
-      ) : (
-        <div className="w-full overflow-x-auto">
-          <table className="w-full min-w-[680px] table-fixed border-collapse text-left text-[11px]">
-            <thead>
-              <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                <th className="w-[38%] px-3">Вопрос / Событие</th>
-                <th className="w-[12%] px-2">Категория</th>
-                <th className="w-[20%] px-2">Вероятность YES (%)</th>
-                <th className="w-[8%] px-2 text-right">Δ 24ч</th>
-                <th className="w-[10%] px-2 text-right">Объём ($)</th>
-                <th className="w-[8%] px-2 text-right">Дата</th>
-                <th className="w-[4%] px-2 text-right" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {!data?.items?.length ? (
-                <tr>
-                  <td colSpan={7} className="px-3 py-5 text-center text-[11px] text-[var(--text-muted)]">
-                    Нет доступных рынков предсказаний
-                  </td>
-                </tr>
-              ) : (
-                data.items.map((m) => {
-                  const pos = m.delta_24h_pct >= 0;
-                  const barColor = m.yes_prob_pct >= 55 ? "var(--bull)" : "var(--accent-blue)";
-                  return (
-                    <tr key={m.id} className="h-9 transition-colors hover:bg-[var(--bg-elevated)]/60">
-                      <td className="truncate px-3 font-medium text-[var(--text-primary)]" title={m.question}>
-                        {m.question}
-                      </td>
-                      <td className="px-2">
-                        <span className="inline-block max-w-full truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                          {m.category}
-                        </span>
-                      </td>
-                      <td className="px-2 font-mono tabular-nums">
-                        <div className="flex items-center justify-between text-[10.5px] font-semibold">
-                          <span style={{ color: barColor }}>{m.yes_prob_pct.toFixed(1)}%</span>
-                          <span className="text-[9.5px] text-[var(--text-muted)]">
-                            NO {(100 - m.yes_prob_pct).toFixed(1)}%
-                          </span>
-                        </div>
-                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
-                          <div
-                            className="h-full rounded-[2px]"
-                            style={{
-                              width: `${Math.min(100, Math.max(2, m.yes_prob_pct))}%`,
-                              backgroundColor: barColor,
-                            }}
-                          />
-                        </div>
-                      </td>
-                      <td
-                        className="px-2 text-right font-mono text-[11px] font-semibold tabular-nums"
-                        style={{ color: pos ? "var(--bull)" : "var(--bear)" }}
-                      >
-                        {pos ? "+" : ""}
-                        {m.delta_24h_pct.toFixed(1)}%
-                      </td>
-                      <td className="px-2 text-right font-mono text-[11px] tabular-nums text-[var(--text-primary)]">
-                        {fmtUsdCompact(m.volume_usd)}
-                      </td>
-                      <td className="px-2 text-right font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
-                        {m.end_date}
-                      </td>
-                      <td className="px-2 text-right">
-                        <a
-                          href={m.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title="Открыть на Polymarket"
-                          className="inline-flex items-center text-[var(--accent-blue)] hover:opacity-80"
-                        >
-                          <ExternalLink className="size-3" />
-                        </a>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+
+        <DataTable<PolymarketItem>
+          tableId="macro-polymarket-clob"
+          columns={columns}
+          data={data?.items ?? []}
+          getRowId={(m) => m.id}
+          loading={loading}
+          skeletonRows={6}
+          searchable
+          searchPlaceholder="Поиск макро-рынка Polymarket..."
+          emptyText="Нет доступных рынков предсказаний"
+          onRowClick={(m) => setSelected(m)}
+          rowClassName={(m) => (selected?.id === m.id ? "bg-[var(--bg-elevated)]" : "")}
+        />
+      </section>
+
+      {selected ? (
+        <SplitViewInspector
+          open={Boolean(selected)}
+          onClose={() => setSelected(null)}
+          title={selected.question}
+          subtitle={`Polymarket CLOB · ${selected.category}`}
+          badge={horizon}
+          icon={<Scale className="size-4" />}
+          className="sticky top-0 max-h-[calc(100vh-120px)] w-full lg:col-span-4 lg:w-full"
+          footer={
+            <a
+              href={selected.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+            >
+              <span>Открыть на Polymarket</span>
+              <ExternalLink className="size-3.5" />
+            </a>
+          }
+        >
+          {(() => {
+            const delta = selected.delta_period_pct ?? selected.delta_24h_pct;
+            const noProb = Math.max(0, 100 - selected.yes_prob_pct);
+            return (
+              <div className="space-y-3 text-[11.5px]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                  <div className="mb-1 flex items-center justify-between font-mono text-[12px] font-bold tabular-nums">
+                    <span className="text-[var(--bull)]">YES {selected.yes_prob_pct.toFixed(1)}%</span>
+                    <span className="text-[var(--bear)]">NO {noProb.toFixed(1)}%</span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+                    <div
+                      className="h-full rounded-[2px] bg-[var(--bull)]"
+                      style={{ width: `${Math.min(100, Math.max(2, selected.yes_prob_pct))}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                    <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Динамика ({horizon})</div>
+                    <div
+                      className="mt-0.5 text-[13px] font-bold"
+                      style={{ color: delta >= 0 ? "var(--bull)" : "var(--bear)" }}
+                    >
+                      {delta >= 0 ? "+" : ""}
+                      {delta.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                    <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Объём ({horizon})</div>
+                    <div className="mt-0.5 text-[13px] font-bold text-[var(--text-primary)]">
+                      {fmtUsdCompact(selected.volume_usd)}
+                    </div>
+                  </div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                    <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Ликвидность</div>
+                    <div className="mt-0.5 text-[12px] font-semibold text-[var(--text-primary)]">
+                      {fmtUsdCompact(selected.liquidity_usd)}
+                    </div>
+                  </div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                    <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Всего объём</div>
+                    <div className="mt-0.5 text-[12px] font-semibold text-[var(--text-secondary)]">
+                      {fmtUsdCompact(selected.total_volume_usd ?? selected.volume_usd)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--text-muted)]">Категория</span>
+                    <span className="font-medium text-[var(--text-primary)]">{selected.category}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--text-muted)]">Дата разрешения</span>
+                    <span className="font-mono text-[var(--text-primary)] tabular-nums">{selected.end_date}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--text-muted)]">Горизонт фильтра</span>
+                    <span className="font-mono text-[var(--accent-blue)]">{periodLabel}</span>
+                  </div>
+                </div>
+
+                {selected.description ? (
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                    <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                      Описание рынка
+                    </div>
+                    <p className="leading-relaxed text-[var(--text-secondary)]">{selected.description}</p>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })()}
+        </SplitViewInspector>
+      ) : null}
+    </div>
   );
 }

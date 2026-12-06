@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
+import { Activity, Globe } from "lucide-react";
+
 import {
   AssetIcon,
   ChartSkeleton,
   DataTable,
   type DataTableColumn,
   KpiGridSkeleton,
+  SplitViewInspector,
   TableSkeleton,
 } from "@/components/core";
 import {
@@ -156,6 +159,8 @@ function MacroYieldPage() {
   const [data, setData] = useState<MacroOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [series, setSeries] = useState<string>("CPI_FED");
+  const [selectedCountry, setSelectedCountry] = useState<MacroCountryRow | null>(null);
+  const [selectedFred, setSelectedFred] = useState<InflationLaborRow | null>(null);
 
   const loadMacro = useCallback(
     async (silent = false) => {
@@ -630,29 +635,241 @@ function MacroYieldPage() {
                     data={data.inflation_labor}
                     getRowId={(r) => r.name}
                     emptyText="Нет данных FRED"
+                    onRowClick={(row) => {
+                      setSelectedCountry(null);
+                      setSelectedFred(row);
+                    }}
+                    rowClassName={(r) => (selectedFred?.name === r.name ? "bg-[var(--bg-elevated)]" : "")}
                   />
                 </div>
               </div>
 
-              {/* Row 3: Global Central Banks & Economies Matrix (DataTable) */}
-              <div className="min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-                <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                  Глобальная матрица экономик и Центральных банков ({data.countries.length} стран)
+              {selectedFred ? (
+                <div className="flex justify-end">
+                  <SplitViewInspector
+                    open={Boolean(selectedFred)}
+                    onClose={() => setSelectedFred(null)}
+                    title={selectedFred.name}
+                    subtitle={`FRED · Федеральная резервная система США (${horizon})`}
+                    badge={selectedFred.date || "FRED"}
+                    icon={<Activity className="size-4" />}
+                    className="w-full lg:w-[440px]"
+                  >
+                    {(() => {
+                      const parseNum = (s: string) => {
+                        const m = String(s || "").replace(",", ".").match(/-?\d+(\.\d+)?/);
+                        return m ? Number.parseFloat(m[0]) : null;
+                      };
+                      const latestNum = parseNum(selectedFred.latest);
+                      const prevNum = parseNum(selectedFred.previous);
+                      const maxRef = Math.max(Math.abs(latestNum ?? 0), Math.abs(prevNum ?? 0), 1);
+                      const isCool = selectedFred.delta.startsWith("-");
+                      return (
+                        <div className="space-y-3 text-[11.5px]">
+                          <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                              <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Последнее</div>
+                              <div className="mt-0.5 text-[13px] font-bold text-[var(--text-primary)]">
+                                {selectedFred.latest}
+                              </div>
+                            </div>
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                              <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Предыдущее</div>
+                              <div className="mt-0.5 text-[13px] font-semibold text-[var(--text-secondary)]">
+                                {selectedFred.previous}
+                              </div>
+                            </div>
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                              <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Изменение</div>
+                              <div
+                                className="mt-0.5 text-[13px] font-bold"
+                                style={{ color: isCool ? "var(--bull)" : "var(--accent-amber)" }}
+                              >
+                                {selectedFred.delta}
+                              </div>
+                            </div>
+                          </div>
+
+                          {latestNum != null && prevNum != null ? (
+                            <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                                Сравнение релизов (тренд)
+                              </div>
+                              <div className="space-y-1 font-mono text-[10.5px] tabular-nums">
+                                <div className="flex items-center gap-2">
+                                  <span className="w-16 text-[var(--text-muted)]">Пред.</span>
+                                  <div className="h-2 flex-1 rounded-[2px] bg-[var(--bg-elevated)]">
+                                    <div
+                                      className="h-full rounded-[2px] bg-[var(--text-muted)]"
+                                      style={{ width: `${Math.min(100, Math.max(4, (Math.abs(prevNum) / maxRef) * 100))}%` }}
+                                    />
+                                  </div>
+                                  <span className="w-16 text-right text-[var(--text-secondary)]">{selectedFred.previous}</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="w-16 text-[var(--text-primary)]">Факт</span>
+                                  <div className="h-2 flex-1 rounded-[2px] bg-[var(--bg-elevated)]">
+                                    <div
+                                      className="h-full rounded-[2px]"
+                                      style={{
+                                        width: `${Math.min(100, Math.max(4, (Math.abs(latestNum) / maxRef) * 100))}%`,
+                                        backgroundColor: isCool ? "var(--bull)" : "var(--accent-amber)",
+                                      }}
+                                    />
+                                  </div>
+                                  <span className="w-16 text-right font-semibold text-[var(--text-primary)]">
+                                    {selectedFred.latest}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          ) : null}
+
+                          <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">Дата публикации</span>
+                              <span className="font-mono text-[var(--text-primary)] tabular-nums">
+                                {selectedFred.date || "Актуальный релиз"}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">Источник</span>
+                              <span className="font-mono text-[var(--accent-blue)]">FRED / BLS / BEA</span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">Сигнал ДКП</span>
+                              <span
+                                className="font-medium"
+                                style={{ color: isCool ? "var(--bull)" : "var(--accent-amber)" }}
+                              >
+                                {isCool ? "Охлаждение / дезинфляция" : "Ускорение / инфляционное давление"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </SplitViewInspector>
                 </div>
-                <DataTable
-                  tableId="macro-countries"
-                  columns={countryColumns}
-                  data={data.countries}
-                  getRowId={(r) => r.code}
-                  searchable
-                  searchPlaceholder="Поиск страны или ЦБ..."
-                  onRowClick={(row) =>
-                    notify.info(
-                      `${row.country} (${row.code})`,
-                      `Ставка: ${row.policy_rate_pct.toFixed(2)}% · CPI: ${row.cpi_yoy_pct.toFixed(2)}% · Реальная: ${row.real_rate_pct.toFixed(2)}% · Заседание: ${row.next_meeting}`,
-                    )
-                  }
-                />
+              ) : null}
+
+              {/* Row 3: Global Central Banks & Economies Matrix (DataTable + SplitViewInspector) */}
+              <div className={`grid grid-cols-1 gap-3 ${selectedCountry ? "lg:grid-cols-12 items-start" : ""}`}>
+                <div
+                  className={`min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
+                    selectedCountry ? "lg:col-span-8" : ""
+                  }`}
+                >
+                  <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                    Глобальная матрица экономик и Центральных банков ({data.countries.length} стран)
+                  </div>
+                  <DataTable
+                    tableId="macro-countries"
+                    columns={countryColumns}
+                    data={data.countries}
+                    getRowId={(r) => r.code}
+                    searchable
+                    searchPlaceholder="Поиск страны или ЦБ..."
+                    onRowClick={(row) => {
+                      setSelectedFred(null);
+                      setSelectedCountry(row);
+                    }}
+                    rowClassName={(r) => (selectedCountry?.code === r.code ? "bg-[var(--bg-elevated)]" : "")}
+                  />
+                </div>
+
+                {selectedCountry ? (
+                  <SplitViewInspector
+                    open={Boolean(selectedCountry)}
+                    onClose={() => setSelectedCountry(null)}
+                    title={selectedCountry.country}
+                    subtitle={`Центральный банк · ${selectedCountry.code}`}
+                    badge={`${selectedCountry.policy_rate_pct.toFixed(2)}%`}
+                    icon={<Globe className="size-4" />}
+                    className="sticky top-0 max-h-[calc(100vh-120px)] w-full lg:col-span-4 lg:w-full"
+                  >
+                    <div className="space-y-3 text-[11.5px]">
+                      <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Ключевая ставка</div>
+                          <div className="mt-0.5 text-[14px] font-bold text-[var(--accent-blue)]">
+                            {selectedCountry.policy_rate_pct.toFixed(2)}%
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Инфляция CPI YoY</div>
+                          <div className="mt-0.5 text-[14px] font-bold text-[var(--accent-amber)]">
+                            {selectedCountry.cpi_yoy_pct.toFixed(2)}%
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Реальная ставка</div>
+                          <div
+                            className="mt-0.5 text-[14px] font-bold"
+                            style={{ color: selectedCountry.real_rate_pct >= 0 ? "var(--bull)" : "var(--bear)" }}
+                          >
+                            {selectedCountry.real_rate_pct >= 0 ? "+" : ""}
+                            {selectedCountry.real_rate_pct.toFixed(2)}%
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Облигации 10Y</div>
+                          <div className="mt-0.5 text-[14px] font-bold text-[var(--text-primary)]">
+                            {selectedCountry.bond_10y_pct.toFixed(2)}%
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[var(--text-muted)]">Рост ВВП (YoY)</span>
+                          <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                            {selectedCountry.gdp_yoy_pct >= 0 ? "+" : ""}
+                            {selectedCountry.gdp_yoy_pct.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[var(--text-muted)]">Безработица</span>
+                          <span className="font-mono text-[var(--text-primary)] tabular-nums">
+                            {selectedCountry.unemployment_pct.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[var(--text-muted)]">Госдолг / ВВП</span>
+                          <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                            {selectedCountry.debt_to_gdp_pct.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[var(--text-muted)]">Следующее заседание ЦБ</span>
+                          <span className="font-mono font-semibold text-[var(--accent-blue)] tabular-nums">
+                            {selectedCountry.next_meeting}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[var(--text-muted)]">Режим ДКП</span>
+                          <span
+                            className="font-medium"
+                            style={{
+                              color:
+                                selectedCountry.real_rate_pct > 1
+                                  ? "var(--bear)"
+                                  : selectedCountry.real_rate_pct < 0
+                                    ? "var(--bull)"
+                                    : "var(--accent-amber)",
+                            }}
+                          >
+                            {selectedCountry.real_rate_pct > 1
+                              ? "Ограничительный (Hawkish)"
+                              : selectedCountry.real_rate_pct < 0
+                                ? "Стимулирующий (Dovish)"
+                                : "Нейтральный"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </SplitViewInspector>
+                ) : null}
               </div>
             </>
           )}

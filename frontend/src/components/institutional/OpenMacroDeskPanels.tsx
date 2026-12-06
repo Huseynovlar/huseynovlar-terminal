@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { EChartsOption } from "echarts";
+import { Landmark } from "lucide-react";
 
-import { ChartSkeleton, KpiGridSkeleton, TableSkeleton } from "@/components/core";
+import {
+  ChartSkeleton,
+  DataTable,
+  type DataTableColumn,
+  KpiGridSkeleton,
+  SplitViewInspector,
+  TableSkeleton,
+} from "@/components/core";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { apiRequest } from "@/framework/api-client";
 import { useQuantStream } from "@/framework/use-quant-stream";
@@ -185,12 +193,185 @@ const DESK_TABS: Array<{ id: DeskTab; label: string }> = [
   { id: "comex_cboe_tic", label: "COMEX + Cboe VIX/GVZ/OVX + TIC / OECD" },
 ];
 
+type BisPolicyRow = OpenMacroDeskPayload["bis"]["policy_rates"][number];
+type EcbHicpRow = OpenMacroDeskPayload["ecb"]["hicp_breakdown"][number];
+type GieCountryRow = OpenMacroDeskPayload["gie"]["countries"][number];
+type UsdaRow = OpenMacroDeskPayload["usda"]["commodities"][number];
+type TreasuryAuctionRow = OpenMacroDeskPayload["treasury_fiscal"]["auctions"][number];
+type BlsSeriesRow = OpenMacroDeskPayload["bls"]["series"][number];
+type ComexDepositoryRow = OpenMacroDeskPayload["comex"]["gold"]["depositories"][number];
+type TicHolderRow = OpenMacroDeskPayload["tic_oecd"]["tic_holders"][number];
+
 export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number }) {
   const [desk, setDesk] = useState<OpenMacroDeskPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<DeskTab>("bis_ecb");
-  const [bisQuery, setBisQuery] = useState("");
+  const [selectedBis, setSelectedBis] = useState<BisPolicyRow | null>(null);
   const [comexMetal, setComexMetal] = useState<"gold" | "silver">("gold");
+
+  const bisColumns = useMemo<DataTableColumn<BisPolicyRow>[]>(
+    () => [
+      {
+        id: "country",
+        header: "Центральный банк",
+        accessor: (r) => `${r.country} ${r.iso3} ${r.iso2}`,
+        sortable: true,
+        render: (r) => (
+          <span className="font-medium text-[var(--text-primary)]">
+            {r.country} <span className="font-mono text-[10px] text-[var(--text-muted)]">({r.iso3})</span>
+          </span>
+        ),
+      },
+      {
+        id: "rate_pct",
+        header: "Ставка",
+        align: "right",
+        mono: true,
+        accessor: (r) => r.rate_pct,
+        sortable: true,
+        render: (r) => <span className="font-semibold text-[var(--accent-blue)]">{r.rate_pct.toFixed(2)}%</span>,
+      },
+      {
+        id: "delta_bps",
+        header: "Δ (bps)",
+        align: "right",
+        mono: true,
+        accessor: (r) => r.delta_bps,
+        sortable: true,
+        render: (r) => (
+          <span
+            className="font-semibold"
+            style={{
+              color: r.delta_bps > 0 ? "var(--bear)" : r.delta_bps < 0 ? "var(--bull)" : "var(--text-muted)",
+            }}
+          >
+            {r.delta_bps > 0 ? `+${r.delta_bps}` : r.delta_bps}
+          </span>
+        ),
+      },
+      {
+        id: "credit_gap_pct",
+        header: "Credit Gap",
+        align: "right",
+        mono: true,
+        accessor: (r) => r.credit_gap_pct,
+        sortable: true,
+        render: (r) => (
+          <span
+            className={r.credit_gap_pct >= 5 ? "font-semibold" : ""}
+            style={{ color: r.credit_gap_pct >= 5 ? "var(--accent-amber)" : "var(--text-primary)" }}
+          >
+            {r.credit_gap_pct >= 0 ? "+" : ""}
+            {r.credit_gap_pct.toFixed(1)}%
+          </span>
+        ),
+      },
+      {
+        id: "dsr_pct",
+        header: "DSR %",
+        align: "right",
+        mono: true,
+        accessor: (r) => r.dsr_pct,
+        sortable: true,
+        render: (r) => <span className="text-[var(--text-secondary)]">{r.dsr_pct.toFixed(1)}%</span>,
+      },
+      {
+        id: "reer",
+        header: "REER",
+        align: "right",
+        mono: true,
+        accessor: (r) => r.reer,
+        sortable: true,
+        render: (r) => <span className="text-[var(--text-primary)]">{r.reer.toFixed(1)}</span>,
+      },
+      {
+        id: "neer",
+        header: "NEER",
+        align: "right",
+        mono: true,
+        accessor: (r) => r.neer,
+        sortable: true,
+        render: (r) => <span className="text-[var(--text-muted)]">{r.neer.toFixed(1)}</span>,
+      },
+    ],
+    [],
+  );
+
+  const ecbHicpColumns = useMemo<DataTableColumn<EcbHicpRow>[]>(
+    () => [
+      { id: "region", header: "Регион", accessor: (r) => r.region, sortable: true, render: (r) => <span className="font-medium text-[var(--text-primary)]">{r.region}</span> },
+      { id: "hicp", header: "HICP", align: "right", mono: true, accessor: (r) => r.hicp_yoy_pct, sortable: true, render: (r) => `${r.hicp_yoy_pct.toFixed(1)}%` },
+      { id: "core", header: "Core", align: "right", mono: true, accessor: (r) => r.core_hicp_pct, sortable: true, render: (r) => `${r.core_hicp_pct.toFixed(1)}%` },
+      { id: "m1", header: "M1", align: "right", mono: true, accessor: (r) => r.m1_yoy_pct, sortable: true, render: (r) => <span style={{ color: "var(--bull)" }}>+{r.m1_yoy_pct.toFixed(1)}%</span> },
+      { id: "m3", header: "M3", align: "right", mono: true, accessor: (r) => r.m3_yoy_pct, sortable: true, render: (r) => `+${r.m3_yoy_pct.toFixed(1)}%` },
+    ],
+    [],
+  );
+
+  const gieColumns = useMemo<DataTableColumn<GieCountryRow>[]>(
+    () => [
+      { id: "country", header: "Страна", accessor: (c) => c.country, sortable: true, render: (c) => <span className="font-medium text-[var(--text-primary)]">{c.country}</span> },
+      { id: "gas", header: "ПХГ %", align: "right", mono: true, accessor: (c) => c.gas_full_pct, sortable: true, render: (c) => <span className="font-semibold">{c.gas_full_pct.toFixed(1)}%</span> },
+      { id: "delta", header: "Δ 1Д", align: "right", mono: true, accessor: (c) => c.delta_1d_pct, sortable: true, render: (c) => <span style={{ color: c.delta_1d_pct < 0 ? "var(--bear)" : "var(--bull)" }}>{c.delta_1d_pct.toFixed(2)}%</span> },
+      { id: "lng", header: "СПГ %", align: "right", mono: true, accessor: (c) => c.lng_full_pct, sortable: true, render: (c) => `${c.lng_full_pct.toFixed(1)}%` },
+    ],
+    [],
+  );
+
+  const usdaColumns = useMemo<DataTableColumn<UsdaRow>[]>(
+    () => [
+      { id: "commodity", header: "Культура", accessor: (c) => c.commodity, sortable: true, render: (c) => <span className="font-medium text-[var(--text-primary)]">{c.commodity}</span> },
+      { id: "prod", header: "Производство (Мт)", align: "right", mono: true, accessor: (c) => c.production_mt, sortable: true, render: (c) => c.production_mt.toFixed(1) },
+      { id: "stocks", header: "Конечные запасы (Мт)", align: "right", mono: true, accessor: (c) => c.ending_stocks_mt, sortable: true, render: (c) => c.ending_stocks_mt.toFixed(1) },
+      { id: "exports", header: "Экспорт (Мт)", align: "right", mono: true, accessor: (c) => c.exports_mt, sortable: true, render: (c) => c.exports_mt.toFixed(1) },
+      { id: "stu", header: "Stocks/Use %", align: "right", mono: true, accessor: (c) => c.stocks_to_use_pct, sortable: true, render: (c) => `${c.stocks_to_use_pct.toFixed(1)}%` },
+      { id: "yoy", header: "Запасы YoY", align: "right", mono: true, accessor: (c) => c.yoy_stocks_pct, sortable: true, render: (c) => <span style={{ color: c.yoy_stocks_pct < 0 ? "var(--accent-amber)" : "var(--bull)" }}>{c.yoy_stocks_pct >= 0 ? "+" : ""}{c.yoy_stocks_pct.toFixed(1)}%</span> },
+    ],
+    [],
+  );
+
+  const auctionColumns = useMemo<DataTableColumn<TreasuryAuctionRow>[]>(
+    () => [
+      { id: "issue_date", header: "Дата", mono: true, accessor: (a) => a.issue_date, sortable: true, render: (a) => <span className="text-[var(--text-muted)]">{a.issue_date}</span> },
+      { id: "tenor", header: "Выпуск", accessor: (a) => a.tenor, sortable: true, render: (a) => <span className="font-medium text-[var(--text-primary)]">{a.tenor}</span> },
+      { id: "btc", header: "Bid/Cover", align: "right", mono: true, accessor: (a) => a.bid_to_cover, sortable: true, render: (a) => <span className="font-semibold">{a.bid_to_cover.toFixed(2)}x</span> },
+      { id: "yield", header: "High Yield", align: "right", mono: true, accessor: (a) => a.high_yield_pct, sortable: true, render: (a) => `${a.high_yield_pct.toFixed(3)}%` },
+      { id: "tail", header: "Tail (bps)", align: "right", mono: true, accessor: (a) => a.tail_bps, sortable: true, render: (a) => <span style={{ color: a.tail_bps > 0 ? "var(--bear)" : "var(--bull)" }}>{a.tail_bps > 0 ? `+${a.tail_bps.toFixed(1)}` : a.tail_bps.toFixed(1)}</span> },
+      { id: "indirect", header: "Indirect %", align: "right", mono: true, accessor: (a) => a.indirect_pct, sortable: true, render: (a) => `${a.indirect_pct.toFixed(1)}%` },
+      { id: "offering", header: "Объём", align: "right", mono: true, accessor: (a) => a.offering_b, sortable: true, render: (a) => `$${a.offering_b.toFixed(0)}B` },
+    ],
+    [],
+  );
+
+  const blsColumns = useMemo<DataTableColumn<BlsSeriesRow>[]>(
+    () => [
+      { id: "name", header: "Показатель", accessor: (s) => s.name, sortable: true, render: (s) => <span className="font-medium text-[var(--text-primary)]">{s.name}</span> },
+      { id: "value", header: "Текущее", align: "right", mono: true, accessor: (s) => s.value, sortable: true, render: (s) => <span className="font-semibold">{s.value}</span> },
+      { id: "prev", header: "Пред.", align: "right", mono: true, accessor: (s) => s.prev, render: (s) => <span className="text-[var(--text-muted)]">{s.prev}</span> },
+      { id: "period", header: "Период", align: "right", mono: true, accessor: (s) => s.period, sortable: true, render: (s) => <span className="text-[var(--text-muted)]">{s.period}</span> },
+    ],
+    [],
+  );
+
+  const comexColumns = useMemo<DataTableColumn<ComexDepositoryRow>[]>(
+    () => [
+      { id: "name", header: "Депозитарий", accessor: (d) => d.name, sortable: true, render: (d) => <span className="font-medium text-[var(--text-primary)]">{d.name}</span> },
+      { id: "registered", header: "Registered (oz)", align: "right", mono: true, accessor: (d) => d.registered_oz, sortable: true, render: (d) => d.registered_oz.toLocaleString("en-US") },
+      { id: "eligible", header: "Eligible (oz)", align: "right", mono: true, accessor: (d) => d.eligible_oz, sortable: true, render: (d) => <span className="text-[var(--text-muted)]">{d.eligible_oz.toLocaleString("en-US")}</span> },
+      { id: "delta", header: "Δ 1Д", align: "right", mono: true, accessor: (d) => d.delta_1d_oz, sortable: true, render: (d) => <span style={{ color: d.delta_1d_oz < 0 ? "var(--bear)" : "var(--bull)" }}>{d.delta_1d_oz >= 0 ? "+" : ""}{d.delta_1d_oz.toLocaleString("en-US")}</span> },
+    ],
+    [],
+  );
+
+  const ticColumns = useMemo<DataTableColumn<TicHolderRow>[]>(
+    () => [
+      { id: "country", header: "Страна", accessor: (h) => h.country, sortable: true, render: (h) => <span className="font-medium text-[var(--text-primary)]">{h.country}</span> },
+      { id: "holdings", header: "Владение ($B)", align: "right", mono: true, accessor: (h) => h.holdings_b, sortable: true, render: (h) => <span className="font-semibold">${h.holdings_b.toFixed(1)}B</span> },
+      { id: "d1m", header: "Δ 1M ($B)", align: "right", mono: true, accessor: (h) => h.delta_1m_b, sortable: true, render: (h) => <span style={{ color: h.delta_1m_b < 0 ? "var(--bear)" : "var(--bull)" }}>{h.delta_1m_b >= 0 ? "+" : ""}${h.delta_1m_b.toFixed(1)}B</span> },
+      { id: "d12m", header: "Δ 12M ($B)", align: "right", mono: true, accessor: (h) => h.delta_12m_b, sortable: true, render: (h) => <span style={{ color: h.delta_12m_b < 0 ? "var(--bear)" : "var(--bull)" }}>{h.delta_12m_b >= 0 ? "+" : ""}${h.delta_12m_b.toFixed(1)}B</span> },
+    ],
+    [],
+  );
 
   const loadDesk = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -329,12 +510,6 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
 
   if (!desk) return null;
 
-  const filteredBis = desk.bis.policy_rates.filter((r) => {
-    if (!bisQuery.trim()) return true;
-    const q = bisQuery.trim().toLowerCase();
-    return r.country.toLowerCase().includes(q) || r.iso3.toLowerCase().includes(q) || r.iso2.toLowerCase().includes(q);
-  });
-
   return (
     <section className="space-y-3 border-t border-border pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -387,91 +562,145 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
               <EChartBox option={ecbCurveOption} height={220} />
             </div>
 
-            <div className="rounded border border-border bg-card p-3 lg:col-span-5">
-              <div className="mb-2 text-xs font-semibold text-foreground">Еврозона: HICP и Денежная масса M1 / M2 / M3 (ECB)</div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-[11px]">
-                  <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">
-                    <tr>
-                      <th className="py-1.5">Регион</th>
-                      <th className="py-1.5 text-right">HICP</th>
-                      <th className="py-1.5 text-right">Core</th>
-                      <th className="py-1.5 text-right">M1</th>
-                      <th className="py-1.5 text-right">M3</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border font-mono tabular-nums">
-                    {desk.ecb.hicp_breakdown.map((row) => (
-                      <tr key={row.code}>
-                        <td className="py-1.5 font-sans font-medium text-foreground">{row.region}</td>
-                        <td className="py-1.5 text-right">{row.hicp_yoy_pct.toFixed(1)}%</td>
-                        <td className="py-1.5 text-right">{row.core_hicp_pct.toFixed(1)}%</td>
-                        <td className="py-1.5 text-right text-emerald-500">+{row.m1_yoy_pct.toFixed(1)}%</td>
-                        <td className="py-1.5 text-right">+{row.m3_yoy_pct.toFixed(1)}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-2 text-[11px]">
-                <div className="rounded border border-border bg-muted/40 p-2">
-                  <div className="text-[10px] text-muted-foreground">BIS Глобальный FX оборот</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums">${desk.bis.fx_otc_turnover_daily_t.toFixed(1)}T / день</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+              <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Еврозона: HICP и Денежная масса M1 / M2 / M3 (ECB)</div>
+              <DataTable<EcbHicpRow>
+                tableId="macro-ecb-hicp"
+                columns={ecbHicpColumns}
+                data={desk.ecb.hicp_breakdown}
+                getRowId={(r) => r.code}
+                emptyText="Нет данных ECB"
+              />
+              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="text-[10px] text-[var(--text-muted)]">BIS Глобальный FX оборот</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">${desk.bis.fx_otc_turnover_daily_t.toFixed(1)}T / день</div>
                 </div>
-                <div className="rounded border border-border bg-muted/40 p-2">
-                  <div className="text-[10px] text-muted-foreground">BIS OTC-деривативы (Номинал)</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums">${desk.bis.otc_derivatives_notional_t.toFixed(0)}T</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div className="text-[10px] text-[var(--text-muted)]">BIS OTC-деривативы (Номинал)</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">${desk.bis.otc_derivatives_notional_t.toFixed(0)}T</div>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="rounded border border-border bg-card p-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-foreground">
+          <div className={`grid grid-cols-1 gap-3 ${selectedBis ? "lg:grid-cols-12 items-start" : ""}`}>
+            <div
+              className={`min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
+                selectedBis ? "lg:col-span-8" : ""
+              }`}
+            >
+              <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                 Глобальные ставки ЦБ мира ({desk.bis.total_central_banks} стран) · Credit-to-GDP Gap · DSR · REER/NEER (BIS SDMX)
               </div>
-              <input
-                type="text"
-                value={bisQuery}
-                onChange={(e) => setBisQuery(e.target.value)}
-                placeholder="Поиск страны (США, Япония, AZ…)"
-                className="w-56 rounded border border-border bg-background px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
+              <DataTable<BisPolicyRow>
+                tableId="macro-bis-sdmx"
+                columns={bisColumns}
+                data={desk.bis.policy_rates}
+                getRowId={(r) => r.iso3}
+                searchable
+                searchPlaceholder="Поиск страны (США, Япония, AZ…)"
+                emptyText="Нет данных BIS SDMX"
+                onRowClick={(row) => setSelectedBis(row)}
+                rowClassName={(r) => (selectedBis?.iso3 === r.iso3 ? "bg-[var(--bg-elevated)]" : "")}
               />
             </div>
-            <div className="max-h-72 overflow-y-auto">
-              <table className="w-full text-left text-[11px]">
-                <thead className="sticky top-0 border-b border-border bg-card text-[10px] uppercase text-muted-foreground">
-                  <tr>
-                    <th className="py-1.5">Центральный банк</th>
-                    <th className="py-1.5 text-right">Ставка</th>
-                    <th className="py-1.5 text-right">Δ (bps)</th>
-                    <th className="py-1.5 text-right">Credit Gap</th>
-                    <th className="py-1.5 text-right">DSR %</th>
-                    <th className="py-1.5 text-right">REER</th>
-                    <th className="py-1.5 text-right">NEER</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border font-mono tabular-nums">
-                  {filteredBis.map((r) => (
-                    <tr key={r.iso3} className="hover:bg-muted/30">
-                      <td className="py-1.5 font-sans font-medium text-foreground">{r.country}</td>
-                      <td className="py-1.5 text-right font-semibold">{r.rate_pct.toFixed(2)}%</td>
-                      <td className={`py-1.5 text-right ${r.delta_bps > 0 ? "text-red-500" : r.delta_bps < 0 ? "text-emerald-500" : "text-muted-foreground"}`}>
-                        {r.delta_bps > 0 ? `+${r.delta_bps}` : r.delta_bps}
-                      </td>
-                      <td className={`py-1.5 text-right ${r.credit_gap_pct >= 5 ? "font-semibold text-amber-500" : ""}`}>
-                        {r.credit_gap_pct >= 0 ? "+" : ""}
-                        {r.credit_gap_pct.toFixed(1)}%
-                      </td>
-                      <td className="py-1.5 text-right">{r.dsr_pct.toFixed(1)}%</td>
-                      <td className="py-1.5 text-right">{r.reer.toFixed(1)}</td>
-                      <td className="py-1.5 text-right text-muted-foreground">{r.neer.toFixed(1)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+
+            {selectedBis ? (
+              <SplitViewInspector
+                open={Boolean(selectedBis)}
+                onClose={() => setSelectedBis(null)}
+                title={selectedBis.country}
+                subtitle={`BIS SDMX · ${selectedBis.iso3} / ${selectedBis.iso2}`}
+                badge={`${selectedBis.rate_pct.toFixed(2)}%`}
+                icon={<Landmark className="size-4" />}
+                className="sticky top-0 max-h-[calc(100vh-120px)] w-full lg:col-span-4 lg:w-full"
+              >
+                <div className="space-y-3 text-[11.5px]">
+                  <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                      <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Ключевая ставка</div>
+                      <div className="mt-0.5 text-[14px] font-bold text-[var(--accent-blue)]">
+                        {selectedBis.rate_pct.toFixed(2)}%
+                      </div>
+                    </div>
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                      <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Изменение (Δ bps)</div>
+                      <div
+                        className="mt-0.5 text-[14px] font-bold"
+                        style={{
+                          color:
+                            selectedBis.delta_bps > 0
+                              ? "var(--bear)"
+                              : selectedBis.delta_bps < 0
+                                ? "var(--bull)"
+                                : "var(--text-secondary)",
+                        }}
+                      >
+                        {selectedBis.delta_bps > 0 ? `+${selectedBis.delta_bps}` : selectedBis.delta_bps} bps
+                      </div>
+                    </div>
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                      <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Credit-to-GDP Gap</div>
+                      <div
+                        className="mt-0.5 text-[13px] font-bold"
+                        style={{ color: selectedBis.credit_gap_pct >= 5 ? "var(--accent-amber)" : "var(--text-primary)" }}
+                      >
+                        {selectedBis.credit_gap_pct >= 0 ? "+" : ""}
+                        {selectedBis.credit_gap_pct.toFixed(1)}%
+                      </div>
+                    </div>
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                      <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Debt Service Ratio</div>
+                      <div className="mt-0.5 text-[13px] font-bold text-[var(--text-primary)]">
+                        {selectedBis.dsr_pct.toFixed(1)}%
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[var(--text-muted)]">Предыдущая ставка</span>
+                      <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                        {selectedBis.prev_pct.toFixed(2)}%
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[var(--text-muted)]">REER (Реальный эфф. курс)</span>
+                      <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                        {selectedBis.reer.toFixed(1)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[var(--text-muted)]">NEER (Номинальный эфф. курс)</span>
+                      <span className="font-mono text-[var(--text-secondary)] tabular-nums">
+                        {selectedBis.neer.toFixed(1)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[var(--text-muted)]">Кредитный цикл BIS</span>
+                      <span
+                        className="font-medium"
+                        style={{
+                          color:
+                            selectedBis.credit_gap_pct >= 10
+                              ? "var(--bear)"
+                              : selectedBis.credit_gap_pct >= 5
+                                ? "var(--accent-amber)"
+                                : "var(--bull)",
+                        }}
+                      >
+                        {selectedBis.credit_gap_pct >= 10
+                          ? "Высокий системный перегрев"
+                          : selectedBis.credit_gap_pct >= 5
+                            ? "Умеренный кредитный бум"
+                            : "Сбалансированный цикл"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </SplitViewInspector>
+            ) : null}
           </div>
         </div>
       )}
@@ -512,62 +741,27 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
               <div className="mb-2 text-xs font-semibold">Запасы сырой нефти США (EIA) vs Цена WTI ($)</div>
               <EChartBox option={eiaChartOption} height={220} />
             </div>
-            <div className="rounded border border-border bg-card p-3 lg:col-span-5">
-              <div className="mb-2 text-xs font-semibold">Хранилища газа и СПГ ЕС (GIE AGSI+ / ALSI)</div>
-              <table className="w-full text-left text-[11px]">
-                <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">
-                  <tr>
-                    <th className="py-1">Страна</th>
-                    <th className="py-1 text-right">ПХГ %</th>
-                    <th className="py-1 text-right">Δ 1Д</th>
-                    <th className="py-1 text-right">СПГ %</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border font-mono tabular-nums">
-                  {desk.gie.countries.map((c) => (
-                    <tr key={c.code}>
-                      <td className="py-1.5 font-sans font-medium">{c.country}</td>
-                      <td className="py-1.5 text-right font-semibold">{c.gas_full_pct.toFixed(1)}%</td>
-                      <td className="py-1.5 text-right text-red-500">{c.delta_1d_pct.toFixed(2)}%</td>
-                      <td className="py-1.5 text-right">{c.lng_full_pct.toFixed(1)}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+              <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Хранилища газа и СПГ ЕС (GIE AGSI+ / ALSI)</div>
+              <DataTable<GieCountryRow>
+                tableId="macro-gie-gas"
+                columns={gieColumns}
+                data={desk.gie.countries}
+                getRowId={(c) => c.code}
+                emptyText="Нет данных GIE"
+              />
             </div>
           </div>
 
-          <div className="rounded border border-border bg-card p-3">
-            <div className="mb-2 text-xs font-semibold">Глобальный баланс агро-сырья (USDA FAS PSD)</div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[11px]">
-                <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">
-                  <tr>
-                    <th className="py-1">Культура</th>
-                    <th className="py-1 text-right">Производство (Мт)</th>
-                    <th className="py-1 text-right">Конечные запасы (Мт)</th>
-                    <th className="py-1 text-right">Экспорт (Мт)</th>
-                    <th className="py-1 text-right">Stocks/Use %</th>
-                    <th className="py-1 text-right">Запасы YoY</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border font-mono tabular-nums">
-                  {desk.usda.commodities.map((c) => (
-                    <tr key={c.commodity}>
-                      <td className="py-1.5 font-sans font-medium">{c.commodity}</td>
-                      <td className="py-1.5 text-right">{c.production_mt.toFixed(1)}</td>
-                      <td className="py-1.5 text-right">{c.ending_stocks_mt.toFixed(1)}</td>
-                      <td className="py-1.5 text-right">{c.exports_mt.toFixed(1)}</td>
-                      <td className="py-1.5 text-right">{c.stocks_to_use_pct.toFixed(1)}%</td>
-                      <td className={`py-1.5 text-right ${c.yoy_stocks_pct < 0 ? "text-amber-500" : "text-emerald-500"}`}>
-                        {c.yoy_stocks_pct >= 0 ? "+" : ""}
-                        {c.yoy_stocks_pct.toFixed(1)}%
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Глобальный баланс агро-сырья (USDA FAS PSD)</div>
+            <DataTable<UsdaRow>
+              tableId="macro-usda-agro"
+              columns={usdaColumns}
+              data={desk.usda.commodities}
+              getRowId={(c) => c.commodity}
+              emptyText="Нет данных USDA"
+            />
           </div>
         </div>
       )}
@@ -599,38 +793,15 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
           </div>
 
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="rounded border border-border bg-card p-3 lg:col-span-7">
-              <div className="mb-2 text-xs font-semibold">Свежие аукционы Минфина США (2Y / 5Y / 10Y / 30Y)</div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-[11px]">
-                  <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">
-                    <tr>
-                      <th className="py-1">Дата</th>
-                      <th className="py-1">Выпуск</th>
-                      <th className="py-1 text-right">Bid/Cover</th>
-                      <th className="py-1 text-right">High Yield</th>
-                      <th className="py-1 text-right">Tail (bps)</th>
-                      <th className="py-1 text-right">Indirect %</th>
-                      <th className="py-1 text-right">Объём</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border font-mono tabular-nums">
-                    {desk.treasury_fiscal.auctions.map((a, idx) => (
-                      <tr key={`${a.issue_date}-${idx}`}>
-                        <td className="py-1.5 text-muted-foreground">{a.issue_date}</td>
-                        <td className="py-1.5 font-sans font-medium">{a.tenor}</td>
-                        <td className="py-1.5 text-right font-semibold">{a.bid_to_cover.toFixed(2)}x</td>
-                        <td className="py-1.5 text-right">{a.high_yield_pct.toFixed(3)}%</td>
-                        <td className={`py-1.5 text-right ${a.tail_bps > 0 ? "text-red-500" : "text-emerald-500"}`}>
-                          {a.tail_bps > 0 ? `+${a.tail_bps.toFixed(1)}` : a.tail_bps.toFixed(1)}
-                        </td>
-                        <td className="py-1.5 text-right">{a.indirect_pct.toFixed(1)}%</td>
-                        <td className="py-1.5 text-right">${a.offering_b.toFixed(0)}B</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
+              <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Свежие аукционы Минфина США (2Y / 5Y / 10Y / 30Y)</div>
+              <DataTable<TreasuryAuctionRow>
+                tableId="macro-treasury-auctions"
+                columns={auctionColumns}
+                data={desk.treasury_fiscal.auctions}
+                getRowId={(a) => `${a.issue_date}-${a.tenor}-${a.offering_b}`}
+                emptyText="Нет данных по аукционам"
+              />
             </div>
 
             <div className="rounded border border-border bg-card p-3 lg:col-span-5">
@@ -720,31 +891,18 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
               </div>
             </div>
 
-            <div className="rounded border border-border bg-card p-3 lg:col-span-7">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
               <div className="mb-2 flex items-center justify-between">
-                <div className="text-xs font-semibold">Первоисточник рынка труда и цен США (BLS Public API v2)</div>
-                {desk.bls.note && <span className="text-[10px] text-amber-500">Ключ BLS_API_KEY не задан</span>}
+                <div className="text-xs font-semibold text-[var(--text-primary)]">Первоисточник рынка труда и цен США (BLS Public API v2)</div>
+                {desk.bls.note && <span className="text-[10px] text-[var(--accent-amber)]">Ключ BLS_API_KEY не задан</span>}
               </div>
-              <table className="w-full text-left text-[11px]">
-                <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">
-                  <tr>
-                    <th className="py-1">Показатель</th>
-                    <th className="py-1 text-right">Текущее</th>
-                    <th className="py-1 text-right">Пред.</th>
-                    <th className="py-1 text-right">Период</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border font-mono tabular-nums">
-                  {desk.bls.series.map((s) => (
-                    <tr key={s.series_id}>
-                      <td className="py-1.5 font-sans font-medium">{s.name}</td>
-                      <td className="py-1.5 text-right font-semibold">{s.value}</td>
-                      <td className="py-1.5 text-right text-muted-foreground">{s.prev}</td>
-                      <td className="py-1.5 text-right text-muted-foreground">{s.period}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable<BlsSeriesRow>
+                tableId="macro-bls-series"
+                columns={blsColumns}
+                data={desk.bls.series}
+                getRowId={(s) => s.series_id}
+                emptyText="Нет данных BLS"
+              />
             </div>
           </div>
         </div>
@@ -797,70 +955,35 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
                 </div>
               </div>
               <EChartBox option={comexChartOption} height={190} />
-              <div className="mt-2 overflow-x-auto">
-                <table className="w-full text-left text-[11px]">
-                  <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">
-                    <tr>
-                      <th className="py-1">Депозитарий</th>
-                      <th className="py-1 text-right">Registered (oz)</th>
-                      <th className="py-1 text-right">Eligible (oz)</th>
-                      <th className="py-1 text-right">Δ 1Д</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border font-mono tabular-nums">
-                    {desk.comex[comexMetal].depositories.map((d) => (
-                      <tr key={d.name}>
-                        <td className="py-1 font-sans">{d.name}</td>
-                        <td className="py-1 text-right">{d.registered_oz.toLocaleString("en-US")}</td>
-                        <td className="py-1 text-right text-muted-foreground">{d.eligible_oz.toLocaleString("en-US")}</td>
-                        <td className={`py-1 text-right ${d.delta_1d_oz < 0 ? "text-red-500" : "text-emerald-500"}`}>
-                          {d.delta_1d_oz >= 0 ? "+" : ""}
-                          {d.delta_1d_oz.toLocaleString("en-US")}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="mt-2">
+                <DataTable<ComexDepositoryRow>
+                  tableId="macro-comex-depositories"
+                  columns={comexColumns}
+                  data={desk.comex[comexMetal].depositories}
+                  getRowId={(d) => d.name}
+                  emptyText="Нет данных COMEX"
+                />
               </div>
             </div>
 
             <div className="space-y-3 lg:col-span-6">
-              <div className="rounded border border-border bg-card p-3">
-                <div className="mb-2 text-xs font-semibold">Опережающие индикаторы G20 (OECD SDMX CLI)</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Опережающие индикаторы G20 (OECD SDMX CLI)</div>
                 <EChartBox option={oecdChartOption} height={180} />
               </div>
 
-              <div className="rounded border border-border bg-card p-3">
-                <div className="mb-2 flex items-center justify-between text-xs font-semibold">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="mb-2 flex items-center justify-between text-xs font-semibold text-[var(--text-primary)]">
                   <span>Иностранные держатели госдолга США (Treasury TIC)</span>
-                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">Всего: ${desk.tic_oecd.tic_total_foreign_b.toFixed(0)}B</span>
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">Всего: ${desk.tic_oecd.tic_total_foreign_b.toFixed(0)}B</span>
                 </div>
-                <div className="max-h-48 overflow-y-auto">
-                  <table className="w-full text-left text-[11px]">
-                    <thead className="sticky top-0 border-b border-border bg-card text-[10px] uppercase text-muted-foreground">
-                      <tr>
-                        <th className="py-1">Страна</th>
-                        <th className="py-1 text-right">Владение ($B)</th>
-                        <th className="py-1 text-right">Δ 1M ($B)</th>
-                        <th className="py-1 text-right">Δ 12M ($B)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border font-mono tabular-nums">
-                      {desk.tic_oecd.tic_holders.map((h) => (
-                        <tr key={h.iso3}>
-                          <td className="py-1 font-sans font-medium">{h.country}</td>
-                          <td className="py-1 text-right font-semibold">${h.holdings_b.toFixed(1)}B</td>
-                          <td className={`py-1 text-right ${h.delta_1m_b < 0 ? "text-red-500" : "text-emerald-500"}`}>
-                            {h.delta_1m_b >= 0 ? "+" : ""}${h.delta_1m_b.toFixed(1)}B
-                          </td>
-                          <td className={`py-1 text-right ${h.delta_12m_b < 0 ? "text-red-500" : "text-emerald-500"}`}>
-                            {h.delta_12m_b >= 0 ? "+" : ""}${h.delta_12m_b.toFixed(1)}B
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable<TicHolderRow>
+                  tableId="macro-treasury-tic"
+                  columns={ticColumns}
+                  data={desk.tic_oecd.tic_holders}
+                  getRowId={(h) => h.iso3}
+                  emptyText="Нет данных TIC"
+                />
               </div>
             </div>
           </div>

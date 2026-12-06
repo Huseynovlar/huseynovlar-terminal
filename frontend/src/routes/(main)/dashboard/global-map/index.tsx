@@ -4,10 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CloudLightning,
   Compass,
   ExternalLink,
   Globe,
@@ -45,6 +47,58 @@ interface Chokepoint {
   lon: number;
   lat: number;
   zoom: number;
+  daily_transits?: number;
+  change_pct?: number;
+  status?: string;
+}
+
+interface WeatherStormItem {
+  id: string;
+  name: string;
+  category: string;
+  wind_kt: number;
+  wave_m?: number;
+  basin: string;
+  energy_impact?: string;
+  severity: "high" | "medium" | "low" | string;
+  source: string;
+  lat: number;
+  lon: number;
+  tickers?: string[];
+}
+
+const STORM_BASIN_COORDS: Array<{ match: string; lat: number; lon: number }> = [
+  { match: "gulf", lat: 25.4, lon: -89.8 },
+  { match: "мекс", lat: 25.4, lon: -89.8 },
+  { match: "atlantic", lat: 22.5, lon: -66.0 },
+  { match: "атлант", lat: 22.5, lon: -66.0 },
+  { match: "caribbean", lat: 17.2, lon: -74.5 },
+  { match: "кариб", lat: 17.2, lon: -74.5 },
+  { match: "north sea", lat: 56.5, lon: 3.2 },
+  { match: "северн", lat: 56.5, lon: 3.2 },
+  { match: "pacific", lat: 18.0, lon: -115.0 },
+  { match: "тих", lat: 18.0, lon: -115.0 },
+  { match: "arabian", lat: 18.5, lon: 62.0 },
+  { match: "hormuz", lat: 26.5, lon: 56.3 },
+  { match: "ормуз", lat: 26.5, lon: 56.3 },
+  { match: "red sea", lat: 16.0, lon: 41.5 },
+  { match: "красн", lat: 16.0, lon: 41.5 },
+  { match: "malacca", lat: 2.5, lon: 101.2 },
+  { match: "малакк", lat: 2.5, lon: 101.2 },
+  { match: "south china", lat: 14.5, lon: 114.0 },
+];
+
+function resolveStormCoords(name: string, basin: string, idx: number, lat?: number, lon?: number): { lat: number; lon: number } {
+  if (typeof lat === "number" && typeof lon === "number" && Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0)) {
+    return { lat, lon };
+  }
+  const hay = `${name} ${basin}`.toLowerCase();
+  for (const entry of STORM_BASIN_COORDS) {
+    if (hay.includes(entry.match)) {
+      return { lat: entry.lat + (idx % 3) * 0.9, lon: entry.lon + (idx % 2) * 1.1 };
+    }
+  }
+  return { lat: 24.0 + (idx % 4) * 3.0, lon: -72.0 + (idx % 3) * 6.0 };
 }
 
 interface VesselItem {
@@ -182,21 +236,35 @@ function GlobalBmapPage() {
   const isDark = usePreferencesStore((s) => s.resolvedThemeMode) !== "light";
 
   const [chokepoints, setChokepoints] = useState<Chokepoint[]>([]);
+  const [weatherStorms, setWeatherStorms] = useState<WeatherStormItem[]>([]);
   const [vessels, setVessels] = useState<VesselItem[]>([]);
   const [aircraft, setAircraft] = useState<AircraftItem[]>([]);
   const [gdeltEvents, setGdeltEvents] = useState<GdeltEventItem[]>([]);
   const [alerts, setAlerts] = useState<MaritimeAlertItem[]>([]);
 
+  const initialDeepLink = useMemo(() => {
+    if (typeof window === "undefined") return { layer: "", focus: "", from: "", q: "" };
+    const sp = new URLSearchParams(window.location.search);
+    return {
+      layer: (sp.get("layer") || "").toLowerCase(),
+      focus: (sp.get("focus") || "").trim(),
+      from: (sp.get("from") || "").toLowerCase(),
+      q: (sp.get("q") || "").trim(),
+    };
+  }, []);
+
   const [activeChokepoint, setActiveChokepoint] = useState<string>("all");
   const [vesselCategory, setVesselCategory] = useState<string>("all");
   const [aircraftCategory, setAircraftCategory] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState<string>(initialDeepLink.q);
 
   const [selectedVessel, setSelectedVessel] = useState<VesselItem | null>(null);
   const [selectedAircraft, setSelectedAircraft] = useState<AircraftItem | null>(null);
   const [adsbdbDetail, setAdsbdbDetail] = useState<AdsbdbDetail | null>(null);
   const [adsbdbLoading, setAdsbdbLoading] = useState(false);
   const [selectedGdelt, setSelectedGdelt] = useState<GdeltEventItem | null>(null);
+  const [selectedChokepoint, setSelectedChokepoint] = useState<Chokepoint | null>(null);
+  const [selectedStorm, setSelectedStorm] = useState<WeatherStormItem | null>(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<"alerts" | "vessels" | "aircraft" | "details">("vessels");
@@ -208,23 +276,139 @@ function GlobalBmapPage() {
   const [showAircraft, setShowAircraft] = useState(false);
   const [showGdelt, setShowGdelt] = useState(true);
   const [showChokepoints, setShowChokepoints] = useState(true);
+  const [showWeather, setShowWeather] = useState(true);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const deepLinkAppliedRef = useRef(false);
 
-  // Initial snapshot load
+  // Esc key closes selected detail item in BMAP inspector
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+        if (selectedVessel || selectedAircraft || selectedGdelt || selectedChokepoint || selectedStorm) {
+          event.preventDefault();
+          setSelectedVessel(null);
+          setSelectedAircraft(null);
+          setSelectedGdelt(null);
+          setSelectedChokepoint(null);
+          setSelectedStorm(null);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedVessel, selectedAircraft, selectedGdelt, selectedChokepoint, selectedStorm]);
+
+  // Initial snapshot load (BMAP + GDELT + Commodities PortWatch/NOAA storms)
   useEffect(() => {
     setBmapLoading(true);
-    apiRequest<BmapResponse>("/institutional/bmap?include_aircraft=true")
-      .then((res) => {
-        setChokepoints(res.chokepoints || []);
-        setVessels(res.vessels || []);
-        setAircraft(res.aircraft || []);
-        setAlerts(res.alerts || (res.alert_banner ? [res.alert_banner] : []));
-      })
-      .catch((err) => {
-        notify.error("Ошибка загрузки BMAP", err instanceof Error ? err.message : String(err));
+    Promise.allSettled([
+      apiRequest<BmapResponse>("/institutional/bmap?include_aircraft=true"),
+      apiRequest<{
+        portwatch?: { chokepoints?: Array<{ id?: string; name: string; daily_transits?: number; change_pct?: number; status?: string }> };
+        weather_nhc?: {
+          storms?: Array<{
+            id?: string;
+            name: string;
+            category?: string;
+            classification?: string;
+            wind_kt?: number;
+            wave_m?: number;
+            basin?: string;
+            energy_impact?: string;
+            severity?: string;
+            source?: string;
+            lat?: number;
+            lon?: number;
+            tickers?: string[];
+          }>;
+          noaa_nhc_storms?: Array<{ id?: string; name: string; classification?: string; intensity_kt?: number; basin?: string; lat?: number; lon?: number }>;
+          hubs?: Array<{ id: string; name: string; basin?: string; wind_kmh?: number; wave_m?: number; anomaly?: string; severity?: string; lat?: number; lon?: number }>;
+        };
+      }>("/pro-analytics/commodities/desk"),
+    ])
+      .then(([bmapRes, deskRes]) => {
+        const rawChokepoints = bmapRes.status === "fulfilled" ? (bmapRes.value.chokepoints || []) : [];
+        if (bmapRes.status === "fulfilled") {
+          setVessels(bmapRes.value.vessels || []);
+          setAircraft(bmapRes.value.aircraft || []);
+          setAlerts(bmapRes.value.alerts || (bmapRes.value.alert_banner ? [bmapRes.value.alert_banner] : []));
+        } else {
+          notify.error("Ошибка загрузки BMAP", bmapRes.reason instanceof Error ? bmapRes.reason.message : String(bmapRes.reason));
+        }
+
+        const pwList = deskRes.status === "fulfilled" ? (deskRes.value?.portwatch?.chokepoints ?? []) : [];
+        const enrichedChokepoints = rawChokepoints.map((cp) => {
+          const match = pwList.find((p) => {
+            const pid = (p.id || "").toLowerCase();
+            const pname = (p.name || "").toLowerCase();
+            const cid = cp.id.toLowerCase();
+            const cname = cp.name.toLowerCase();
+            return (pid && pid === cid) || pname.includes(cname) || cname.includes(pname) || pname.includes(cid);
+          });
+          return match
+            ? {
+                ...cp,
+                daily_transits: match.daily_transits,
+                change_pct: match.change_pct,
+                status: match.status,
+              }
+            : cp;
+        });
+        setChokepoints(enrichedChokepoints);
+
+        if (deskRes.status === "fulfilled" && deskRes.value?.weather_nhc) {
+          const w = deskRes.value.weather_nhc;
+          const rawStorms = w.storms ?? [];
+          const fallbackNhc = (w.noaa_nhc_storms ?? []).map((s, i) => ({
+            id: s.id ?? `nhc-${i}`,
+            name: s.name,
+            category: s.classification ?? "NOAA NHC",
+            wind_kt: s.intensity_kt ?? 0,
+            basin: s.basin ?? "Атлантика / Мекс. залив",
+            energy_impact: "Активная тропическая система NOAA NHC",
+            severity: "high",
+            source: "NOAA NHC",
+            lat: s.lat,
+            lon: s.lon,
+          }));
+          const fallbackHubs = (w.hubs ?? []).map((h) => ({
+            id: `hub-${h.id}`,
+            name: h.name,
+            category: h.severity === "high" ? "Шторм" : "Морской мониторинг",
+            wind_kt: Math.round((h.wind_kmh ?? 0) * 0.54),
+            wave_m: h.wave_m,
+            basin: h.basin ?? h.name,
+            energy_impact: h.anomaly,
+            severity: h.severity ?? "medium",
+            source: "Open-Meteo Marine",
+            lat: h.lat,
+            lon: h.lon,
+          }));
+          const combined = rawStorms.length > 0 ? rawStorms : [...fallbackNhc, ...fallbackHubs];
+          setWeatherStorms(
+            combined.map((st, idx) => {
+              const coords = resolveStormCoords(st.name, st.basin ?? "", idx, st.lat, st.lon);
+              return {
+                id: st.id ?? `storm-${idx}`,
+                name: st.name,
+                category: st.category ?? ("classification" in st ? st.classification : undefined) ?? "Шторм",
+                wind_kt: st.wind_kt ?? 0,
+                wave_m: "wave_m" in st ? st.wave_m : undefined,
+                basin: st.basin ?? "Океан",
+                energy_impact: st.energy_impact,
+                severity: st.severity ?? "medium",
+                source: st.source ?? "NOAA NHC",
+                lat: coords.lat,
+                lon: coords.lon,
+                tickers: "tickers" in st ? st.tickers : undefined,
+              };
+            }),
+          );
+        }
       })
       .finally(() => {
         setBmapLoading(false);
@@ -236,6 +420,63 @@ function GlobalBmapPage() {
         // non-blocking
       });
   }, []);
+
+  // Auto-apply deep-link (?layer=chokepoints|weather&focus=<id>&from=commodities)
+  useEffect(() => {
+    if (deepLinkAppliedRef.current) return;
+    if (!initialDeepLink.focus && !initialDeepLink.layer) return;
+    if (bmapLoading) return;
+
+    if (initialDeepLink.layer === "weather") {
+      setShowWeather(true);
+    } else if (initialDeepLink.layer === "chokepoints" || initialDeepLink.layer === "maritime") {
+      setShowChokepoints(true);
+      setShowVessels(true);
+    }
+
+    const focusLow = initialDeepLink.focus.toLowerCase();
+    if (focusLow) {
+      if (initialDeepLink.layer === "weather") {
+        const matchedStorm = weatherStorms.find(
+          (st) => st.id.toLowerCase() === focusLow || st.name.toLowerCase().includes(focusLow) || focusLow.includes(st.name.toLowerCase()),
+        );
+        if (matchedStorm) {
+          deepLinkAppliedRef.current = true;
+          setSelectedVessel(null);
+          setSelectedAircraft(null);
+          setSelectedGdelt(null);
+          setSelectedChokepoint(null);
+          setSelectedStorm(matchedStorm);
+          setInspectorTab("details");
+          setSidebarOpen(true);
+          window.setTimeout(() => {
+            mapRef.current?.flyTo({ center: [matchedStorm.lon, matchedStorm.lat], zoom: 5.2, duration: 950 });
+          }, 250);
+          return;
+        }
+      }
+
+      const matchedCp = chokepoints.find(
+        (cp) => cp.id.toLowerCase() === focusLow || cp.name.toLowerCase().includes(focusLow) || focusLow.includes(cp.name.toLowerCase()),
+      );
+      if (matchedCp) {
+        deepLinkAppliedRef.current = true;
+        setActiveChokepoint(matchedCp.id);
+        setSelectedVessel(null);
+        setSelectedAircraft(null);
+        setSelectedGdelt(null);
+        setSelectedStorm(null);
+        setSelectedChokepoint(matchedCp);
+        setInspectorTab("details");
+        setSidebarOpen(true);
+        window.setTimeout(() => {
+          mapRef.current?.flyTo({ center: [matchedCp.lon, matchedCp.lat], zoom: matchedCp.zoom || 6, duration: 950 });
+        }, 250);
+      }
+    } else {
+      deepLinkAppliedRef.current = true;
+    }
+  }, [bmapLoading, chokepoints, weatherStorms, initialDeepLink]);
 
   // Dedicated /ws/bmap real-time vessel & aircraft coordinate deltas (auto-unsubscribes on unmount)
   useBmapStream(
@@ -709,17 +950,83 @@ function GlobalBmapPage() {
 
     if (showChokepoints && chokepoints.length > 0) {
       for (const cp of chokepoints) {
-        const ring = document.createElement("button");
-        ring.type = "button";
-        ring.title = `Пролив: ${cp.name}`;
-        ring.style.width = "16px";
-        ring.style.height = "16px";
-        ring.style.borderRadius = "9999px";
-        ring.style.border = "2px dashed #3B82F6";
-        ring.style.backgroundColor = "rgba(59,130,246,0.16)";
-        ring.style.cursor = "pointer";
-        ring.onclick = () => flyToChokepoint(cp);
-        markersRef.current.push(new maplibregl.Marker({ element: ring }).setLngLat([cp.lon, cp.lat]).addTo(map));
+        const dev = cp.change_pct ?? 0;
+        const isCritical = dev <= -15 || /крит|blocked|high|disrupt/i.test(cp.status || "");
+        const isWarn = isCritical || dev <= -5 || /огранич|delay|warn|medium/i.test(cp.status || "");
+        const isSel = selectedChokepoint?.id === cp.id || activeChokepoint === cp.id;
+        const ringColor = isCritical ? "#EF4444" : isWarn ? "#F59E0B" : "#3B82F6";
+        const bgColor = isCritical
+          ? "rgba(239,68,68,0.22)"
+          : isWarn
+            ? "rgba(245,158,11,0.20)"
+            : "rgba(59,130,246,0.16)";
+        const threatLabel = isCritical ? "КРИТИЧЕСКАЯ УГРОЗА" : isWarn ? "ПРЕДУПРЕЖДЕНИЕ" : "НОРМА";
+
+        const wrap = document.createElement("button");
+        wrap.type = "button";
+        wrap.title = `Пролив: ${cp.name} · Статус: ${threatLabel}${cp.daily_transits != null ? ` · Транзит: ${cp.daily_transits}/д` : ""}${cp.change_pct != null ? ` (${cp.change_pct >= 0 ? "+" : ""}${cp.change_pct.toFixed(1)}%)` : ""}`;
+        wrap.style.display = "flex";
+        wrap.style.flexDirection = "column";
+        wrap.style.alignItems = "center";
+        wrap.style.background = "transparent";
+        wrap.style.border = "none";
+        wrap.style.padding = "0";
+        wrap.style.cursor = "pointer";
+
+        const ringSize = isCritical || isSel ? 28 : isWarn ? 24 : 18;
+        const badgeHtml =
+          isWarn || isSel
+            ? `<span style="margin-top:2px;padding:1px 4px;border-radius:2px;border:1px solid ${ringColor};background:${isDark ? "#0B0E14" : "#FFFFFF"};color:${ringColor};font-family:'IBM Plex Mono',monospace;font-size:9px;font-weight:700;line-height:1.1;white-space:nowrap;">${cp.name.slice(0, 12)}${cp.change_pct != null ? ` ${cp.change_pct >= 0 ? "+" : ""}${cp.change_pct.toFixed(0)}%` : ""}</span>`
+            : "";
+        wrap.innerHTML = `<span style="width:${ringSize}px;height:${ringSize}px;border-radius:9999px;border:${isSel ? "2.5px solid" : "2px dashed"} ${ringColor};background:${bgColor};display:flex;align-items:center;justify-content:center;"><span style="width:6px;height:6px;border-radius:9999px;background:${ringColor};"></span></span>${badgeHtml}`;
+
+        wrap.onclick = () => {
+          setSelectedVessel(null);
+          setSelectedAircraft(null);
+          setSelectedGdelt(null);
+          setSelectedStorm(null);
+          setSelectedChokepoint(cp);
+          setInspectorTab("details");
+          setSidebarOpen(true);
+          flyToChokepoint(cp);
+        };
+        markersRef.current.push(new maplibregl.Marker({ element: wrap }).setLngLat([cp.lon, cp.lat]).addTo(map));
+      }
+    }
+
+    if (showWeather && weatherStorms.length > 0) {
+      for (const st of weatherStorms) {
+        const isHigh = st.severity === "high";
+        const isSel = selectedStorm?.id === st.id;
+        const color = isHigh ? "#EF4444" : st.severity === "medium" ? "#F59E0B" : "#38BDF8";
+        const zoneBg = isHigh ? "rgba(239,68,68,0.22)" : "rgba(245,158,11,0.18)";
+        const threatText = isHigh ? "ВЫСОКАЯ ОПАСНОСТЬ" : st.severity === "medium" ? "ШТОРМОВОЕ ПРЕДУПРЕЖДЕНИЕ" : "МОНИТОРИНГ";
+
+        const el = document.createElement("button");
+        el.type = "button";
+        el.title = `[${st.source}] ${st.name} (${st.category}) · ${threatText}${st.wind_kt > 0 ? ` · Ветер ${st.wind_kt} kt` : ""}${st.wave_m ? ` · Волна ${st.wave_m.toFixed(1)}м` : ""}`;
+        el.style.display = "flex";
+        el.style.flexDirection = "column";
+        el.style.alignItems = "center";
+        el.style.background = "transparent";
+        el.style.border = "none";
+        el.style.padding = "0";
+        el.style.cursor = "pointer";
+
+        const outerSize = isHigh || isSel ? 34 : 26;
+        el.innerHTML = `<span style="width:${outerSize}px;height:${outerSize}px;border-radius:9999px;border:${isSel ? "2.5px" : "2px"} solid ${color};background:${zoneBg};display:flex;align-items:center;justify-content:center;"><span style="width:12px;height:12px;border-radius:9999px;background:${color};border:1.5px solid #FFFFFF;"></span></span><span style="margin-top:2px;padding:1px 4px;border-radius:2px;border:1px solid ${color};background:${isDark ? "#0B0E14" : "#FFFFFF"};color:${color};font-family:'IBM Plex Mono',monospace;font-size:9px;font-weight:700;line-height:1.1;white-space:nowrap;">${st.category.slice(0, 10)}${st.wind_kt > 0 ? ` ${st.wind_kt}kt` : ""}</span>`;
+
+        el.onclick = () => {
+          setSelectedVessel(null);
+          setSelectedAircraft(null);
+          setSelectedGdelt(null);
+          setSelectedChokepoint(null);
+          setSelectedStorm(st);
+          setInspectorTab("details");
+          setSidebarOpen(true);
+          map.flyTo({ center: [st.lon, st.lat], zoom: 5.2, duration: 900 });
+        };
+        markersRef.current.push(new maplibregl.Marker({ element: el }).setLngLat([st.lon, st.lat]).addTo(map));
       }
     }
 
@@ -742,6 +1049,8 @@ function GlobalBmapPage() {
         btn.onclick = () => {
           setSelectedGdelt(null);
           setSelectedAircraft(null);
+          setSelectedChokepoint(null);
+          setSelectedStorm(null);
           setSelectedVessel(v);
           setInspectorTab("details");
           setSidebarOpen(true);
@@ -769,6 +1078,8 @@ function GlobalBmapPage() {
         el.onclick = () => {
           setSelectedGdelt(null);
           setSelectedVessel(null);
+          setSelectedChokepoint(null);
+          setSelectedStorm(null);
           setSelectedAircraft(a);
           setInspectorTab("details");
           setSidebarOpen(true);
@@ -791,6 +1102,8 @@ function GlobalBmapPage() {
         pin.onclick = () => {
           setSelectedVessel(null);
           setSelectedAircraft(null);
+          setSelectedChokepoint(null);
+          setSelectedStorm(null);
           setSelectedGdelt(ev);
           setInspectorTab("details");
           setSidebarOpen(true);
@@ -802,13 +1115,19 @@ function GlobalBmapPage() {
     filteredVessels,
     filteredAircraft,
     chokepoints,
+    weatherStorms,
     gdeltEvents,
     showVessels,
     showAircraft,
     showGdelt,
     showChokepoints,
+    showWeather,
+    activeChokepoint,
     selectedVessel?.mmsi,
     selectedAircraft?.icao24,
+    selectedChokepoint?.id,
+    selectedStorm?.id,
+    isDark,
   ]);
 
   function flyToWorld() {
@@ -847,8 +1166,23 @@ function GlobalBmapPage() {
       {/* Top Bar: World Reset + Chokepoints + Layer Toggles (AIS / ADS-B / GDELT) */}
       <div className="z-20 flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Chokepoints + Весь мир (Все) */}
+          {/* Back button (deep-link from Commodities) + Chokepoints + Весь мир (Все) */}
           <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+            {initialDeepLink.from ? (
+              <button
+                type="button"
+                onClick={() =>
+                  void navigate({
+                    to: initialDeepLink.from === "commodities" ? "/commodities" : "/dashboard",
+                    search: initialDeepLink.from === "commodities" ? ({ tab: "logistics" } as never) : undefined,
+                  })
+                }
+                className="ht-pressable mr-1 inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+              >
+                <ArrowLeft className="size-3.5" />
+                <span>Назад</span>
+              </button>
+            ) : null}
             <span className="mr-1 hidden items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)] md:inline-flex">
               <Compass className="size-3.5 text-[var(--accent-blue)]" />
               BMAP:
@@ -895,6 +1229,11 @@ function GlobalBmapPage() {
             <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
               <input type="checkbox" checked={showGdelt} onChange={(e) => setShowGdelt(e.target.checked)} />
               <span className="text-[var(--bear)]">GDELT ({gdeltEvents.length})</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
+              <input type="checkbox" checked={showWeather} onChange={(e) => setShowWeather(e.target.checked)} />
+              <CloudLightning className="size-3 text-[var(--accent-amber)]" />
+              <span>Штормы ({weatherStorms.length})</span>
             </label>
             <label className="hidden cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)] xl:flex">
               <input type="checkbox" checked={showChokepoints} onChange={(e) => setShowChokepoints(e.target.checked)} />
@@ -1190,9 +1529,135 @@ function GlobalBmapPage() {
 
               {inspectorTab === "details" && (
                 <div>
-                  {!selectedVessel && !selectedAircraft && !selectedGdelt && (
+                  {!selectedVessel && !selectedAircraft && !selectedGdelt && !selectedChokepoint && !selectedStorm && (
                     <div className="px-4 py-8 text-center text-[11px] text-[var(--text-muted)]">
-                      Выберите судно, самолёт или событие GDELT на карте или в списке для просмотра досье и маршрута.
+                      Выберите судно, самолёт, пролив, шторм или событие GDELT на карте или в списке для просмотра досье и маршрута.
+                    </div>
+                  )}
+
+                  {selectedChokepoint && (
+                    <div className="space-y-2.5 border-b border-[var(--border-subtle)] p-3 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <Compass className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
+                          <span className="truncate font-semibold text-[var(--text-primary)]">{selectedChokepoint.name}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedChokepoint(null)}
+                          aria-label="Закрыть инспектор"
+                          title="Закрыть (Esc)"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Транзит судов / день</div>
+                          <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                            {selectedChokepoint.daily_transits ?? "—"}
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Отклонение от нормы</div>
+                          <div
+                            className="text-[12.5px] font-semibold"
+                            style={{
+                              color:
+                                (selectedChokepoint.change_pct ?? 0) <= -15
+                                  ? "var(--bear)"
+                                  : (selectedChokepoint.change_pct ?? 0) <= -5
+                                    ? "var(--accent-amber)"
+                                    : "var(--bull)",
+                            }}
+                          >
+                            {selectedChokepoint.change_pct != null
+                              ? `${selectedChokepoint.change_pct >= 0 ? "+" : ""}${selectedChokepoint.change_pct.toFixed(1)}%`
+                              : "—"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="space-y-1 font-mono text-[10.5px] tabular-nums">
+                        <div className="flex justify-between gap-2">
+                          <span className="font-sans text-[var(--text-muted)]">Статус IMF PortWatch</span>
+                          <span className="font-sans font-semibold text-[var(--text-primary)]">
+                            {selectedChokepoint.status || "Мониторинг"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="font-sans text-[var(--text-muted)]">Координаты</span>
+                          <span className="text-[var(--text-secondary)]">
+                            {selectedChokepoint.lat.toFixed(2)}, {selectedChokepoint.lon.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedStorm && (
+                    <div className="space-y-2.5 border-b border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/5 p-3 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <CloudLightning className="size-3.5 shrink-0 text-[var(--accent-amber)]" />
+                          <span className="truncate font-semibold text-[var(--text-primary)]">{selectedStorm.name}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedStorm(null)}
+                          aria-label="Закрыть инспектор"
+                          title="Закрыть (Esc)"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Категория / Источник</div>
+                          <div className="font-sans text-[11.5px] font-semibold text-[var(--accent-amber)]">
+                            {selectedStorm.category}
+                          </div>
+                        </div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Ветер / Волна</div>
+                          <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                            {selectedStorm.wind_kt > 0 ? `${selectedStorm.wind_kt} kt` : "—"}
+                            {selectedStorm.wave_m ? ` · ${selectedStorm.wave_m.toFixed(1)} м` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="space-y-1 text-[10.5px]">
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[var(--text-muted)]">Бассейн</span>
+                          <span className="font-medium text-[var(--text-primary)]">{selectedStorm.basin}</span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[var(--text-muted)]">Уровень угрозы</span>
+                          <span
+                            className="font-mono font-semibold uppercase"
+                            style={{
+                              color:
+                                selectedStorm.severity === "high"
+                                  ? "var(--bear)"
+                                  : selectedStorm.severity === "medium"
+                                    ? "var(--accent-amber)"
+                                    : "var(--bull)",
+                            }}
+                          >
+                            {selectedStorm.severity === "high"
+                              ? "Высокий"
+                              : selectedStorm.severity === "medium"
+                                ? "Средний"
+                                : "Низкий"}
+                          </span>
+                        </div>
+                        {selectedStorm.energy_impact ? (
+                          <p className="mt-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 leading-relaxed text-[var(--text-secondary)]">
+                            {selectedStorm.energy_impact}
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
                   )}
 
@@ -1206,9 +1671,11 @@ function GlobalBmapPage() {
                         <button
                           type="button"
                           onClick={() => setSelectedGdelt(null)}
-                          className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          aria-label="Закрыть инспектор"
+                          title="Закрыть (Esc)"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                         >
-                          Закрыть
+                          <X className="size-3.5" />
                         </button>
                       </div>
                       <p className="font-medium leading-snug text-[var(--text-primary)]">{selectedGdelt.title}</p>
@@ -1242,9 +1709,11 @@ function GlobalBmapPage() {
                         <button
                           type="button"
                           onClick={() => setSelectedVessel(null)}
-                          className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          aria-label="Закрыть инспектор"
+                          title="Закрыть (Esc)"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                         >
-                          Сбросить
+                          <X className="size-3.5" />
                         </button>
                       </div>
 
@@ -1311,9 +1780,11 @@ function GlobalBmapPage() {
                         <button
                           type="button"
                           onClick={() => setSelectedAircraft(null)}
-                          className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          aria-label="Закрыть инспектор"
+                          title="Закрыть (Esc)"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                         >
-                          Сбросить
+                          <X className="size-3.5" />
                         </button>
                       </div>
 

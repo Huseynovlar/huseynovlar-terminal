@@ -851,7 +851,8 @@ export function OwnershipChunk8Panels({
                 type="button"
                 onClick={() => setDossier(null)}
                 aria-label="Закрыть досье"
-                className="rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                title="Закрыть (Esc)"
+                className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
               >
                 <X className="size-3.5" />
               </button>

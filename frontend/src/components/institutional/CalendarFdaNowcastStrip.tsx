@@ -65,7 +65,14 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
       .then(([fdaRes, snapRes]) => {
         if (!alive) return;
         if (fdaRes.status === "fulfilled" && Array.isArray(fdaRes.value?.events)) {
-          setFda(fdaRes.value.events);
+          const minYear = Math.max(2026, new Date().getUTCFullYear());
+          const fresh = fdaRes.value.events
+            .filter((ev) => {
+              const yr = Number.parseInt(String(ev.date || "").slice(0, 4), 10);
+              return Number.isFinite(yr) && yr >= minYear;
+            })
+            .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+          setFda(fresh);
         }
         if (snapRes.status === "fulfilled" && snapRes.value) {
           setSnap(snapRes.value);

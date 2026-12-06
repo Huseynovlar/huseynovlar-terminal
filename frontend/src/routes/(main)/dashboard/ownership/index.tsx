@@ -9,6 +9,7 @@ import {
   DataTable,
   type DataTableColumn,
   KpiGridSkeleton,
+  SplitViewInspector,
   TableSkeleton,
 } from "@/components/core";
 import { CotNetPositionChart, type CotPoint } from "@/components/institutional/InstitutionalCharts";
@@ -187,6 +188,7 @@ function OwnershipInstitutionalPage() {
   const [buyOnly, setBuyOnly] = useState(false);
   const [min100k, setMin100k] = useState(false);
   const [sec, setSec] = useState<SecResponse | null>(null);
+  const [selectedForm4, setSelectedForm4] = useState<Form4Row | null>(null);
   const [summary, setSummary] = useState<OwnershipSummaryResponse | null>(null);
   const [secLoading, setSecLoading] = useState(true);
   const debounceRef = useRef<number | null>(null);
@@ -1010,40 +1012,196 @@ function OwnershipInstitutionalPage() {
               </div>
             </div>
           ) : sec ? (
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-7">
-                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                  <span>SEC Form 4 — Инсайдерские сделки ({sec.entity_name})</span>
-                  <span className="font-mono text-[10px] text-[var(--text-muted)]">CIK {sec.cik}</span>
+            <div className="space-y-3">
+              <div className={`grid grid-cols-1 gap-3 ${selectedForm4 ? "lg:grid-cols-12 items-start" : "lg:grid-cols-12"}`}>
+                <div
+                  className={`rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
+                    selectedForm4 ? "lg:col-span-8" : "lg:col-span-7"
+                  }`}
+                >
+                  <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                    <span>SEC Form 4 — Инсайдерские сделки ({sec.entity_name})</span>
+                    <span className="font-mono text-[10px] text-[var(--text-muted)]">CIK {sec.cik}</span>
+                  </div>
+                  <DataTable
+                    tableId="ownership-sec-form4"
+                    columns={form4Cols}
+                    data={sec.form4}
+                    getRowId={(f) => f.accession + f.date + f.ticker}
+                    searchable
+                    searchPlaceholder="Фильтр инсайдера или тикера..."
+                    onRowClick={(f) => setSelectedForm4(f)}
+                    rowClassName={(f) =>
+                      selectedForm4 &&
+                      selectedForm4.accession === f.accession &&
+                      selectedForm4.date === f.date &&
+                      selectedForm4.ticker === f.ticker
+                        ? "bg-[var(--bg-elevated)]"
+                        : ""
+                    }
+                  />
                 </div>
-                <DataTable
-                  tableId="ownership-sec-form4"
-                  columns={form4Cols}
-                  data={sec.form4}
-                  getRowId={(f) => f.accession + f.date + f.ticker}
-                  searchable
-                  searchPlaceholder="Фильтр инсайдера или тикера..."
-                  onRowClick={(f) => void navigate({ to: "/markets/$symbol", params: { symbol: f.ticker } })}
-                />
+
+                {selectedForm4 ? (
+                  <SplitViewInspector
+                    open={Boolean(selectedForm4)}
+                    onClose={() => setSelectedForm4(null)}
+                    title={selectedForm4.insider || "Инсайдерская сделка"}
+                    subtitle={selectedForm4.role || `SEC Form 4 · ${sec.entity_name}`}
+                    badge={selectedForm4.tx_type}
+                    assetSymbol={selectedForm4.ticker}
+                    assetButtonLabel="Открыть актив"
+                    className="sticky top-0 max-h-[calc(100vh-120px)] w-full lg:col-span-4 lg:w-full"
+                    footer={
+                      selectedForm4.sec_url ? (
+                        <a
+                          href={selectedForm4.sec_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                        >
+                          <span>SEC EDGAR</span>
+                          <ExternalLink className="size-3" />
+                        </a>
+                      ) : null
+                    }
+                  >
+                    {(() => {
+                      const isBuy =
+                        selectedForm4.tx_type.toUpperCase().includes("BUY") ||
+                        selectedForm4.tx_type.toUpperCase().includes("PURCHASE") ||
+                        selectedForm4.tx_type.toUpperCase() === "P";
+                      const isSell =
+                        selectedForm4.tx_type.toUpperCase().includes("SELL") ||
+                        selectedForm4.tx_type.toUpperCase().includes("SALE") ||
+                        selectedForm4.tx_type.toUpperCase() === "S";
+                      const estShares =
+                        selectedForm4.value_usd != null &&
+                        selectedForm4.price != null &&
+                        selectedForm4.price > 0
+                          ? Math.round(selectedForm4.value_usd / selectedForm4.price)
+                          : null;
+                      return (
+                        <div className="space-y-3 text-[11.5px]">
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                              <div className="text-[10px] uppercase text-[var(--text-muted)]">Тип сделки</div>
+                              <div
+                                className="mt-0.5 font-mono text-[12px] font-bold"
+                                style={{
+                                  color: isBuy
+                                    ? "var(--bull)"
+                                    : isSell
+                                      ? "var(--bear)"
+                                      : "var(--text-primary)",
+                                }}
+                              >
+                                {selectedForm4.tx_type || "—"}
+                              </div>
+                            </div>
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                              <div className="text-[10px] uppercase text-[var(--text-muted)]">Сумма ($ USD)</div>
+                              <div className="mt-0.5 font-mono text-[12px] font-bold text-[var(--text-primary)] tabular-nums">
+                                {selectedForm4.value_usd != null
+                                  ? `$${selectedForm4.value_usd.toLocaleString("en-US", { maximumFractionDigits: 0 })}`
+                                  : "—"}
+                              </div>
+                            </div>
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                              <div className="text-[10px] uppercase text-[var(--text-muted)]">Цена</div>
+                              <div className="mt-0.5 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
+                                {selectedForm4.price != null ? `$${selectedForm4.price.toFixed(2)}` : "—"}
+                              </div>
+                            </div>
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                              <div className="text-[10px] uppercase text-[var(--text-muted)]">Кол-во акций (оц.)</div>
+                              <div className="mt-0.5 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
+                                {estShares != null ? estShares.toLocaleString("en-US") : "—"}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">Инсайдер</span>
+                              <span className="text-right font-medium text-[var(--text-primary)]">{selectedForm4.insider}</span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">Должность</span>
+                              <span className="text-right text-[var(--text-secondary)]">{selectedForm4.role || "—"}</span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">Тикер / Эмитент</span>
+                              <span className="text-right font-mono font-semibold text-[var(--accent-blue)]">
+                                {selectedForm4.ticker} · {sec.entity_name}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">Дата подачи</span>
+                              <span className="font-mono text-[var(--text-primary)] tabular-nums">{selectedForm4.date}</span>
+                            </div>
+                            {selectedForm4.accession ? (
+                              <div className="flex justify-between gap-2">
+                                <span className="text-[var(--text-muted)]">Accession №</span>
+                                <span className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
+                                  {selectedForm4.accession}
+                                </span>
+                              </div>
+                            ) : null}
+                          </div>
+
+                          {selectedForm4.description ? (
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                                Детали отчёта Form 4
+                              </div>
+                              <p className="leading-relaxed text-[var(--text-secondary)]">{selectedForm4.description}</p>
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })()}
+                  </SplitViewInspector>
+                ) : (
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-5">
+                    <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                      SEC 13F-HR — Крупнейшие фонды и держатели
+                    </div>
+                    <DataTable
+                      tableId="ownership-sec-13f"
+                      columns={holders13FCols}
+                      data={sec.holders_13f}
+                      getRowId={(h) => h.holder + h.date}
+                      searchable
+                      searchPlaceholder="Фильтр фонда..."
+                      onRowClick={(h) => {
+                        setSecInput(h.holder);
+                        setParams({ q: h.holder });
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-5">
-                <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                  SEC 13F-HR — Крупнейшие фонды и держатели
+              {selectedForm4 ? (
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                  <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                    SEC 13F-HR — Крупнейшие фонды и держатели
+                  </div>
+                  <DataTable
+                    tableId="ownership-sec-13f"
+                    columns={holders13FCols}
+                    data={sec.holders_13f}
+                    getRowId={(h) => h.holder + h.date}
+                    searchable
+                    searchPlaceholder="Фильтр фонда..."
+                    onRowClick={(h) => {
+                      setSecInput(h.holder);
+                      setParams({ q: h.holder });
+                    }}
+                  />
                 </div>
-                <DataTable
-                  tableId="ownership-sec-13f"
-                  columns={holders13FCols}
-                  data={sec.holders_13f}
-                  getRowId={(h) => h.holder + h.date}
-                  searchable
-                  searchPlaceholder="Фильтр фонда..."
-                  onRowClick={(h) => {
-                    setSecInput(h.holder);
-                    setParams({ q: h.holder });
-                  }}
-                />
-              </div>
+              ) : null}
             </div>
           ) : null}
         </div>
