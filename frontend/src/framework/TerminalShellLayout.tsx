@@ -114,6 +114,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
   const setDockTab = useTerminalStore((s) => s.setDockTab);
   const focusMode = useTerminalStore((s) => s.focusMode);
   const setFocusMode = useTerminalStore((s) => s.setFocusMode);
+  const setScreenLocked = useTerminalStore((s) => s.setScreenLocked);
   const [alertsRefresh, setAlertsRefresh] = useState(0);
   const [calcOpen, setCalcOpen] = useState(false);
   const [calcSymbol, setCalcSymbol] = useState<string | undefined>(undefined);
@@ -256,7 +257,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
             getCachedBiometricEnrolled() ||
             (typeof window !== "undefined" && window.localStorage.getItem("ht_lock_on_startup") === "1");
           if (lockEnabled) {
-            setLocked(true);
+            setScreenLocked(true);
             void lockDesktopSession().catch(() => {});
           }
         }
@@ -271,7 +272,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     return () => {
       cancelled = true;
     };
-  }, [tokenReady, setLocked]);
+  }, [tokenReady, setScreenLocked]);
 
   const [syncingColdBoot, setSyncingColdBoot] = useState<boolean>(() => Boolean(cachedUser));
   const [tickerGroup, setTickerGroup] = useState<"none" | "blue" | "green" | "amber" | "purple">("none");
