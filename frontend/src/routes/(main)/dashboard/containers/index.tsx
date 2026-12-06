@@ -473,7 +473,8 @@ function ContainersListPage() {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await apiRequest(`/ops/containers/${encodeURIComponent(deleteTarget.id || deleteTarget.name)}`, {
+      const nodeQs = deleteTarget.node_id ? `?node_id=${encodeURIComponent(deleteTarget.node_id)}` : "";
+      await apiRequest(`/ops/containers/${encodeURIComponent(deleteTarget.id || deleteTarget.name)}${nodeQs}`, {
         method: "DELETE",
       });
       notify.success("Контейнер удалён", deleteTarget.display_name || deleteTarget.name);

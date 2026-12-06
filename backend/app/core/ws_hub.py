@@ -111,8 +111,11 @@ class LiveWebSocketHub:
         send_welcome: bool = True,
         portfolio: dict[str, Any] | None = None,
         channels: set[str] | None = None,
-    ) -> None:
-        await ws.accept()
+    ) -> bool:
+        try:
+            await ws.accept()
+        except Exception:
+            return False
         async with self._lock:
             self._connections.add(ws)
             if channels is not None:
@@ -131,6 +134,7 @@ class LiveWebSocketHub:
                 welcome["portfolio"] = portfolio
             with contextlib.suppress(Exception):
                 await ws.send_json(welcome)
+        return True
 
     async def disconnect(self, ws: WebSocket) -> None:
         async with self._lock:

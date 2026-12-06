@@ -502,7 +502,8 @@ async def websocket_docker_drop(ws: WebSocket) -> None:
     """Isolated per-container WebSocket channel for Huseynovlar Docker Drop Linux clients (Section 9)."""
     token = (ws.query_params.get("token") or ws.headers.get("X-Drop-Token") or "").strip()
     if not token or not token.startswith("htd_"):
-        await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason="Drop token required")
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason="Drop token required")
         return
 
     digest = hash_api_key(token)
@@ -526,18 +527,22 @@ async def websocket_docker_drop(ws: WebSocket) -> None:
             ).scalar_one_or_none()
 
     if not container:
-        await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid drop token")
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid drop token")
         return
 
-    await ws.accept()
-    await ws.send_json(
-        {
-            "type": "drop.welcome",
-            "container_id": container.id,
-            "container_name": container.container_name,
-            "server_time_utc": datetime.now(UTC).isoformat(),
-        }
-    )
+    try:
+        await ws.accept()
+        await ws.send_json(
+            {
+                "type": "drop.welcome",
+                "container_id": container.id,
+                "container_name": container.container_name,
+                "server_time_utc": datetime.now(UTC).isoformat(),
+            }
+        )
+    except (WebSocketDisconnect, RuntimeError):
+        return
     await docker_drop_hub.register(container.id, ws)
     try:
         while True:

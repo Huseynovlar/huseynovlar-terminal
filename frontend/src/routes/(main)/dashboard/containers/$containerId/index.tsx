@@ -16,6 +16,9 @@ import { useI18n } from "@/framework/i18n";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 
 export const Route = createFileRoute("/(main)/dashboard/containers/$containerId/")({
+  validateSearch: (search: Record<string, unknown>): { node_id?: string } => ({
+    node_id: typeof search.node_id === "string" && search.node_id.trim() ? search.node_id.trim() : undefined,
+  }),
   component: ContainerDetailPage,
 });
 
@@ -96,7 +99,8 @@ function ContainerDetailPage() {
   async function handleDelete() {
     setBusyAction("delete");
     try {
-      await apiRequest(`/ops/containers/${encodeURIComponent(containerId)}`, { method: "DELETE" });
+      const nodeQs = item?.node_id ? `?node_id=${encodeURIComponent(item.node_id)}` : "";
+      await apiRequest(`/ops/containers/${encodeURIComponent(containerId)}${nodeQs}`, { method: "DELETE" });
       notify.success(t.common.deletedSuccess);
       await navigate({ to: "/dashboard/containers" });
     } catch (err) {
@@ -122,7 +126,13 @@ function ContainerDetailPage() {
             size="sm"
             variant="outline"
             nativeButton={false}
-            render={<Link to="/dashboard/containers/$containerId/edit" params={{ containerId }} />}
+            render={
+              <Link
+                to="/dashboard/containers/$containerId/edit"
+                params={{ containerId }}
+                search={item?.node_id ? { node_id: item.node_id } : undefined}
+              />
+            }
           >
             <Pencil className="mr-1.5 size-3.5" />
             {t.common.edit}

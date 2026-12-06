@@ -1108,10 +1108,11 @@ async def archive_container(
 async def delete_container(
     id_or_name: str,
     request: Request,
+    node_id: str | None = Query(default=None),
     user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    ref = await _resolve_container_record(db, id_or_name)
+    ref = await _resolve_container_record(db, id_or_name, node_id=node_id)
     if not ref:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registered container not found")
 

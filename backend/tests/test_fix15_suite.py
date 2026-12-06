@@ -491,3 +491,101 @@ async def test_treasury_reclassify_deal_and_override_allint_heuristic(
     assert len(matched) == 1
     assert matched[0]["effective_kind"] == "DEPOSIT"
     assert matched[0]["op_kind"] == "DEPOSIT"
+
+
+@pytest.mark.asyncio
+async def test_websocket_news_premature_disconnect_no_runtime_error(monkeypatch):
+    """websocket_news / _run_ws_session must never crash with 'Need to call accept first'."""
+    from types import SimpleNamespace
+
+    from app.core.config import get_settings
+    from app.modules.charts import router as charts_router
+
+    class FakeUnacceptedWS:
+        def __init__(self, fail_accept: bool = False, fail_close: bool = False) -> None:
+            self.app = SimpleNamespace(dependency_overrides={})
+            self.fail_accept = fail_accept
+            self.fail_close = fail_close
+            self.accepted = False
+            self.closed = False
+
+        async def accept(self) -> None:
+            if self.fail_accept:
+                raise RuntimeError('WebSocket is not connected. Need to call "accept" first.')
+            self.accepted = True
+
+        async def send_json(self, _data: dict) -> None:
+            pass
+
+        async def receive_text(self) -> str:
+            raise RuntimeError('WebSocket is not connected. Need to call "accept" first.')
+
+        async def close(self, code: int = 1000, reason: str = "") -> None:
+            if self.fail_close:
+                raise RuntimeError('WebSocket is not connected. Need to call "accept" first.')
+            self.closed = True
+
+    settings = get_settings()
+
+    # Case 1: unauthenticated + client already dropped before close()
+    async def _auth_none(_ws, _db, _settings):
+        return None
+
+    monkeypatch.setattr(charts_router, "_authenticate_ws_and_portfolio", _auth_none)
+    ws_unauth = FakeUnacceptedWS(fail_close=True)
+    await charts_router.websocket_news(ws_unauth, settings)
+    assert not ws_unauth.accepted
+
+    # Case 2: authenticated, but client drops during accept()
+    async def _auth_ok(_ws, _db, _settings):
+        return {"user_id": "u1"}
+
+    monkeypatch.setattr(charts_router, "_authenticate_ws_and_portfolio", _auth_ok)
+    ws_drop_accept = FakeUnacceptedWS(fail_accept=True)
+    await charts_router.websocket_news(ws_drop_accept, settings)
+    assert not ws_drop_accept.accepted
+
+    # Case 3: accepted, then receive_text raises RuntimeError on abrupt close
+    ws_drop_recv = FakeUnacceptedWS(fail_accept=False)
+    await charts_router.websocket_news(ws_drop_recv, settings)
+    assert ws_drop_recv.accepted
+
+
+def test_effective_robot_status_90s_ttl_and_multinode_clock_skew():
+    """Remote nodes (e.g. huseynovlar-xau) with 75s heartbeat or slight clock skew stay RUNNING, >90s -> OFFLINE."""
+    from types import SimpleNamespace
+
+    from app.core.robot_status import effective_robot_status
+
+    now = datetime.now(UTC)
+
+    def _make(age_sec: float):
+        hb = now - timedelta(seconds=age_sec)
+        acc = SimpleNamespace(
+            terminal_connected=True,
+            algo_trading_enabled=True,
+            last_heartbeat_at=hb,
+        )
+        robot = SimpleNamespace(
+            is_active=True,
+            live_status="RUNNING",
+            live_state_json={"trade_allowed": True, "ea_active": True},
+            last_heartbeat_at=hb,
+        )
+        return robot, acc
+
+    # Slight future timestamp from remote node clock skew (-5s) must NOT flap to OFFLINE
+    r_skew, a_skew = _make(-5.0)
+    assert effective_robot_status(r_skew, a_skew, now, is_bridge=True) == "RUNNING"
+    assert effective_robot_status(r_skew, a_skew, now, is_bridge=False) == "RUNNING"
+
+    # 75s old heartbeat (within 90s TTL) must stay RUNNING
+    r_75, a_75 = _make(75.0)
+    assert effective_robot_status(r_75, a_75, now, is_bridge=True) == "RUNNING"
+    assert effective_robot_status(r_75, a_75, now, is_bridge=False) == "RUNNING"
+
+    # 95s old heartbeat (beyond 90s TTL) must be OFFLINE
+    r_95, a_95 = _make(95.0)
+    assert effective_robot_status(r_95, a_95, now, is_bridge=True) == "OFFLINE"
+    assert effective_robot_status(r_95, a_95, now, is_bridge=False) == "OFFLINE"
+

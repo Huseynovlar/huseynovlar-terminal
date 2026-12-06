@@ -408,12 +408,16 @@ def _serialize_robot(
     heartbeat_age_sec = max(0, int((now - hb).total_seconds())) if hb else None
     acc_hb_age = max(0, int((now - acc_hb).total_seconds())) if acc_hb else None
     account_connected = (
-        bool(account.terminal_connected) and (acc_hb_age is not None and acc_hb_age <= 60)
+        bool(account.terminal_connected) and (acc_hb_age is not None and acc_hb_age <= ACCOUNT_BRIDGE_ONLINE_TTL_SEC)
         if account
         else False
     )
 
-    is_online = account_connected and heartbeat_age_sec is not None and heartbeat_age_sec <= 60
+    is_online = (
+        account_connected
+        and heartbeat_age_sec is not None
+        and heartbeat_age_sec <= ACCOUNT_BRIDGE_ONLINE_TTL_SEC
+    )
     session_state, status_reason = _extract_session_state(r)
     raw_status = (r.live_status or "IDLE").strip().upper()
     paused_states = {"OFF SESSION", "NEWS FILTER", "SPREAD FILTER"}
@@ -434,7 +438,11 @@ def _serialize_robot(
     eff_type = "BRIDGE" if is_bridge else ((getattr(r, "robot_type", None) or "EA").strip().upper() or "EA")
     broker_name = broker.name if broker else ""
     login_str = account.mt5_login if account else ""
-    ping_ms = int(r.last_execution_ms or 0) or (int(account.last_ping_ms or 0) if account else 0)
+    ping_ms = (
+        (int(r.last_execution_ms or 0) or (int(account.last_ping_ms or 0) if account else 0))
+        if is_online
+        else 0
+    )
     return {
         "id": r.id,
         "account_id": r.account_id,
@@ -447,7 +455,7 @@ def _serialize_robot(
         "broker_color": (getattr(broker, "color", "#3B82F6") or "#3B82F6") if broker else "#3B82F6",
         "account_currency": account.currency if account else "USD",
         "account_type": account.account_type if account else "PRO",
-        "account_ping_ms": int(account.last_ping_ms or 0) if account else 0,
+        "account_ping_ms": int(account.last_ping_ms or 0) if (account and account_connected) else 0,
         "account_connected": account_connected,
         "account_heartbeat_age_sec": acc_hb_age,
         "asset_id": r.asset_id,

@@ -4,6 +4,9 @@ from datetime import UTC, datetime
 
 from app.db.models import Robot, TradingAccount
 
+BRIDGE_ONLINE_TTL_SEC = 90
+CLOCK_SKEW_TOLERANCE_SEC = 30
+
 
 def effective_robot_status(
     robot: Robot, account: TradingAccount | None, now: datetime | None = None, *, is_bridge: bool = False
@@ -14,7 +17,8 @@ def effective_robot_status(
         if value is None:
             return False
         aware = value if value.tzinfo else value.replace(tzinfo=UTC)
-        return 0 <= (now - aware).total_seconds() <= 60
+        age_sec = (now - aware).total_seconds()
+        return -CLOCK_SKEW_TOLERANCE_SEC <= age_sec <= BRIDGE_ONLINE_TTL_SEC
 
     bridge_ok = bool(account and account.terminal_connected and fresh(account.last_heartbeat_at))
     if not bridge_ok:

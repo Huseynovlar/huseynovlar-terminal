@@ -17,6 +17,37 @@ interface UiStatusResponse {
 
 const uiStatusCache = new Map<string, { ts: number; data: UiStatusResponse }>();
 const CACHE_TTL_MS = 20_000;
+const STORAGE_PREFIX = "ht_ui_toggle_v1:";
+
+function readCachedStatus(cacheKey: string): { ts: number; data: UiStatusResponse } | null {
+  const mem = uiStatusCache.get(cacheKey);
+  if (mem) return mem;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(`${STORAGE_PREFIX}${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts?: number; data?: UiStatusResponse };
+    if (parsed && typeof parsed.ts === "number" && parsed.data) {
+      const entry = { ts: parsed.ts, data: parsed.data };
+      uiStatusCache.set(cacheKey, entry);
+      return entry;
+    }
+  } catch {
+    // Ignore storage errors in restricted webviews / Tauri
+  }
+  return null;
+}
+
+function writeCachedStatus(cacheKey: string, data: UiStatusResponse): void {
+  const entry = { ts: Date.now(), data };
+  uiStatusCache.set(cacheKey, entry);
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(`${STORAGE_PREFIX}${cacheKey}`, JSON.stringify(entry));
+  } catch {
+    // Ignore storage quota/access errors
+  }
+}
 
 const INFRA_SKIP_PATTERNS = [
   "postgres",
@@ -55,9 +86,8 @@ export function ContainerUiToggleButton({
   const effNode = (nodeId || "main").trim() || "main";
   const cacheKey = `${effNode}:${containerName}`;
   const [status, setStatus] = useState<UiStatusResponse | null>(() => {
-    const cached = uiStatusCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached.data;
-    return null;
+    const cached = readCachedStatus(cacheKey);
+    return cached ? cached.data : null;
   });
   const [toggling, setToggling] = useState(false);
 
@@ -65,10 +95,12 @@ export function ContainerUiToggleButton({
     if (!isRunning || !containerName || !shouldProbeContainer(containerName, forceProbe)) {
       return;
     }
-    const cached = uiStatusCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+    const cached = readCachedStatus(cacheKey);
+    if (cached) {
       setStatus(cached.data);
-      return;
+      if (Date.now() - cached.ts < CACHE_TTL_MS) {
+        return;
+      }
     }
     let active = true;
     const controller = new AbortController();
@@ -78,7 +110,7 @@ export function ContainerUiToggleButton({
     )
       .then((res) => {
         if (!active) return;
-        uiStatusCache.set(cacheKey, { ts: Date.now(), data: res });
+        writeCachedStatus(cacheKey, res);
         setStatus(res);
       })
       .catch((err) => {
@@ -92,7 +124,7 @@ export function ContainerUiToggleButton({
             exec_denied: true,
             error_msg: msg,
           };
-          uiStatusCache.set(cacheKey, { ts: Date.now(), data: denied });
+          writeCachedStatus(cacheKey, denied);
           setStatus(denied);
         }
       });
@@ -141,7 +173,7 @@ export function ContainerUiToggleButton({
           body: JSON.stringify({ enabled: nextEnabled }),
         },
       );
-      uiStatusCache.set(cacheKey, { ts: Date.now(), data: res });
+      writeCachedStatus(cacheKey, res);
       setStatus(res);
       if (res.ui_enabled) {
         notify.success("GUI включён", `${containerName} · xfce / x11vnc / xrdp запущены`);

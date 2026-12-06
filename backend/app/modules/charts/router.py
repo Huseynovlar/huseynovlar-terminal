@@ -1423,6 +1423,12 @@ async def _authenticate_ws_and_portfolio(
     }
 
 
+async def _safe_ws_close(ws: WebSocket, *, code: int, reason: str) -> None:
+    """Close a WebSocket safely even if the client already disconnected before accept()."""
+    with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+        await ws.close(code=code, reason=reason)
+
+
 async def _run_ws_session(
     ws: WebSocket,
     settings: Settings,
@@ -1445,16 +1451,18 @@ async def _run_ws_session(
             portfolio = await _authenticate_ws_and_portfolio(ws, db, settings)
 
     if portfolio is None:
-        await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
+        await _safe_ws_close(ws, code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
         return
 
-    await ws_hub.connect(ws, send_welcome=True, portfolio=portfolio, channels=channels)
+    accepted = await ws_hub.connect(ws, send_welcome=True, portfolio=portfolio, channels=channels)
+    if not accepted:
+        return
     heartbeat_task = asyncio.create_task(ws_hub.run_heartbeat_loop(ws, interval_sec=10.0))
     try:
         while True:
             raw = await ws.receive_text()
             await ws_hub.handle_client_message(ws, raw)
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         heartbeat_task.cancel()
@@ -1542,12 +1550,15 @@ async def websocket_ai(
 
     auth_info = await _with_db(lambda db: _authenticate_ws_and_portfolio(ws, db, settings))
     if not auth_info or not auth_info.get("user_id"):
-        await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
+        await _safe_ws_close(ws, code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
         return
 
     user_id = str(auth_info["user_id"])
-    await ws.accept()
-    await ws.send_json({"type": "welcome", "channel": "ai", "server_time_utc": datetime.now(UTC).isoformat()})
+    try:
+        await ws.accept()
+        await ws.send_json({"type": "welcome", "channel": "ai", "server_time_utc": datetime.now(UTC).isoformat()})
+    except (WebSocketDisconnect, RuntimeError):
+        return
     try:
         while True:
             msg = await ws.receive_json()

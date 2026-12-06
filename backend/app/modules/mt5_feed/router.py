@@ -619,10 +619,14 @@ async def websocket_mt5_feed(
 ) -> None:
     """Authenticated bidirectional WebSocket endpoint for Read-Only MT5 Market Data Feeder."""
     if not _verify_feeder_auth(ws, settings):
-        await ws.close(code=1008, reason="unauthorized_mt5_feeder")
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await ws.close(code=1008, reason="unauthorized_mt5_feeder")
         return
 
-    await ws.accept()
+    try:
+        await ws.accept()
+    except (WebSocketDisconnect, RuntimeError):
+        return
     await mt5_feed_manager.register(ws)
     logger.info("mt5_feed: Read-Only MT5 Market Data Feeder connected")
     try:

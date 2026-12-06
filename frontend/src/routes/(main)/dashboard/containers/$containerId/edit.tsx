@@ -15,11 +15,15 @@ import { useI18n } from "@/framework/i18n";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 
 export const Route = createFileRoute("/(main)/dashboard/containers/$containerId/edit")({
+  validateSearch: (search: Record<string, unknown>): { node_id?: string } => ({
+    node_id: typeof search.node_id === "string" && search.node_id.trim() ? search.node_id.trim() : undefined,
+  }),
   component: ContainerEditPage,
 });
 
 function ContainerEditPage() {
   const { containerId } = Route.useParams();
+  const { node_id: urlNodeId } = Route.useSearch();
   const { t } = useI18n();
   const navigate = useNavigate();
 
@@ -28,8 +32,6 @@ function ContainerEditPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const urlNodeId =
-    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("node_id") || undefined : undefined;
   const nodeQs = urlNodeId ? `?node_id=${encodeURIComponent(urlNodeId)}` : "";
 
   useEffect(() => {
@@ -53,7 +55,11 @@ function ContainerEditPage() {
         body: JSON.stringify({ display_name: displayName.trim(), host_label: hostLabel.trim() }),
       });
       notify.success(t.common.savedSuccess);
-      await navigate({ to: "/dashboard/containers/$containerId", params: { containerId } });
+      await navigate({
+        to: "/dashboard/containers/$containerId",
+        params: { containerId },
+        search: urlNodeId ? { node_id: urlNodeId } : undefined,
+      });
     } catch (err) {
       notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
     } finally {
@@ -90,7 +96,13 @@ function ContainerEditPage() {
                 type="button"
                 variant="outline"
                 nativeButton={false}
-                render={<Link to="/dashboard/containers/$containerId" params={{ containerId }} />}
+                render={
+                  <Link
+                    to="/dashboard/containers/$containerId"
+                    params={{ containerId }}
+                    search={urlNodeId ? { node_id: urlNodeId } : undefined}
+                  />
+                }
               >
                 {t.common.cancel}
               </Button>

@@ -984,6 +984,7 @@ function InfrastructureHubPage() {
                   <Link
                     to="/dashboard/containers/$containerId/edit"
                     params={{ containerId: inspectorTarget.item.service }}
+                    search={inspectorTarget.item.node_id ? { node_id: inspectorTarget.item.node_id } : undefined}
                     className="ht-pressable inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
                   >
                     <Pencil className="size-3" />

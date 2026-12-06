@@ -1186,12 +1186,16 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
 
     account: TradingAccount | None = await _with_db(lambda db: _auth_mt5_ws_account(ws, db))
     if account is None:
-        await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid account API key")
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid account API key")
         return
 
     acc_id = account.id
-    await ws.accept()
-    await ws.send_text(json.dumps({"type": "welcome", "account_id": acc_id, "bridge_min_ver": "2.33"}))
+    try:
+        await ws.accept()
+        await ws.send_text(json.dumps({"type": "welcome", "account_id": acc_id, "bridge_min_ver": "2.33"}))
+    except (WebSocketDisconnect, RuntimeError):
+        return
 
     try:
         while True:
