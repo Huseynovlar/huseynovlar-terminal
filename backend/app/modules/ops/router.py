@@ -1145,8 +1145,15 @@ async def delete_container(
     node_id: str | None = Query(default=None),
     user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> None:
-    ref = await _resolve_container_record(db, id_or_name, node_id=node_id)
+    node: DockerNodeConfig | None = None
+    is_default = True
+    if node_id:
+        nodes = settings.get_docker_nodes()
+        node = _resolve_docker_node(settings, node_id)
+        is_default = bool(nodes and node.id == nodes[0].id)
+    ref = await _resolve_container_record(db, id_or_name, node=node, is_default_node=is_default)
     if not ref:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registered container not found")
 

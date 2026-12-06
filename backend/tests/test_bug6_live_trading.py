@@ -31,10 +31,12 @@ def test_robot_status_requires_fresh_bridge_and_ea():
     account.algo_trading_enabled = False
     assert effective_robot_status(robot, account, now, is_bridge=True) == "RUNNING"
     account.algo_trading_enabled = True
+    from app.core.robot_status import BRIDGE_ONLINE_TTL_SEC
+
     robot.live_state_json = {}
-    robot.last_heartbeat_at = now - timedelta(seconds=61)
+    robot.last_heartbeat_at = now - timedelta(seconds=BRIDGE_ONLINE_TTL_SEC + 1)
     assert effective_robot_status(robot, account, now) == "STOPPED"
-    account.last_heartbeat_at = now - timedelta(seconds=61)
+    account.last_heartbeat_at = now - timedelta(seconds=BRIDGE_ONLINE_TTL_SEC + 1)
     assert effective_robot_status(robot, account, now) == "OFFLINE"
 
 
