@@ -474,6 +474,23 @@ class Settings(BaseSettings):
             self.itick_rest_base,
         )
 
+    def validate_production_secrets(self) -> None:
+        """Fail fast on startup if production is missing real cryptographic secrets."""
+        if (self.environment or "").strip().lower() != "production":
+            return
+        insecure_markers = ("dev-only", "changeme", "change-me", "placeholder")
+        for env_name, value in (
+            ("JWT_SECRET_KEY", self.jwt_secret_key),
+            ("VAULT_MASTER_KEY", self.vault_master_key),
+        ):
+            clean = (value or "").strip()
+            low = clean.lower()
+            if len(clean) < 32 or any(marker in low for marker in insecure_markers):
+                raise RuntimeError(
+                    f"SECURITY REFUSAL: {env_name} is missing, too short (<32 chars), "
+                    "or still uses a dev default in ENVIRONMENT=production."
+                )
+
     def get_docker_nodes(self) -> list[DockerNodeConfig]:
         """Return validated Docker node list (or single local default node)."""
         raw = self.docker_nodes_json or os.getenv("DOCKER_NODES_JSON", "")

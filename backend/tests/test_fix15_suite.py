@@ -341,10 +341,10 @@ async def test_container_ui_status_toggle_and_proxy_exec_denied(
             return _FakeResp(404)
 
     with (
-        patch.object(ops_router, "_authorize_container", new=AsyncMock(return_value=(True, None, "postgres"))),
+        patch.object(ops_router, "_authorize_container", new=AsyncMock(return_value=(True, None, "custom-alpine-bot"))),
         patch.object(ops_router, "_build_docker_client", return_value=_UnsupportedDockerClient()),
     ):
-        r_unsup = await client.get("/api/v1/ops/containers/main/postgres/ui-status", headers=admin_headers)
+        r_unsup = await client.get("/api/v1/ops/containers/main/custom-alpine-bot/ui-status", headers=admin_headers)
         assert r_unsup.status_code == 200
         assert r_unsup.json()["supported"] is False
 
@@ -588,4 +588,40 @@ def test_effective_robot_status_90s_ttl_and_multinode_clock_skew():
     r_95, a_95 = _make(95.0)
     assert effective_robot_status(r_95, a_95, now, is_bridge=True) == "OFFLINE"
     assert effective_robot_status(r_95, a_95, now, is_bridge=False) == "OFFLINE"
+
+
+def test_production_secrets_fail_fast_and_accepts_strong_keys():
+    """ENVIRONMENT=production must refuse dev-only or short secrets and accept >=32 char random keys."""
+    from app.core.config import Settings
+
+    weak = Settings(ENVIRONMENT="production", JWT_SECRET_KEY="dev-only-change-me-in-production-32bytes")
+    with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+        weak.validate_production_secrets()
+
+    strong = Settings(
+        ENVIRONMENT="production",
+        JWT_SECRET_KEY="a" * 48,
+        VAULT_MASTER_KEY="b" * 48,
+    )
+    strong.validate_production_secrets()
+
+
+@pytest.mark.asyncio
+async def test_docker_exec_blocks_infra_containers_and_path_traversal():
+    """_docker_exec_command must reject infrastructure containers and invalid names before calling Docker API."""
+    from fastapi import HTTPException
+
+    from app.core.config import DockerNodeConfig
+    from app.modules.ops.router import _docker_exec_command
+
+    node = DockerNodeConfig(id="main", name="huseynovlar-main", url="http://docker-proxy:2375", is_remote=False)
+
+    with pytest.raises(HTTPException) as exc_infra:
+        await _docker_exec_command(node, "terminal-postgres", ["supervisorctl", "status"])
+    assert exc_infra.value.status_code == 403
+
+    with pytest.raises(HTTPException) as exc_bad:
+        await _docker_exec_command(node, "../etc/passwd", ["supervisorctl", "status"])
+    assert exc_bad.value.status_code == 400
+
 

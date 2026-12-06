@@ -56,6 +56,7 @@ async def _lifespan(_app: FastAPI):
     from app.modules.analytics.external_sync_service import run_hourly_external_sync_loop
 
     settings = get_settings()
+    settings.validate_production_secrets()
     ext_sync_stop = asyncio.Event()
     ext_sync_task: asyncio.Task[None] | None = None
     if settings.environment != "test":
@@ -112,18 +113,39 @@ def create_app() -> FastAPI:
         lifespan=_lifespan,
     )
 
+    is_prod = (settings.environment or "").strip().lower() == "production"
+    cors_origins = [
+        settings.terminal_origin,
+        "tauri://localhost",
+        "https://tauri.localhost",
+        "http://tauri.localhost",
+    ]
+    if not is_prod:
+        cors_origins.extend(["http://localhost:3000", "http://127.0.0.1:3000"])
+
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.terminal_origin, "http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_origins=cors_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Accept",
+            "X-Requested-With",
+            "X-Account-Api-Key",
+            "X-Drop-Token",
+            "X-Refresh-Token",
+            "X-Desktop-Timestamp",
+            "X-Desktop-Signature",
+            "X-Desktop-Device-Id",
+        ],
     )
 
     @app.middleware("http")
     async def process_time_observability(request, call_next):
-        """Attach X-Process-Time-Ms header on REST responses and warn when > 300ms."""
+        """Attach X-Process-Time-Ms and HTTP security headers on responses."""
         path = request.url.path or "/"
         started = time.perf_counter()
         response = await call_next(request)
@@ -134,6 +156,12 @@ def create_app() -> FastAPI:
             or path.startswith("/ws/")
             or path.startswith("/api/v1/ws/")
         )
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if is_prod:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         if not is_stream:
             response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
             if elapsed_ms > SLOW_ENDPOINT_WARN_MS:

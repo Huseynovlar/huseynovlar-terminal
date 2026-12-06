@@ -1334,16 +1334,43 @@ def _parse_supervisorctl_ui_status(output: str) -> tuple[bool, bool, dict[str, s
     return True, ui_enabled, services
 
 
+_SAFE_CONTAINER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+_EXEC_DENY_PATTERNS = (
+    "postgres",
+    "redis",
+    "caddy",
+    "nginx",
+    "docker-proxy",
+    "socket-proxy",
+    "freellmapi",
+    "terminal-backend",
+    "terminal-frontend",
+    "terminal-worker",
+    "huseynovlar-core",
+    "huseynovlar-web",
+    "huseynovlar-worker",
+)
+
+
 async def _docker_exec_command(
     node: DockerNodeConfig,
     container_name: str,
     cmd: list[str],
 ) -> tuple[int, str]:
     """Execute a command inside a container via Docker Engine Exec API (/containers/{id}/exec + /exec/{id}/start)."""
+    clean_name = (container_name or "").lstrip("/").strip()
+    if not _SAFE_CONTAINER_NAME_RE.match(clean_name):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid container identifier")
+    low_name = clean_name.lower()
+    if any(pat in low_name for pat in _EXEC_DENY_PATTERNS):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Exec is forbidden on infrastructure containers",
+        )
     timeout_sec = 10.0 if node.is_remote else 8.0
     async with _build_docker_client(node, timeout_sec=timeout_sec) as http:
         create_resp = await http.post(
-            f"/containers/{container_name}/exec",
+            f"/containers/{clean_name}/exec",
             json={
                 "AttachStdout": True,
                 "AttachStderr": True,

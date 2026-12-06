@@ -1014,7 +1014,18 @@ function GlobalBmapPage() {
         el.style.cursor = "pointer";
 
         const outerSize = isHigh || isSel ? 34 : 26;
-        el.innerHTML = `<span style="width:${outerSize}px;height:${outerSize}px;border-radius:9999px;border:${isSel ? "2.5px" : "2px"} solid ${color};background:${zoneBg};display:flex;align-items:center;justify-content:center;"><span style="width:12px;height:12px;border-radius:9999px;background:${color};border:1.5px solid #FFFFFF;"></span></span><span style="margin-top:2px;padding:1px 4px;border-radius:2px;border:1px solid ${color};background:${isDark ? "#0B0E14" : "#FFFFFF"};color:${color};font-family:'IBM Plex Mono',monospace;font-size:9px;font-weight:700;line-height:1.1;white-space:nowrap;">${st.category.slice(0, 10)}${st.wind_kt > 0 ? ` ${st.wind_kt}kt` : ""}</span>`;
+        const outerRing = document.createElement("span");
+        outerRing.style.cssText = `width:${outerSize}px;height:${outerSize}px;border-radius:9999px;border:${isSel ? "2.5px" : "2px"} solid ${color};background:${zoneBg};display:flex;align-items:center;justify-content:center;`;
+        const innerDot = document.createElement("span");
+        innerDot.style.cssText = `width:12px;height:12px;border-radius:9999px;background:${color};border:1.5px solid #FFFFFF;`;
+        outerRing.appendChild(innerDot);
+
+        const labelSpan = document.createElement("span");
+        labelSpan.style.cssText = `margin-top:2px;padding:1px 4px;border-radius:2px;border:1px solid ${color};background:${isDark ? "#0B0E14" : "#FFFFFF"};color:${color};font-family:'IBM Plex Mono',monospace;font-size:9px;font-weight:700;line-height:1.1;white-space:nowrap;`;
+        labelSpan.textContent = `${String(st.category ?? "").slice(0, 10)}${st.wind_kt > 0 ? ` ${st.wind_kt}kt` : ""}`;
+
+        el.appendChild(outerRing);
+        el.appendChild(labelSpan);
 
         el.onclick = () => {
           setSelectedVessel(null);
