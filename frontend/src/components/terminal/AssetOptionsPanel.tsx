@@ -3,7 +3,7 @@ import * as React from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 
-import { DropSelect, SplitViewInspector } from "@/components/core";
+import { DropSelect, SplitViewInspector, TableSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 import { useLiveEvents } from "@/framework/use-live-socket";
 
@@ -315,47 +315,14 @@ export function AssetOptionsPanel({
 
   if (loading && !data) {
     return (
-      <div className="flex h-full min-h-0 flex-col bg-[var(--bg-panel)]">
-        <div className="min-h-0 flex-1 overflow-hidden">
-          <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
-            <thead className="bg-[var(--bg-elevated)] text-[9.5px] uppercase tracking-wider text-[var(--text-muted)]">
-              <tr className="border-b border-[var(--border-subtle)]">
-                <th colSpan={4} className="border-r border-[var(--border-subtle)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--bull)]">
-                  CALLS (Колл)
-                </th>
-                <th className="border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--text-primary)]">
-                  СТРАЙК
-                </th>
-                <th colSpan={4} className="px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--bear)]">
-                  PUTS (Пут)
-                </th>
-              </tr>
-              <tr className="border-b border-[var(--border-subtle)]">
-                <th className="px-2 py-1 text-right font-medium">OI</th>
-                <th className="px-2 py-1 text-right font-medium">Δ</th>
-                <th className="px-2 py-1 text-right font-medium">IV</th>
-                <th className="border-r border-[var(--border-subtle)] px-2 py-1 text-right font-medium">Mark</th>
-                <th className="border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-center font-medium">Цена</th>
-                <th className="px-2 py-1 text-right font-medium">Mark</th>
-                <th className="px-2 py-1 text-right font-medium">IV</th>
-                <th className="px-2 py-1 text-right font-medium">Δ</th>
-                <th className="px-2 py-1 text-right font-medium">OI</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Array.from({ length: 6 }).map((_, rIdx) => (
-                <tr key={rIdx} className="h-[28px] border-b border-[var(--border-subtle)]/50">
-                  {Array.from({ length: 9 }).map((__, cIdx) => (
-                    <td key={cIdx} className="px-2">
-                      <div className="ht-skeleton h-2.5 w-full rounded-[2px]" />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <TableSkeleton
+        rows={6}
+        columns={9}
+        showFilterBar={false}
+        showAvatar={false}
+        borderless
+        className="h-full"
+      />
     );
   }
 

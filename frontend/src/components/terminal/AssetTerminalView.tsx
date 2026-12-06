@@ -430,6 +430,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   // Load initial portfolio or market state via single-request /assets/{symbol}/bootstrap (1 round-trip)
   const [loadingMeta, setLoadingMeta] = useState(true);
+  const [dealsLoading, setDealsLoading] = useState(false);
   const [bootstrapLoading, setBootstrapLoading] = useState(true);
   const [bootstrapBars, setBootstrapBars] = useState<ChartBundleResponse | null>(null);
   const [bootstrapProviders, setBootstrapProviders] = useState<ChartProviderOption[] | null>(null);
@@ -445,6 +446,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     const isStale = () => controller.signal.aborted || seq !== metaSeqRef.current;
 
     setLoadingMeta(true);
+    setDealsLoading(false);
     setBootstrapLoading(true);
     try {
       const boot = await apiRequest<{
@@ -519,6 +521,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       if (bootTrades.length > 0) {
         setDeals(bootTrades);
       } else if (boot.errors?.deals || expectedDealsTotal > 0 || isPortfolioAsset) {
+        setDealsLoading(true);
         void apiRequest<{ trades?: RoundTripTrade[]; items?: RoundTripTrade[] }>(
           `/journal/trades?symbol=${encodeURIComponent(canonSym)}&period=ALL&sort_by=close_time_msc&sort_dir=desc`,
           { signal: controller.signal },
@@ -534,6 +537,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           })
           .catch(() => {
             if (!isStale()) setDeals([]);
+          })
+          .finally(() => {
+            if (!isStale()) setDealsLoading(false);
           });
       } else {
         setDeals([]);
@@ -2019,10 +2025,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           <div className="pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
             {dockTab === "robots" && effectiveMode === "portfolio" ? (
               <DataTable
+                key="asset-robots-v1"
                 tableId="asset-robots-v1"
                 data={robots}
                 loading={loadingMeta}
-                skeletonRows={4}
+                skeletonRows={5}
                 getRowId={(r) => r.id}
                 selectable={false}
                 enableColumnManager={false}
@@ -2183,10 +2190,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               />
             ) : dockTab === "positions" && effectiveMode === "portfolio" ? (
               <DataTable
+                key="asset-positions-v1"
                 tableId="asset-positions-v1"
                 data={openPositions}
                 loading={loadingMeta}
-                skeletonRows={4}
+                skeletonRows={5}
                 getRowId={(p) => String(p.position_ticket)}
                 selectable={false}
                 enableColumnManager={false}
@@ -2305,9 +2313,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               />
             ) : dockTab === "deals" && effectiveMode === "portfolio" ? (
               <DataTable<RoundTripTrade>
+                key="asset-deals-v2"
                 tableId="asset-deals-v2"
                 data={deals}
-                loading={loadingMeta}
+                loading={loadingMeta || dealsLoading}
                 skeletonRows={5}
                 getRowId={(d) => d.id}
                 selectable={false}
@@ -2425,10 +2434,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         numeric: true,
                         align: "right",
                         sortable: true,
-                        accessor: (d) => d.commission_swap_usd ?? d.commission_usd + d.swap_usd,
+                        accessor: (d) => d.commission_swap_usd ?? Number(d.commission_usd || 0) + Number(d.swap_usd || 0),
                         render: (d) => (
                           <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
-                            {formatSignedUsd(d.commission_swap_usd ?? d.commission_usd + d.swap_usd, privacyMode)}
+                            {formatSignedUsd(d.commission_swap_usd ?? Number(d.commission_usd || 0) + Number(d.swap_usd || 0), privacyMode)}
                           </span>
                         ),
                       },
@@ -2471,6 +2480,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               />
             ) : dockTab === "news" ? (
               <DataTable
+                key="asset-news-v2"
                 tableId="asset-news-v2"
                 data={marketNews}
                 loading={loadingMeta}
@@ -2579,6 +2589,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               />
             ) : dockTab === "calendar" ? (
               <DataTable
+                key="asset-calendar-v2"
                 tableId="asset-calendar-v2"
                 data={marketCalendar}
                 loading={loadingMeta}

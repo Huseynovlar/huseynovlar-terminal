@@ -375,6 +375,21 @@ function DataTableInner<T>({
     [tableId, onPreferencesChange],
   );
 
+  const prevTableIdRef = React.useRef(tableId);
+  React.useEffect(() => {
+    if (prevTableIdRef.current !== tableId) {
+      prevTableIdRef.current = tableId;
+      setPrefs(readStoredPrefs(tableId, safeColumns));
+      setSavedViews(readSavedViews(tableId));
+      setSearchQuery("");
+      setPageIdx(0);
+      setInternalSort(null);
+      setInternalSelected([]);
+      setFocusedRowIdx(-1);
+      setVirtualScrollTop(0);
+    }
+  }, [tableId, safeColumns]);
+
   const colMap = React.useMemo(() => new Map(safeColumns.map((c) => [c.id, c])), [safeColumns]);
 
   const orderedVisibleColumns = React.useMemo(() => {
@@ -385,10 +400,14 @@ function DataTableInner<T>({
       .filter((id) => visibleSet.has(id))
       .map((id) => colMap.get(id))
       .filter((c): c is DataTableColumn<T> => Boolean(c));
+    if (ordered.length === 0 && safeColumns.length > 0) {
+      const defaults = safeColumns.filter((c) => c.defaultVisible !== false);
+      return defaults.length > 0 ? defaults : safeColumns;
+    }
     const pinned = ordered.filter((c) => pinnedSet.has(c.id));
     const unpinned = ordered.filter((c) => !pinnedSet.has(c.id));
     return [...pinned, ...unpinned];
-  }, [prefs.orderIds, prefs.visibleIds, prefs.pinnedIds, colMap]);
+  }, [prefs.orderIds, prefs.visibleIds, prefs.pinnedIds, colMap, safeColumns]);
 
   const filteredData = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -979,11 +998,11 @@ function DataTableInner<T>({
         </div>
       ) : null}
 
-      {/* Scrollable Table Body (auto-virtualized when > 100 rows) */}
+      {/* Scrollable Table Body (auto-virtualized only when unpaginated and > 100 rows) */}
       <div
         ref={scrollContainerRef}
         onScroll={(e) => {
-          if (sortedRows.length <= 100) return;
+          if (paginate || displayedRows.length <= 100) return;
           const el = e.currentTarget;
           setVirtualScrollTop(el.scrollTop);
           if (el.clientHeight > 0 && el.clientHeight !== virtualViewportH) {
@@ -991,7 +1010,7 @@ function DataTableInner<T>({
           }
         }}
         className="pro-scroll relative w-full overflow-auto"
-        style={maxHeight ? { maxHeight } : sortedRows.length > 100 ? { maxHeight: "72vh" } : undefined}
+        style={maxHeight ? { maxHeight } : !paginate && displayedRows.length > 100 ? { maxHeight: "72vh" } : undefined}
       >
         <table className="w-full border-collapse text-[12px]">
           <thead className="sticky top-0 z-20 bg-[var(--bg-elevated)]">
@@ -1089,11 +1108,12 @@ function DataTableInner<T>({
                 </td>
               </tr>
             ) : (() => {
-              const virtualize = sortedRows.length > 100;
+              const virtualize = !paginate && displayedRows.length > 100;
               const estRowH = prefs.density === "compact" ? 28 : 36;
               const overscan = 12;
+              const effectiveViewportH = Math.max(240, virtualViewportH);
               const startIdx = virtualize ? Math.max(0, Math.floor(virtualScrollTop / estRowH) - overscan) : 0;
-              const visibleCount = virtualize ? Math.ceil(virtualViewportH / estRowH) + overscan * 2 : displayedRows.length;
+              const visibleCount = virtualize ? Math.ceil(effectiveViewportH / estRowH) + overscan * 2 : displayedRows.length;
               const endIdx = virtualize ? Math.min(displayedRows.length, startIdx + visibleCount) : displayedRows.length;
               const topPad = virtualize ? startIdx * estRowH : 0;
               const bottomPad = virtualize ? Math.max(0, (displayedRows.length - endIdx) * estRowH) : 0;
