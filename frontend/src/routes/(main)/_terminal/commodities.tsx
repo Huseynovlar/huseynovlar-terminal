@@ -793,9 +793,9 @@ function CommoditiesPage() {
                                 : "border-[var(--accent-amber)]/40 bg-[var(--bg-panel)] text-[var(--accent-amber)]"
                             }`}
                           >
-                            {st?.category ?? st?.classification ?? "—"}
+                            {st?.category ?? ("classification" in st ? st.classification : undefined) ?? "—"}
                             {(st?.wind_kt ?? 0) > 0 ? ` · ${st.wind_kt} kt` : ""}
-                            {(st?.wave_m ?? 0) > 0 ? ` · ${Number(st.wave_m).toFixed(1)} м` : ""}
+                            {"wave_m" in st && (st.wave_m ?? 0) > 0 ? ` · ${Number(st.wave_m).toFixed(1)} м` : ""}
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-[var(--text-secondary)]">

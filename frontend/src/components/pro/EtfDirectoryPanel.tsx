@@ -140,14 +140,15 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
     };
   }, [items]);
 
-  const columns: DataTableColumn<EtfCatalogItem>[] = React.useMemo(
+  const columns = React.useMemo<DataTableColumn<EtfCatalogItem>[]>(
     () => [
       {
         id: "symbol",
         header: "Тикер",
-        sortKey: "symbol",
-        accessorFn: (row) => row.symbol,
-        cell: (row) => (
+        sortable: true,
+        sortField: "symbol",
+        accessor: (row) => row.symbol,
+        render: (row) => (
           <div className="flex items-center gap-2">
             <AssetIcon symbol={row.symbol} size={20} />
             <span className="font-mono text-[11.5px] font-semibold text-[var(--text-primary)]">{row.symbol}</span>
@@ -157,16 +158,18 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
       {
         id: "name",
         header: "Название",
-        sortKey: "name",
-        accessorFn: (row) => row.name,
-        cell: (row) => <span className="truncate text-[11.5px] text-[var(--text-primary)]">{row.name}</span>,
+        sortable: true,
+        sortField: "name",
+        accessor: (row) => row.name,
+        render: (row) => <span className="truncate text-[11.5px] text-[var(--text-primary)]">{row.name}</span>,
       },
       {
         id: "category",
         header: "Категория",
-        sortKey: "category_label",
-        accessorFn: (row) => row.category_label,
-        cell: (row) => (
+        sortable: true,
+        sortField: "category_label",
+        accessor: (row) => row.category_label,
+        render: (row) => (
           <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
             {row.category_label}
           </span>
@@ -175,27 +178,30 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
       {
         id: "issuer",
         header: "Эмитент",
-        sortKey: "issuer",
-        accessorFn: (row) => row.issuer,
-        cell: (row) => <span className="text-[11px] text-[var(--text-secondary)]">{row.issuer}</span>,
+        sortable: true,
+        sortField: "issuer",
+        accessor: (row) => row.issuer,
+        render: (row) => <span className="text-[11px] text-[var(--text-secondary)]">{row.issuer}</span>,
       },
       {
         id: "price",
         header: "Цена",
         align: "right",
-        sortKey: "ref_price",
-        accessorFn: (row) => rolling[row.symbol]?.price ?? row.ref_price,
-        cell: (row) => {
+        sortable: true,
+        sortField: "ref_price",
+        accessor: (row) => rolling[row.symbol]?.price ?? row.ref_price,
+        render: (row) => {
           const px = rolling[row.symbol]?.price ?? row.ref_price;
-          return <LivePriceCell price={px} prefix="$" decimals={2} />;
+          return <LivePriceCell symbol={row.symbol} price={px} prefix="$" />;
         },
       },
       {
         id: "change_24h",
         header: "24ч % / Тренд",
         align: "right",
-        accessorFn: (row) => rolling[row.symbol]?.change_24h_pct ?? 0,
-        cell: (row) => {
+        sortable: true,
+        accessor: (row) => rolling[row.symbol]?.change_24h_pct ?? 0,
+        render: (row) => {
           const rw = rolling[row.symbol];
           const chg = rw?.change_24h_pct;
           const hasChg = Number.isFinite(Number(chg));
@@ -214,9 +220,10 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
         id: "ter",
         header: "TER %",
         align: "right",
-        sortKey: "expense_ratio_pct",
-        accessorFn: (row) => row.expense_ratio_pct,
-        cell: (row) => (
+        sortable: true,
+        sortField: "expense_ratio_pct",
+        accessor: (row) => row.expense_ratio_pct,
+        render: (row) => (
           <span className="font-mono text-[11px] text-[var(--text-primary)] tabular-nums">
             {row.expense_ratio_pct.toFixed(2)}%
           </span>
@@ -226,9 +233,10 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
         id: "aum",
         header: "AUM",
         align: "right",
-        sortKey: "aum_billions",
-        accessorFn: (row) => row.aum_billions,
-        cell: (row) => (
+        sortable: true,
+        sortField: "aum_billions",
+        accessor: (row) => row.aum_billions,
+        render: (row) => (
           <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             ${row.aum_billions.toFixed(1)}B
           </span>
@@ -238,9 +246,10 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
         id: "div_yield",
         header: "Див. дох. %",
         align: "right",
-        sortKey: "dividend_yield_pct",
-        accessorFn: (row) => row.dividend_yield_pct,
-        cell: (row) => (
+        sortable: true,
+        sortField: "dividend_yield_pct",
+        accessor: (row) => row.dividend_yield_pct,
+        render: (row) => (
           <span className="font-mono text-[11px] text-[var(--bull)] tabular-nums">
             {row.dividend_yield_pct > 0 ? `${row.dividend_yield_pct.toFixed(2)}%` : "—"}
           </span>

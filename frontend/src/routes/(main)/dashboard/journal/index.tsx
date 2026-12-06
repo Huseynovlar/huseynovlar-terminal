@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
 import {
-  ArrowDownUp,
   Download,
   Save,
   Search,
@@ -10,7 +9,7 @@ import {
   X,
 } from "lucide-react";
 
-import { AssetIcon, DataTable, DropSelect, TableSkeleton } from "@/components/core";
+import { AssetIcon, DataTable, DropSelect } from "@/components/core";
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import { type RoundTripTrade, TradeExecutionInspector } from "@/components/terminal/TradeExecutionInspector";
 import { AsyncButton } from "@/components/ui/async-button";
@@ -125,8 +124,8 @@ function JournalPage() {
   const [exporting, setExporting] = useState(false);
 
   // Server-side Sorting
-  const [sortField, setSortField] = useState<SortField>(() => (readUrl("sort", "close_time_msc") as SortField) || "close_time_msc");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">(() => (readUrl("dir", "desc") === "asc" ? "asc" : "desc"));
+  const [sortField] = useState<SortField>(() => (readUrl("sort", "close_time_msc") as SortField) || "close_time_msc");
+  const [sortDir] = useState<"asc" | "desc">(() => (readUrl("dir", "desc") === "asc" ? "asc" : "desc"));
 
   // Right Trade Detail Drawer
   const [selected, setSelected] = useState<RoundTripTrade | null>(null);
@@ -221,15 +220,6 @@ function JournalPage() {
   );
 
   const sortedTrades = useMemo(() => data?.trades ?? [], [data?.trades]);
-
-  function toggleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortField(field);
-      setSortDir("desc");
-    }
-  }
 
   function openTradeDrawer(tr: RoundTripTrade) {
     setSelected(tr);

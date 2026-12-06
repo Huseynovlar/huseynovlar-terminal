@@ -94,20 +94,6 @@ interface OpenPositionRow {
   open_time: number;
 }
 
-interface DealRow {
-  id: string;
-  mt5_deal_ticket?: number;
-  account_name?: string;
-  robot_name?: string;
-  symbol: string;
-  side: string;
-  entry?: string;
-  volume: number;
-  price: number;
-  net_profit_usd: number;
-  timestamp: string;
-}
-
 interface NewsRow {
   id: string;
   title: string;

@@ -1,5 +1,7 @@
 import { getAccessToken } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
+import { desktopTransportCoordinator } from "@/services/desktopTransportCoordinator";
+import { isTauriDesktop } from "@/services/tauriBridge";
 
 const KNOWN_BASES = new Set([
   "XAUUSD",

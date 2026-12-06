@@ -109,6 +109,7 @@ export interface TerminalPreferencesState {
   setSidebarOrder: (order: string[]) => void;
   addCustomMenuLink: (link: Omit<CustomMenuLink, "id">) => void;
   removeCustomMenuLink: (id: string) => void;
+  togglePinnedAsset: (code: string) => void;
   setHotkey: (actionId: string, combo: string) => void;
   resetHotkeys: () => void;
   setVaultTargetUsd: (amount: number) => void;
@@ -253,6 +254,17 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         const next = get().customMenuLinks.filter((l) => l.id !== id);
         set({ customMenuLinks: next });
         queueServerPreferenceSync({ custom_menu_links: next });
+      },
+
+      togglePinnedAsset: (code) => {
+        const normalized = code.trim().toUpperCase();
+        if (!normalized) return;
+        const current = get().pinnedAssetCodes;
+        const next = current.includes(normalized)
+          ? current.filter((c) => c !== normalized)
+          : [...current, normalized];
+        set({ pinnedAssetCodes: next });
+        queueServerPreferenceSync({ pinned_asset_codes: next });
       },
 
       toggleCurrencyMode: () => {

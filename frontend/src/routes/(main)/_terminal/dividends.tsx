@@ -154,7 +154,7 @@ function DividendsPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
   const activeTab = search.tab === "drip" ? "calc" : search.tab;
-  const { openMenu, contextMenuNode } = useContextMenu();
+  const { contextMenuNode } = useContextMenu();
 
   // Screener state
   const [screener, setScreener] = useState<ScreenerResponse | null>(null);
@@ -1175,6 +1175,7 @@ function DividendsPage() {
                     </button>
                   </div>
                   <DataTable
+                    tableId="dividends-goal-basket"
                     data={goalData.basket}
                     getRowId={(b) => b.symbol}
                     searchable={goalData.basket.length > 5}
@@ -1367,6 +1368,7 @@ function DividendsPage() {
                   </span>
                 </div>
                 <DataTable
+                  tableId="dividends-calendar-upcoming"
                   data={calendarData.upcoming}
                   getRowId={(u) => u.symbol}
                   searchable={calendarData.upcoming.length > 5}

@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
+import type * as GeoJSON from "geojson";
 import { CloudLightning, Flame, Globe, Orbit, Radio, ShieldAlert, Ship, Waves } from "lucide-react";
 import * as maplibregl from "maplibre-gl";
 import type { OMMJsonObject } from "satellite.js";

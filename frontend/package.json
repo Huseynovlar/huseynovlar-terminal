@@ -9,7 +9,10 @@
   "scripts": {
     "dev": "vite dev --port 3000",
     "generate-routes": "tsr generate",
-    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "lint:safety": "biome lint --only=correctness/noUndeclaredVariables --only=correctness/useHookAtTopLevel --only=correctness/noConstAssign --only=correctness/noGlobalObjectCalls --only=correctness/noUnreachable --only=correctness/noUnsafeOptionalChaining --only=suspicious/noDuplicateObjectKeys --only=suspicious/noDuplicateParameters --only=suspicious/noRedeclare",
+    "build": "npm run lint:safety && npm run typecheck && vite build",
+    "build:vite": "vite build",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test 'src/__tests__/**/*.test.ts'",
     "format": "biome format",

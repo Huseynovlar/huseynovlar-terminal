@@ -673,6 +673,7 @@ function AnalyticsLabPage() {
                     Атрибуция по тикерам ($)
                   </div>
                   <DataTable
+                    tableId="analytics-by-symbol"
                     data={data.by_symbol}
                     getRowId={(s) => s.symbol}
                     searchable={data.by_symbol.length > 5}

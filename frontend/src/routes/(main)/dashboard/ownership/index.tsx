@@ -802,7 +802,12 @@ function OwnershipInstitutionalPage() {
                 <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                   Разбивка позиций CFTC ({cot.report_type.toUpperCase()} · 5 категорий · 52W Percentile)
                 </div>
-                <DataTable columns={cotCatCols} rows={cot.categories} rowKey={(c) => c.name} compact />
+                <DataTable
+                  tableId="ownership-cot-categories"
+                  columns={cotCatCols}
+                  data={cot.categories}
+                  getRowId={(c) => c.name}
+                />
               </div>
 
               {cotPulse.length > 0 ? (
@@ -811,12 +816,12 @@ function OwnershipInstitutionalPage() {
                     52W COT Percentile Pulse по всем контрактам (клик → график)
                   </div>
                   <DataTable
+                    tableId="ownership-cot-pulse"
                     columns={cotPulseCols}
-                    rows={cotPulse}
-                    rowKey={(p) => p.contract}
+                    data={cotPulse}
+                    getRowId={(p) => p.contract}
                     searchable
                     searchPlaceholder="Поиск контракта..."
-                    compact
                     onRowClick={(p) => setContract(p.contract)}
                   />
                 </div>
@@ -952,10 +957,10 @@ function OwnershipInstitutionalPage() {
                   Топ покупок и продаж фондов за квартал (QoQ)
                 </div>
                 <DataTable
+                  tableId="ownership-qoq"
                   columns={qoqCols}
-                  rows={[...summary.top_qoq_buys, ...summary.top_qoq_sells]}
-                  rowKey={(r, idx) => `${r.fund}-${r.ticker}-${idx}`}
-                  compact
+                  data={[...summary.top_qoq_buys, ...summary.top_qoq_sells]}
+                  getRowId={(r, idx) => `${r.fund}-${r.ticker}-${idx}`}
                   onRowClick={(r) => {
                     setSecInput(r.ticker);
                     setParams({ q: r.ticker });
@@ -982,10 +987,10 @@ function OwnershipInstitutionalPage() {
                   </button>
                 </div>
                 <DataTable
+                  tableId="ownership-crypto-treasuries"
                   columns={treasuryCols}
-                  rows={summary.crypto_treasuries}
-                  rowKey={(t) => `${t.entity}-${t.asset}`}
-                  compact
+                  data={summary.crypto_treasuries}
+                  getRowId={(t) => `${t.entity}-${t.asset}`}
                   onRowClick={(t) =>
                     void navigate({ to: "/markets/$symbol", params: { symbol: t.ticker || t.asset } })
                   }
@@ -1012,12 +1017,12 @@ function OwnershipInstitutionalPage() {
                   <span className="font-mono text-[10px] text-[var(--text-muted)]">CIK {sec.cik}</span>
                 </div>
                 <DataTable
+                  tableId="ownership-sec-form4"
                   columns={form4Cols}
-                  rows={sec.form4}
-                  rowKey={(f) => f.accession + f.date + f.ticker}
+                  data={sec.form4}
+                  getRowId={(f) => f.accession + f.date + f.ticker}
                   searchable
                   searchPlaceholder="Фильтр инсайдера или тикера..."
-                  compact
                   onRowClick={(f) => void navigate({ to: "/markets/$symbol", params: { symbol: f.ticker } })}
                 />
               </div>
@@ -1027,12 +1032,12 @@ function OwnershipInstitutionalPage() {
                   SEC 13F-HR — Крупнейшие фонды и держатели
                 </div>
                 <DataTable
+                  tableId="ownership-sec-13f"
                   columns={holders13FCols}
-                  rows={sec.holders_13f}
-                  rowKey={(h) => h.holder + h.date}
+                  data={sec.holders_13f}
+                  getRowId={(h) => h.holder + h.date}
                   searchable
                   searchPlaceholder="Фильтр фонда..."
-                  compact
                   onRowClick={(h) => {
                     setSecInput(h.holder);
                     setParams({ q: h.holder });

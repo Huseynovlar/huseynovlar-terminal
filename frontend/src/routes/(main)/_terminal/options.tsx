@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
+import type { EChartsOption } from "echarts";
 import { Plus, Trash2 } from "lucide-react";
 
 import {
@@ -467,7 +468,7 @@ function OptionsVolatilityPage() {
   );
 
   // ECharts options (strictly transparent bg, Dark <-> Light aware via CSS vars)
-  const ivSmileOption = React.useMemo(() => {
+  const ivSmileOption = React.useMemo<EChartsOption>(() => {
     const pts = chain?.analytics?.iv_smile || [];
     return {
       backgroundColor: "transparent",
@@ -491,7 +492,7 @@ function OptionsVolatilityPage() {
     };
   }, [chain?.analytics?.iv_smile]);
 
-  const gexOption = React.useMemo(() => {
+  const gexOption = React.useMemo<EChartsOption>(() => {
     const pts = chain?.analytics?.gex_profile || [];
     return {
       backgroundColor: "transparent",
@@ -519,7 +520,7 @@ function OptionsVolatilityPage() {
     };
   }, [chain?.analytics?.gex_profile]);
 
-  const payoffOption = React.useMemo(() => {
+  const payoffOption = React.useMemo<EChartsOption>(() => {
     const pts = payoff?.points || [];
     return {
       backgroundColor: "transparent",

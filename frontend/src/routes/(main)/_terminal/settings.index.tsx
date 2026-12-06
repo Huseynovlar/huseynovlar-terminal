@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   AlertTriangle,
   Bell,

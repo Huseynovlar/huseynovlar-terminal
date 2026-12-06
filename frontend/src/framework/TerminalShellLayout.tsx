@@ -32,7 +32,6 @@ import {
   getCachedBiometricEnrolled,
   getDesktopSessionState,
   isTauriDesktop,
-  lockDesktopSession,
   setNativeKeepAwake,
   syncNativeWindowTheme,
   unlockDesktopSession,

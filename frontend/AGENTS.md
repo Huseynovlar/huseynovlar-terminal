@@ -49,6 +49,8 @@ npm run dev
 Available commands:
 
 ```bash
+npm run lint:safety
+npm run typecheck
 npm run build
 npm run lint
 npm run format
@@ -58,7 +60,7 @@ npm run generate-routes
 npm run generate:presets
 ```
 
-There is currently no automated test command. Run build, lint, check, typecheck, or other validation commands only when the user explicitly requests that validation.
+Always run `npm run lint:safety && npm run typecheck` after modifying TypeScript/React files so undeclared variables, missing imports, invalid props, and hook-order bugs can never ship. `npm run build` also enforces both gates automatically before `vite build`.
 
 ## Co-location-based structure
 

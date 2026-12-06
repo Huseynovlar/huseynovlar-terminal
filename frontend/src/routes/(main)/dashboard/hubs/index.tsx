@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
-  ArrowUpDown,
   Copy,
   LayoutGrid,
   List,
@@ -14,7 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { AssetIcon, DataTable, LivePriceCell, SparklineSkeleton, TableSkeleton } from "@/components/core";
+import { AssetIcon, DataTable, LivePriceCell, SparklineSkeleton } from "@/components/core";
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
 import { ExternalPortfoliosPanel } from "@/components/portfolio/ExternalPortfoliosPanel";
 import { PortfolioOptionsRiskStrip } from "@/components/pro/PortfolioOptionsRiskStrip";
@@ -162,8 +161,8 @@ function MyAssetsListPage() {
   const [search, setSearch] = useState("");
   const [quickFilter, setQuickFilter] = useState<(typeof QUICK_FILTERS)[number]["id"]>("all");
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
-  const [sortKey, setSortKey] = useState<SortKey>("robots_count");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [sortKey] = useState<SortKey>("robots_count");
+  const [sortDir] = useState<"asc" | "desc">("desc");
   const [deleteTarget, setDeleteTarget] = useState<AssetHubItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -322,15 +321,6 @@ function MyAssetsListPage() {
     }
     return { running, totalRobots, positions, floating, pnl24h };
   }, [hubs]);
-
-  const toggleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir(key === "code" ? "asc" : "desc");
-    }
-  };
 
   async function handleDelete() {
     if (!deleteTarget) return;

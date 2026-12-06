@@ -625,11 +625,11 @@ function MacroYieldPage() {
                     Компоненты инфляции и рынка труда (FRED)
                   </div>
                   <DataTable
+                    tableId="macro-inflation-labor"
                     columns={inflationColumns}
-                    rows={data.inflation_labor}
-                    rowKey={(r) => r.name}
-                    compact
-                    emptyMessage="Нет данных FRED"
+                    data={data.inflation_labor}
+                    getRowId={(r) => r.name}
+                    emptyText="Нет данных FRED"
                   />
                 </div>
               </div>
@@ -640,12 +640,12 @@ function MacroYieldPage() {
                   Глобальная матрица экономик и Центральных банков ({data.countries.length} стран)
                 </div>
                 <DataTable
+                  tableId="macro-countries"
                   columns={countryColumns}
-                  rows={data.countries}
-                  rowKey={(r) => r.code}
+                  data={data.countries}
+                  getRowId={(r) => r.code}
                   searchable
                   searchPlaceholder="Поиск страны или ЦБ..."
-                  compact
                   onRowClick={(row) =>
                     notify.info(
                       `${row.country} (${row.code})`,
@@ -672,16 +672,16 @@ function MacroYieldPage() {
                 </button>
               </div>
               <DataTable
+                tableId="macro-cot-summary"
                 columns={cotColumns}
-                rows={data.cot_summary ?? []}
-                rowKey={(r) => r.contract}
+                data={data.cot_summary ?? []}
+                getRowId={(r) => r.contract}
                 searchable
                 searchPlaceholder="Поиск контракта или тикера..."
-                compact
                 onRowClick={(r) =>
                   void navigate({ to: "/markets/$symbol", params: { symbol: r.linked_symbol } })
                 }
-                emptyMessage="Нет данных CFTC COT"
+                emptyText="Нет данных CFTC COT"
               />
             </div>
           )}

@@ -629,7 +629,7 @@ function ConsolePage() {
                       const tickerColIdx = cols.findIndex(looksLikeTickerCol);
                       const tableRows = blk.rows.map((r, ri) => {
                         const obj: Record<string, string> = { _idx: String(ri) };
-                        cols.forEach((c, ci) => {
+                        cols.forEach((_c, ci) => {
                           obj[`c${ci}`] = String(r[ci] ?? "");
                         });
                         if (tickerColIdx >= 0) {
@@ -670,6 +670,7 @@ function ConsolePage() {
                       });
                       return (
                         <DataTable
+                          tableId="console-ai-table"
                           data={tableRows}
                           columns={dtCols}
                           getRowId={(r) => r._idx}

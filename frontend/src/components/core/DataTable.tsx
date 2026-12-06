@@ -764,11 +764,11 @@ function DataTableInner<T>({
             window.dispatchEvent(new CustomEvent("ht:open-alert", { detail: { symbol: sym } }));
           },
         },
-        { id: "dt-sep-1", separator: true },
         {
           id: "dt-copy-sym",
           label: `Копировать тикер ${sym}`,
           icon: <Copy className="size-3.5" />,
+          separatorBefore: true,
           onSelect: () => {
             void navigator.clipboard?.writeText(sym);
           },

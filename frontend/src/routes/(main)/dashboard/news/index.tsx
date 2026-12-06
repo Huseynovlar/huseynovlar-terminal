@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, ExternalLink, Search, ShieldCheck, TrendingUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, ExternalLink, Search, ShieldCheck, X } from "lucide-react";
 
 import { SegmentedTabs, SplitViewInspector, TableSkeleton, useContextMenu } from "@/components/core";
 import { notify } from "@/components/ui/toast";
@@ -438,11 +438,11 @@ function NewsWirePage() {
                               );
                             },
                           },
-                          { id: "news-sep", separator: true },
                           {
                             id: "news-copy-title",
                             label: "Копировать заголовок",
                             icon: <Copy className="size-3.5" />,
+                            separatorBefore: true,
                             onSelect: () => {
                               void navigator.clipboard?.writeText(item.title);
                               notify.success("Заголовок скопирован");

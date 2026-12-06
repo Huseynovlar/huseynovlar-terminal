@@ -1,4 +1,4 @@
-import { type DragEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -22,7 +22,6 @@ import {
   DataTable,
   type DataTableColumn,
   PageHeader,
-  TableSkeleton,
   TerminalModal,
   useRequire2FA,
 } from "@/components/core";
@@ -378,7 +377,7 @@ function ContainersListPage() {
     }
   };
 
-  const handleRowDrop = (e: DragEvent<HTMLTableRowElement>, c: ContainerItem) => {
+  const handleRowDrop = (e: DragEvent<HTMLElement>, c: ContainerItem) => {
     e.preventDefault();
     setDragOverId(null);
     const f = e.dataTransfer.files?.[0];

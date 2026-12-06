@@ -559,11 +559,11 @@ export function OwnershipChunk8Panels({
                 <TableSkeleton rows={5} columns={5} borderless />
               ) : (
                 <DataTable
+                  tableId="ownership-sanctions"
                   columns={sanctionsColumns}
-                  rows={sancItems}
-                  rowKey={(it) => it.id}
-                  compact
-                  emptyMessage="Совпадений в списках OpenSanctions не найдено"
+                  data={sancItems}
+                  getRowId={(it) => it.id}
+                  emptyText="Совпадений в списках OpenSanctions не найдено"
                   onRowClick={(it) =>
                     setDossier({
                       title: it.name,
@@ -608,11 +608,11 @@ export function OwnershipChunk8Panels({
                 <TableSkeleton rows={6} columns={6} borderless />
               ) : (
                 <DataTable
+                  tableId="ownership-ftd"
                   columns={ftdColumns}
-                  rows={ftdItems}
-                  rowKey={(r) => r.symbol}
-                  compact
-                  emptyMessage="Нет данных Reg SHO / FTD"
+                  data={ftdItems}
+                  getRowId={(r) => r.symbol}
+                  emptyText="Нет данных Reg SHO / FTD"
                   onRowClick={(r) =>
                     setDossier({
                       title: `${r.symbol} — ${r.name}`,
@@ -771,11 +771,11 @@ export function OwnershipChunk8Panels({
                   <TableSkeleton rows={4} columns={4} borderless />
                 ) : (
                   <DataTable
+                    tableId="ownership-sec-efts"
                     columns={eftsColumns}
-                    rows={eftsHits}
-                    rowKey={(h, idx) => `${h.entity}-${h.filed}-${idx}`}
-                    compact
-                    emptyMessage="Совпадений в SEC EFTS не найдено"
+                    data={eftsHits}
+                    getRowId={(h, idx) => `${h.entity}-${h.filed}-${idx}`}
+                    emptyText="Совпадений в SEC EFTS не найдено"
                     onRowClick={(h) =>
                       setDossier({
                         title: `${h.entity} [${h.form}]`,
@@ -815,11 +815,11 @@ export function OwnershipChunk8Panels({
                 <TableSkeleton rows={5} columns={5} borderless />
               ) : (
                 <DataTable
+                  tableId="ownership-senate-lda"
                   columns={ldaColumns}
-                  rows={ldaItems}
-                  rowKey={(it) => it.ticker}
-                  compact
-                  emptyMessage="Нет данных US Senate LDA"
+                  data={ldaItems}
+                  getRowId={(it) => it.ticker}
+                  emptyText="Нет данных US Senate LDA"
                   onRowClick={(it) =>
                     setDossier({
                       title: `${it.company} (${it.ticker})`,

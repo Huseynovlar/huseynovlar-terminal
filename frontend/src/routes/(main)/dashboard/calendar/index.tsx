@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Clock, ExternalLink } from "lucide-react";
 
 import { SegmentedTabs, SplitViewInspector, TableSkeleton } from "@/components/core";
@@ -163,7 +163,6 @@ function fmtCountdown(ms: number): string {
 }
 
 function CalendarsHubPage() {
-  const navigate = useNavigate();
   const { params, setParams } = useUrlTableState({
     tab: "macro",
     period: "this_week",

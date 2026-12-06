@@ -176,7 +176,7 @@ export function MiniConsoleWidget({ customTitle }: { customTitle?: string }) {
           <Terminal className="size-3.5 text-[var(--accent-blue)]" />
           <span>{customTitle || "Мини-консоль REPL"}</span>
         </div>
-        <Link to="/console" className="text-[10.5px] text-[var(--accent-blue)] hover:underline">
+        <Link to="/console" search={{ cmd: "", env: "all" }} className="text-[10.5px] text-[var(--accent-blue)] hover:underline">
           Консоль →
         </Link>
       </div>
@@ -296,7 +296,11 @@ export function SecValuationRiskWidget({ customTitle, symbol = "AAPL" }: { custo
           <ShieldAlert className="size-3.5 text-[var(--accent-amber)]" />
           <span>{customTitle || "SEC Оценка, FTD и EFTS"}</span>
         </div>
-        <Link to="/valuation" className="text-[10.5px] text-[var(--accent-blue)] hover:underline">
+        <Link
+          to="/valuation"
+          search={{ tab: "dcf", symbol: "AAPL", q: "", preset: "buyback" }}
+          className="text-[10.5px] text-[var(--accent-blue)] hover:underline"
+        >
           SEC Desk →
         </Link>
       </div>
@@ -343,6 +347,7 @@ export function SecValuationRiskWidget({ customTitle, symbol = "AAPL" }: { custo
                 <Link
                   key={idx}
                   to="/valuation"
+                  search={{ tab: "efts", symbol: f.ticker || "AAPL", q: "", preset: "buyback" }}
                   className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] hover:border-[var(--accent-blue)]"
                 >
                   <div className="flex min-w-0 items-center gap-1.5">
@@ -398,7 +403,7 @@ export function CommoditiesPulseWidget({
           <Flame className="size-3.5 text-[var(--accent-amber)]" />
           <span>{customTitle || "Сырьевой пульс"}</span>
         </div>
-        <Link to="/commodities" className="text-[10.5px] text-[var(--accent-blue)] hover:underline">
+        <Link to="/commodities" search={{ tab: "metals" }} className="text-[10.5px] text-[var(--accent-blue)] hover:underline">
           Сырьё →
         </Link>
       </div>
@@ -502,7 +507,11 @@ export function DividendIncomeWidget({ customTitle }: { customTitle?: string }) 
           <Coins className="size-3.5 text-[var(--bull)]" />
           <span>{customTitle || "Дивидендный доход"}</span>
         </div>
-        <Link to="/dividends" className="text-[10.5px] text-[var(--accent-blue)] hover:underline">
+        <Link
+          to="/dividends"
+          search={{ tab: "screener", symbol: "SCHD", q: "", preset: "", sort: "yield_pct", dir: "desc", env: "all" }}
+          className="text-[10.5px] text-[var(--accent-blue)] hover:underline"
+        >
           Дивиденды →
         </Link>
       </div>
@@ -535,6 +544,7 @@ export function DividendIncomeWidget({ customTitle }: { customTitle?: string }) 
               <Link
                 key={u.ticker}
                 to="/dividends"
+                search={{ tab: "screener", symbol: u.ticker, q: "", preset: "", sort: "yield_pct", dir: "desc", env: "all" }}
                 className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] hover:border-[var(--accent-blue)]"
               >
                 <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">

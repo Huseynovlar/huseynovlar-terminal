@@ -30,7 +30,6 @@ import { prepareCreationOptions, serializeCredential } from "@/framework/webauth
 import {
   biometricDeleteKey,
   biometricGetDeviceId,
-  biometricHasKey,
   biometricRegisterDevice,
   isTauriDesktop,
 } from "@/services/tauriBridge";
