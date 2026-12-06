@@ -684,6 +684,31 @@ class ServerMarketWsHub:
                                     )
                                     if entry and self._allow_emit(f"tk:{canon}", canon, 0.2):
                                         await ws_hub.broadcast("tick", entry)
+                                    elif (
+                                        entry is None
+                                        and ws_hub.has_provider_subscriber(canon, "binance")
+                                        and self._allow_emit(f"tk:binance:{canon}", canon, 0.2)
+                                    ):
+                                        eff_ask = ask if ask >= bid else bid
+                                        mid = (bid + eff_ask) / 2.0
+                                        now_ms = int(time.time() * 1000)
+                                        await ws_hub.broadcast(
+                                            "tick",
+                                            {
+                                                "ts_ms": now_ms,
+                                                "symbol": canon,
+                                                "bid": bid,
+                                                "ask": eff_ask,
+                                                "price": round(mid, 5),
+                                                "bid_size": bid_sz,
+                                                "ask_size": ask_sz,
+                                                "side": "buy",
+                                                "source": "binance_vision",
+                                                "provider": "binance_vision",
+                                                "instrument_type": "crypto_spot",
+                                                "is_delayed": False,
+                                            },
+                                        )
                         elif "@depth" in stream:
                             raw_bids = data.get("bids") or []
                             raw_asks = data.get("asks") or []
@@ -691,7 +716,8 @@ class ServerMarketWsHub:
                                 bids_list = [[float(p), float(q)] for p, q in raw_bids[:8]]
                                 asks_list = [[float(p), float(q)] for p, q in raw_asks[:8]]
                                 for canon in targets:
-                                    if self.is_mt5_primary_for(canon):
+                                    mt5_primary = self.is_mt5_primary_for(canon)
+                                    if mt5_primary and not ws_hub.has_provider_subscriber(canon, "binance"):
                                         continue
                                     ob_payload = {
                                         "symbol": canon,
@@ -699,8 +725,10 @@ class ServerMarketWsHub:
                                         "asks": asks_list,
                                         "source": "binance_vision",
                                     }
-                                    self._orderbook_cache[canon] = ob_payload
-                                    if self._allow_emit(f"ob:{canon}", canon, 0.4):
+                                    if not mt5_primary:
+                                        self._orderbook_cache[canon] = ob_payload
+                                    emit_key = f"ob:binance:{canon}" if mt5_primary else f"ob:{canon}"
+                                    if self._allow_emit(emit_key, canon, 0.4):
                                         await ws_hub.broadcast("orderbook", ob_payload)
             except asyncio.CancelledError:
                 raise

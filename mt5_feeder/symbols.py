@@ -48,6 +48,7 @@ DEFAULT_TARGET_SYMBOLS: tuple[str, ...] = (
     "AVAXUSD",
     "LINKUSD",
     "DOTUSD",
+    "SUIUSD",
 )
 
 # Canonical alias map (broker raw names -> canonical Huseynovlar Terminal symbol)
@@ -63,9 +64,9 @@ CANONICAL_ALIAS_FAMILIES: dict[str, tuple[str, ...]] = {
     "NGAS": ("NGAS", "XNGUSD", "NATGAS"),
     "XAUUSD": ("XAUUSD", "GOLD", "XAU"),
     "XAGUSD": ("XAGUSD", "SILVER", "XAG"),
-    "BTCUSD": ("BTCUSD", "BTCUSDT", "XBTUSD"),
-    "ETHUSD": ("ETHUSD", "ETHUSDT"),
-    "SOLUSD": ("SOLUSD", "SOLUSDT"),
+    "BTCUSD": ("BTCUSD", "BTCUSDT", "BTCUSDC", "XBTUSD"),
+    "ETHUSD": ("ETHUSD", "ETHUSDT", "ETHUSDC"),
+    "SOLUSD": ("SOLUSD", "SOLUSDT", "SOLUSDC"),
     "BNBUSD": ("BNBUSD", "BNBUSDT"),
     "XRPUSD": ("XRPUSD", "XRPUSDT"),
     "ADAUSD": ("ADAUSD", "ADAUSDT"),
@@ -75,6 +76,7 @@ CANONICAL_ALIAS_FAMILIES: dict[str, tuple[str, ...]] = {
     "AVAXUSD": ("AVAXUSD", "AVAXUSDT"),
     "LINKUSD": ("LINKUSD", "LINKUSDT"),
     "DOTUSD": ("DOTUSD", "DOTUSDT"),
+    "SUIUSD": ("SUIUSD", "SUIUSDT"),
 }
 
 _ALIAS_TO_CANONICAL: dict[str, str] = {}

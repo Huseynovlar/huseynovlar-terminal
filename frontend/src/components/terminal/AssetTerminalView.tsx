@@ -460,6 +460,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, []);
 
   const effectiveStreamProvider = useMemo(() => {
+    const selNorm = resolveEffectiveSource(selectedProvider);
+    const statsNorm = resolveEffectiveSource(marketStats?.provider);
+    if (selNorm === "mt5_exness" && statsNorm !== "auto" && statsNorm !== "mt5_exness") {
+      // Backend fell back from MT5 Exness to a live market provider (e.g. Binance on Crypto)
+      return statsNorm;
+    }
     const resolved = resolveEffectiveSource(selectedProvider, marketStats?.provider);
     return resolved === "auto" ? undefined : resolved;
   }, [selectedProvider, marketStats?.provider]);
@@ -2102,7 +2108,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             feedHealth={feedHealth}
             feedProvider={feedProvider}
             feedLatencyMs={feedLatencyMs}
-            activeProvider={selectedProvider || undefined}
+            activeProvider={effectiveStreamProvider || selectedProvider || undefined}
             resolvedProvider={marketStats?.provider || feedProvider}
             sourceSwitchKey={sourceSwitchKey}
             sourceSwitching={sourceSwitching}

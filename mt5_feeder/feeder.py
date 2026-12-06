@@ -465,6 +465,7 @@ class MT5MarketFeeder:
                 self.adapter.market_book_add(broker_sym)
                 self._dom_symbols.add(canon)
                 self._last_dom_sig.pop(canon, None)
+                self._last_tick_sig.pop(canon, None)
         elif msg_type == "unsubscribe_dom":
             raw_sym = str(msg.get("symbol") or "")
             canon = normalize_broker_symbol(raw_sym, strip_suffixes=self.config.strip_suffixes)

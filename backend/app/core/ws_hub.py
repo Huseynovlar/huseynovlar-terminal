@@ -386,6 +386,20 @@ class LiveWebSocketHub:
             return False
         return any(sym in syms for syms in self._conn_market_symbols.values())
 
+    def has_provider_subscriber(self, symbol: str, provider_prefix: str) -> bool:
+        sym = symbol.strip().upper()
+        pref = provider_prefix.strip().lower()
+        if not sym or not pref:
+            return False
+        prov_map = getattr(self, "_conn_market_providers", None) or {}
+        for ws, syms in self._conn_market_symbols.items():
+            if sym not in syms:
+                continue
+            req = str((prov_map.get(ws) or {}).get(sym) or "").strip().lower()
+            if req.startswith(pref):
+                return True
+        return False
+
     @staticmethod
     def _event_channel(event_type: str) -> str:
         if event_type in ("tick", "orderbook", "bar_update", "liquidation", "macro_quotes"):

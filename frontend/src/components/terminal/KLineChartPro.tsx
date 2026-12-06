@@ -2168,6 +2168,14 @@ export function KLineChartPro({
                     <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] text-[var(--accent-amber)]">
                       429
                     </span>
+                  ) : p.status === "unavailable" ? (
+                    <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] text-[var(--text-muted)]">
+                      Нет
+                    </span>
+                  ) : p.status === "waiting" || p.status === "unconfigured" ? (
+                    <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] text-[var(--text-muted)]">
+                      Offline
+                    </span>
                   ) : null}
                   {provider === p.id ? <span className="text-[10px]">●</span> : null}
                 </span>
