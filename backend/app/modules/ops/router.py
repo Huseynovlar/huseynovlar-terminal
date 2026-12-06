@@ -735,8 +735,15 @@ async def list_managed_containers(
             networks = list(((c.get("NetworkSettings") or {}).get("Networks") or {}).keys())
             st_data = stats_by_name.get(cname) or {}
             status_str = str(c.get("Status") or "")
-            uptime_label = status_str.replace("Up ", "", 1) if status_str.startswith("Up ") else status_str
+            state_str = str(c.get("State") or "unknown").lower()
+            uptime_label = (
+                status_str.replace("Up ", "", 1)
+                if status_str.startswith("Up ")
+                else (status_str or ("Остановлен" if state_str != "running" else "Запущен"))
+            )
             cid = ref.id if ref else f"{node.id}:{c.get('Id', '')[:12] or cname}"
+            from app.core.watchdog import mt5_watchdog
+
             out.append(
                 {
                     "id": cid,
@@ -757,12 +764,18 @@ async def list_managed_containers(
                     "image": c.get("Image", ""),
                     "state": c.get("State", "unknown"),
                     "status": status_str,
-                    "uptime_label": uptime_label or "—",
+                    "uptime_label": uptime_label,
                     "cpu_pct": st_data.get("cpu_percent"),
                     "mem_mb": st_data.get("memory_mb"),
                     "mem_limit_mb": st_data.get("memory_limit_mb"),
                     "mem_pct": st_data.get("memory_pct"),
                     "net_io_label": st_data.get("net_io_label"),
+                    "stats_history": mt5_watchdog.get_stats_history(
+                        node.id,
+                        cname,
+                        seed_cpu=st_data.get("cpu_percent") if state_str == "running" else None,
+                        seed_ram_pct=st_data.get("memory_pct") if state_str == "running" else None,
+                    ),
                     "registered": ref is not None,
                     "networks": networks,
                     "connected_to_ingest": "exness_mt5_ingest" in networks,
@@ -791,6 +804,8 @@ async def list_managed_containers(
         if (ref_node.id, raw_cname) in seen_node_names or (ref_node.id, raw_cname) in seen_node_docker_ids:
             continue
         node_online = node_status_by_id.get(ref_node.id) == "online"
+        from app.core.watchdog import mt5_watchdog
+
         out.append(
             {
                 "id": ref.id,
@@ -815,12 +830,13 @@ async def list_managed_containers(
                     if not node_online
                     else f"Container not found on {ref_node.name} — check exact docker ps name"
                 ),
-                "uptime_label": "—",
+                "uptime_label": "Нода офлайн" if not node_online else "Не запущен на хосте",
                 "cpu_pct": None,
                 "mem_mb": None,
                 "mem_limit_mb": None,
                 "mem_pct": None,
                 "net_io_label": None,
+                "stats_history": mt5_watchdog.get_stats_history(ref_node.id, raw_cname),
                 "registered": True,
                 "networks": [],
                 "connected_to_ingest": False,

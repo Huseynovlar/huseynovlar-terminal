@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Save } from "lucide-react";
+import { Save } from "lucide-react";
 
 import { AsyncButton } from "@/components/ui/async-button";
 import { Button } from "@/components/ui/button";
@@ -67,17 +67,7 @@ function ContainerEditPage() {
     <TerminalPageShell
       title={t.containers.editTitle}
       subtitle={containerId}
-      actions={
-        <Button
-          size="sm"
-          variant="outline"
-          nativeButton={false}
-          render={<Link to="/dashboard/containers/$containerId" params={{ containerId }} />}
-        >
-          <ArrowLeft className="mr-1.5 size-3.5" />
-          {t.common.back}
-        </Button>
-      }
+      backTo="/dashboard/containers"
     >
       <Card className="max-w-xl">
         <CardContent className="pt-6">

@@ -64,6 +64,8 @@ interface ContainerItem {
   mem_limit_mb?: number | null;
   mem_pct?: number | null;
   net_io_label?: string | null;
+  stats_history?: Array<{ cpu: number; ram: number }>;
+  docker_reachable?: boolean;
   auto_heal_enabled?: boolean;
   watchdog_threshold_sec?: number;
   drop_connected?: boolean;
@@ -171,11 +173,16 @@ function ContainersListPage() {
         setStatsHistory((prev) => {
           const next = { ...prev };
           for (const item of cRes.items) {
-            const key = item.container_name || item.name;
-            const list = next[key] ? [...next[key]] : [];
-            if (list.length === 0) {
-              list.push({ cpu: Number(item.cpu_pct ?? 0), ram: Number(item.mem_pct ?? 0) });
-              next[key] = list;
+            const cname = item.container_name || item.name;
+            const key = `${item.node_id || "main"}:${cname}`;
+            const serverHist = Array.isArray(item.stats_history) ? item.stats_history : [];
+            if (serverHist.length > 0) {
+              next[key] = serverHist.slice(-40);
+            } else if (!next[key] || next[key].length === 0) {
+              next[key] =
+                item.cpu_pct != null || item.mem_pct != null
+                  ? [{ cpu: Number(item.cpu_pct ?? 0), ram: Number(item.mem_pct ?? 0) }]
+                  : [];
             }
           }
           return next;
@@ -273,10 +280,11 @@ function ContainersListPage() {
     setStatsHistory((prev) => {
       const next = { ...prev };
       for (const live of items) {
-        const arr = next[live.container_name] ? [...next[live.container_name]] : [];
+        const key = `${live.node_id || "main"}:${live.container_name}`;
+        const arr = next[key] ? [...next[key]] : [];
         arr.push({ cpu: Number(live.cpu_percent ?? 0), ram: Number(live.memory_pct ?? 0) });
-        if (arr.length > 30) arr.splice(0, arr.length - 30);
-        next[live.container_name] = arr;
+        if (arr.length > 40) arr.splice(0, arr.length - 40);
+        next[key] = arr;
       }
       return next;
     });
@@ -536,7 +544,7 @@ function ContainersListPage() {
           const isRunning =
             (selectedContainer.state || "").toLowerCase() === "running" ||
             (selectedContainer.status || "").toLowerCase().startsWith("up");
-          const hist = statsHistory[cname] ?? [];
+          const hist = statsHistory[`${cNodeId}:${cname}`] ?? selectedContainer.stats_history ?? [];
           const cpuSeries = hist.map((p) => p.cpu);
           const ramSeries = hist.map((p) => p.ram);
           const filteredLogs = detailLogFilter.trim()
@@ -716,11 +724,17 @@ function ContainersListPage() {
                       {selectedContainer.auto_heal_enabled ? "ВКЛ" : "ВЫКЛ"}
                     </button>
                   </div>
-                  <div className="mt-2 font-mono text-lg font-semibold tabular-nums text-[var(--text-primary)]">
-                    {selectedContainer.uptime_label || "—"}
+                  <div className="mt-2 font-mono text-base font-semibold tabular-nums text-[var(--text-primary)]">
+                    {selectedContainer.uptime_label && selectedContainer.uptime_label !== "—"
+                      ? selectedContainer.uptime_label
+                      : isRunning
+                        ? "Запущен"
+                        : selectedContainer.docker_reachable === false
+                          ? "Нода офлайн"
+                          : "Не запущен на хосте"}
                   </div>
                   <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-                    Порог Watchdog: {selectedContainer.watchdog_threshold_sec || 180} сек
+                    Порог Watchdog: {selectedContainer.watchdog_threshold_sec || 180} сек · {selectedContainer.node_name || cNodeId}
                   </div>
                 </div>
               </div>

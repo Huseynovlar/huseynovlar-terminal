@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Pencil, Play, RefreshCw, RotateCcw, Square, Terminal, Trash2 } from "lucide-react";
+import { Pencil, Play, RefreshCw, RotateCcw, Square, Terminal, Trash2 } from "lucide-react";
 
 import { DockerNodeBadge } from "@/components/pro/DockerNodeBadge";
 import { AsyncButton } from "@/components/ui/async-button";
@@ -111,12 +111,9 @@ function ContainerDetailPage() {
       title={item?.display_name || cname}
       subtitle={`${t.containers.detailTitle} • ${cname}`}
       badge={item?.state || "DOCKER"}
+      backTo="/dashboard/containers"
       actions={
         <>
-          <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/dashboard/containers" />}>
-            <ArrowLeft className="mr-1.5 size-3.5" />
-            {t.common.backToList}
-          </Button>
           <AsyncButton size="sm" variant="outline" loading={loading} onClick={() => void loadDetail()}>
             <RefreshCw className="mr-1.5 size-3.5" />
             {t.common.refresh}

@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections import deque
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -42,6 +43,39 @@ class Mt5Watchdog:
         self._check_lock = asyncio.Lock()
         self._restart_timestamps: dict[str, list[float]] = {}
         self._stale_strikes: dict[str, int] = {}
+        self._stats_history: dict[str, deque[dict[str, float]]] = {}
+        self._idle_sample_tick = 0
+
+    def record_stats_sample(
+        self,
+        node_id: str,
+        container_name: str,
+        cpu_pct: float,
+        ram_pct: float,
+    ) -> None:
+        key = f"{(node_id or 'main').strip()}:{container_name.strip().lstrip('/')}"
+        buf = self._stats_history.get(key)
+        if buf is None:
+            buf = deque(maxlen=40)
+            self._stats_history[key] = buf
+        buf.append({"cpu": round(float(cpu_pct or 0.0), 2), "ram": round(float(ram_pct or 0.0), 2)})
+
+    def get_stats_history(
+        self,
+        node_id: str,
+        container_name: str,
+        *,
+        seed_cpu: float | None = None,
+        seed_ram_pct: float | None = None,
+    ) -> list[dict[str, float]]:
+        key = f"{(node_id or 'main').strip()}:{container_name.strip().lstrip('/')}"
+        buf = self._stats_history.get(key)
+        if buf and len(buf) > 0:
+            return list(buf)
+        if seed_cpu is not None or seed_ram_pct is not None:
+            self.record_stats_sample(node_id, container_name, float(seed_cpu or 0.0), float(seed_ram_pct or 0.0))
+            return list(self._stats_history[key])
+        return []
 
     def can_restart(
         self,
@@ -258,8 +292,12 @@ class Mt5Watchdog:
             _match_db_container_record,
         )
 
-        if ws_hub.connection_count <= 0:
-            return
+        has_clients = ws_hub.connection_count > 0
+        if not has_clients:
+            # Keep server-side rolling history warm even with 0 WS clients (~every 15s)
+            self._idle_sample_tick = (self._idle_sample_tick + 1) % 3
+            if self._idle_sample_tick != 0:
+                return
 
         factory = get_session_factory()
         async with factory() as db:
@@ -284,9 +322,15 @@ class Mt5Watchdog:
                 state_str = str(raw.get("State") or "unknown").lower()
                 status_text = str(raw.get("Status") or "")
                 uptime_label = (
-                    status_text.replace("Up ", "", 1).strip() if status_text.startswith("Up ") else (status_text or "—")
+                    status_text.replace("Up ", "", 1).strip()
+                    if status_text.startswith("Up ")
+                    else (status_text or ("Остановлен" if state_str != "running" else "Запущен"))
                 )
                 st_data = stats_by_name.get(cname) or {}
+                cpu_val = float(st_data.get("cpu_percent", 0.0) or 0.0)
+                ram_pct_val = float(st_data.get("memory_pct", 0.0) or 0.0)
+                if state_str == "running":
+                    self.record_stats_sample(node.id, cname, cpu_val, ram_pct_val)
                 cid = ref.id if ref else f"{node.id}:{str(raw.get('Id') or '')[:12] or cname}"
                 items.append(
                     {
@@ -294,17 +338,17 @@ class Mt5Watchdog:
                         "node_id": node.id,
                         "container_name": cname,
                         "status": state_str,
-                        "cpu_percent": st_data.get("cpu_percent", 0.0),
+                        "cpu_percent": cpu_val,
                         "memory_mb": st_data.get("memory_mb", 0.0),
                         "memory_limit_mb": st_data.get("memory_limit_mb", 0.0),
-                        "memory_pct": st_data.get("memory_pct", 0.0),
+                        "memory_pct": ram_pct_val,
                         "net_io_label": st_data.get("net_io_label", "0.0 MB / 0.0 MB"),
                         "uptime_label": uptime_label,
                         "drop_connected": docker_drop_hub.is_connected(ref.id if ref else cid),
                     }
                 )
 
-        if items:
+        if items and has_clients:
             await ws_hub.broadcast("containers.stats", {"items": items, "ts": datetime.now(UTC).isoformat()})
 
     async def start(self, settings: Settings) -> None:
