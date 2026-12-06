@@ -149,6 +149,8 @@ export function MicrostructurePanel({
   const tickWindowRef = useRef<number>(tickWindow);
   tickWindowRef.current = tickWindow;
   const hasL2Ref = useRef(false);
+  const lastL2AtRef = useRef(0);
+  const lastProcessedTickRef = useRef<MarketTickEvent | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dirtyRef = useRef(true);
   const lastUiSyncRef = useRef(0);
@@ -187,6 +189,9 @@ export function MicrostructurePanel({
     setServerSpread({ usd: 0, bps: 0 });
     ticksRef.current = [];
     hasL2Ref.current = false;
+    lastL2AtRef.current = 0;
+    lastUiSyncRef.current = 0;
+    lastProcessedTickRef.current = null;
     dirtyRef.current = true;
 
     const normProvider = effectiveProvider;
@@ -211,6 +216,7 @@ export function MicrostructurePanel({
           qty: Number(item.bid_size ?? 1),
         });
       }
+      const hadLiveTicksBeforeHydrate = ticksRef.current.length > 0;
       if (hydrated.length > 0) {
         // Merge hydrated history with any live WS ticks that arrived while hydrating
         const liveArr = ticksRef.current;
@@ -225,7 +231,7 @@ export function MicrostructurePanel({
         setHasTicks(true);
         dirtyRef.current = true;
       }
-      setMarketClosedSession(Boolean(res.market_closed_session));
+      setMarketClosedSession(Boolean(res.market_closed_session) && !hadLiveTicksBeforeHydrate);
       const lastPt = hydrated[hydrated.length - 1];
       const obSource = res.orderbook?.source;
       const obAllowed = !obSource || sourceMatchesProvider(obSource, normProvider);
@@ -235,9 +241,10 @@ export function MicrostructurePanel({
       const isRealL2 = obDepthMode === "L2" || (obDepthMode !== "L1" && (obBids.length > 1 || obAsks.length > 1));
       if (isRealL2 && (obBids.length > 0 || obAsks.length > 0)) {
         hasL2Ref.current = true;
+        lastL2AtRef.current = performance.now();
         setRawBids(obBids.slice(0, 10));
         setRawAsks(obAsks.slice(0, 10));
-      } else if (lastPt || obBids.length > 0 || obAsks.length > 0) {
+      } else if (!hadLiveTicksBeforeHydrate && (lastPt || obBids.length > 0 || obAsks.length > 0)) {
         const refBid = Number(obBids[0]?.[0] ?? lastPt?.bid ?? 0);
         const refAsk = Number(obAsks[0]?.[0] ?? lastPt?.ask ?? refBid);
         const refQty = Math.max(0.01, Number(obBids[0]?.[1] ?? lastPt?.qty ?? 1));
@@ -312,6 +319,8 @@ export function MicrostructurePanel({
   // Append real-time tick from /ws/market — strictly filtered to normalized effectiveProvider
   useEffect(() => {
     if (!latestTick || !sourceMatchesProvider(latestTick.source, effectiveProvider)) return;
+    if (lastProcessedTickRef.current === latestTick) return;
+    lastProcessedTickRef.current = latestTick;
     const pt: TickPoint = {
       ts: latestTick.ts_ms,
       bid: latestTick.bid,
@@ -327,12 +336,13 @@ export function MicrostructurePanel({
     if (marketClosedSession) setMarketClosedSession(false);
 
     const now = performance.now();
-    if (now - lastUiSyncRef.current >= 120) {
+    if (lastUiSyncRef.current === 0 || now - lastUiSyncRef.current >= 120) {
       lastUiSyncRef.current = now;
       if (topTab === "tape") {
         setTapeRows([...arr].reverse().slice(0, 30));
       }
-      if (!hasL2Ref.current) {
+      const l2Fresh = hasL2Ref.current && now - lastL2AtRef.current < 5000;
+      if (!l2Fresh) {
         const step = pt.bid < 10 ? 0.00005 : pt.bid > 1000 ? 0.1 : 0.01;
         const synBids: Array<[number, number]> = [];
         const synAsks: Array<[number, number]> = [];
@@ -362,15 +372,16 @@ export function MicrostructurePanel({
   // Apply real-time L2 orderbook from /ws/market — strictly filtered to effectiveProvider
   useEffect(() => {
     if (!latestOrderbook || !sourceMatchesProvider(latestOrderbook.source, effectiveProvider)) return;
-    const depthMode = String((latestOrderbook as { depth_mode?: string }).depth_mode ?? "").toUpperCase();
+    const depthMode = String(latestOrderbook.depth_mode ?? "").toUpperCase();
     const isRealL2 =
       depthMode === "L2" ||
       (depthMode !== "L1" && (latestOrderbook.bids.length > 1 || latestOrderbook.asks.length > 1));
     if (isRealL2) {
       hasL2Ref.current = true;
+      lastL2AtRef.current = performance.now();
       if (latestOrderbook.bids.length > 0) setRawBids(latestOrderbook.bids.slice(0, 10));
       if (latestOrderbook.asks.length > 0) setRawAsks(latestOrderbook.asks.slice(0, 10));
-    } else if (!hasL2Ref.current) {
+    } else if (!hasL2Ref.current || performance.now() - lastL2AtRef.current >= 5000) {
       const refBid = Number(latestOrderbook.bids[0]?.[0] ?? 0);
       const refAsk = Number(latestOrderbook.asks[0]?.[0] ?? refBid);
       const refQty = Math.max(0.01, Number(latestOrderbook.bids[0]?.[1] ?? 1));

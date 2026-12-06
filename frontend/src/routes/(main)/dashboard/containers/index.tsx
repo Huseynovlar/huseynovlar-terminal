@@ -176,9 +176,10 @@ function ContainersListPage() {
             const cname = item.container_name || item.name;
             const key = `${item.node_id || "main"}:${cname}`;
             const serverHist = Array.isArray(item.stats_history) ? item.stats_history : [];
+            const existing = next[key] ?? [];
             if (serverHist.length > 0) {
-              next[key] = serverHist.slice(-40);
-            } else if (!next[key] || next[key].length === 0) {
+              next[key] = serverHist.length >= existing.length ? serverHist.slice(-40) : existing;
+            } else if (existing.length === 0) {
               next[key] =
                 item.cpu_pct != null || item.mem_pct != null
                   ? [{ cpu: Number(item.cpu_pct ?? 0), ram: Number(item.mem_pct ?? 0) }]
@@ -515,23 +516,61 @@ function ContainersListPage() {
     };
   }, [containers, selectedNodeId, showArchivedContainers]);
 
-  const renderSparkline = (values: number[], stroke: string) => {
+  const renderSparkline = (values: number[], stroke: string, gradId: string) => {
     const pts = values.length >= 2 ? values : [values[0] ?? 0, values[0] ?? 0];
-    const maxV = Math.max(1, ...pts);
-    const minV = Math.min(0, ...pts);
-    const span = Math.max(0.5, maxV - minV);
-    const w = 120;
-    const h = 28;
-    const coords = pts
-      .map((v, i) => {
-        const x = (i / Math.max(1, pts.length - 1)) * w;
-        const y = h - 2 - ((v - minV) / span) * (h - 4);
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
+    const rawMax = Math.max(...pts);
+    const rawMin = Math.min(...pts);
+    const spread = rawMax - rawMin;
+    const pad = spread > 0.2 ? spread * 0.2 : Math.max(0.5, rawMax * 0.15);
+    const minV = Math.max(0, rawMin - pad);
+    const maxV = Math.max(minV + 0.5, rawMax + pad);
+    const span = maxV - minV;
+    const w = 132;
+    const h = 36;
+    const padX = 3;
+    const padY = 4;
+    const innerW = w - padX * 2;
+    const innerH = h - padY * 2;
+    const coordsArr = pts.map((v, i) => {
+      const x = padX + (i / Math.max(1, pts.length - 1)) * innerW;
+      const y = padY + innerH - ((v - minV) / span) * innerH;
+      return { x, y };
+    });
+    const linePath = coordsArr
+      .map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
       .join(" ");
+    const lastPt = coordsArr[coordsArr.length - 1]!;
+    const firstPt = coordsArr[0]!;
+    const areaPath = `${linePath} L${lastPt.x.toFixed(1)},${(h - 1).toFixed(1)} L${firstPt.x.toFixed(1)},${(h - 1).toFixed(1)} Z`;
+    const midY = (padY + innerH / 2).toFixed(1);
     return (
-      <svg viewBox={`0 0 ${w} ${h}`} className="h-7 w-28 shrink-0 overflow-visible">
-        <polyline fill="none" stroke={stroke} strokeWidth="1.5" points={coords} />
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-9 w-32 shrink-0 overflow-visible">
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={stroke} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={stroke} stopOpacity="0.0" />
+          </linearGradient>
+        </defs>
+        <line
+          x1={padX}
+          y1={midY}
+          x2={w - padX}
+          y2={midY}
+          stroke="var(--border-subtle)"
+          strokeDasharray="2 3"
+          strokeWidth="1"
+        />
+        <path d={areaPath} fill={`url(#${gradId})`} />
+        <path
+          d={linePath}
+          fill="none"
+          stroke={stroke}
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx={lastPt.x} cy={lastPt.y} r="4.5" fill={stroke} fillOpacity="0.2" />
+        <circle cx={lastPt.x} cy={lastPt.y} r="2.3" fill={stroke} />
       </svg>
     );
   };
@@ -545,9 +584,20 @@ function ContainersListPage() {
           const isRunning =
             (selectedContainer.state || "").toLowerCase() === "running" ||
             (selectedContainer.status || "").toLowerCase().startsWith("up");
-          const hist = statsHistory[`${cNodeId}:${cname}`] ?? selectedContainer.stats_history ?? [];
+          const liveHist = statsHistory[`${cNodeId}:${cname}`];
+          const serverHist = Array.isArray(selectedContainer.stats_history) ? selectedContainer.stats_history : [];
+          const hist =
+            liveHist && liveHist.length >= serverHist.length
+              ? liveHist
+              : serverHist.length > 0
+                ? serverHist
+                : liveHist ?? [];
           const cpuSeries = hist.map((p) => p.cpu);
           const ramSeries = hist.map((p) => p.ram);
+          const cleanImage =
+            selectedContainer.image && !selectedContainer.image.trim().toLowerCase().startsWith("sha256:")
+              ? selectedContainer.image.trim()
+              : "";
           const filteredLogs = detailLogFilter.trim()
             ? detailLogs
                 .split("\n")
@@ -557,20 +607,20 @@ function ContainersListPage() {
 
           return (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
-                <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 xl:flex-nowrap">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => setSelectedRef(null)}
-                    className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     ← Назад к контейнерам
                   </button>
-                  <div className="flex items-center gap-2">
-                    <Server className="size-4 text-[var(--accent-blue)]" />
-                    <div>
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <Server className="size-4 shrink-0 text-[var(--accent-blue)]" />
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-[var(--text-primary)]">
+                        <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
                           {selectedContainer.display_name || cname}
                         </span>
                         <DockerNodeBadge
@@ -580,7 +630,7 @@ function ContainersListPage() {
                           location={selectedContainer.node_location}
                         />
                         <span
-                          className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
+                          className="shrink-0 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
                           style={{
                             backgroundColor: isRunning ? "var(--bull-bg)" : "var(--bg-elevated)",
                             color: isRunning ? "var(--bull)" : "var(--text-muted)",
@@ -589,19 +639,26 @@ function ContainersListPage() {
                           {isRunning ? "RUNNING" : selectedContainer.state || "STOPPED"}
                         </span>
                       </div>
-                      <div className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                      <div
+                        className="truncate font-mono text-[10.5px] text-[var(--text-muted)]"
+                        title={
+                          cleanImage
+                            ? `${cname} · ${selectedContainer.node_name || selectedContainer.host_label || "huseynovlar-main"} · ${cleanImage}`
+                            : `${cname} · ${selectedContainer.node_name || selectedContainer.host_label || "huseynovlar-main"}`
+                        }
+                      >
                         {cname} · {selectedContainer.node_name || selectedContainer.host_label || "huseynovlar-main"}
-                        {selectedContainer.image ? ` · ${selectedContainer.image}` : ""}
+                        {cleanImage ? ` · ${cleanImage}` : ""}
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => openEditModal(selectedContainer)}
-                    className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                    className="ht-pressable inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
                   >
                     <Pencil className="size-3" />
                     Редактировать
@@ -612,7 +669,7 @@ function ContainersListPage() {
                       setDropTarget(selectedContainer);
                       setDropTab("system");
                     }}
-                    className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
                   >
                     <Send className="size-3.5" />
                     Передать в контейнер
@@ -627,7 +684,7 @@ function ContainersListPage() {
                       type="button"
                       disabled={busyKey === `${cNodeId}:${cname}:start`}
                       onClick={() => void runAction(cname, "start", selectedContainer.node_id)}
-                      className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] px-2.5 text-[11px] font-medium text-[var(--bull)]"
+                      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] px-2.5 text-[11px] font-medium text-[var(--bull)]"
                     >
                       <Play className="size-3" />
                       Запустить
@@ -637,7 +694,7 @@ function ContainersListPage() {
                     type="button"
                     disabled={busyKey === `${cNodeId}:${cname}:restart`}
                     onClick={() => void runAction(cname, "restart", selectedContainer.node_id)}
-                    className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
                   >
                     <RotateCcw className="size-3" />
                     Перезапустить
@@ -647,7 +704,7 @@ function ContainersListPage() {
                       type="button"
                       disabled={busyKey === `${cNodeId}:${cname}:stop`}
                       onClick={() => void runAction(cname, "stop", selectedContainer.node_id)}
-                      className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)]"
+                      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)]"
                     >
                       <Square className="size-3" />
                       Стоп
@@ -669,7 +726,7 @@ function ContainersListPage() {
                     <div className="font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
                       {(selectedContainer.cpu_pct ?? 0).toFixed(1)}%
                     </div>
-                    {renderSparkline(cpuSeries, "var(--accent-blue)")}
+                    {renderSparkline(cpuSeries, "var(--accent-blue)", "container-cpu-grad")}
                   </div>
                 </div>
 
@@ -691,7 +748,7 @@ function ContainersListPage() {
                         {(selectedContainer.mem_pct ?? 0).toFixed(1)}% лимита
                       </div>
                     </div>
-                    {renderSparkline(ramSeries, "var(--bull)")}
+                    {renderSparkline(ramSeries, "var(--bull)", "container-ram-grad")}
                   </div>
                 </div>
 

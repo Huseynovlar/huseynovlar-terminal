@@ -1,6 +1,8 @@
 import * as echartsCore from "echarts/core";
 import {
   BarChart,
+  CandlestickChart,
+  GaugeChart,
   GraphChart,
   HeatmapChart,
   LineChart,
@@ -26,6 +28,8 @@ import { CanvasRenderer } from "echarts/renderers";
 echartsCore.use([
   LineChart,
   BarChart,
+  CandlestickChart,
+  GaugeChart,
   TreemapChart,
   HeatmapChart,
   GraphChart,

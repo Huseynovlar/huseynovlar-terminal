@@ -282,7 +282,7 @@ class Mt5Watchdog:
                     actions.append({"container": actual_cname, "node_id": target_node.id, "action": "restarted"})
         return actions
 
-    async def broadcast_container_stats_once(self, settings: Settings) -> None:
+    async def broadcast_container_stats_once(self, settings: Settings, *, force_sample: bool = False) -> None:
         from app.core.ws_hub import ws_hub
         from app.modules.ops.docker_drop import docker_drop_hub
         from app.modules.ops.router import (
@@ -293,7 +293,7 @@ class Mt5Watchdog:
         )
 
         has_clients = ws_hub.connection_count > 0
-        if not has_clients:
+        if not has_clients and not force_sample:
             # Keep server-side rolling history warm even with 0 WS clients (~every 15s)
             self._idle_sample_tick = (self._idle_sample_tick + 1) % 3
             if self._idle_sample_tick != 0:
@@ -367,6 +367,9 @@ class Mt5Watchdog:
         if getattr(self, "_stats_task", None) is None:
 
             async def _stats_loop() -> None:
+                await asyncio.sleep(1.5)
+                with contextlib.suppress(Exception):
+                    await self.broadcast_container_stats_once(settings, force_sample=True)
                 while True:
                     await asyncio.sleep(5.0 + random.uniform(-0.4, 0.4))
                     with contextlib.suppress(Exception):

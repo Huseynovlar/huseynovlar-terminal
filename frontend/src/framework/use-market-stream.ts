@@ -20,6 +20,7 @@ export interface MarketOrderbookEvent {
   symbol: string;
   bids: Array<[number, number]>;
   asks: Array<[number, number]>;
+  depth_mode?: string;
   source: string;
 }
 
@@ -129,6 +130,7 @@ export function useMarketStream({
               symbol: canonSym,
               bids,
               asks,
+              depth_mode: typeof d.depth_mode === "string" ? d.depth_mode : undefined,
               source: frame.source || "market_ws",
             });
           }
@@ -168,7 +170,7 @@ export function useMarketStream({
 
 export function formatProviderLabel(src: string): string {
   const s = src.toLowerCase();
-  if (s.includes("mt5_exness")) return "MT5 Exness";
+  if (s.includes("mt5_exness") || s.includes("mt5_live")) return "MT5 Exness";
   if (s.includes("dukascopy")) return "Dukascopy";
   if (s.includes("twelve")) return "Twelve Data";
   if (s.includes("itick")) return "iTick Free";

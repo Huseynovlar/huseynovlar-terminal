@@ -462,6 +462,15 @@ async def get_symbol_recent_ticks(
                         )
                         older_mt5 = [t for t in mt5_ticks if int(t.get("ts_ms") or 0) < cutoff_ms]
                         live_ticks = (older_mt5 + live_ticks)[-limit:]
+        if wants_mt5 and len(live_ticks) < limit:
+            mt5_live_ticks = market_ws_hub.get_mt5_live_recent_ticks(canon, limit=limit)
+            if mt5_live_ticks:
+                if not live_ticks:
+                    live_ticks = mt5_live_ticks[-limit:]
+                else:
+                    cutoff_ms = int(live_ticks[0]["ts_ms"])
+                    older_live = [t for t in mt5_live_ticks if int(t.get("ts_ms") or 0) < cutoff_ms]
+                    live_ticks = (older_live + live_ticks)[-limit:]
 
     if len(live_ticks) < min(limit, 60):
         seed_bars: list[dict[str, Any]] = []

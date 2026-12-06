@@ -187,6 +187,8 @@ class MarketWsMultiplexer {
 
   // Ref-counted server subscriptions: key = `${symbol}::${provider || ""}`
   private refCounts = new Map<string, RefCountedSub>();
+  // Active explicit provider hint per symbol (e.g. "mt5_exness") so reconnects & generic list subs never clobber it
+  private symbolProviderHints = new Map<string, string>();
   // Symbol-indexed frame listeners: symbol -> Set<FrameSubscriber>
   private symbolListeners = new Map<string, Set<FrameSubscriber>>();
   private statusListeners = new Set<StatusSubscriber>();
@@ -402,13 +404,20 @@ class MarketWsMultiplexer {
         this.emitStatus();
         this.updateTelemetry();
 
-        // Restore all active ref-counted subscriptions
+        // Restore all active ref-counted subscriptions (deduplicated per symbol with active provider hint)
+        const restoredSymbols = new Map<string, string | undefined>();
         for (const sub of this.refCounts.values()) {
+          const hint = this.symbolProviderHints.get(sub.symbol) ?? sub.provider;
+          if (!restoredSymbols.has(sub.symbol) || hint) {
+            restoredSymbols.set(sub.symbol, hint);
+          }
+        }
+        for (const [sym, prov] of restoredSymbols.entries()) {
           this.sendJson({
             type: "subscribe",
             channel: "market",
-            symbol: sub.symbol,
-            ...(sub.provider ? { provider: sub.provider } : {}),
+            symbol: sym,
+            ...(prov ? { provider: prov } : {}),
           });
         }
 
@@ -630,6 +639,9 @@ class MarketWsMultiplexer {
     this.ensureDesktopTransportBound();
 
     const provider = options?.provider?.trim() || undefined;
+    if (provider) {
+      this.symbolProviderHints.set(sym, provider);
+    }
     const key = this.subKey(sym, provider);
 
     let set = this.symbolListeners.get(sym);
@@ -645,10 +657,19 @@ class MarketWsMultiplexer {
 
     const isSecondaryDesktop = isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner();
     const existing = this.refCounts.get(key);
+    const effectiveProvider = provider ?? this.symbolProviderHints.get(sym);
     if (existing) {
       existing.count += 1;
+      if (provider && !isSecondaryDesktop) {
+        this.sendJson({
+          type: "subscribe",
+          channel: "market",
+          symbol: sym,
+          provider,
+        });
+      }
     } else {
-      this.refCounts.set(key, { symbol: sym, provider, count: 1 });
+      this.refCounts.set(key, { symbol: sym, provider: effectiveProvider, count: 1 });
       if (isSecondaryDesktop) {
         desktopTransportCoordinator.requestMarketSymbol(sym, true);
       } else {
@@ -656,7 +677,7 @@ class MarketWsMultiplexer {
           type: "subscribe",
           channel: "market",
           symbol: sym,
-          ...(provider ? { provider } : {}),
+          ...(effectiveProvider ? { provider: effectiveProvider } : {}),
         });
       }
     }
@@ -693,6 +714,7 @@ class MarketWsMultiplexer {
             }
           }
           if (!stillHeldForSymbol) {
+            this.symbolProviderHints.delete(sym);
             if (isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner()) {
               desktopTransportCoordinator.requestMarketSymbol(sym, false);
             } else {
@@ -715,6 +737,11 @@ class MarketWsMultiplexer {
     const sym = canonicalMarketSymbol(rawSymbol);
     if (!sym) return;
     const normProv = provider?.trim() || undefined;
+    if (normProv && normProv.toLowerCase() !== "auto") {
+      this.symbolProviderHints.set(sym, normProv);
+    } else {
+      this.symbolProviderHints.delete(sym);
+    }
     // Update stored provider on matching refCounts so reconnects restore the latest provider
     for (const sub of this.refCounts.values()) {
       if (sub.symbol === sym) {
@@ -727,7 +754,7 @@ class MarketWsMultiplexer {
         type: "subscribe",
         channel: "market",
         symbol: sym,
-        ...(normProv ? { provider: normProv } : {}),
+        provider: normProv ?? "auto",
       });
     }
   }

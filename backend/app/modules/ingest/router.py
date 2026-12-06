@@ -776,7 +776,15 @@ async def ingest_snapshot(
     if body.symbol.strip() and body.bid > 0:
         canon_sym = canonical_asset_code(body.symbol) or body.symbol.strip().upper()
         eff_ask = body.ask if body.ask > 0 else body.bid
-        market_ws_hub.record_tick(canon_sym, body.bid, eff_ask, source="mt5_live", min_interval=0.15)
+        ts_now_ms = int(now.timestamp() * 1000)
+        entry = market_ws_hub.record_tick(
+            canon_sym,
+            body.bid,
+            eff_ask,
+            source="mt5_live",
+            min_interval=0.15,
+            ts_ms=ts_now_ms,
+        )
         await ws_hub.broadcast(
             "tick",
             {
@@ -785,8 +793,13 @@ async def ingest_snapshot(
                 "bid": body.bid,
                 "ask": eff_ask,
                 "price": round((body.bid + eff_ask) / 2.0, 5),
+                "bid_size": float(entry.get("bid_size", 1.0)) if entry else 1.0,
+                "ask_size": float(entry.get("ask_size", 1.0)) if entry else 1.0,
+                "side": str(entry.get("side") or "buy") if entry else "buy",
                 "spread_pts": body.spread_pts,
+                "ts_ms": int(entry.get("ts_ms") or ts_now_ms) if entry else ts_now_ms,
                 "source": "mt5_live",
+                "provider": "mt5_live",
             },
         )
 

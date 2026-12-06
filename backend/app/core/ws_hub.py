@@ -286,10 +286,14 @@ class LiveWebSocketHub:
         elif msg_type == "rpc" and parsed is not None:
             asyncio.create_task(self._dispatch_rpc(ws, parsed))
         elif msg_type == "subscribe" and parsed is not None:
+            from app.core.symbols import canonical_asset_code
+
             ch = str(parsed.get("channel") or "").strip().lower()
             channels_list = parsed.get("channels") if isinstance(parsed.get("channels"), list) else []
-            sym = str(parsed.get("symbol") or "").strip().upper()
-            req_provider = str(parsed.get("provider") or "").strip().lower()
+            raw_sym = str(parsed.get("symbol") or "").strip().upper()
+            sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
+            has_provider_field = "provider" in parsed
+            req_provider = str(parsed.get("provider") or "").strip().lower() if has_provider_field else ""
             async with self._lock:
                 if ch:
                     self._conn_channels.setdefault(ws, set()).add(ch)
@@ -303,7 +307,11 @@ class LiveWebSocketHub:
                     if prov_map is None:
                         prov_map = {}
                         self._conn_market_providers = prov_map
-                    prov_map.setdefault(ws, {})[sym] = req_provider
+                    ws_provs = prov_map.setdefault(ws, {})
+                    if has_provider_field:
+                        ws_provs[sym] = req_provider
+                    else:
+                        ws_provs.setdefault(sym, "")
             if sym:
                 with contextlib.suppress(Exception):
                     from app.modules.mt5_feed.router import mt5_feed_manager
@@ -312,9 +320,12 @@ class LiveWebSocketHub:
             with contextlib.suppress(Exception):
                 await ws.send_json({"type": "subscribed", "channel": ch or "all", "symbol": sym or None})
         elif msg_type == "unsubscribe" and parsed is not None:
+            from app.core.symbols import canonical_asset_code
+
             ch = str(parsed.get("channel") or "").strip().lower()
             channels_list = parsed.get("channels") if isinstance(parsed.get("channels"), list) else []
-            sym = str(parsed.get("symbol") or "").strip().upper()
+            raw_sym = str(parsed.get("symbol") or "").strip().upper()
+            sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
             still_subscribed = False
             async with self._lock:
                 if sym and ws in self._conn_market_symbols:
@@ -441,10 +452,13 @@ class LiveWebSocketHub:
 
         if dead:
             async with self._lock:
+                prov_map = getattr(self, "_conn_market_providers", None)
                 for ws in dead:
                     self._connections.discard(ws)
                     self._conn_channels.pop(ws, None)
                     self._conn_market_symbols.pop(ws, None)
+                    if prov_map is not None:
+                        prov_map.pop(ws, None)
 
     async def broadcast(self, event_type: str, data: dict[str, Any]) -> None:
         payload = {"type": event_type, "data": data}

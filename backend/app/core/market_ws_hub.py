@@ -492,6 +492,13 @@ class ServerMarketWsHub:
             self._last_ring[f"mt5:{canon}"] = now_mono
 
         prev_for_side = prev if prev is not None else mid
+        if source == "mt5_live":
+            mt5_prev_map: dict[str, float] = getattr(self, "_mt5_live_prev_mid", {})
+            if not hasattr(self, "_mt5_live_prev_mid"):
+                self._mt5_live_prev_mid = mt5_prev_map
+            mt5_prev = mt5_prev_map.get(canon)
+            prev_for_side = mt5_prev if mt5_prev is not None else mid
+            mt5_prev_map[canon] = mid
         side = "buy" if mid >= prev_for_side else "sell"
 
         received_ms = int(time.time() * 1000)
@@ -523,12 +530,29 @@ class ServerMarketWsHub:
                 buf = deque(maxlen=500)
                 self._tick_ring[canon] = buf
             buf.append(entry)
+        else:
+            mt5_rings: dict[str, deque[dict[str, Any]]] = getattr(self, "_mt5_live_tick_ring", {})
+            if not hasattr(self, "_mt5_live_tick_ring"):
+                self._mt5_live_tick_ring = mt5_rings
+            mt5_buf = mt5_rings.get(canon)
+            if mt5_buf is None:
+                mt5_buf = deque(maxlen=300)
+                mt5_rings[canon] = mt5_buf
+            mt5_buf.append(entry)
         self._maybe_prune_caches(now_mono)
         return entry
 
     def get_recent_ticks(self, symbol: str, limit: int = 160) -> list[dict[str, Any]]:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         buf = self._tick_ring.get(canon)
+        if not buf:
+            return []
+        return list(buf)[-limit:]
+
+    def get_mt5_live_recent_ticks(self, symbol: str, limit: int = 160) -> list[dict[str, Any]]:
+        canon = canonical_asset_code(symbol) or symbol.strip().upper()
+        mt5_rings: dict[str, deque[dict[str, Any]]] = getattr(self, "_mt5_live_tick_ring", {})
+        buf = mt5_rings.get(canon)
         if not buf:
             return []
         return list(buf)[-limit:]

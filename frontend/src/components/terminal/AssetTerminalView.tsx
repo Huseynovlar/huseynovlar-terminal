@@ -460,10 +460,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, []);
 
   const effectiveStreamProvider = useMemo(() => {
-    const p = (selectedProvider || "").trim().toLowerCase();
-    if (!p || p === "auto") return undefined;
-    return resolveEffectiveSource(p);
-  }, [selectedProvider]);
+    const resolved = resolveEffectiveSource(selectedProvider, marketStats?.provider);
+    return resolved === "auto" ? undefined : resolved;
+  }, [selectedProvider, marketStats?.provider]);
 
   const { health: feedHealth, provider: feedProvider, latencyMs: feedLatencyMs } = useMarketStream({
     symbol: canonSym,
