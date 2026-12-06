@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { AssetOptionsPanel } from "@/components/terminal/AssetOptionsPanel";
+import {
+  type AssetOptionInspectionPayload,
+  AssetOptionsPanel,
+  OptionContractInspector,
+} from "@/components/terminal/AssetOptionsPanel";
 import { EtfHoldingsPanel } from "@/components/terminal/EtfHoldingsPanel";
 import { navigateBackWithState } from "@/hooks/usePersistedRouteFilters";
 import {
@@ -131,6 +135,7 @@ type AssetSideInspector =
   | { kind: "trade"; trade: RoundTripTrade }
   | { kind: "news"; item: NewsRow }
   | { kind: "calendar"; event: CalendarRow }
+  | { kind: "option"; data: AssetOptionInspectionPayload }
   | null;
 
 interface AssetHubDetail {
@@ -262,10 +267,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   // UI controls
   const [selectedRobotId, setSelectedRobotId] = useState<string | null>(null);
   const [sideInspector, setSideInspector] = useState<AssetSideInspector>(null);
+  const [optionsCount, setOptionsCount] = useState<number | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
 
   useEffect(() => {
     setSideInspector(null);
+    setOptionsCount(null);
   }, [canonSym]);
 
   useEffect(() => {
@@ -1119,6 +1126,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     isDividendEligible ||
     ["BTCUSD", "ETHUSD", "SOLUSD", "BTC", "ETH", "SOL"].includes(canonSym.toUpperCase());
 
+  const optionsTabLabel = optionsCount !== null ? `Опционы (${optionsCount})` : "Опционы";
+
   const dockTabs: Array<{ id: DockTab; label: string }> =
     mode === "portfolio"
       ? [
@@ -1128,7 +1137,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
-          ...(isOptionsEligible ? [{ id: "options" as const, label: "Опционы" }] : []),
+          ...(isOptionsEligible ? [{ id: "options" as const, label: optionsTabLabel }] : []),
           ...(isDividendEligible ? [{ id: "dividends" as const, label: "Дивиденды" }] : []),
           ...(isEtfAsset ? [{ id: "etf_holdings" as const, label: "Состав ETF (Holdings)" }] : []),
         ]
@@ -1136,7 +1145,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
-          ...(isOptionsEligible ? [{ id: "options" as const, label: "Опционы" }] : []),
+          ...(isOptionsEligible ? [{ id: "options" as const, label: optionsTabLabel }] : []),
           ...(isDividendEligible ? [{ id: "dividends" as const, label: "Дивиденды" }] : []),
           ...(isEtfAsset ? [{ id: "etf_holdings" as const, label: "Состав ETF (Holdings)" }] : []),
         ];
@@ -1815,6 +1824,16 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   </SplitViewInspector>
                 );
               })()
+            ) : sideInspector.kind === "option" ? (
+              <OptionContractInspector
+                data={sideInspector.data}
+                onClose={() => setSideInspector(null)}
+                onSideChange={(nextSide) =>
+                  setSideInspector((prev) =>
+                    prev?.kind === "option" ? { kind: "option", data: { ...prev.data, side: nextSide } } : prev,
+                  )
+                }
+              />
             ) : (
               (() => {
                 const ev = sideInspector.event;
@@ -3034,7 +3053,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             ) : dockTab === "etf_holdings" ? (
               <EtfHoldingsPanel symbol={canonSym} />
             ) : dockTab === "options" ? (
-              <AssetOptionsPanel symbol={canonSym} />
+              <AssetOptionsPanel
+                symbol={canonSym}
+                livePrice={displayPrice}
+                selectedStrike={sideInspector?.kind === "option" ? sideInspector.data.row.strike : null}
+                selectedSide={sideInspector?.kind === "option" ? sideInspector.data.side : null}
+                onInspectOption={(payload) => setSideInspector({ kind: "option", data: payload })}
+                onCountChange={setOptionsCount}
+              />
             ) : null}
           </div>
         ) : null}

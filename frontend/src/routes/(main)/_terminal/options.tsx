@@ -189,7 +189,13 @@ function OptionsVolatilityPage() {
     return initialQuerySymbol;
   });
 
-  const [expiry, setExpiry] = React.useState<string>("");
+  const initialQueryExpiry = React.useMemo(() => {
+    if (typeof window === "undefined") return "";
+    const params = new URLSearchParams(window.location.search);
+    return (params.get("expiration") || params.get("expiry") || "").trim();
+  }, []);
+
+  const [expiry, setExpiry] = React.useState<string>(() => initialQueryExpiry);
   const [range, setRange] = React.useState<RangeFilter>("atm20");
   const [subTab, setSubTab] = React.useState<SubTab>("chain");
 

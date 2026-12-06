@@ -51,6 +51,7 @@ export type LiveWsEventType =
   | "macro_quotes"
   | "mt5_zones.update"
   | "entity.changed"
+  | "gex_update"
   | "kill_switch.ack"
   | "alert";
 
