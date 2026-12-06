@@ -445,12 +445,25 @@ export function ChartCell({
     });
   }, [liveQuote?.price, cell.timeframe, cell.showMt5Zones, zones, replayActive, autoFollow]);
 
-  // Subscribe to Crosshair & Zoom events for Multi-Chart Sync
+  const isApplyingSyncRef = useRef(false);
+  const syncUnlockTimerRef = useRef<number | null>(null);
+  const lastBroadcastZoomRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (syncUnlockTimerRef.current !== null) {
+        window.clearTimeout(syncUnlockTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Subscribe to Crosshair & Zoom events for Multi-Chart Sync (with strict re-entrancy guard)
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
 
     const onCrosshair = (data: unknown) => {
+      if (isApplyingSyncRef.current) return;
       const payload = data as { kLineData?: KLineData } | null;
       const ts = payload?.kLineData?.timestamp;
       if (!ts) return;
@@ -460,7 +473,10 @@ export function ChartCell({
     };
 
     const onZoom = () => {
-      if (!syncZoom) return;
+      if (!syncZoom || isApplyingSyncRef.current) return;
+      const now = performance.now();
+      if (now - lastBroadcastZoomRef.current < 48) return;
+      lastBroadcastZoomRef.current = now;
       const barSpace = chart.getBarSpace();
       const range = chart.getVisibleRange();
       const dataList = chart.getDataList();
@@ -473,8 +489,10 @@ export function ChartCell({
     };
 
     chart.subscribeAction("onCrosshairChange", onCrosshair);
-    chart.subscribeAction("onZoom", onZoom);
-    chart.subscribeAction("onScroll", onZoom);
+    if (syncZoom) {
+      chart.subscribeAction("onZoom", onZoom);
+      chart.subscribeAction("onScroll", onZoom);
+    }
     return () => {
       chart.unsubscribeAction("onCrosshairChange", onCrosshair);
       chart.unsubscribeAction("onZoom", onZoom);
@@ -491,13 +509,28 @@ export function ChartCell({
     setSyncCrossTs(crosshairEvent.timestamp);
   }, [syncCrosshair, crosshairEvent, cell.id]);
 
-  // Apply incoming Zoom/Scroll Sync from sibling cells
+  // Apply incoming Zoom/Scroll Sync from sibling cells with hard re-entrancy lock
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !syncZoom || !zoomEvent || zoomEvent.sourceId === cell.id) return;
-    chart.setBarSpace(zoomEvent.barSpace);
-    if (zoomEvent.timestamp) {
-      chart.scrollToTimestamp(zoomEvent.timestamp, 0);
+    isApplyingSyncRef.current = true;
+    try {
+      const curSpaceObj = chart.getBarSpace();
+      const curSpace = typeof curSpaceObj === "number" ? curSpaceObj : curSpaceObj.bar;
+      if (Number.isFinite(zoomEvent.barSpace) && Math.abs(curSpace - zoomEvent.barSpace) > 0.25) {
+        chart.setBarSpace(zoomEvent.barSpace);
+      }
+      if (zoomEvent.timestamp) {
+        chart.scrollToTimestamp(zoomEvent.timestamp, 0);
+      }
+    } finally {
+      if (syncUnlockTimerRef.current !== null) {
+        window.clearTimeout(syncUnlockTimerRef.current);
+      }
+      syncUnlockTimerRef.current = window.setTimeout(() => {
+        syncUnlockTimerRef.current = null;
+        isApplyingSyncRef.current = false;
+      }, 120);
     }
   }, [syncZoom, zoomEvent, cell.id]);
 

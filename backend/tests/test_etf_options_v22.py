@@ -323,19 +323,22 @@ async def test_etf_options_and_portfolio_greeks_endpoints(client) -> None:
         (
             "BTCUSD",
             "crypto",
-            {"mt5_exness", "auto", "binance", "okx", "bybit", "kraken"},
-            {"dukascopy", "cboe", "alpaca", "tiingo", "twelvedata", "stooq", "itick", "siftingio"},
+            {"mt5_exness", "auto", "binance"},
+            {
+                "okx", "bybit", "kraken", "capital_com", "dukascopy", "cboe",
+                "alpaca", "tiingo", "twelvedata", "stooq", "itick", "siftingio",
+            },
         ),
         (
             "XAUUSD",
             "forex_metals",
-            {"mt5_exness", "auto", "tiingo", "finnhub"},
+            {"mt5_exness", "auto", "tiingo", "capital_com"},
             {"dukascopy", "cboe", "alpaca", "itick", "siftingio", "twelvedata", "stooq"},
         ),
         (
             "SPY",
             "us_equity_etf",
-            {"mt5_exness", "auto", "alpaca", "finnhub"},
+            {"mt5_exness", "auto", "alpaca", "capital_com"},
             {"dukascopy", "cboe", "binance", "tiingo", "twelvedata", "stooq", "itick", "siftingio"},
         ),
     ):

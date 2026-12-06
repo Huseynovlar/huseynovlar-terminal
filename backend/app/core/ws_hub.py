@@ -293,9 +293,9 @@ class LiveWebSocketHub:
                 if sym and ws in self._conn_market_symbols:
                     self._conn_market_symbols[ws].discard(sym)
                     still_subscribed = any(sym in syms for syms in self._conn_market_symbols.values())
-                if ch and ws in self._conn_channels:
+                if not sym and ch and ws in self._conn_channels:
                     self._conn_channels[ws].discard(ch)
-                if channels_list and ws in self._conn_channels:
+                if not sym and channels_list and ws in self._conn_channels:
                     for item in channels_list:
                         c = str(item or "").strip().lower()
                         if c:

@@ -611,12 +611,13 @@ async def market_anomaly_scanner(
     filter: str = Query(default="all", pattern="^(all|rvol|atr|funding|movers|gainers|losers)$"),
     sort: str = Query(
         default="anomaly_score",
-        pattern="^(symbol|price|change_window_pct|change_24h_pct|rvol|atr_expansion|funding_rate_pct|quote_volume_24h|anomaly_score)$",
+        pattern="^(symbol|price|change|change_window_pct|change_24h_pct|rvol|atr_expansion|funding_rate_pct|quote_volume_24h|anomaly_score)$",
     ),
     dir: str = Query(default="desc", pattern="^(asc|desc)$"),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     del user
+    effective_sort = "change_24h_pct" if sort == "change" else sort
     now_mono = time.monotonic()
     cached = _SCANNER_CACHE.get(window)
     base_payload: dict[str, Any] | None = None
@@ -748,15 +749,15 @@ async def market_anomaly_scanner(
         rows = [x for x in rows if x["change_window_pct"] < 0]
 
     reverse = dir == "desc"
-    if sort == "symbol":
+    if effective_sort == "symbol":
         rows.sort(key=lambda x: str(x["symbol"]), reverse=reverse)
     else:
-        rows.sort(key=lambda x: float(x.get(sort) or 0.0), reverse=reverse)
+        rows.sort(key=lambda x: float(x.get(effective_sort) or 0.0), reverse=reverse)
 
     return {
         **base_payload,
         "filter": filter,
-        "sort": sort,
+        "sort": effective_sort,
         "dir": dir,
         "items": rows,
     }

@@ -67,6 +67,22 @@ interface MultiChartPreset {
 
 const BUILTIN_PRESETS: MultiChartPreset[] = [
   {
+    id: "flagship_4",
+    label: "Флагманы (XAU / OIL / USTEC / BTC)",
+    builtin: true,
+    layout: "2x2",
+    syncSymbol: false,
+    syncTimeframe: false,
+    syncCrosshair: true,
+    syncZoom: false,
+    cells: [
+      { symbol: "XAUUSD", timeframe: "M15" },
+      { symbol: "USOIL", timeframe: "M15" },
+      { symbol: "USTEC", timeframe: "M15" },
+      { symbol: "BTCUSD", timeframe: "M15" },
+    ],
+  },
+  {
     id: "gold_mtf",
     label: "Золото Multi-TF (M5/M15/H1/H4)",
     builtin: true,
@@ -90,7 +106,7 @@ const BUILTIN_PRESETS: MultiChartPreset[] = [
     syncSymbol: false,
     syncTimeframe: true,
     syncCrosshair: true,
-    syncZoom: true,
+    syncZoom: false,
     cells: [
       { symbol: "USTEC", timeframe: "M15" },
       { symbol: "US500", timeframe: "M15" },
@@ -106,7 +122,7 @@ const BUILTIN_PRESETS: MultiChartPreset[] = [
     syncSymbol: false,
     syncTimeframe: true,
     syncCrosshair: true,
-    syncZoom: true,
+    syncZoom: false,
     cells: [
       { symbol: "BTCUSD", timeframe: "M15" },
       { symbol: "ETHUSD", timeframe: "M15" },
@@ -117,7 +133,7 @@ const BUILTIN_PRESETS: MultiChartPreset[] = [
 ];
 
 const CUSTOM_PRESETS_KEY = "ht_multichart_presets_v2";
-const DEFAULT_FILL_SYMBOLS = ["XAUUSD", "USTEC", "BTCUSD", "DXY", "ETHUSD", "US500", "EURUSD", "USOIL"];
+const DEFAULT_FILL_SYMBOLS = ["XAUUSD", "USOIL", "USTEC", "BTCUSD", "ETHUSD", "US500", "EURUSD", "DXY"];
 
 function loadPresets(): MultiChartPreset[] {
   if (typeof window === "undefined") return BUILTIN_PRESETS;
@@ -173,7 +189,7 @@ function parseInitialConfig() {
     return {
       layout: "2x2" as LayoutId,
       cells: buildCellsForCount(4, BUILTIN_PRESETS[0].cells),
-      syncSymbol: true,
+      syncSymbol: false,
       syncTimeframe: false,
       syncCrosshair: true,
       syncZoom: false,
@@ -227,7 +243,7 @@ function parseInitialConfig() {
   return {
     layout: "2x2" as LayoutId,
     cells: buildCellsForCount(4, BUILTIN_PRESETS[0].cells),
-    syncSymbol: true,
+    syncSymbol: false,
     syncTimeframe: false,
     syncCrosshair: true,
     syncZoom: false,
@@ -654,7 +670,7 @@ function MultiChartCockpitPage() {
                 { key: "cross", label: "Crosshair", active: syncCrosshair, toggle: () => setSyncCrosshair((v) => !v), icon: Crosshair },
                 { key: "sym", label: "Symbol", active: syncSymbol, toggle: () => setSyncSymbol((v) => !v), icon: Link2 },
                 { key: "tf", label: "Timeframe", active: syncTimeframe, toggle: () => setSyncTimeframe((v) => !v), icon: Clock },
-                { key: "zoom", label: "Scroll/Zoom", active: syncZoom, toggle: () => setSyncZoom((v) => !v), icon: ZoomIn },
+                { key: "zoom", label: "Синхр. времени", active: syncZoom, toggle: () => setSyncZoom((v) => !v), icon: ZoomIn },
               ] as const
             ).map((item) => {
               const Icon = item.icon;

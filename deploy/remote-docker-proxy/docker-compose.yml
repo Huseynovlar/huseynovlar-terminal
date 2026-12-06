@@ -24,6 +24,7 @@ services:
       VERSION: 1
       # Read-only by default. Set POST=1 (and ALLOW_START/ALLOW_STOP/ALLOW_RESTARTS=1)
       # ONLY if you need start/stop/restart actions from Huseynovlar Terminal.
+      # For remote MT5 GUI toggle (UI: ON / UI: OFF via supervisorctl), set both POST=1 and EXEC=1.
       POST: 0
       ALLOW_START: 0
       ALLOW_STOP: 0
@@ -34,6 +35,7 @@ services:
       COMMIT: 0
       CONFIGS: 0
       DISTRIBUTION: 0
+      # Set EXEC: 1 (together with POST: 1) to allow remote GUI toggle (`supervisorctl` xfce/x11vnc/xrdp)
       EXEC: 0
       GRPC: 0
       IMAGES: 0

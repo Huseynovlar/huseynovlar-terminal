@@ -1730,13 +1730,24 @@ _COMMODITY_INDEX_SET = {
 
 
 def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) -> dict[str, Any]:
-    """Return compatible active chart providers for a symbol synced 1-to-1 with the live backend cascade.
+    """Return strictly verified working chart providers for a symbol, ordered Auto -> MT5 Exness -> others.
 
-    Core market providers only: MT5 Exness Feed (WSS), Tiingo FX, Alpaca IEX, Finnhub, FRED,
-    and Binance/OKX/Bybit/Kraken.
+    - Crypto (BTCUSD, ETHUSD, SOLUSD, ...): Auto, MT5 Exness, Binance (no broken Kraken/OKX/Bybit/Capital.com).
+    - Forex / Metals (XAUUSD, EURUSD, ...): Auto, MT5 Exness, Capital.com (if mapped), Tiingo FX.
+    - Commodities / Indices / Bonds (USOIL, USTEC, ...): Auto, MT5 Exness, Capital.com (if mapped).
+    - US Equities & ETFs (AAPL, SPY, ...): Auto, MT5 Exness, Alpaca IEX, Capital.com.
     """
     from app.core import dukascopy_feed
-    from app.core.capitalcom_feed import capitalcom_manager, is_primary_symbol
+    from app.core.capitalcom_feed import (
+        CATALOG as CAP_CATALOG,
+    )
+    from app.core.capitalcom_feed import (
+        canonical_symbol as cap_canonical_symbol,
+    )
+    from app.core.capitalcom_feed import (
+        capitalcom_manager,
+        is_primary_symbol,
+    )
     from app.core.config import get_settings
     from app.core.symbols import canonical_asset_code
     from app.modules.mt5_feed.router import mt5_feed_manager
@@ -1778,8 +1789,16 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
         "instrument_type": "broker_cfd",
     }
 
+    # Always keep Auto first, MT5 Exness second
     providers: list[dict[str, Any]] = [_entry("auto", "Auto", True), mt5_entry]
     cap_st = capitalcom_manager.get_status(cfg)
+    cap_canon = cap_canonical_symbol(canon)
+    cap_supported = (
+        cap_canon in CAP_CATALOG
+        or is_primary_symbol(canon)
+        or is_fx_metal
+        or is_us_eq
+    )
     cap_entry = {
         "id": "capital_com",
         "label": "Capital.com (Live)",
@@ -1788,25 +1807,18 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
         "reason": f"{cap_st['active_epics_count']} epic" if cap_st["connected"] else str(cap_st["reason"]),
         "instrument_type": "broker_cfd",
     }
-    cap_primary = is_primary_symbol(canon)
 
     if is_crypto:
         asset_class = "crypto"
-        providers.extend(
-            [
-                _entry("binance", "Binance (:443)", True, "binance_vision"),
-                _entry("okx", "OKX (:443)", True, "okx_public"),
-                _entry("bybit", "Bybit", True),
-                _entry("kraken", "Kraken", True),
-            ]
-        )
+        providers.append(_entry("binance", "Binance (:443)", True, "binance_vision"))
     elif is_vol:
         asset_class = "volatility"
         providers.append(_entry("fred", "FRED Volatility", True))
     elif is_fx_metal:
         asset_class = "forex_metals"
+        if cap_supported:
+            providers.append(cap_entry)
         providers.append(_entry("tiingo", "Tiingo FX", bool(getattr(cfg, "tiingo_api_key", "")), "tiingo_fx"))
-        providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
     elif is_us_eq:
         asset_class = "us_equity_etf"
         providers.append(
@@ -1817,16 +1829,12 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
                 "alpaca_iex",
             )
         )
-        providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
+        if cap_supported:
+            providers.append(cap_entry)
     else:
         asset_class = "commodities_indices"
-        providers.append(_entry("finnhub", "Finnhub", bool(getattr(cfg, "finnhub_api_key", ""))))
-
-    # Capital.com (Live): Bonds, Rates, Commodities, Indices, Metals, Forex and supported equities
-    if cap_primary:
-        providers.insert(0, cap_entry)
-    else:
-        providers.append(cap_entry)
+        if cap_supported:
+            providers.append(cap_entry)
 
     return {
         "symbol": canon,

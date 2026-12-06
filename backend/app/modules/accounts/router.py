@@ -243,6 +243,28 @@ def _serialize_profile(
     }
 
 
+ACCOUNT_BRIDGE_ONLINE_TTL_SEC = 90
+
+
+def _compute_account_online_status(
+    a: TradingAccount,
+    now: datetime | None = None,
+) -> tuple[bool, int | None, datetime | None, int | None, bool]:
+    """Derive honest Online/Offline status & ping strictly from this account's own MT5 bridge heartbeat."""
+    ref_now = now or datetime.now(UTC)
+    hb = _as_utc(getattr(a, "last_heartbeat_at", None) or a.last_seen_at)
+    hb_age_sec = int(max(0, (ref_now - hb).total_seconds())) if hb else None
+    is_online = (
+        bool(getattr(a, "terminal_connected", False))
+        and hb_age_sec is not None
+        and hb_age_sec <= ACCOUNT_BRIDGE_ONLINE_TTL_SEC
+    )
+    raw_ping = int(getattr(a, "last_ping_ms", 0) or 0)
+    ping_ms: int | None = raw_ping if (is_online and raw_ping > 0) else None
+    has_balance = bool(hb is not None or float(a.last_balance or 0.0) != 0.0 or float(a.last_equity or 0.0) != 0.0)
+    return is_online, ping_ms, hb, hb_age_sec, has_balance
+
+
 def _serialize_account(
     a: TradingAccount,
     plaintext_api_key: str | None = None,
@@ -263,6 +285,7 @@ def _serialize_account(
     broker_name = profile.name if profile else ""
     broker_tag = ((getattr(profile, "short_tag", "") or "").strip() or broker_name[:6].upper()) if profile else ""
     broker_color = (getattr(profile, "color", "#3B82F6") or "#3B82F6") if profile else "#3B82F6"
+    is_online, ping_ms, hb, hb_age_sec, has_balance = _compute_account_online_status(a)
 
     data: dict[str, Any] = {
         "id": a.id,
@@ -289,9 +312,15 @@ def _serialize_account(
         "api_key_prefix": a.api_key_prefix,
         "has_encrypted_key": bool(a.api_key_enc),
         "algo_trading_enabled": a.algo_trading_enabled,
-        "terminal_connected": getattr(a, "terminal_connected", False),
-        "last_ping_ms": getattr(a, "last_ping_ms", 0),
+        "terminal_connected": is_online,
+        "is_online": is_online,
+        "last_ping_ms": ping_ms,
         "last_seen_at": a.last_seen_at.isoformat() if a.last_seen_at else None,
+        "last_heartbeat_at": hb.isoformat() if hb else None,
+        "heartbeat_age_sec": hb_age_sec,
+        "balance_updated_at": hb.isoformat() if (hb and has_balance) else None,
+        "has_balance": has_balance,
+        "status_source": "bridge",
         "last_balance": a.last_balance,
         "last_balance_usd": bal_usd,
         "last_equity": a.last_equity,
@@ -888,7 +917,8 @@ async def get_accounts_summary(
         bal = account_amount_to_usd(a.last_balance, a.currency, div)
         eq = account_amount_to_usd(a.last_equity, a.currency, div)
         flt = account_amount_to_usd(a.last_floating_pnl, a.currency, div)
-        if getattr(a, "terminal_connected", False):
+        acc_online, acc_ping, _, _, _ = _compute_account_online_status(a)
+        if acc_online:
             bridge_connected = True
         prof = profiles.get(a.profile_id)
         broker_name = prof.name if prof else ""
@@ -906,7 +936,9 @@ async def get_accounts_summary(
                 "balance_usd": bal,
                 "equity_usd": eq,
                 "floating_pnl_usd": flt,
-                "terminal_connected": getattr(a, "terminal_connected", False),
+                "terminal_connected": acc_online,
+                "is_online": acc_online,
+                "last_ping_ms": acc_ping,
             }
         )
 

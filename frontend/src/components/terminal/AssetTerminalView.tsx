@@ -400,31 +400,53 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const resolvedProviderRef = useRef<string>("");
   resolvedProviderRef.current = marketStats?.provider || "";
 
-  const normalizeProviderId = (raw?: string): string => {
-    const s = (raw || "").trim().toLowerCase();
-    if (!s || s === "auto") return "auto";
-    if (s === "exness" || s.startsWith("mt5")) return "mt5_exness";
-    if (s.startsWith("binance")) return "binance";
-    if (s.startsWith("okx")) return "okx";
-    if (s.startsWith("bybit")) return "bybit";
-    if (s.startsWith("capital")) return "capital_com";
-    if (s.startsWith("tiingo")) return "tiingo";
-    if (s.startsWith("alpaca")) return "alpaca";
-    return s;
+  const resolveEffectiveSource = (raw?: string, fallbackResolved?: string): string => {
+    const norm = (v?: string): string => {
+      const s = (v || "").trim().toLowerCase();
+      if (!s || s === "auto") return "auto";
+      if (s === "exness" || s.startsWith("mt5")) return "mt5_exness";
+      if (s.startsWith("binance")) return "binance";
+      if (s.startsWith("capital")) return "capital_com";
+      if (s.startsWith("tiingo")) return "tiingo";
+      if (s.startsWith("alpaca")) return "alpaca";
+      if (s.startsWith("fred")) return "fred";
+      return s;
+    };
+    const p = norm(raw);
+    if (p !== "auto") return p;
+    const fb = norm(fallbackResolved);
+    return fb !== "auto" ? fb : "auto";
   };
+
+  const sourceSwitchTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (sourceSwitchTimerRef.current !== null) {
+        window.clearTimeout(sourceSwitchTimerRef.current);
+      }
+    };
+  }, []);
 
   // Dedicated `/api/v1/ws/market` stream with automatic `unsubscribe` on symbol change / unmount
   const handleProviderChange = useCallback((nextProvider: string, isUserSwitch: boolean) => {
     setSelectedProvider((prevProvider) => {
       if (isUserSwitch) {
-        const prevNorm = normalizeProviderId(prevProvider);
-        const nextNorm = normalizeProviderId(nextProvider);
-        const curEffective = prevNorm === "auto" ? normalizeProviderId(resolvedProviderRef.current) : prevNorm;
-        const nextEffective = nextNorm === "auto" ? normalizeProviderId(resolvedProviderRef.current) : nextNorm;
+        const curEffective = resolveEffectiveSource(prevProvider, resolvedProviderRef.current);
+        const nextEffective = resolveEffectiveSource(nextProvider, resolvedProviderRef.current);
         const effectiveChanged =
-          curEffective === "auto" || nextEffective === "auto" || curEffective !== nextEffective;
+          curEffective === "auto" ||
+          nextEffective === "auto" ||
+          curEffective !== nextEffective ||
+          prevProvider !== nextProvider;
         if (effectiveChanged) {
           setSourceSwitching(true);
+          if (sourceSwitchTimerRef.current !== null) {
+            window.clearTimeout(sourceSwitchTimerRef.current);
+          }
+          sourceSwitchTimerRef.current = window.setTimeout(() => {
+            sourceSwitchTimerRef.current = null;
+            setSourceSwitching(false);
+          }, 1500);
           setSourceSwitchKey((k) => k + 1);
           setLatestTick(null);
           setLatestOrderbook(null);
@@ -437,9 +459,15 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     });
   }, []);
 
+  const effectiveStreamProvider = useMemo(() => {
+    const p = (selectedProvider || "").trim().toLowerCase();
+    if (!p || p === "auto") return undefined;
+    return resolveEffectiveSource(p);
+  }, [selectedProvider]);
+
   const { health: feedHealth, provider: feedProvider, latencyMs: feedLatencyMs } = useMarketStream({
     symbol: canonSym,
-    provider: selectedProvider || undefined,
+    provider: effectiveStreamProvider,
     onTick: (tk) => {
       setLatestTick(tk);
       setSourceSwitching(false);

@@ -2321,31 +2321,148 @@ async def _fetch_binance_24h_map() -> dict[str, dict[str, Any]]:
     return out
 
 
-async def _fetch_yahoo_treemap_quotes(
-    tickers: list[str], period: str, stale: dict[str, dict[str, Any]] | None = None
+async def _compute_local_bar_period_quotes(
+    db: AsyncSession,
+    tickers: list[str],
+    norm_period: str,
 ) -> dict[str, dict[str, Any]]:
-    """Real period % changes via the resilient provider chain (Yahoo -> Stooq/Binance/Frankfurter -> cache)."""
-    norm_period = "1D" if period == "1H" else period
-    quotes = await market_data.fetch_quotes(tickers, norm_period, stale=stale)
+    """Compute period % change & latest price directly from local PostgreSQL MarketBar (D1) in 1 fast query."""
+    from app.db.models import MarketBar
 
-    # Enrich crypto tickers directly from Binance 24hr snapshot if any are missing or 0%
+    if not tickers:
+        return {}
+    now = datetime.now(UTC)
+    if norm_period == "YTD":
+        lookback_days = max(1, (now - datetime(now.year, 1, 1, tzinfo=UTC)).days)
+    else:
+        lookback_days = {
+            "1D": 2,
+            "1W": 7,
+            "1M": 30,
+            "3M": 90,
+            "1Y": 365,
+            "ALL": 365,
+        }.get(norm_period, 7)
+
+    cutoff_ts = int((now - timedelta(days=lookback_days + 5)).timestamp())
+    target_ts = int((now - timedelta(days=lookback_days)).timestamp())
+
+    canon_to_tickers: dict[str, list[str]] = {}
+    for t in tickers:
+        tu = t.upper()
+        c = canonical_asset_code(tu) or tu
+        canon_to_tickers.setdefault(c, []).append(tu)
+
+    symbols_query = list(canon_to_tickers.keys())
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        rows = (
+            await db.execute(
+                select(MarketBar.symbol, MarketBar.bar_time, MarketBar.close)
+                .where(
+                    MarketBar.symbol.in_(symbols_query),
+                    MarketBar.timeframe == "D1",
+                    MarketBar.bar_time >= cutoff_ts,
+                )
+                .order_by(MarketBar.symbol.asc(), MarketBar.bar_time.asc())
+            )
+        ).all()
+    except Exception:  # noqa: BLE001
+        return out
+
+    series_by_sym: dict[str, list[tuple[int, float]]] = {}
+    for sym, bar_time, close_px in rows:
+        px = float(close_px or 0.0)
+        if px > 0:
+            series_by_sym.setdefault(str(sym), []).append((int(bar_time), px))
+
+    for canon, pts in series_by_sym.items():
+        if not pts:
+            continue
+        last_close = pts[-1][1]
+        # Pick the earliest bar at or after target_ts, else earliest available bar
+        ref_close = pts[0][1]
+        for ts, px in pts:
+            if ts >= target_ts:
+                ref_close = px
+                break
+        if len(pts) == 1:
+            chg_pct = 0.0
+        elif ref_close > 0:
+            chg_pct = round(((last_close - ref_close) / ref_close) * 100.0, 2)
+        else:
+            chg_pct = 0.0
+        for tu in canon_to_tickers.get(canon, []):
+            out[tu] = {
+                "name": canon,
+                "price": last_close,
+                "change_pct": chg_pct,
+                "live": True,
+            }
+    return out
+
+
+async def _fetch_yahoo_treemap_quotes(
+    tickers: list[str],
+    period: str,
+    stale: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Fast period % changes: bounded 2.5s external fallback + Binance 24h + live WS ticks + stale/local."""
+    norm_period = "1D" if period == "1H" else period
+    quotes: dict[str, dict[str, Any]] = {}
+
+    # 1. Pre-seed with any local D1 bar quotes passed via stale (marked with _local_d1=True)
+    if stale:
+        for tu, val in stale.items():
+            if val.get("_local_d1"):
+                quotes[tu] = {k: v for k, v in val.items() if k != "_local_d1"}
+
+    # 2. Only fetch external quotes for missing tickers (or 1D intraday refresh), strictly bounded to 2.5s
+    missing = [t for t in tickers if t.upper() not in quotes] if norm_period != "1D" else list(tickers)
+    if missing:
+        try:
+            ext_quotes = await asyncio.wait_for(
+                market_data.fetch_quotes(missing, norm_period, stale=stale),
+                timeout=2.5,
+            )
+            for tu, val in ext_quotes.items():
+                if val.get("price") is not None:
+                    # Prefer local D1 period change if external returned 0.0 on multi-day period
+                    existing = quotes.get(tu)
+                    if existing and norm_period != "1D" and float(val.get("change_pct") or 0.0) == 0.0:
+                        quotes[tu] = {**val, "change_pct": existing["change_pct"]}
+                    else:
+                        quotes[tu] = val
+        except TimeoutError:
+            logger.debug(
+                "treemap external fetch_quotes timed out (2.5s) for %d tickers (%s)",
+                len(missing),
+                norm_period,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    # 3. Enrich crypto tickers directly from Binance 24hr snapshot if 1D or missing (bounded 2.0s)
     if any(t.upper().endswith("-USD") or t.upper().endswith("USD") for t in tickers):
-        b_map = await _fetch_binance_24h_map()
+        try:
+            b_map = await asyncio.wait_for(_fetch_binance_24h_map(), timeout=2.0)
+        except Exception:  # noqa: BLE001
+            b_map = {}
         for t in tickers:
             tu = t.upper()
             cur = quotes.get(tu) or {}
             b = b_map.get(tu) or b_map.get(tu.replace("-USD", "USD"))
-            if b and (not cur.get("price") or float(cur.get("change_pct") or 0.0) == 0.0):
+            if b and (not cur.get("price") or (norm_period == "1D" and float(cur.get("change_pct") or 0.0) == 0.0)):
                 quotes[tu] = {
                     **cur,
                     "name": cur.get("name") or tu.replace("-USD", ""),
                     "price": b["price"],
-                    "change_pct": b["change_pct"],
+                    "change_pct": b["change_pct"] if norm_period == "1D" else cur.get("change_pct", b["change_pct"]),
                     "volume": cur.get("volume") or b["volume"],
                     "live": True,
                 }
 
-    # Enrich any remaining missing quotes from live market_ws_hub tick ring buffer
+    # 4. Enrich any remaining missing quotes from live market_ws_hub tick ring buffer & stale cache
     try:
         from app.core.market_ws_hub import market_ws_hub
 
@@ -2360,7 +2477,7 @@ async def _fetch_yahoo_treemap_quotes(
                 last_t = ticks[-1]
                 px = float(last_t.get("price") or last_t.get("bid") or 0.0)
                 if px > 0:
-                    chg = float(last_t.get("change_pct") or cur.get("change_pct") or 0.0)
+                    chg = float(cur.get("change_pct") or last_t.get("change_pct") or 0.0)
                     quotes[tu] = {
                         **cur,
                         "name": cur.get("name") or canon,
@@ -2368,6 +2485,8 @@ async def _fetch_yahoo_treemap_quotes(
                         "change_pct": round(chg, 2),
                         "live": True,
                     }
+            elif stale and tu in stale and not cur.get("price"):
+                quotes[tu] = {**{k: v for k, v in stale[tu].items() if k != "_local_d1"}, "live": False}
     except Exception:  # noqa: BLE001
         pass
 
@@ -2401,6 +2520,11 @@ async def refresh_treemap_universe(
                     "market_cap": prev_item.get("market_cap"),
                     "volume": prev_item.get("volume"),
                 }
+    # Merge instant local PostgreSQL MarketBar D1 period quotes into stale map
+    local_d1 = await _compute_local_bar_period_quotes(db, all_tickers, "1D" if period == "1H" else period)
+    for tu, val in local_d1.items():
+        stale[tu] = {**stale.get(tu, {}), **val, "_local_d1": True}
+
     quotes = await _fetch_yahoo_treemap_quotes(all_tickers, period, stale=stale)
 
     live_count = 0
@@ -2479,6 +2603,7 @@ async def get_market_treemap(
     sec_filter = sector.strip().lower() if sector and sector.strip() else None
     ql = q.strip().lower() if q and q.strip() else None
     raw_key = f"raw:heatmap:treemap:{universe}:{period}:{sec_filter or ''}:{size_by}:{ql or ''}"
+    cache_ttl_sec = 10 if period in ("1H", "24H", "1D") else 45
 
     async def _build() -> dict[str, Any]:
         cache_key = f"treemap:{universe}:{norm_period}"
@@ -2519,7 +2644,7 @@ async def get_market_treemap(
 
         return {**payload, "period": period, "size_by": size_by, "sectors": filtered_sectors}
 
-    return await cached_json_response(raw_key, 10, _build)
+    return await cached_json_response(raw_key, cache_ttl_sec, _build)
 
 
 @router.post("/treemap/refresh")

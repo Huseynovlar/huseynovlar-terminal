@@ -1,0 +1,126 @@
+import { useEffect, useState } from "react";
+
+import { Monitor } from "lucide-react";
+
+import { notify } from "@/components/ui/toast";
+import { apiRequest } from "@/framework/api-client";
+
+interface UiStatusResponse {
+  supported: boolean;
+  ui_enabled: boolean;
+  services: Record<string, string>;
+  node_id?: string;
+  container?: string;
+}
+
+const uiStatusCache = new Map<string, { ts: number; data: UiStatusResponse }>();
+const CACHE_TTL_MS = 20_000;
+
+function shouldProbeContainer(name: string, forceProbe?: boolean): boolean {
+  if (forceProbe) return true;
+  const low = (name || "").toLowerCase();
+  return low.includes("mt5") || low.includes("rdp") || low.includes("vnc") || low.includes("xfce") || low.includes("exness");
+}
+
+export function ContainerUiToggleButton({
+  nodeId,
+  containerName,
+  isRunning,
+  forceProbe = false,
+}: {
+  nodeId?: string;
+  containerName: string;
+  isRunning: boolean;
+  forceProbe?: boolean;
+}) {
+  const effNode = (nodeId || "main").trim() || "main";
+  const cacheKey = `${effNode}:${containerName}`;
+  const [status, setStatus] = useState<UiStatusResponse | null>(() => {
+    const cached = uiStatusCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached.data;
+    return null;
+  });
+  const [toggling, setToggling] = useState(false);
+
+  useEffect(() => {
+    if (!isRunning || !containerName || !shouldProbeContainer(containerName, forceProbe)) {
+      return;
+    }
+    const cached = uiStatusCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+      setStatus(cached.data);
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    apiRequest<UiStatusResponse>(
+      `/ops/containers/${encodeURIComponent(effNode)}/${encodeURIComponent(containerName)}/ui-status`,
+      { signal: controller.signal },
+    )
+      .then((res) => {
+        if (!active) return;
+        uiStatusCache.set(cacheKey, { ts: Date.now(), data: res });
+        setStatus(res);
+      })
+      .catch(() => {
+        // Silently hide when proxy/container does not support exec or is offline
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [cacheKey, containerName, effNode, forceProbe, isRunning]);
+
+  if (!isRunning || !status?.supported) return null;
+
+  const isOn = Boolean(status.ui_enabled);
+
+  const handleToggle = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (toggling) return;
+    setToggling(true);
+    const nextEnabled = !isOn;
+    try {
+      const res = await apiRequest<UiStatusResponse>(
+        `/ops/containers/${encodeURIComponent(effNode)}/${encodeURIComponent(containerName)}/ui-toggle`,
+        {
+          method: "POST",
+          body: JSON.stringify({ enabled: nextEnabled }),
+        },
+      );
+      uiStatusCache.set(cacheKey, { ts: Date.now(), data: res });
+      setStatus(res);
+      if (res.ui_enabled) {
+        notify.success("GUI включён", `${containerName} · xfce / x11vnc / xrdp запущены`);
+      } else {
+        notify.success("GUI отключён — MT5 продолжает работу в фоне", containerName);
+      }
+    } catch (err) {
+      notify.error("Ошибка управления GUI", err instanceof Error ? err.message : String(err));
+    } finally {
+      setToggling(false);
+    }
+  };
+
+  const svcTooltip = Object.entries(status.services || {})
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(" · ");
+
+  return (
+    <button
+      type="button"
+      disabled={toggling}
+      onClick={(e) => void handleToggle(e)}
+      title={svcTooltip ? `GUI (${svcTooltip})` : isOn ? "Отключить GUI (MT5 останется работать)" : "Включить GUI"}
+      className={`ht-pressable inline-flex h-6 items-center gap-1 rounded-[3px] border px-2 font-mono text-[10px] font-semibold tabular-nums transition-colors duration-75 disabled:opacity-50 ${
+        isOn
+          ? "border-[var(--bull)]/60 bg-[var(--bull-bg)] text-[var(--bull)] hover:border-[var(--bull)]"
+          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+      }`}
+    >
+      <Monitor className="size-3 shrink-0" />
+      <span className={`size-1.5 rounded-full ${isOn ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`} />
+      <span>{toggling ? "UI: …" : isOn ? "UI: ON" : "UI: OFF"}</span>
+    </button>
+  );
+}

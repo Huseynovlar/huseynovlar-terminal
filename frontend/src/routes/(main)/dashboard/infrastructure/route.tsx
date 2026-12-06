@@ -18,6 +18,7 @@ import {
   type DockerNodeStatus,
   DockerOfflineNodesBanner,
 } from "@/components/pro/DockerNodeBadge";
+import { ContainerUiToggleButton } from "@/components/pro/ContainerUiToggleButton";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
@@ -721,6 +722,27 @@ function InfrastructureHubPage() {
                         {c.ram_mb !== null ? c.ram_mb.toFixed(1) : "—"}
                       </span>
                     ),
+                  },
+                  {
+                    id: "gui",
+                    header: "GUI",
+                    label: "GUI",
+                    align: "right",
+                    sortable: false,
+                    render: (c) => {
+                      const isRun =
+                        (c.status || "").toLowerCase() === "running" ||
+                        (c.status || "").toLowerCase().startsWith("up");
+                      return (
+                        <div className="inline-flex justify-end" onClick={(e) => e.stopPropagation()}>
+                          <ContainerUiToggleButton
+                            nodeId={c.node_id}
+                            containerName={c.service}
+                            isRunning={isRun}
+                          />
+                        </div>
+                      );
+                    },
                   },
                 ] as DataTableColumn<InfraOverviewResponse["containers"][number]>[]}
               />

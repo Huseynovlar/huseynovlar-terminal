@@ -34,6 +34,7 @@ import {
   type DockerNodeStatus,
   DockerOfflineNodesBanner,
 } from "@/components/pro/DockerNodeBadge";
+import { ContainerUiToggleButton } from "@/components/pro/ContainerUiToggleButton";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged, getAccessToken } from "@/framework/api-client";
 import { useLiveEvents } from "@/framework/use-live-socket";
@@ -1138,6 +1139,11 @@ function ContainersListPage() {
                     (c.status || "").toLowerCase().startsWith("up");
                   return (
                     <div className="inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                      <ContainerUiToggleButton
+                        nodeId={c.node_id}
+                        containerName={cname}
+                        isRunning={isRunning}
+                      />
                       <button
                         type="button"
                         onClick={() => openEditModal(c)}
@@ -1561,7 +1567,8 @@ function ContainersListPage() {
                     }),
                   });
                   if (Boolean(editTarget.is_archived) !== editArchived) {
-                    await apiRequest(`/ops/containers/${encodeURIComponent(targetKey)}/archive`, {
+                    const editNodeQs = editTarget.node_id ? `?node_id=${encodeURIComponent(editTarget.node_id)}` : "";
+                    await apiRequest(`/ops/containers/${encodeURIComponent(targetKey)}/archive${editNodeQs}`, {
                       method: "PATCH",
                       body: JSON.stringify({ is_archived: editArchived }),
                     }).catch(() => undefined);

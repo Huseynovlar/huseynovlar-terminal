@@ -66,6 +66,23 @@ function readUrlParam(key: string, fallback: string): string {
   return new URLSearchParams(window.location.search).get(key) || fallback;
 }
 
+const SCANNER_SORT_FIELDS = new Set([
+  "symbol",
+  "price",
+  "change_window_pct",
+  "change_24h_pct",
+  "rvol",
+  "atr_expansion",
+  "funding_rate_pct",
+  "quote_volume_24h",
+  "anomaly_score",
+]);
+
+function normalizeScannerSort(raw: string): string {
+  if (raw === "change") return "change_24h_pct";
+  return SCANNER_SORT_FIELDS.has(raw) ? raw : "anomaly_score";
+}
+
 export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
   const navigate = useNavigate();
   const [windowOpt, setWindowOpt] = useState<WindowOpt>(() => {
@@ -77,7 +94,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
     return (["all", "rvol", "atr", "funding", "movers", "gainers", "losers"].includes(raw) ? raw : "all") as FilterOpt;
   });
   const [sortState, setSortState] = useState<DataTableSortState>(() => ({
-    field: readUrlParam("sort", "anomaly_score"),
+    field: normalizeScannerSort(readUrlParam("sort", "anomaly_score")),
     dir: readUrlParam("dir", "desc") === "asc" ? "asc" : "desc",
   }));
 

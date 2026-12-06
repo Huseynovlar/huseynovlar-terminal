@@ -138,6 +138,7 @@ export function MicrostructurePanel({
   const [tickWindow, setTickWindow] = useState<10 | 50 | 100 | 250>(50);
   const [hasTicks, setHasTicks] = useState(false);
   const [loadingHydrate, setLoadingHydrate] = useState(true);
+  const [marketClosedSession, setMarketClosedSession] = useState(false);
 
   const [rawBids, setRawBids] = useState<Array<[number, number]>>([]);
   const [rawAsks, setRawAsks] = useState<Array<[number, number]>>([]);
@@ -160,14 +161,14 @@ export function MicrostructurePanel({
   void feedProvider;
   void feedLatencyMs;
 
-  // Hydrate initial ticks & orderbook strictly from the selected data source (preserve buffer if effective provider unchanged)
+  // Hydrate initial ticks & orderbook strictly from the selected data source
   useEffect(() => {
     if (bootstrapLoading && sourceSwitchKey === 0) {
       setLoadingHydrate(true);
       return;
     }
 
-    const hydrateKey = `${canonSym}:${effectiveProvider}`;
+    const hydrateKey = `${canonSym}:${effectiveProvider}:${sourceSwitchKey}`;
     if (lastHydratedKeyRef.current === hydrateKey && ticksRef.current.length > 0) {
       setLoadingHydrate(false);
       return;
@@ -178,6 +179,7 @@ export function MicrostructurePanel({
     const reqId = ++hydrateReqIdRef.current;
 
     setLoadingHydrate(true);
+    setMarketClosedSession(false);
     setRawBids([]);
     setRawAsks([]);
     setTapeRows([]);
@@ -209,12 +211,21 @@ export function MicrostructurePanel({
           qty: Number(item.bid_size ?? 1),
         });
       }
-      if (hydrated.length > 0 && ticksRef.current.length === 0) {
-        ticksRef.current = hydrated.slice(-300);
+      if (hydrated.length > 0) {
+        // Merge hydrated history with any live WS ticks that arrived while hydrating
+        const liveArr = ticksRef.current;
+        if (liveArr.length === 0) {
+          ticksRef.current = hydrated.slice(-250);
+        } else {
+          const earliestLiveTs = liveArr[0]?.ts ?? Infinity;
+          const older = hydrated.filter((pt) => pt.ts < earliestLiveTs);
+          ticksRef.current = [...older, ...liveArr].slice(-250);
+        }
         setTapeRows([...ticksRef.current].reverse().slice(0, 30));
         setHasTicks(true);
         dirtyRef.current = true;
       }
+      setMarketClosedSession(Boolean(res.market_closed_session));
       const lastPt = hydrated[hydrated.length - 1];
       const obSource = res.orderbook?.source;
       const obAllowed = !obSource || sourceMatchesProvider(obSource, normProvider);
@@ -310,9 +321,10 @@ export function MicrostructurePanel({
     };
     const arr = ticksRef.current;
     arr.push(pt);
-    if (arr.length > 300) arr.shift();
+    if (arr.length > 250) arr.shift();
     dirtyRef.current = true;
     if (!hasTicks) setHasTicks(true);
+    if (marketClosedSession) setMarketClosedSession(false);
 
     const now = performance.now();
     if (now - lastUiSyncRef.current >= 120) {
@@ -332,10 +344,11 @@ export function MicrostructurePanel({
         setRawAsks(synAsks);
       }
     }
-  }, [latestTick, hasTicks, topTab, activeProvider]);
+  }, [latestTick, hasTicks, marketClosedSession, topTab, effectiveProvider]);
 
   // Mark canvas dirty when tickWindow changes
   useEffect(() => {
+    tickWindowRef.current = tickWindow;
     dirtyRef.current = true;
   }, [tickWindow]);
 
@@ -346,9 +359,9 @@ export function MicrostructurePanel({
     }
   }, [topTab]);
 
-  // Apply real-time L2 orderbook from /ws/market — strictly filtered to activeProvider
+  // Apply real-time L2 orderbook from /ws/market — strictly filtered to effectiveProvider
   useEffect(() => {
-    if (!latestOrderbook || !sourceMatchesProvider(latestOrderbook.source, activeProvider)) return;
+    if (!latestOrderbook || !sourceMatchesProvider(latestOrderbook.source, effectiveProvider)) return;
     const depthMode = String((latestOrderbook as { depth_mode?: string }).depth_mode ?? "").toUpperCase();
     const isRealL2 =
       depthMode === "L2" ||
@@ -375,7 +388,7 @@ export function MicrostructurePanel({
       }
     }
     void formatProviderLabel;
-  }, [latestOrderbook]);
+  }, [latestOrderbook, effectiveProvider]);
 
   // Hardware-accelerated requestAnimationFrame Canvas Tick Chart (60 FPS, zero React lag)
   useEffect(() => {
@@ -571,7 +584,11 @@ export function MicrostructurePanel({
       ro.disconnect();
       window.cancelAnimationFrame(rafId);
     };
-  }, [hasTicks]);
+  }, []);
+
+  useEffect(() => {
+    dirtyRef.current = true;
+  }, [hasTicks, sourceSwitching, loadingHydrate]);
 
   // Symmetric top-10 Asks & top-10 Bids around the spread so DOM fills height cleanly when dock is collapsed
   const { asksWithCum, bidsWithCum, maxCum, spreadUsd, spreadBps } = useMemo(() => {
@@ -791,17 +808,26 @@ export function MicrostructurePanel({
       {/* BOTTOM HALF (42%): SMOOTH 60-FPS CANVAS TICK CHART (10 | 50 | 100 | 250) */}
       <div className="flex min-h-0 flex-[42] flex-col bg-[var(--bg-panel)]">
         <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2">
-          <div className="flex items-center gap-1.5 whitespace-nowrap">
+          <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
             <span className="text-[11px] font-medium text-[var(--text-primary)]">Тиковый график</span>
             <span className="text-[10px] font-semibold text-[var(--bull)]">Bid</span>
             <span className="text-[10px] font-semibold text-[var(--bear)]">Ask</span>
+            {marketClosedSession && hasTicks ? (
+              <span className="truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.5 text-[9px] text-[var(--text-muted)]">
+                Рынок закрыт · последняя сессия
+              </span>
+            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-0.5 tabular-nums">
             {([10, 50, 100, 250] as const).map((w) => (
               <button
                 key={w}
                 type="button"
-                onClick={() => setTickWindow(w)}
+                onClick={() => {
+                  tickWindowRef.current = w;
+                  dirtyRef.current = true;
+                  setTickWindow(w);
+                }}
                 className={`h-5 rounded-[2px] px-1.5 text-[10px] font-semibold transition-colors duration-75 ${
                   tickWindow === w
                     ? "border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--accent-blue)]"
@@ -815,10 +841,9 @@ export function MicrostructurePanel({
         </div>
 
         <div className="relative min-h-0 flex-1 overflow-hidden p-1">
-          {!sourceSwitching && hasTicks ? (
-            <canvas ref={canvasRef} className="block h-full w-full select-none" />
-          ) : (
-            <div className="flex h-full w-full items-center gap-2 px-2 py-3">
+          <canvas ref={canvasRef} className="block h-full w-full select-none" />
+          {sourceSwitching || (loadingHydrate && !hasTicks) || !hasTicks ? (
+            <div className="absolute inset-0 flex h-full w-full items-center gap-2 bg-[var(--bg-panel)] px-2 py-3">
               <div className="flex h-full flex-1 flex-col justify-between">
                 <div className="h-px w-full bg-[var(--border-subtle)]/60" />
                 <div className="h-6 w-full rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
@@ -831,7 +856,7 @@ export function MicrostructurePanel({
                 <div className="h-3.5 w-full rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
               </div>
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

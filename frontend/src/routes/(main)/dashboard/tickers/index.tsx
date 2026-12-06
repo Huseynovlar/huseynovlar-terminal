@@ -557,8 +557,30 @@ function MarketTickersPage() {
             setActiveTab(nextTab);
             if (typeof window !== "undefined") {
               const u = new URL(window.location.href);
-              if (nextTab === "scanner") u.searchParams.set("tab", "scanner");
-              else u.searchParams.delete("tab");
+              if (nextTab === "scanner") {
+                u.searchParams.set("tab", "scanner");
+                const rawSort = u.searchParams.get("sort");
+                if (rawSort === "change") {
+                  u.searchParams.set("sort", "change_24h_pct");
+                } else if (
+                  rawSort &&
+                  ![
+                    "symbol",
+                    "price",
+                    "change_window_pct",
+                    "change_24h_pct",
+                    "rvol",
+                    "atr_expansion",
+                    "funding_rate_pct",
+                    "quote_volume_24h",
+                    "anomaly_score",
+                  ].includes(rawSort)
+                ) {
+                  u.searchParams.set("sort", "anomaly_score");
+                }
+              } else {
+                u.searchParams.delete("tab");
+              }
               window.history.replaceState(null, "", u.toString());
             }
           }}

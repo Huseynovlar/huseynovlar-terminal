@@ -93,16 +93,24 @@ function TreemapPage() {
   };
 
   const reqIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const loadTreemap = useCallback(
     async (silent = false) => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortRef.current = controller;
       const reqId = ++reqIdRef.current;
       if (!silent) setLoading(true);
       try {
         const qs = new URLSearchParams({ universe: market, period, size_by: sizeBy });
         if (search.trim()) qs.set("q", search.trim());
-        const res = await apiRequest<TreemapResponse>(`/intelligence/treemap?${qs.toString()}`);
-        if (reqId !== reqIdRef.current) return;
+        const res = await apiRequest<TreemapResponse>(`/intelligence/treemap?${qs.toString()}`, {
+          signal: controller.signal,
+        });
+        if (reqId !== reqIdRef.current || controller.signal.aborted) return;
         if (market === "fx_metals" && (!res?.sectors || res.sectors.length === 0)) {
           setData({
             universe: "fx_metals",
@@ -151,7 +159,7 @@ function TreemapPage() {
           setData(res);
         }
       } catch (err) {
-        if (reqId !== reqIdRef.current) return;
+        if (controller.signal.aborted || reqId !== reqIdRef.current) return;
         if (market === "fx_metals") {
           setData({
             universe: "fx_metals",
@@ -195,6 +203,11 @@ function TreemapPage() {
 
   useEffect(() => {
     void loadTreemap(false);
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+    };
   }, [loadTreemap]);
 
   // Visible canonical symbols for live /ws/market streaming (auto-unsubscribes on unmount)

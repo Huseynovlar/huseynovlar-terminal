@@ -75,8 +75,13 @@ interface AccountRow {
   has_encrypted_key?: boolean;
   algo_trading_enabled: boolean;
   terminal_connected: boolean;
-  last_ping_ms: number;
+  is_online?: boolean;
+  last_ping_ms: number | null;
   last_seen_at: string | null;
+  last_heartbeat_at?: string | null;
+  heartbeat_age_sec?: number | null;
+  balance_updated_at?: string | null;
+  has_balance?: boolean;
   last_balance_usd: number;
   last_equity_usd: number;
   last_floating_pnl_usd: number;
@@ -334,40 +339,54 @@ function AccountsAndBrokersPage() {
       const d = (evt.data ?? {}) as Record<string, unknown>;
       const accId = String(d.account_id ?? "");
       if (accId) {
+        const nextConnected = typeof d.terminal_connected === "boolean" ? d.terminal_connected : undefined;
+        const incomingBal = typeof d.balance_usd === "number" ? d.balance_usd : undefined;
+        const incomingEq = typeof d.equity_usd === "number" ? d.equity_usd : undefined;
+        const nowIso = new Date().toISOString();
         setAccounts((prev) =>
-          prev.map((a) =>
-            a.id === accId
-              ? {
-                  ...a,
-                  last_balance_usd: Number(d.balance_usd ?? a.last_balance_usd),
-                  last_equity_usd: Number(d.equity_usd ?? a.last_equity_usd),
-                  last_floating_pnl_usd: Number(d.floating_pnl_usd ?? a.last_floating_pnl_usd),
-                  margin_usd: Number(d.margin_usd ?? a.margin_usd),
-                  free_margin_usd: Number(d.free_margin_usd ?? a.free_margin_usd),
-                  last_margin_level: Number(d.margin_level ?? a.last_margin_level),
-                  terminal_connected: Boolean(d.terminal_connected ?? a.terminal_connected),
-                  algo_trading_enabled: Boolean(d.algo_trading_enabled ?? a.algo_trading_enabled),
-                  last_ping_ms: Number(d.ping_ms ?? a.last_ping_ms),
-                  open_positions_count: Number(d.open_count ?? a.open_positions_count),
-                }
-              : a,
-          ),
+          prev.map((a) => {
+            if (a.id !== accId) return a;
+            const online = nextConnected ?? a.terminal_connected;
+            const keepPrevBal = !online || (incomingBal === 0 && a.last_balance_usd > 0);
+            const nextBal = !keepPrevBal && incomingBal !== undefined ? incomingBal : a.last_balance_usd;
+            const nextEq = !keepPrevBal && incomingEq !== undefined ? incomingEq : a.last_equity_usd;
+            const rawPing = typeof d.ping_ms === "number" ? d.ping_ms : a.last_ping_ms;
+            return {
+              ...a,
+              last_balance_usd: nextBal,
+              last_equity_usd: nextEq,
+              last_floating_pnl_usd: Number(d.floating_pnl_usd ?? a.last_floating_pnl_usd),
+              margin_usd: Number(d.margin_usd ?? a.margin_usd),
+              free_margin_usd: Number(d.free_margin_usd ?? a.free_margin_usd),
+              last_margin_level: Number(d.margin_level ?? a.last_margin_level),
+              terminal_connected: online,
+              is_online: online,
+              algo_trading_enabled: Boolean(d.algo_trading_enabled ?? a.algo_trading_enabled),
+              last_ping_ms: online && rawPing && rawPing > 0 ? rawPing : null,
+              last_heartbeat_at: nowIso,
+              heartbeat_age_sec: 0,
+              balance_updated_at: !keepPrevBal ? nowIso : a.balance_updated_at,
+              has_balance: a.has_balance || nextBal > 0 || nextEq > 0,
+              open_positions_count: Number(d.open_count ?? a.open_positions_count),
+            };
+          }),
         );
-        setDetail((prev) =>
-          prev?.id === accId
-            ? {
-                ...prev,
-                last_balance_usd: Number(d.balance_usd ?? prev.last_balance_usd),
-                last_equity_usd: Number(d.equity_usd ?? prev.last_equity_usd),
-                last_floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.last_floating_pnl_usd),
-                margin_usd: Number(d.margin_usd ?? prev.margin_usd),
-                free_margin_usd: Number(d.free_margin_usd ?? prev.free_margin_usd),
-                open_positions: Array.isArray(d.positions)
-                  ? (d.positions as AccountDetailResponse["open_positions"])
-                  : prev.open_positions,
-              }
-            : prev,
-        );
+        setDetail((prev) => {
+          if (prev?.id !== accId) return prev;
+          const online = nextConnected ?? prev.terminal_connected;
+          const keepPrevBal = !online || (incomingBal === 0 && prev.last_balance_usd > 0);
+          return {
+            ...prev,
+            last_balance_usd: !keepPrevBal && incomingBal !== undefined ? incomingBal : prev.last_balance_usd,
+            last_equity_usd: !keepPrevBal && incomingEq !== undefined ? incomingEq : prev.last_equity_usd,
+            last_floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.last_floating_pnl_usd),
+            margin_usd: Number(d.margin_usd ?? prev.margin_usd),
+            free_margin_usd: Number(d.free_margin_usd ?? prev.free_margin_usd),
+            open_positions: Array.isArray(d.positions)
+              ? (d.positions as AccountDetailResponse["open_positions"])
+              : prev.open_positions,
+          };
+        });
       }
     } else if (evt.type === "entity.changed") {
       const ent = String((evt.data as Record<string, unknown>)?.entity ?? "");
@@ -841,20 +860,50 @@ function AccountsAndBrokersPage() {
                 header: "Статус",
                 sortable: true,
                 sortValue: (acc) => (acc.terminal_connected ? 1 : 0),
-                render: (acc) => (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${
-                      acc.terminal_connected
-                        ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-                    }`}
-                  >
+                render: (acc) => {
+                  const hbIso = acc.last_heartbeat_at || acc.last_seen_at;
+                  const ageSec =
+                    typeof acc.heartbeat_age_sec === "number"
+                      ? acc.heartbeat_age_sec
+                      : hbIso
+                        ? Math.max(0, Math.floor((Date.now() - Date.parse(hbIso)) / 1000))
+                        : null;
+                  const fmtAge = (sec: number) => {
+                    if (sec < 60) return `${sec}с назад`;
+                    if (sec < 3600) return `${Math.floor(sec / 60)}м назад`;
+                    if (sec < 86400) return `${Math.floor(sec / 3600)}ч назад`;
+                    return `${Math.floor(sec / 86400)}д назад`;
+                  };
+                  const tooltip = acc.terminal_connected
+                    ? `Мост · последний сигнал ${ageSec !== null ? fmtAge(ageSec) : "только что"}`
+                    : ageSec !== null
+                      ? `Мост офлайн · последний сигнал ${fmtAge(ageSec)}`
+                      : "Мост офлайн · сигнал ещё не поступал";
+                  const pingText =
+                    acc.terminal_connected && typeof acc.last_ping_ms === "number" && acc.last_ping_ms > 0
+                      ? `${acc.last_ping_ms}ms`
+                      : "—";
+                  const label = acc.terminal_connected
+                    ? `Онлайн · ${pingText}`
+                    : hbIso
+                      ? "Офлайн · —"
+                      : "Ожидает мост · —";
+                  return (
                     <span
-                      className={`size-1.5 rounded-full ${acc.terminal_connected ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`}
-                    />
-                    {acc.terminal_connected ? `Подключён · ${acc.last_ping_ms}ms` : "Офлайн"}
-                  </span>
-                ),
+                      title={tooltip}
+                      className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                        acc.terminal_connected
+                          ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                          : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      <span
+                        className={`size-1.5 rounded-full ${acc.terminal_connected ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`}
+                      />
+                      {label}
+                    </span>
+                  );
+                },
               },
               {
                 id: "last_balance_usd",
@@ -863,7 +912,30 @@ function AccountsAndBrokersPage() {
                 numeric: true,
                 sortable: true,
                 sortValue: (acc) => acc.last_balance_usd,
-                render: (acc) => <span className="font-mono text-[var(--text-primary)] tabular-nums">{fmtUsd(acc.last_balance_usd)}</span>,
+                render: (acc) => {
+                  const hasBal =
+                    acc.has_balance ??
+                    Boolean(acc.last_heartbeat_at || acc.last_seen_at || acc.last_balance_usd !== 0 || acc.last_equity_usd !== 0);
+                  if (!hasBal) {
+                    return <span className="font-mono text-[var(--text-muted)] tabular-nums">—</span>;
+                  }
+                  const updIso = acc.balance_updated_at || acc.last_heartbeat_at || acc.last_seen_at;
+                  const fmtDdMmHhMm = (iso?: string | null) => {
+                    if (!iso) return "";
+                    const d = new Date(iso);
+                    if (Number.isNaN(d.getTime())) return "";
+                    return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+                  };
+                  const stamp = !acc.terminal_connected ? fmtDdMmHhMm(updIso) : "";
+                  return (
+                    <div className="flex flex-col items-end leading-tight tabular-nums">
+                      <span className="font-mono text-[var(--text-primary)]">{fmtUsd(acc.last_balance_usd)}</span>
+                      {stamp ? (
+                        <span className="text-[9px] text-[var(--text-muted)]">Офлайн · на {stamp}</span>
+                      ) : null}
+                    </div>
+                  );
+                },
               },
               {
                 id: "last_equity_usd",
@@ -872,7 +944,16 @@ function AccountsAndBrokersPage() {
                 numeric: true,
                 sortable: true,
                 sortValue: (acc) => acc.last_equity_usd,
-                render: (acc) => <span className="font-mono font-medium text-[var(--text-primary)] tabular-nums">{fmtUsd(acc.last_equity_usd)}</span>,
+                render: (acc) => {
+                  const hasBal =
+                    acc.has_balance ??
+                    Boolean(acc.last_heartbeat_at || acc.last_seen_at || acc.last_balance_usd !== 0 || acc.last_equity_usd !== 0);
+                  return (
+                    <span className="font-mono font-medium text-[var(--text-primary)] tabular-nums">
+                      {hasBal ? fmtUsd(acc.last_equity_usd) : "—"}
+                    </span>
+                  );
+                },
               },
               {
                 id: "last_floating_pnl_usd",

@@ -684,15 +684,24 @@ class MarketWsMultiplexer {
         sub.count -= 1;
         if (sub.count <= 0) {
           this.refCounts.delete(key);
-          if (isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner()) {
-            desktopTransportCoordinator.requestMarketSymbol(sym, false);
-          } else {
-            this.sendJson({
-              type: "unsubscribe",
-              channel: "market",
-              symbol: sym,
-              ...(provider ? { provider } : {}),
-            });
+          // Only send server-side unsubscribe when NO other provider entry still holds this symbol
+          let stillHeldForSymbol = false;
+          for (const other of this.refCounts.values()) {
+            if (other.symbol === sym && other.count > 0) {
+              stillHeldForSymbol = true;
+              break;
+            }
+          }
+          if (!stillHeldForSymbol) {
+            if (isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner()) {
+              desktopTransportCoordinator.requestMarketSymbol(sym, false);
+            } else {
+              this.sendJson({
+                type: "unsubscribe",
+                channel: "market",
+                symbol: sym,
+              });
+            }
           }
         }
       }

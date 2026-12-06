@@ -557,11 +557,13 @@ async def ingest_snapshot(
     account.last_heartbeat_at = now
     account.algo_trading_enabled = body.algo_trading_enabled
     account.terminal_connected = body.terminal_connected
-    account.last_ping_ms = max(0, body.ping_ms)
-    account.last_balance = body.balance
-    account.last_equity = body.equity
-    account.last_floating_pnl = body.floating_pnl
-    account.last_margin_level = body.margin_level
+    account.last_ping_ms = max(0, body.ping_ms) if body.terminal_connected else 0
+    # Never wipe last confirmed PostgreSQL balance/equity to 0 on bridge disconnect or empty reconnect packet
+    if body.terminal_connected and (body.balance > 0 or body.equity > 0 or float(account.last_balance or 0.0) == 0.0):
+        account.last_balance = body.balance
+        account.last_equity = body.equity
+        account.last_floating_pnl = body.floating_pnl
+        account.last_margin_level = body.margin_level
 
     updated_robots: list[Robot] = []
     discovered_candidates: list[DiscoveredRobot] = []

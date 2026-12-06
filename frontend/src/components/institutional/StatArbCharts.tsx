@@ -65,19 +65,35 @@ function useSyncedChart(groupId?: string) {
   return { ref, chartRef };
 }
 
-/** Окно А — Живой график Z-Score спреда с ±1σ / ±2σ / ±3σ и маркерами бэктеста */
+/** Окно А — Живой график Z-Score спреда в чистом институциональном виде */
 export function ZScoreSpreadChart({
   timestamps,
   zSeries,
   entryZ,
   stopZ,
   markers,
+  assetA,
+  assetB,
+  normA,
+  normB,
+  priceA,
+  priceB,
+  spreadMean,
+  spreadStd,
 }: {
   timestamps: string[];
   zSeries: number[];
   entryZ: number;
   stopZ: number;
   markers: Array<{ ts: string; z: number; side: string; action: string }>;
+  assetA?: string;
+  assetB?: string;
+  normA?: number[];
+  normB?: number[];
+  priceA?: number;
+  priceB?: number;
+  spreadMean?: number;
+  spreadStd?: number;
 }) {
   const { ref, chartRef } = useSyncedChart("stat-arb-sync");
   const p = useEChartsPalette();
@@ -85,6 +101,17 @@ export function ZScoreSpreadChart({
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
+
+    const thr = Number.isFinite(entryZ) && entryZ > 0 ? entryZ : 2.0;
+    const lastNormA = normA && normA.length > 0 ? normA[normA.length - 1] || 100 : 100;
+    const lastNormB = normB && normB.length > 0 ? normB[normB.length - 1] || 100 : 100;
+
+    const fmtPx = (v: number) => {
+      if (!Number.isFinite(v) || v <= 0) return "—";
+      if (v >= 1000) return `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (v >= 10) return `$${v.toFixed(2)}`;
+      return `$${v.toFixed(4)}`;
+    };
 
     const markPoints = markers.map((m) => ({
       coord: [m.ts, m.z],
@@ -112,8 +139,44 @@ export function ZScoreSpreadChart({
           borderWidth: 1,
           textStyle: { color: p.text, fontSize: 11, fontFamily: p.fontMono },
           extraCssText: "border-radius: 4px; box-shadow: none;",
+          formatter: (params: unknown) => {
+            const arr = Array.isArray(params) ? params : [params];
+            const first = arr[0] as { dataIndex?: number; axisValueLabel?: string; value?: number } | undefined;
+            if (!first) return "";
+            const idx = typeof first.dataIndex === "number" ? first.dataIndex : -1;
+            const z = Number(first.value ?? 0);
+            const zStr = `${z >= 0 ? "+" : ""}${z.toFixed(2)}σ`;
+            const zCol = z >= thr ? p.bear : z <= -thr ? p.bull : p.blue;
+            const dateStr = first.axisValueLabel || (idx >= 0 ? timestamps[idx] : "") || "—";
+            const spreadVal =
+              typeof spreadMean === "number" && typeof spreadStd === "number"
+                ? spreadMean + z * spreadStd
+                : null;
+            const estA =
+              idx >= 0 && normA?.[idx] && priceA && lastNormA > 0
+                ? priceA * (normA[idx]! / lastNormA)
+                : priceA;
+            const estB =
+              idx >= 0 && normB?.[idx] && priceB && lastNormB > 0
+                ? priceB * (normB[idx]! / lastNormB)
+                : priceB;
+            const lines = [
+              `<div style="font-weight:600;margin-bottom:3px;color:${p.muted}">${dateStr}</div>`,
+              `<div>Z-Score: <b style="color:${zCol}">${zStr}</b></div>`,
+            ];
+            if (spreadVal !== null && Number.isFinite(spreadVal)) {
+              lines.push(`<div>Спред: <b>${spreadVal.toFixed(4)}</b></div>`);
+            }
+            if (assetA && estA) {
+              lines.push(`<div>${assetA}: <b>${fmtPx(estA)}</b></div>`);
+            }
+            if (assetB && estB) {
+              lines.push(`<div>${assetB}: <b>${fmtPx(estB)}</b></div>`);
+            }
+            return lines.join("");
+          },
         },
-        grid: { left: 42, right: 16, top: 14, bottom: 22 },
+        grid: { left: 44, right: 128, top: 14, bottom: 22 },
         xAxis: {
           type: "category",
           data: timestamps,
@@ -122,10 +185,19 @@ export function ZScoreSpreadChart({
         },
         yAxis: {
           type: "value",
-          min: (v: { min: number }) => Math.min(-stopZ - 0.5, Math.floor(v.min - 0.5)),
-          max: (v: { max: number }) => Math.max(stopZ + 0.5, Math.ceil(v.max + 0.5)),
-          splitLine: { lineStyle: { color: p.grid, type: "dashed" } },
+          min: (v: { min: number }) => Math.min(-Math.max(stopZ, thr + 0.5) - 0.3, Math.floor(v.min - 0.5)),
+          max: (v: { max: number }) => Math.max(Math.max(stopZ, thr + 0.5) + 0.3, Math.ceil(v.max + 0.5)),
+          splitLine: { lineStyle: { color: p.grid, type: "dashed", opacity: 0.45 } },
           axisLabel: { color: p.muted, fontSize: 10, fontFamily: p.fontMono, formatter: "{value}σ" },
+        },
+        visualMap: {
+          show: false,
+          dimension: 1,
+          pieces: [
+            { lte: -thr, color: p.bull },
+            { gt: -thr, lt: thr, color: p.blue },
+            { gte: thr, color: p.bear },
+          ],
         },
         series: [
           {
@@ -133,41 +205,57 @@ export function ZScoreSpreadChart({
             type: "line",
             data: zSeries,
             showSymbol: false,
-            lineStyle: { width: 1.8, color: p.blue },
+            lineStyle: { width: 2 },
             markLine: {
               silent: true,
               symbol: "none",
-              label: { fontSize: 9, color: p.muted, fontFamily: p.fontMono },
+              label: {
+                position: "end",
+                distance: 6,
+                fontSize: 9.5,
+                fontFamily: p.fontSans,
+              },
               data: [
-                { yAxis: 0, lineStyle: { color: p.muted, type: "solid", width: 1 } },
-                { yAxis: 1, lineStyle: { color: p.grid, type: "dotted" } },
-                { yAxis: -1, lineStyle: { color: p.grid, type: "dotted" } },
-                { yAxis: entryZ, lineStyle: { color: p.bear, type: "dashed", width: 1 } },
-                { yAxis: -entryZ, lineStyle: { color: p.bull, type: "dashed", width: 1 } },
-                { yAxis: stopZ, lineStyle: { color: p.bear, type: "dotted", width: 1.2 } },
-                { yAxis: -stopZ, lineStyle: { color: p.bear, type: "dotted", width: 1.2 } },
-              ],
-            },
-            markArea: {
-              silent: true,
-              data: [
-                [{ yAxis: entryZ, itemStyle: { color: p.isLight ? "rgba(225,29,72,0.08)" : "rgba(244,63,94,0.10)" } }, { yAxis: stopZ }],
-                [{ yAxis: -stopZ, itemStyle: { color: p.isLight ? "rgba(5,150,105,0.08)" : "rgba(16,185,129,0.10)" } }, { yAxis: -entryZ }],
+                {
+                  yAxis: 0,
+                  lineStyle: { color: p.muted, type: "dashed", width: 1.2 },
+                  label: { formatter: "0.0 Среднее", color: p.muted },
+                },
+                {
+                  yAxis: 1,
+                  lineStyle: { color: p.grid, type: "dotted", width: 1 },
+                  label: { formatter: "+1.0σ", color: p.muted },
+                },
+                {
+                  yAxis: -1,
+                  lineStyle: { color: p.grid, type: "dotted", width: 1 },
+                  label: { formatter: "-1.0σ", color: p.muted },
+                },
+                {
+                  yAxis: thr,
+                  lineStyle: { color: p.bear, type: "dashed", width: 1.2 },
+                  label: { formatter: `+${thr.toFixed(1)}σ Шорт спреда`, color: p.bear, fontWeight: 600 },
+                },
+                {
+                  yAxis: -thr,
+                  lineStyle: { color: p.bull, type: "dashed", width: 1.2 },
+                  label: { formatter: `-${thr.toFixed(1)}σ Лонг спреда`, color: p.bull, fontWeight: 600 },
+                },
               ],
             },
             markPoint: {
-              symbolSize: 22,
+              symbolSize: 20,
               label: { fontSize: 9, color: "#FFFFFF", fontWeight: 700, fontFamily: p.fontMono },
               data: markPoints,
             },
           },
         ],
       },
-      { lazyUpdate: true },
+      true,
     );
-  }, [timestamps, zSeries, entryZ, stopZ, markers, p, chartRef]);
+  }, [timestamps, zSeries, entryZ, stopZ, markers, assetA, assetB, normA, normB, priceA, priceB, spreadMean, spreadStd, p, chartRef]);
 
-  return <div ref={ref} className="h-[220px] w-full" />;
+  return <div ref={ref} className="h-[230px] w-full" />;
 }
 
 /** Окно Б — Наложенный график цен Asset A vs Asset B (Base = 100) */

@@ -834,12 +834,49 @@ function StatArbCockpitPage() {
                         <span>Перцентиль: <b className="text-[var(--accent-amber)]">{analysis.percentile.toFixed(1)}%</b></span>
                       </div>
                     </div>
+                    {(() => {
+                      const curZ = liveZSeries.length > 0 ? liveZSeries[liveZSeries.length - 1]! : analysis.z_score;
+                      const zTxt = `${curZ >= 0 ? "+" : ""}${curZ.toFixed(2)}σ`;
+                      const legA = analysis.asset_a.replace(/USD$/, "");
+                      const legB = analysis.asset_b.replace(/USD$/, "");
+                      const isOverbought = curZ >= entryZ;
+                      const isOversold = curZ <= -entryZ;
+                      const summaryText = isOverbought
+                        ? `Z = ${zTxt} · Перекуплен (Шорт ${legA} / Лонг ${legB})`
+                        : isOversold
+                          ? `Z = ${zTxt} · Перепродан (Лонг ${legA} / Шорт ${legB})`
+                          : `Z = ${zTxt} · Внутри диапазона (Нет сигнала)`;
+                      const summaryColor = isOverbought
+                        ? "var(--bear)"
+                        : isOversold
+                          ? "var(--bull)"
+                          : "var(--text-secondary)";
+                      return (
+                        <div
+                          className="mb-1.5 flex items-center justify-between rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium tabular-nums"
+                          style={{ color: summaryColor }}
+                        >
+                          <span>{summaryText}</span>
+                          <span className="text-[10px] font-normal text-[var(--text-muted)]">
+                            Порог входа: ±{entryZ.toFixed(1)}σ
+                          </span>
+                        </div>
+                      );
+                    })()}
                     <ZScoreSpreadChart
                       timestamps={analysis.timestamps}
                       zSeries={liveZSeries}
                       entryZ={entryZ}
                       stopZ={stopZ}
                       markers={analysis.backtest.markers}
+                      assetA={analysis.asset_a}
+                      assetB={analysis.asset_b}
+                      normA={analysis.norm_a}
+                      normB={analysis.norm_b}
+                      priceA={analysis.price_a}
+                      priceB={analysis.price_b}
+                      spreadMean={analysis.spread_mean}
+                      spreadStd={analysis.spread_std}
                     />
                   </div>
 

@@ -489,9 +489,40 @@ async def get_symbol_recent_ticks(
                 for b in reversed(bars_db)
             ]
         if len(seed_bars) < 20:
-            with contextlib.suppress(Exception):
-                y = await fetch_yahoo_chart(canon, "M1", provider=provider or "auto")
-                seed_bars = list(y.get("bars") or [])[-80:]
+            for tf_try in ("M1", "M5", "H1"):
+                with contextlib.suppress(Exception):
+                    y = await fetch_yahoo_chart(canon, tf_try, provider=provider or "auto")
+                    cand = list(y.get("bars") or [])[-80:]
+                    if len(cand) >= 12:
+                        seed_bars = cand
+                        break
+        if len(seed_bars) < 12:
+            bars_db_any = (
+                (
+                    await db.execute(
+                        select(MarketBar)
+                        .where(
+                            sql_symbol_match(MarketBar.symbol, canon),
+                            MarketBar.timeframe.in_(["M1", "M5", "M15", "H1"]),
+                        )
+                        .order_by(MarketBar.bar_time.desc())
+                        .limit(80)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if bars_db_any:
+                seed_bars = [
+                    {
+                        "time": int(b.bar_time),
+                        "open": float(b.open),
+                        "high": float(b.high),
+                        "low": float(b.low),
+                        "close": float(b.close),
+                    }
+                    for b in reversed(bars_db_any)
+                ]
         if len(seed_bars) < 12:
             for tf_try in ("M1", "M5", "M15", "H1"):
                 cached_row = await db.get(MarketCache, f"chart_bars:{canon}:{tf_try}")
