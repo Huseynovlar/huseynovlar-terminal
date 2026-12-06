@@ -1578,7 +1578,7 @@ async def fetch_chart_with_fallback(
         if not mt5_feed_manager.is_connected():
             return None
         canon = canonical_asset_code(yahoo_sym) or yahoo_sym.strip().upper()
-        bars_mt5 = await request_mt5_bars(canon, timeframe=timeframe, limit=400, timeout=5.0)
+        bars_mt5 = await request_mt5_bars(canon, timeframe=timeframe, limit=500, before_ts=before_ts, timeout=5.0)
         if not bars_mt5:
             return None
         if before_ts is not None:
@@ -1778,7 +1778,7 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
         "instrument_type": "broker_cfd",
     }
 
-    providers: list[dict[str, Any]] = [mt5_entry, _entry("auto", "Auto (MT5 Exness)", True)]
+    providers: list[dict[str, Any]] = [_entry("auto", "Auto", True), mt5_entry]
     cap_st = capitalcom_manager.get_status(cfg)
     cap_entry = {
         "id": "capital_com",

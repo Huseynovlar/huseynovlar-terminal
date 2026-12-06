@@ -306,8 +306,8 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
     (sym.endsWith("USD") && sym.length > 4 && !FX_METALS_SET.has(sym) && !COMM_INDEX_SET.has(sym));
   if (isCrypto) {
     return [
+      { id: "auto", label: "Auto" },
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
-      { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "binance", label: "Binance (:443)" },
       { id: "okx", label: "OKX (:443)" },
       { id: "bybit", label: "Bybit" },
@@ -316,15 +316,15 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
   }
   if (VOL_SET.has(sym)) {
     return [
+      { id: "auto", label: "Auto" },
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
-      { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "fred", label: "FRED Volatility" },
     ];
   }
   if (FX_METALS_SET.has(sym) || sym.endsWith("=X")) {
     return [
+      { id: "auto", label: "Auto" },
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
-      { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "tiingo", label: "Tiingo FX" },
       { id: "capital_com", label: "Capital.com (Live)" },
       { id: "finnhub", label: "Finnhub" },
@@ -332,21 +332,21 @@ function getFallbackProvidersForSymbol(rawSymbol: string): ChartProviderOption[]
   }
   if (CAPITAL_PRIMARY_SET.has(sym)) {
     return [
+      { id: "auto", label: "Auto" },
       { id: "capital_com", label: "Capital.com (Live)" },
-      { id: "auto", label: "Auto (Capital.com)" },
     ];
   }
   if (COMM_INDEX_SET.has(sym)) {
     return [
+      { id: "auto", label: "Auto" },
       { id: "mt5_exness", label: "MT5 Exness (Live)" },
-      { id: "auto", label: "Auto (MT5 Exness)" },
       { id: "capital_com", label: "Capital.com (Live)" },
       { id: "finnhub", label: "Finnhub" },
     ];
   }
   return [
+    { id: "auto", label: "Auto" },
     { id: "mt5_exness", label: "MT5 Exness (Live)" },
-    { id: "auto", label: "Auto (MT5 Exness)" },
     { id: "alpaca", label: "Alpaca IEX" },
     { id: "finnhub", label: "Finnhub" },
     { id: "capital_com", label: "Capital.com (Live)" },
@@ -456,11 +456,48 @@ export function KLineChartPro({
   const consumedBootstrapKeyRef = useRef<string>("");
 
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
-  const [provider, setProvider] = useState<string>("mt5_exness");
+  const [provider, setProvider] = useState<string>("auto");
   const [availableProviders, setAvailableProviders] = useState<ChartProviderOption[]>(() =>
     getFallbackProvidersForSymbol(symbol),
   );
   const [providerMenuOpen, setProviderMenuOpen] = useState(false);
+
+  // Dynamic Y-axis auto-range strictly bound to visible candles (10% top/bottom padding; ignores far overlays/extremes)
+  const applyCandleYAxisAutoScale = useCallback((chart: Chart | null | undefined) => {
+    if (!chart) return;
+    chart.overrideYAxis({
+      paneId: "candle_pane",
+      gap: { top: 0.1, bottom: 0.1 },
+      createRange: ({ chart: c, defaultRange }) => {
+        const vis = c.getVisibleRange();
+        const list = c.getDataList();
+        if (!list.length || !vis) return defaultRange;
+        const start = Math.max(0, Math.floor(vis.from));
+        const end = Math.min(list.length - 1, Math.ceil(vis.to));
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let i = start; i <= end; i += 1) {
+          const bar = list[i];
+          if (!bar) continue;
+          if (bar.low > 0 && bar.low < lo) lo = bar.low;
+          if (bar.high > 0 && bar.high > hi) hi = bar.high;
+        }
+        if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return defaultRange;
+        const span = hi - lo;
+        return {
+          from: lo,
+          to: hi,
+          range: span,
+          realFrom: lo,
+          realTo: hi,
+          realRange: span,
+          displayFrom: lo,
+          displayTo: hi,
+          displayRange: span,
+        };
+      },
+    });
+  }, []);
 
   useEffect(() => {
     consumedBootstrapKeyRef.current = "";
@@ -744,7 +781,7 @@ export function KLineChartPro({
     };
     const onReset = () => {
       chartRef.current?.scrollToRealTime(160);
-      chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+      applyCandleYAxisAutoScale(chartRef.current);
       scrolledAwayRef.current = false;
       yAutoPausedRef.current = false;
       setScrolledAway(false);
@@ -810,7 +847,7 @@ export function KLineChartPro({
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "End" || (e.key.toLowerCase() === "r" && !e.metaKey && !e.ctrlKey && !e.altKey)) {
         chart.scrollToRealTime(160);
-        chart.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+        applyCandleYAxisAutoScale(chart);
         scrolledAwayRef.current = false;
         yAutoPausedRef.current = false;
         setScrolledAway(false);
@@ -835,7 +872,7 @@ export function KLineChartPro({
       const rect = el.getBoundingClientRect();
       if (e.clientX >= rect.right - 76) {
         yAutoPausedRef.current = false;
-        chart.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+        applyCandleYAxisAutoScale(chart);
       }
     };
     el.addEventListener("pointerdown", onPointerDown);
@@ -967,6 +1004,17 @@ export function KLineChartPro({
           ) {
             consumedBootstrapKeyRef.current = bootKey;
             bundle = bootCandidate;
+          } else if (isOlderChunk) {
+            const qs = new URLSearchParams({
+              timeframe,
+              source: provider,
+              before: String(Math.floor(timestamp / 1000)),
+              limit: "500",
+            });
+            bundle = await apiRequest<ChartBundleResponse>(
+              `/assets/${encodeURIComponent(cleanSym)}/bars?${qs.toString()}`,
+              { signal: controller.signal },
+            );
           } else {
             const qs = new URLSearchParams({
               timeframe,
@@ -974,9 +1022,6 @@ export function KLineChartPro({
               market_only: "true",
               provider,
             });
-            if (isOlderChunk) {
-              qs.set("before", String(Math.floor(timestamp / 1000)));
-            }
             bundle = await apiRequest<ChartBundleResponse>(
               `/charts/${encodeURIComponent(cleanSym)}?${qs.toString()}`,
               { signal: controller.signal },
@@ -1003,7 +1048,7 @@ export function KLineChartPro({
               dynPrec,
               2,
             );
-            chart.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+            applyCandleYAxisAutoScale(chart);
             setResolvedSource(bundle.market_stats?.provider || bundle.source || "market_ws");
             setBundleLatencyMs(bundle.market_stats?.latency_ms ?? null);
             setBundleDeals((prev) => {
@@ -1021,7 +1066,7 @@ export function KLineChartPro({
             });
           }
 
-          const hasMore = Boolean(bundle.has_more && klineBars.length > 0);
+          const hasMore = Boolean((bundle.has_more ?? !isOlderChunk) && klineBars.length > 0);
           callback(klineBars, { forward: hasMore, backward: false });
         } catch {
           if (
@@ -1418,7 +1463,7 @@ export function KLineChartPro({
         chartRef.current?.scrollToRealTime(120);
       }
       if (!yAutoPausedRef.current) {
-        chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+        applyCandleYAxisAutoScale(chartRef.current);
       }
     }
   }, [latestTick, symbol, timeframe]);
@@ -2036,7 +2081,7 @@ export function KLineChartPro({
                   shortcut: "R",
                   onSelect: () => {
                     chartRef.current?.scrollToRealTime(160);
-                    chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+                    applyCandleYAxisAutoScale(chartRef.current);
                     scrolledAwayRef.current = false;
                     yAutoPausedRef.current = false;
                     setScrolledAway(false);
@@ -2046,7 +2091,7 @@ export function KLineChartPro({
                   id: "reset-scale",
                   label: "Сбросить масштаб",
                   onSelect: () => {
-                    chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+                    applyCandleYAxisAutoScale(chartRef.current);
                     chartRef.current?.scrollToRealTime(120);
                   },
                 },
@@ -2147,7 +2192,7 @@ export function KLineChartPro({
               type="button"
               onClick={() => {
                 chartRef.current?.scrollToRealTime(160);
-                chartRef.current?.overrideYAxis({ paneId: "candle_pane", gap: { top: 0.12, bottom: 0.12 } });
+                applyCandleYAxisAutoScale(chartRef.current);
                 scrolledAwayRef.current = false;
                 yAutoPausedRef.current = false;
                 setScrolledAway(false);

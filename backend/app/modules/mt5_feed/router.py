@@ -448,9 +448,10 @@ class MT5FeedManager:
         self,
         symbol: str,
         timeframe: str = "M15",
-        limit: int = 400,
+        limit: int = 500,
         timeout: float = 5.0,
         *,
+        before_ts: int | None = None,
         persist_db: bool = True,
     ) -> list[dict[str, Any]] | None:
         if self._ws is None:
@@ -464,16 +465,17 @@ class MT5FeedManager:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending_rpc[req_id] = fut
+        rpc_payload: dict[str, Any] = {
+            "type": "get_bars",
+            "req_id": req_id,
+            "symbol": canon,
+            "timeframe": tf,
+            "limit": max(1, min(int(limit), 2000)),
+        }
+        if before_ts is not None and int(before_ts) > 0:
+            rpc_payload["before_ts"] = int(before_ts)
         try:
-            sent = await self._send_json(
-                {
-                    "type": "get_bars",
-                    "req_id": req_id,
-                    "symbol": canon,
-                    "timeframe": tf,
-                    "limit": max(1, min(int(limit), 2000)),
-                }
-            )
+            sent = await self._send_json(rpc_payload)
             if not sent:
                 self._pending_rpc.pop(req_id, None)
                 return None
@@ -576,9 +578,10 @@ mt5_feed_manager = MT5FeedManager()
 async def request_mt5_bars(
     symbol: str,
     timeframe: str = "M15",
-    limit: int = 400,
+    limit: int = 500,
     timeout: float = 5.0,
     *,
+    before_ts: int | None = None,
     persist_db: bool = True,
 ) -> list[dict[str, Any]] | None:
     """Request OHLCV candles from the active Read-Only MT5 Market Data Feeder."""
@@ -587,6 +590,7 @@ async def request_mt5_bars(
         timeframe=timeframe,
         limit=limit,
         timeout=timeout,
+        before_ts=before_ts,
         persist_db=persist_db,
     )
 

@@ -363,19 +363,44 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     };
   }, [dockTab, canonSym, derivativesData]);
 
+  const resolvedProviderRef = useRef<string>("");
+  resolvedProviderRef.current = marketStats?.provider || "";
+
+  const normalizeProviderId = (raw?: string): string => {
+    const s = (raw || "").trim().toLowerCase();
+    if (!s || s === "auto") return "auto";
+    if (s === "exness" || s.startsWith("mt5")) return "mt5_exness";
+    if (s.startsWith("binance")) return "binance";
+    if (s.startsWith("okx")) return "okx";
+    if (s.startsWith("bybit")) return "bybit";
+    if (s.startsWith("capital")) return "capital_com";
+    if (s.startsWith("tiingo")) return "tiingo";
+    if (s.startsWith("alpaca")) return "alpaca";
+    return s;
+  };
+
   // Dedicated `/api/v1/ws/market` stream with automatic `unsubscribe` on symbol change / unmount
   const handleProviderChange = useCallback((nextProvider: string, isUserSwitch: boolean) => {
-    setSelectedProvider(nextProvider);
-    if (isUserSwitch) {
-      // Immediately clear all source-dependent widgets & show synchronous skeletons
-      setSourceSwitching(true);
-      setSourceSwitchKey((k) => k + 1);
-      setLatestTick(null);
-      setLatestOrderbook(null);
-      setLivePrice(null);
-      setMarketStats(null);
-      prevPriceRef.current = null;
-    }
+    setSelectedProvider((prevProvider) => {
+      if (isUserSwitch) {
+        const prevNorm = normalizeProviderId(prevProvider);
+        const nextNorm = normalizeProviderId(nextProvider);
+        const curEffective = prevNorm === "auto" ? normalizeProviderId(resolvedProviderRef.current) : prevNorm;
+        const nextEffective = nextNorm === "auto" ? normalizeProviderId(resolvedProviderRef.current) : nextNorm;
+        const effectiveChanged =
+          curEffective === "auto" || nextEffective === "auto" || curEffective !== nextEffective;
+        if (effectiveChanged) {
+          setSourceSwitching(true);
+          setSourceSwitchKey((k) => k + 1);
+          setLatestTick(null);
+          setLatestOrderbook(null);
+          setLivePrice(null);
+          setMarketStats(null);
+          prevPriceRef.current = null;
+        }
+      }
+      return nextProvider;
+    });
   }, []);
 
   const { health: feedHealth, provider: feedProvider, latencyMs: feedLatencyMs } = useMarketStream({
@@ -479,8 +504,40 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       if (boot.ticker_meta) {
         setTickerMeta(boot.ticker_meta);
       }
-      const bootTrades = boot.deals?.trades ?? boot.deals?.items ?? [];
-      setDeals(Array.isArray(bootTrades) ? bootTrades : []);
+      const rawDeals = boot.deals as
+        | { trades?: RoundTripTrade[]; items?: RoundTripTrade[]; total?: number }
+        | RoundTripTrade[]
+        | undefined;
+      const bootTrades = Array.isArray(rawDeals)
+        ? rawDeals
+        : Array.isArray(rawDeals?.trades) && rawDeals.trades.length > 0
+          ? rawDeals.trades
+          : Array.isArray(rawDeals?.items)
+            ? rawDeals.items
+            : [];
+      const expectedDealsTotal = Array.isArray(rawDeals) ? rawDeals.length : Number(rawDeals?.total ?? 0);
+      if (bootTrades.length > 0) {
+        setDeals(bootTrades);
+      } else if (boot.errors?.deals || expectedDealsTotal > 0 || isPortfolioAsset) {
+        void apiRequest<{ trades?: RoundTripTrade[]; items?: RoundTripTrade[] }>(
+          `/journal/trades?symbol=${encodeURIComponent(canonSym)}&period=ALL&sort_by=close_time_msc&sort_dir=desc`,
+          { signal: controller.signal },
+        )
+          .then((dRes) => {
+            if (isStale()) return;
+            const list = Array.isArray(dRes?.trades)
+              ? dRes.trades
+              : Array.isArray(dRes?.items)
+                ? dRes.items
+                : [];
+            setDeals(list);
+          })
+          .catch(() => {
+            if (!isStale()) setDeals([]);
+          });
+      } else {
+        setDeals([]);
+      }
       const bootNews = boot.news?.items ?? bootAsset?.recent_news ?? [];
       setMarketNews(Array.isArray(bootNews) ? bootNews : []);
       const bootCal = boot.calendar?.items ?? bootAsset?.calendar_events ?? [];
@@ -1129,7 +1186,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const optionsTabLabel = optionsCount !== null ? `Опционы (${optionsCount})` : "Опционы";
 
   const dockTabs: Array<{ id: DockTab; label: string }> =
-    mode === "portfolio"
+    effectiveMode === "portfolio"
       ? [
           { id: "robots", label: `Роботы (${robots.length})` },
           { id: "positions", label: `Открытые позиции (${openPositions.length})` },
@@ -1528,7 +1585,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
-                        #{acc.mt5_login} ({acc.name}){accRobot ? ` · EA #${accRobot.magic_number}` : ""}
+                        {acc.name && acc.name.trim() && acc.name.trim() !== acc.mt5_login
+                          ? `${acc.name.trim()} (#${acc.mt5_login})`
+                          : `#${acc.mt5_login}`}
+                        {accRobot ? ` · EA #${accRobot.magic_number}` : ""}
                       </button>
                     );
                   })}
@@ -1615,34 +1675,34 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       }
       sidePane={
         sideInspector ? (
-          <div className="flex h-full min-h-0 flex-col bg-[var(--bg-panel)]">
+          <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-[var(--bg-panel)]">
             {sideInspector.kind === "trade" ? (
-              <div className="flex h-full min-h-0 flex-col">
-                <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2">
+              <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
+                <div className="sticky top-0 z-10 flex h-8 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5">
                   <button
                     type="button"
                     onClick={() => setSideInspector(null)}
-                    className="inline-flex items-center gap-1 rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
                   >
                     <ArrowLeft className="size-3" />
-                    <span>Стакан и тики</span>
+                    <span>Стакан</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setSideInspector(null)}
                     title="Закрыть (Esc)"
-                    className="rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                    className="shrink-0 rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
                   >
                     <X className="size-3.5" />
                   </button>
                 </div>
-                <div className="pro-scroll min-h-0 flex-1 overflow-auto">
+                <div className="pro-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
                   <TradeExecutionInspector
                     trade={sideInspector.trade}
                     onClose={() => setSideInspector(null)}
                     privacyMode={privacyMode}
                     onOpenOnChart={() => setSideInspector(null)}
-                    className="w-full border-0"
+                    className="w-full min-w-0 max-w-full border-0"
                   />
                 </div>
               </div>
@@ -1671,12 +1731,13 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       <button
                         type="button"
                         onClick={() => setSideInspector(null)}
-                        className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
-                        <ArrowLeft className="size-3" /> Стакан и тики
+                        <ArrowLeft className="size-3" /> Стакан
                       </button>
                     }
-                    className="h-full w-full border-0"
+                    className="h-full w-full min-w-0 max-w-full border-0 lg:w-full"
+                    bodyClassName="p-0"
                   >
                     <RobotHud r={inspected} now={heartbeatClock} />
                   </SplitViewInspector>
@@ -1699,66 +1760,67 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       <button
                         type="button"
                         onClick={() => setSideInspector(null)}
-                        className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
-                        <ArrowLeft className="size-3" /> Стакан и тики
+                        <ArrowLeft className="size-3" /> Стакан
                       </button>
                     }
-                    className="h-full w-full border-0"
+                    className="h-full w-full min-w-0 max-w-full border-0 lg:w-full"
+                    bodyClassName="p-0"
                   >
-                    <div className="space-y-2.5 p-2 text-xs">
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                    <div className="w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-x-hidden text-xs">
+                      <div className="grid grid-cols-2 gap-2 px-3 py-2.5">
+                        <div className="min-w-0">
                           <div className="text-[10px] uppercase text-[var(--text-muted)]">Цена входа</div>
-                          <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                          <div className="mt-0.5 truncate font-mono text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
                             {formatTradePrice(p.open_price)}
                           </div>
                         </div>
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                        <div className="min-w-0">
                           <div className="text-[10px] uppercase text-[var(--text-muted)]">Текущая цена</div>
-                          <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                          <div className="mt-0.5 truncate font-mono text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
                             {formatTradePrice(p.current_price)}
                           </div>
                         </div>
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                        <div className="min-w-0">
                           <div className="text-[10px] uppercase text-[var(--text-muted)]">Stop Loss</div>
-                          <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--bear)]">
+                          <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--bear)]">
                             {p.sl > 0 ? formatTradePrice(p.sl) : "—"}
                           </div>
                         </div>
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                        <div className="min-w-0">
                           <div className="text-[10px] uppercase text-[var(--text-muted)]">Take Profit</div>
-                          <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--bull)]">
+                          <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--bull)]">
                             {p.tp > 0 ? formatTradePrice(p.tp) : "—"}
                           </div>
                         </div>
                       </div>
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 space-y-1.5 font-mono text-[11px] tabular-nums">
-                        <div className="flex justify-between">
+                      <div className="space-y-1.5 px-3 py-2.5 font-mono text-[11px] tabular-nums">
+                        <div className="flex justify-between gap-2 min-w-0">
                           <span className="font-sans text-[var(--text-muted)]">Плавающий PnL</span>
-                          <span className={p.profit_usd >= 0 ? "font-semibold text-[var(--bull)]" : "font-semibold text-[var(--bear)]"}>
+                          <span className={p.profit_usd >= 0 ? "shrink-0 font-semibold text-[var(--bull)]" : "shrink-0 font-semibold text-[var(--bear)]"}>
                             {formatSignedUsd(p.profit_usd, privacyMode)}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2 min-w-0">
                           <span className="font-sans text-[var(--text-muted)]">Дельта цены</span>
-                          <span className={delta >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                          <span className={delta >= 0 ? "shrink-0 text-[var(--bull)]" : "shrink-0 text-[var(--bear)]"}>
                             {delta >= 0 ? "+" : ""}
                             {delta.toFixed(3)} ({deltaPct >= 0 ? "+" : ""}
                             {deltaPct.toFixed(2)}%)
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2 min-w-0">
                           <span className="font-sans text-[var(--text-muted)]">Открыта</span>
-                          <span className="text-[var(--text-secondary)]">
+                          <span className="truncate text-[var(--text-secondary)]">
                             {p.open_time ? formatTerminalDateTime(new Date(p.open_time * 1000).toISOString()) : "—"}
                           </span>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="font-sans text-[var(--text-muted)]">Счёт / Magic</span>
-                          <span className="text-[var(--text-secondary)]">
+                        <div className="pt-0.5">
+                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Счёт / Magic</div>
+                          <div className="mt-0.5 break-words text-[var(--text-secondary)]">
                             {p.account_name} · {p.magic_number > 0 ? `#${p.magic_number}` : "Ручная"}
-                          </span>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -1782,44 +1844,49 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       <button
                         type="button"
                         onClick={() => setSideInspector(null)}
-                        className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
-                        <ArrowLeft className="size-3" /> Стакан и тики
+                        <ArrowLeft className="size-3" /> Стакан
                       </button>
                     }
-                    className="h-full w-full border-0"
+                    className="h-full w-full min-w-0 max-w-full border-0 lg:w-full"
+                    bodyClassName="p-0"
                   >
-                    <div className="space-y-3 p-2.5 text-xs">
-                      <h3 className="text-[13px] font-semibold leading-snug text-[var(--text-primary)]">
-                        {n.title}
-                      </h3>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
-                          Влияние: {n.is_breaking ? "ВАЖНО" : (n.impact_score ?? 5) >= 7 ? "ВАЖНО" : "СРЕДНЕ"}
-                        </span>
-                        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-blue)]">
-                          Актив: {displayCode}
-                        </span>
+                    <div className="w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-x-hidden text-xs">
+                      <div className="space-y-2 px-3 py-2.5">
+                        <h3 className="break-words text-[12.5px] font-semibold leading-snug text-[var(--text-primary)]">
+                          {n.title}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                            Влияние: {n.is_breaking ? "ВАЖНО" : (n.impact_score ?? 5) >= 7 ? "ВАЖНО" : "СРЕДНЕ"}
+                          </span>
+                          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-blue)]">
+                            Актив: {displayCode}
+                          </span>
+                        </div>
                       </div>
-                      {n.summary || n.content ? (
-                        <p className="select-text whitespace-pre-wrap text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                          {n.summary || n.content}
-                        </p>
-                      ) : (
-                        <p className="text-[11.5px] text-[var(--text-muted)]">
-                          Краткая сводка недоступна — откройте первоисточник для полного текста.
-                        </p>
-                      )}
-                      {n.url ? (
-                        <a
-                          href={n.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] hover:opacity-90"
-                        >
-                          Открыть первоисточник →
-                        </a>
-                      ) : null}
+                      <div className="space-y-2.5 px-3 py-2.5">
+                        {n.summary || n.content ? (
+                          <p className="select-text break-words whitespace-pre-wrap text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                            {n.summary || n.content}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            Краткая сводка недоступна — откройте первоисточник для полного текста.
+                          </p>
+                        )}
+                        {n.url ? (
+                          <a
+                            href={n.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] hover:opacity-90"
+                          >
+                            Открыть первоисточник →
+                          </a>
+                        ) : null}
+                      </div>
                     </div>
                   </SplitViewInspector>
                 );
@@ -1848,35 +1915,36 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       <button
                         type="button"
                         onClick={() => setSideInspector(null)}
-                        className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
-                        <ArrowLeft className="size-3" /> Стакан и тики
+                        <ArrowLeft className="size-3" /> Стакан
                       </button>
                     }
-                    className="h-full w-full border-0"
+                    className="h-full w-full min-w-0 max-w-full border-0 lg:w-full"
+                    bodyClassName="p-0"
                   >
-                    <div className="space-y-3 p-2.5 text-xs">
-                      <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Факт</div>
-                          <div className="mt-0.5 text-sm font-semibold text-[var(--text-primary)]">
+                    <div className="w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-x-hidden text-xs">
+                      <div className="grid grid-cols-3 gap-1.5 px-3 py-2.5 font-mono tabular-nums">
+                        <div className="min-w-0">
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Факт</div>
+                          <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
                             {ev.actual || "—"}
                           </div>
                         </div>
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Прогноз</div>
-                          <div className="mt-0.5 text-sm font-semibold text-[var(--text-secondary)]">
+                        <div className="min-w-0">
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Прогноз</div>
+                          <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--text-secondary)]">
                             {ev.forecast || "—"}
                           </div>
                         </div>
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Пред.</div>
-                          <div className="mt-0.5 text-sm font-semibold text-[var(--text-muted)]">
+                        <div className="min-w-0">
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Пред.</div>
+                          <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--text-muted)]">
                             {ev.previous || "—"}
                           </div>
                         </div>
                       </div>
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                      <div className="px-3 py-2.5 text-[11.5px] leading-relaxed break-words text-[var(--text-secondary)]">
                         {ev.description ||
                           `Макроэкономическое событие (${ev.currency}), влияющее на волатильность ${displayCode}.`}
                       </div>
@@ -1897,6 +1965,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             feedProvider={feedProvider}
             feedLatencyMs={feedLatencyMs}
             activeProvider={selectedProvider || undefined}
+            resolvedProvider={marketStats?.provider || feedProvider}
             sourceSwitchKey={sourceSwitchKey}
             sourceSwitching={sourceSwitching}
             initialTicks={bootstrapTicks}
@@ -1942,7 +2011,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         {/* Dock Content */}
         {!dockCollapsed ? (
           <div className="pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
-            {dockTab === "robots" && mode === "portfolio" ? (
+            {dockTab === "robots" && effectiveMode === "portfolio" ? (
               <DataTable
                 tableId="asset-robots-v1"
                 data={robots}
@@ -2106,7 +2175,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       },
                     ]}
               />
-            ) : dockTab === "positions" && mode === "portfolio" ? (
+            ) : dockTab === "positions" && effectiveMode === "portfolio" ? (
               <DataTable
                 tableId="asset-positions-v1"
                 data={openPositions}
@@ -2228,7 +2297,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   },
                 ]}
               />
-            ) : dockTab === "deals" && mode === "portfolio" ? (
+            ) : dockTab === "deals" && effectiveMode === "portfolio" ? (
               <DataTable<RoundTripTrade>
                 tableId="asset-deals-v2"
                 data={deals}

@@ -1608,6 +1608,46 @@ async def _bootstrap_fetch_mtf_confluence(
         return await asyncio.wait_for(get_mtf_confluence(symbol=canon, _=user, db=sdb), timeout=4.0)
 
 
+@router.get("/{symbol}/bars")
+async def get_asset_bars(
+    symbol: str,
+    timeframe: str = Query(default="M5", pattern="^(M1|M5|M15|M30|H1|H4|D1|W1)$"),
+    source: str = Query(default="auto", max_length=32),
+    before: int | None = Query(default=None),
+    limit: int = Query(default=500, ge=20, le=2000),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Historical & live OHLCV bars endpoint supporting before-timestamp scroll-left pagination."""
+    from app.core import market_data
+    from app.modules.charts.router import get_asset_chart_bundle
+
+    raw_sym = symbol.strip().upper()
+    canon = canonical_asset_code(raw_sym) or raw_sym
+    norm_source = (source or "auto").strip().lower()
+    if not norm_source or norm_source == "auto":
+        providers_meta = market_data.list_chart_providers_for_symbol(canon, settings=settings)
+        providers_list = list(providers_meta.get("providers") or [])
+        non_auto = next((str(p["id"]) for p in providers_list if str(p.get("id") or "").lower() != "auto"), "auto")
+        effective_provider = non_auto
+    else:
+        effective_provider = norm_source
+
+    return await get_asset_chart_bundle(
+        asset_code=canon,
+        timeframe=timeframe,
+        account_id=None,
+        magic_number=None,
+        limit=max(500, limit),
+        market_only=True,
+        provider=effective_provider,
+        before=before,
+        user=user,
+        db=db,
+    )
+
+
 @router.get("/{symbol}/bootstrap")
 async def get_asset_bootstrap(
     symbol: str,
@@ -1631,7 +1671,10 @@ async def get_asset_bootstrap(
     providers_list = list(providers_meta.get("providers") or [])
     norm_source = (source or "auto").strip().lower()
     if not norm_source or norm_source == "auto":
-        effective_provider = str(providers_list[0]["id"]) if providers_list else "auto"
+        effective_provider = next(
+            (str(p["id"]) for p in providers_list if str(p.get("id") or "").lower() != "auto"),
+            "auto",
+        )
     else:
         effective_provider = norm_source
     wants_mt5 = effective_provider in ("auto", "exness") or effective_provider.startswith("mt5")

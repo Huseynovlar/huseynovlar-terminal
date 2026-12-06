@@ -3,7 +3,7 @@ import * as React from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 
-import { DropSelect, SplitViewInspector, TableSkeleton } from "@/components/core";
+import { DropSelect, SplitViewInspector } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 import { useLiveEvents } from "@/framework/use-live-socket";
 
@@ -315,8 +315,46 @@ export function AssetOptionsPanel({
 
   if (loading && !data) {
     return (
-      <div className="p-2">
-        <TableSkeleton rows={6} columns={9} />
+      <div className="flex h-full min-h-0 flex-col bg-[var(--bg-panel)]">
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
+            <thead className="bg-[var(--bg-elevated)] text-[9.5px] uppercase tracking-wider text-[var(--text-muted)]">
+              <tr className="border-b border-[var(--border-subtle)]">
+                <th colSpan={4} className="border-r border-[var(--border-subtle)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--bull)]">
+                  CALLS (Колл)
+                </th>
+                <th className="border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--text-primary)]">
+                  СТРАЙК
+                </th>
+                <th colSpan={4} className="px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--bear)]">
+                  PUTS (Пут)
+                </th>
+              </tr>
+              <tr className="border-b border-[var(--border-subtle)]">
+                <th className="px-2 py-1 text-right font-medium">OI</th>
+                <th className="px-2 py-1 text-right font-medium">Δ</th>
+                <th className="px-2 py-1 text-right font-medium">IV</th>
+                <th className="border-r border-[var(--border-subtle)] px-2 py-1 text-right font-medium">Mark</th>
+                <th className="border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-center font-medium">Цена</th>
+                <th className="px-2 py-1 text-right font-medium">Mark</th>
+                <th className="px-2 py-1 text-right font-medium">IV</th>
+                <th className="px-2 py-1 text-right font-medium">Δ</th>
+                <th className="px-2 py-1 text-right font-medium">OI</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: 6 }).map((_, rIdx) => (
+                <tr key={rIdx} className="h-[28px] border-b border-[var(--border-subtle)]/50">
+                  {Array.from({ length: 9 }).map((__, cIdx) => (
+                    <td key={cIdx} className="px-2">
+                      <div className="ht-skeleton h-2.5 w-full rounded-[2px]" />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     );
   }
@@ -763,30 +801,31 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
-          <ArrowLeft className="size-3" /> Стакан и тики
+          <ArrowLeft className="size-3" /> Стакан
         </button>
       }
       footer={
         <button
           type="button"
           onClick={openFullOptions}
-          className="ht-pressable inline-flex w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--accent-blue)] transition-colors hover:bg-[var(--accent-blue)] hover:text-white"
+          className="ht-pressable inline-flex w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--accent-blue)] transition-colors hover:bg-[var(--accent-blue)] hover:text-white"
         >
           Открыть в полном модуле Опционов <ArrowUpRight className="size-3.5" />
         </button>
       }
-      className="h-full w-full border-0"
+      className="h-full w-full min-w-0 max-w-full border-0 lg:w-full"
+      bodyClassName="p-0"
     >
-      <div className="space-y-2.5 p-2.5 text-xs">
+      <div className="w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-x-hidden text-xs">
         {/* CALL | PUT Switcher + Source Freshness */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
           <div className="inline-flex h-7 items-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
             <button
               type="button"
               onClick={() => onSideChange("call")}
-              className={`h-full px-3 text-[11px] font-semibold transition-colors ${
+              className={`h-full px-2.5 text-[11px] font-semibold transition-colors ${
                 side === "call"
                   ? "bg-[var(--bull)] text-white"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -797,7 +836,7 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
             <button
               type="button"
               onClick={() => onSideChange("put")}
-              className={`h-full border-l border-[var(--border-subtle)] px-3 text-[11px] font-semibold transition-colors ${
+              className={`h-full border-l border-[var(--border-subtle)] px-2.5 text-[11px] font-semibold transition-colors ${
                 side === "put"
                   ? "bg-[var(--bear)] text-white"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -808,7 +847,7 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
           </div>
 
           <span
-            className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase ${
+            className={`truncate rounded-[2px] border px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase ${
               srcBadge.isLive
                 ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
                 : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
@@ -819,68 +858,68 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
         </div>
 
         {!contract ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-center text-[11px] text-[var(--text-muted)]">
+          <div className="px-3 py-4 text-center text-[11px] text-[var(--text-muted)]">
             Контракт {side.toUpperCase()} на страйке {fmtStrike(strike)} отсутствует в текущей цепочке. Переключите сторону на{" "}
             {side === "call" ? "PUT" : "CALL"}.
           </div>
         ) : (
           <>
             {/* Prices & Liquidity KPI Grid */}
-            <div className="grid grid-cols-2 gap-1.5">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+            <div className="grid grid-cols-2 gap-2 px-3 py-2.5">
+              <div className="min-w-0">
                 <div className="text-[10px] uppercase text-[var(--text-muted)]">Mark Price</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                <div className="mt-0.5 truncate font-mono text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
                   {fmtUsdPrice(mark)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+              <div className="min-w-0">
                 <div className="text-[10px] uppercase text-[var(--text-muted)]">Bid / Ask</div>
-                <div className="mt-0.5 font-mono text-[11.5px] font-semibold tabular-nums text-[var(--text-primary)]">
+                <div className="mt-0.5 truncate font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
                   <span className="text-[var(--bull)]">{fmtUsdPrice(bid)}</span>
-                  <span className="mx-1 text-[var(--text-muted)]">/</span>
+                  <span className="mx-0.5 text-[var(--text-muted)]">/</span>
                   <span className="text-[var(--bear)]">{fmtUsdPrice(ask)}</span>
                 </div>
-                <div className="mt-0.5 font-mono text-[9.5px] tabular-nums text-[var(--text-muted)]">
+                <div className="truncate font-mono text-[9.5px] tabular-nums text-[var(--text-muted)]">
                   Спред: {spreadUsd !== null ? fmtUsdPrice(spreadUsd) : "—"}
                   {spreadPct !== null ? ` (${spreadPct.toFixed(1)}%)` : ""}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+              <div className="min-w-0">
                 <div className="text-[10px] uppercase text-[var(--text-muted)]">24h Volume</div>
-                <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+                <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                   {fmtInt(contract.volume)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+              <div className="min-w-0">
                 <div className="text-[10px] uppercase text-[var(--text-muted)]">Open Interest (OI)</div>
-                <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+                <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                   {fmtInt(contract.open_interest)}
                 </div>
               </div>
             </div>
 
             {/* Valuation Breakdown */}
-            <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px] tabular-nums">
+            <div className="space-y-1.5 px-3 py-2.5 font-mono text-[11px] tabular-nums">
               <div className="mb-1 font-sans text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 Стоимость и безубыточность
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2 min-w-0">
                 <span className="font-sans text-[var(--text-muted)]">Страйк</span>
                 <span className="font-semibold text-[var(--text-primary)]">{fmtStrike(strike)}</span>
               </div>
-              <div className="flex justify-between" title="Внутренняя стоимость = max(0, Спот − Страйк) для Call или max(0, Страйк − Спот) для Put">
+              <div className="flex justify-between gap-2 min-w-0" title="Внутренняя стоимость = max(0, Спот − Страйк) для Call или max(0, Страйк − Спот) для Put">
                 <span className="font-sans text-[var(--text-muted)]">Внутренняя (Intrinsic)</span>
                 <span className="text-[var(--text-primary)]">{fmtUsdPrice(intrinsic)}</span>
               </div>
-              <div className="flex justify-between" title="Временная стоимость = Mark − Intrinsic">
+              <div className="flex justify-between gap-2 min-w-0" title="Временная стоимость = Mark − Intrinsic">
                 <span className="font-sans text-[var(--text-muted)]">Временная (Extrinsic)</span>
                 <span className="text-[var(--text-secondary)]">{fmtUsdPrice(extrinsic)}</span>
               </div>
-              <div className="flex justify-between" title="Цена базового актива на экспирации, при которой сделка выходит в ноль">
-                <span className="font-sans text-[var(--text-muted)]">Безубыточность (Breakeven)</span>
+              <div className="flex justify-between gap-2 min-w-0" title="Цена базового актива на экспирации, при которой сделка выходит в ноль">
+                <span className="font-sans text-[var(--text-muted)]">Безубыточность</span>
                 <span className="font-semibold text-[var(--accent-amber)]">{fmtUsdPrice(breakeven)}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2 min-w-0">
                 <span className="font-sans text-[var(--text-muted)]">Дистанция от спота</span>
                 <span
                   className={
@@ -897,15 +936,15 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
             </div>
 
             {/* Volatility & 5 Greeks */}
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-              <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+            <div className="px-3 py-2.5">
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 Волатильность и Греки
               </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono text-[11px] tabular-nums">
+              <div className="space-y-1 font-mono text-[11px] tabular-nums">
                 {greeksList.map((g) => (
-                  <div key={g.label} title={g.tooltip} className="flex items-center justify-between border-b border-[var(--border-subtle)]/40 pb-1">
-                    <span className="font-sans text-[10.5px] text-[var(--text-muted)]">{g.label}</span>
-                    <span className="font-semibold text-[var(--text-primary)]">{g.value}</span>
+                  <div key={g.label} title={g.tooltip} className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="truncate font-sans text-[10.5px] text-[var(--text-muted)]">{g.label}</span>
+                    <span className="shrink-0 font-semibold text-[var(--text-primary)]">{g.value}</span>
                   </div>
                 ))}
               </div>
@@ -914,24 +953,24 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
         )}
 
         {/* Expiration Context */}
-        <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px] tabular-nums">
+        <div className="space-y-1.5 px-3 py-2.5 font-mono text-[11px] tabular-nums">
           <div className="mb-1 font-sans text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
             Контекст экспирации
           </div>
-          <div className="flex justify-between">
+          <div className="flex justify-between gap-2 min-w-0">
             <span className="font-sans text-[var(--text-muted)]">Спот</span>
             <span className="font-semibold text-[var(--text-primary)]">{fmtUsdPrice(spot)}</span>
           </div>
-          <div className="flex justify-between">
+          <div className="flex justify-between gap-2 min-w-0">
             <span className="font-sans text-[var(--text-muted)]">Max Pain</span>
             <span className="font-semibold text-[var(--accent-amber)]">{fmtStrike(data.max_pain_strike)}</span>
           </div>
-          <div className="flex justify-between">
+          <div className="flex justify-between gap-2 min-w-0">
             <span className="font-sans text-[var(--text-muted)]">PCR (OI)</span>
             <span className="text-[var(--text-primary)]">{fmtFixed(data.pcr_oi, 2)}</span>
           </div>
           {data.dvol !== null ? (
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2 min-w-0">
               <span className="font-sans text-[var(--text-muted)]">DVOL / ATM IV</span>
               <span className="text-[var(--text-primary)]">{data.dvol.toFixed(1)}%</span>
             </div>

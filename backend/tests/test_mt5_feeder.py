@@ -380,7 +380,8 @@ def test_chart_providers_list_includes_mt5_exness() -> None:
     for sym in ("USTEC", "XAUUSD", "BTCUSD", "AAPL"):
         res = list_chart_providers_for_symbol(sym, settings=cfg)
         ids = [p["id"] for p in res["providers"]]
-        assert ids[0] == "mt5_exness"
+        assert ids[0] == "auto"
+        assert ids[1] == "mt5_exness"
         assert "auto" in ids
 
     assert normalize_broker_symbol("BTCUSDm") == "BTCUSD"

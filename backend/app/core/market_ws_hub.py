@@ -401,21 +401,26 @@ class ServerMarketWsHub:
         s = (source or "").lower()
         if s == "mt5_exness":
             return 0
+        if s in ("binance_vision", "binance"):
+            return 1
+        if s == "bybit":
+            return 2
+        if s in ("okx_public", "okx"):
+            return 3
+        if s == "capital_com":
+            return 4
         if s in (
-            "binance_vision",
-            "binance",
-            "okx_public",
             "itick_free",
             "tiingo_fx",
             "tiingo",
             "alpaca_iex",
-            "capital_com",
             "siftingio",
             "kraken",
+            "finnhub",
             "live",
         ):
-            return 1
-        return 2
+            return 5
+        return 9
 
     def record_tick(
         self,
@@ -439,7 +444,7 @@ class ServerMarketWsHub:
         mid = (bid + eff_ask) / 2.0
         prev = self._prev_mid.get(canon)
 
-        # Single-Writer & Outlier Guard apply ONLY to market-feed sources (never let mt5_live lock out /ws/market)
+        # Sticky Primary Provider & Outlier Guard (15s sticky window: backup providers never overwrite active primary)
         if source != "mt5_live":
             prio = self._source_priority(source)
             primary_map: dict[str, tuple[int, float]] = getattr(self, "_writer_prio", {})
@@ -448,7 +453,7 @@ class ServerMarketWsHub:
             last_prio_entry = primary_map.get(canon)
             if last_prio_entry is not None:
                 last_prio, last_ts = last_prio_entry
-                if prio > last_prio and (now_mono - last_ts) < 20.0:
+                if prio > last_prio and (now_mono - last_ts) < 15.0:
                     return None
 
             # Smart Outlier Guard: reject single-tick >15% spike from non-primary source;
@@ -476,7 +481,7 @@ class ServerMarketWsHub:
             if (
                 last_prio_entry is None
                 or prio <= last_prio_entry[0]
-                or (now_mono - last_prio_entry[1]) >= 20.0
+                or (now_mono - last_prio_entry[1]) >= 15.0
             ):
                 primary_map[canon] = (prio, now_mono)
             self._last_live_tick_at[canon] = now_mono

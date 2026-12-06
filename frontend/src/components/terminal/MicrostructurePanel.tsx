@@ -88,10 +88,26 @@ interface MicrostructurePanelProps {
   feedProvider: string;
   feedLatencyMs: number | null;
   activeProvider?: string;
+  resolvedProvider?: string;
   sourceSwitchKey?: number;
   sourceSwitching?: boolean;
   initialTicks?: TicksApiResponse | null;
   bootstrapLoading?: boolean;
+}
+
+function normalizeProviderKey(raw?: string): string {
+  const s = (raw || "").trim().toLowerCase();
+  if (!s || s === "auto") return "auto";
+  if (s === "exness" || s.startsWith("mt5")) return "mt5_exness";
+  if (s.startsWith("binance")) return "binance";
+  if (s.startsWith("okx")) return "okx";
+  if (s.startsWith("bybit")) return "bybit";
+  if (s.startsWith("capital")) return "capital_com";
+  if (s.startsWith("tiingo")) return "tiingo";
+  if (s.startsWith("alpaca")) return "alpaca";
+  if (s.startsWith("finnhub")) return "finnhub";
+  if (s.startsWith("kraken")) return "kraken";
+  return s;
 }
 
 export function MicrostructurePanel({
@@ -104,12 +120,20 @@ export function MicrostructurePanel({
   feedProvider,
   feedLatencyMs,
   activeProvider,
+  resolvedProvider,
   sourceSwitchKey = 0,
   sourceSwitching = false,
   initialTicks = null,
   bootstrapLoading = false,
 }: MicrostructurePanelProps) {
   const canonSym = useMemo(() => canonicalMarketSymbol(symbol), [symbol]);
+  const effectiveProvider = useMemo(() => {
+    const normActive = normalizeProviderKey(activeProvider);
+    if (normActive !== "auto") return normActive;
+    const normResolved = normalizeProviderKey(resolvedProvider || feedProvider);
+    return normResolved !== "auto" ? normResolved : "auto";
+  }, [activeProvider, resolvedProvider, feedProvider]);
+
   const [topTab, setTopTab] = useState<"dom" | "tape" | "liq">("dom");
   const [tickWindow, setTickWindow] = useState<10 | 50 | 100 | 250>(50);
   const [hasTicks, setHasTicks] = useState(false);
@@ -130,15 +154,22 @@ export function MicrostructurePanel({
   const hydrateReqIdRef = useRef(0);
   const initialTicksRef = useRef<TicksApiResponse | null>(initialTicks);
   initialTicksRef.current = initialTicks;
+  const lastHydratedKeyRef = useRef<string>("");
 
   void feedHealth;
   void feedProvider;
   void feedLatencyMs;
 
-  // Hydrate initial ticks & orderbook strictly from the selected data source (zero source mixing)
+  // Hydrate initial ticks & orderbook strictly from the selected data source (preserve buffer if effective provider unchanged)
   useEffect(() => {
     if (bootstrapLoading && sourceSwitchKey === 0) {
       setLoadingHydrate(true);
+      return;
+    }
+
+    const hydrateKey = `${canonSym}:${effectiveProvider}`;
+    if (lastHydratedKeyRef.current === hydrateKey && ticksRef.current.length > 0) {
+      setLoadingHydrate(false);
       return;
     }
 
@@ -156,9 +187,9 @@ export function MicrostructurePanel({
     hasL2Ref.current = false;
     dirtyRef.current = true;
 
-    const normProvider = (activeProvider || "auto").trim();
-    const isAuto = !normProvider || normProvider.toLowerCase() === "auto";
-    const wantsMt5 = isAuto || normProvider.toLowerCase().startsWith("mt5") || normProvider.toLowerCase() === "exness";
+    const normProvider = effectiveProvider;
+    const isAuto = !normProvider || normProvider === "auto";
+    const wantsMt5 = isAuto || normProvider === "mt5_exness";
 
     const applyHydrateResponse = (res: TicksApiResponse) => {
       if (!active || reqId !== hydrateReqIdRef.current) return;
@@ -215,6 +246,7 @@ export function MicrostructurePanel({
       if (typeof res.spread_usd === "number" && typeof res.spread_bps === "number") {
         setServerSpread({ usd: res.spread_usd, bps: res.spread_bps });
       }
+      lastHydratedKeyRef.current = hydrateKey;
     };
 
     if (sourceSwitchKey === 0 && initialTicksRef.current) {
@@ -245,7 +277,7 @@ export function MicrostructurePanel({
       active = false;
       controller.abort();
     };
-  }, [canonSym, activeProvider, sourceSwitchKey, bootstrapLoading]);
+  }, [canonSym, effectiveProvider, sourceSwitchKey, bootstrapLoading]);
 
   // Seed 1 tick if completely empty, hydration finished, and chart has initialPrice from the new source
   useEffect(() => {
@@ -266,9 +298,9 @@ export function MicrostructurePanel({
     }
   }, [initialPrice, sourceSwitching, loadingHydrate]);
 
-  // Append real-time tick from /ws/market — strictly filtered to activeProvider
+  // Append real-time tick from /ws/market — strictly filtered to normalized effectiveProvider
   useEffect(() => {
-    if (!latestTick || !sourceMatchesProvider(latestTick.source, activeProvider)) return;
+    if (!latestTick || !sourceMatchesProvider(latestTick.source, effectiveProvider)) return;
     const pt: TickPoint = {
       ts: latestTick.ts_ms,
       bid: latestTick.bid,

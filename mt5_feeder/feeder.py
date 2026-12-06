@@ -168,21 +168,34 @@ class MT5ReadOnlyAdapter:
             "time_msc": time_msc,
         }
 
-    def copy_rates(self, broker_symbol: str, timeframe: str, limit: int = 400) -> list[dict[str, Any]]:
+    def copy_rates(
+        self,
+        broker_symbol: str,
+        timeframe: str,
+        limit: int = 500,
+        before_ts: int | None = None,
+    ) -> list[dict[str, Any]]:
         if self._mt5 is None:
             return []
         tf_code = self._tf_map.get(timeframe.upper())
         if tf_code is None:
             return []
         count = max(1, min(int(limit), 2000))
-        rates = self._mt5.copy_rates_from_pos(broker_symbol, tf_code, 0, count)
+        if before_ts is not None and int(before_ts) > 0 and hasattr(self._mt5, "copy_rates_from"):
+            date_from = datetime.fromtimestamp(int(before_ts) - 1, tz=UTC)
+            rates = self._mt5.copy_rates_from(broker_symbol, tf_code, date_from, count)
+        else:
+            rates = self._mt5.copy_rates_from_pos(broker_symbol, tf_code, 0, count)
         if rates is None or len(rates) == 0:
             return []
         raw_bars: list[dict[str, Any]] = []
         for row in rates:
+            t_sec = int(row["time"])
+            if before_ts is not None and int(before_ts) > 0 and t_sec >= int(before_ts):
+                continue
             raw_bars.append(
                 {
-                    "time_utc_ms": int(row["time"]) * 1000,
+                    "time_utc_ms": t_sec * 1000,
                     "open": float(row["open"]),
                     "high": float(row["high"]),
                     "low": float(row["low"]),
@@ -395,7 +408,9 @@ class MT5MarketFeeder:
             req_id = str(msg.get("req_id") or "")
             raw_sym = str(msg.get("symbol") or "")
             timeframe = str(msg.get("timeframe") or "M15").upper()
-            limit = int(msg.get("limit") or 400)
+            limit = int(msg.get("limit") or 500)
+            raw_before = msg.get("before_ts")
+            before_ts = int(raw_before) if raw_before is not None and int(raw_before) > 0 else None
             canon, broker_sym = self.resolve_broker_symbol(raw_sym)
             bars: list[dict[str, Any]] = []
             error = ""
@@ -403,6 +418,8 @@ class MT5MarketFeeder:
                 error = f"symbol_not_found:{canon}"
             elif timeframe not in SUPPORTED_TIMEFRAMES:
                 error = f"unsupported_timeframe:{timeframe}"
+            elif before_ts is not None:
+                bars = self.adapter.copy_rates(broker_sym, timeframe, limit=limit, before_ts=before_ts)
             else:
                 bars = self.adapter.copy_rates(broker_sym, timeframe, limit=limit)
             await send_fn(

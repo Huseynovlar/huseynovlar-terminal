@@ -58,102 +58,174 @@ export function RobotHud({ r, now }: { r: PortfolioRobotRow; now: number }) {
     r.account_login ? `#${r.account_login}` : "",
   ].filter(Boolean);
 
-  const metrics = [
-    [
-      "Режим и ожидание",
-      [
-        ["Состояние", stRu],
-        ["Макротренд", str("macro_trend", str("signal_bias"))],
-        ["Ожидание", str("next_entry_condition", str("wait_reason", str("day_reason")))],
-        ["Алготорговля", tel.algo_enabled == null ? "—" : tel.algo_enabled ? "Включена" : "Выключена"],
-        ["Рынок", tel.market_open == null ? "—" : tel.market_open ? "Открыт" : "Закрыт"],
-      ],
-    ],
-    [
-      "Сигнал и индикаторы",
-      [
-        ["RSI / H1 ER", `${num("rsi_m5")?.toFixed(1) ?? "—"} / ${num("er_h1")?.toFixed(2) ?? "—"}`],
-        [
-          "Спред / Last Lot",
-          `${num("spread") == null ? "—" : `$${num("spread")!.toFixed(2)}`} / ${num("last_lot") ?? num("next_lot") ?? "—"}L`,
-        ],
-        ["ATR / ATR%", `${num("atr_val") ?? "—"} / ${num("atr_pct") ?? "—"}%`],
-        ["VWAP Z", str("vwap_z")],
-        ["SELL / MEAN / BUY", [zones.sell, zones.mean, zones.buy].map((v) => v?.toFixed(2) ?? "—").join(" / ")],
-        ["BUY TRIG / SELL TRIG", [zones.buy_trig, zones.sell_trig].map((v) => v?.toFixed(2) ?? "—").join(" / ")],
-      ],
-    ],
-    [
-      "Риск и баланс",
-      [
-        ["Риск / Модель", `${num("risk_pct")?.toFixed(1) ?? "—"}% · ${str("risk_mode")}`],
-        ["Balance / Work", `${money.balance ?? "—"} / ${money.work_balance ?? "—"}`],
-        [
-          "Profit Bank",
-          `${money.bank_balance ?? "—"} (${tel.bank_active == null ? "—" : tel.bank_active ? "ACTIVE" : "WAIT"})`,
-        ],
-        ["Day PnL / DD%", `${money.day_pnl ?? "—"} / ${num("dd_pct") ?? "—"}%`],
-        [
-          "Серия / Открыто / Сделки",
-          `${str("streak", num("consec_wins") != null && num("consec_wins")! > 0 ? "HOT" : "")} W${num("consec_wins") ?? "—"} L${num("consec_loss") ?? "—"} · ${num("open_positions") ?? "—"} pos · ${num("day_trades") ?? "—"} (${num("day_wins") ?? "—"}W)`,
-        ],
-      ],
-    ],
-  ] as const;
+  const waitText = str("next_entry_condition", str("wait_reason", str("day_reason")));
+  const macroTrend = str("macro_trend", str("signal_bias"));
+  const streakText = `${str("streak", num("consec_wins") != null && num("consec_wins")! > 0 ? "HOT" : "")} W${num("consec_wins") ?? "—"} L${num("consec_loss") ?? "—"} · ${num("open_positions") ?? "—"} pos · ${num("day_trades") ?? "—"} (${num("day_wins") ?? "—"}W)`.trim();
+
+  const trendColor = (val: string) =>
+    val.includes("BULL") ? "var(--bull)" : val.includes("BEAR") ? "var(--bear)" : "var(--text-primary)";
 
   return (
     <div
       key={r.id}
-      className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 font-mono text-[11px] tabular-nums"
+      className="w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-x-hidden bg-[var(--bg-panel)] font-mono text-[11px] tabular-nums"
     >
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
-        <span className="font-sans text-xs font-semibold text-[var(--text-primary)]">{headerParts.join(" · ")}</span>
-        <span
-          className="rounded-[2px] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-semibold"
-          style={{ color: stale || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)" }}
-        >
-          {stRu} · {freshnessLabel(age)}
-        </span>
-      </div>
-
-      <div className="grid grid-cols-1 gap-2">
-        {metrics.map(([heading, rows]) => (
-          <section
-            key={heading}
-            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
+      {/* Status strip */}
+      <div className="flex flex-col gap-1 px-3 py-2.5">
+        <div className="truncate font-sans text-[11.5px] font-semibold text-[var(--text-primary)]" title={headerParts.join(" · ")}>
+          {headerParts.join(" · ")}
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className="truncate text-[10.5px] font-semibold"
+            style={{ color: stale || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)" }}
           >
-            <h3 className="mb-1 font-sans text-[11px] font-medium text-[var(--text-muted)]">{heading}</h3>
-            <dl className="flex flex-col gap-1">
-              {rows.map(([label, value]) => (
-                <div key={label} className="grid grid-cols-2 gap-2">
-                  <dt className="text-[var(--text-muted)]">{label}</dt>
-                  <dd
-                    className="whitespace-normal break-words text-right"
-                    style={{
-                      color: String(value).includes("BULL")
-                        ? "var(--bull)"
-                        : String(value).includes("BEAR")
-                          ? "var(--bear)"
-                          : "var(--text-primary)",
-                    }}
-                  >
-                    {value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))}
+            {stRu}
+          </span>
+          <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+            {freshnessLabel(age)}
+          </span>
+        </div>
       </div>
 
-      <details className="mt-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1">
-        <summary className="cursor-pointer select-none font-sans text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-          Показать сырой JSON
-        </summary>
-        <pre className="mt-1.5 max-h-[240px] overflow-auto whitespace-pre-wrap text-[10px] text-[var(--text-secondary)]">
-          {JSON.stringify(raw, null, 2)}
-        </pre>
-      </details>
+      {/* Section 1: Режим и ожидание */}
+      <section className="space-y-1.5 px-3 py-2.5">
+        <h3 className="font-sans text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          Режим и ожидание
+        </h3>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">Макротренд</span>
+          <span className="font-semibold" style={{ color: trendColor(macroTrend) }}>
+            {macroTrend}
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">Алготорговля</span>
+          <span className="text-[var(--text-primary)]">
+            {tel.algo_enabled == null ? "—" : tel.algo_enabled ? "Включена" : "Выключена"}
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">Рынок</span>
+          <span className="text-[var(--text-primary)]">
+            {tel.market_open == null ? "—" : tel.market_open ? "Открыт" : "Закрыт"}
+          </span>
+        </div>
+        <div className="pt-0.5">
+          <div className="font-sans text-[10px] text-[var(--text-muted)]">Ожидание</div>
+          <div className="mt-0.5 break-words text-[11px] leading-snug text-[var(--text-primary)]">{waitText}</div>
+        </div>
+      </section>
+
+      {/* Section 2: Сигнал и индикаторы */}
+      <section className="space-y-1.5 px-3 py-2.5">
+        <h3 className="font-sans text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          Сигнал и индикаторы
+        </h3>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">RSI / H1 ER</span>
+          <span className="text-[var(--text-primary)]">
+            {num("rsi_m5")?.toFixed(1) ?? "—"} / {num("er_h1")?.toFixed(2) ?? "—"}
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">Спред / Last Lot</span>
+          <span className="text-[var(--text-primary)]">
+            {num("spread") == null ? "—" : `$${num("spread")!.toFixed(2)}`} / {num("last_lot") ?? num("next_lot") ?? "—"}L
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">ATR / ATR%</span>
+          <span className="text-[var(--text-primary)]">
+            {num("atr_val") ?? "—"} / {num("atr_pct") ?? "—"}%
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">VWAP Z</span>
+          <span className="text-[var(--text-primary)]">{str("vwap_z")}</span>
+        </div>
+
+        {/* 3-column mini-grid for SELL | MEAN | BUY */}
+        <div className="grid grid-cols-3 gap-1.5 pt-1">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-1">
+            <div className="font-sans text-[9.5px] uppercase text-[var(--bear)]">SELL</div>
+            <div className="mt-0.5 truncate text-[10.5px] font-semibold text-[var(--text-primary)]">
+              {zones.sell?.toFixed(2) ?? "—"}
+            </div>
+          </div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-1">
+            <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">MEAN</div>
+            <div className="mt-0.5 truncate text-[10.5px] font-semibold text-[var(--text-primary)]">
+              {zones.mean?.toFixed(2) ?? "—"}
+            </div>
+          </div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-1">
+            <div className="font-sans text-[9.5px] uppercase text-[var(--bull)]">BUY</div>
+            <div className="mt-0.5 truncate text-[10.5px] font-semibold text-[var(--text-primary)]">
+              {zones.buy?.toFixed(2) ?? "—"}
+            </div>
+          </div>
+        </div>
+
+        {/* 2-column mini-grid for BUY TRIG | SELL TRIG */}
+        <div className="grid grid-cols-2 gap-1.5">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1">
+            <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">BUY TRIG</div>
+            <div className="mt-0.5 truncate text-[10.5px] font-semibold text-[var(--bull)]">
+              {zones.buy_trig?.toFixed(2) ?? "—"}
+            </div>
+          </div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1">
+            <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">SELL TRIG</div>
+            <div className="mt-0.5 truncate text-[10.5px] font-semibold text-[var(--bear)]">
+              {zones.sell_trig?.toFixed(2) ?? "—"}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 3: Риск и баланс */}
+      <section className="space-y-1.5 px-3 py-2.5">
+        <h3 className="font-sans text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          Риск и баланс
+        </h3>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">Риск / Модель</span>
+          <span className="truncate text-[var(--text-primary)]">
+            {num("risk_pct")?.toFixed(1) ?? "—"}% · {str("risk_mode")}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1">
+            <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Balance</div>
+            <div className="mt-0.5 truncate text-[10.5px] font-semibold text-[var(--text-primary)]">
+              {money.balance ?? "—"}
+            </div>
+          </div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1">
+            <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Work</div>
+            <div className="mt-0.5 truncate text-[10.5px] font-semibold text-[var(--text-primary)]">
+              {money.work_balance ?? "—"}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">Profit Bank</span>
+          <span className="truncate text-[var(--text-primary)]">
+            {money.bank_balance ?? "—"} ({tel.bank_active == null ? "—" : tel.bank_active ? "ACTIVE" : "WAIT"})
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="font-sans text-[var(--text-muted)]">Day PnL / DD%</span>
+          <span className="truncate text-[var(--text-primary)]">
+            {money.day_pnl ?? "—"} / {num("dd_pct") ?? "—"}%
+          </span>
+        </div>
+        <div className="pt-0.5">
+          <div className="font-sans text-[10px] text-[var(--text-muted)]">Серия / Открыто / Сделки</div>
+          <div className="mt-0.5 break-words text-[10.5px] text-[var(--text-primary)]">{streakText}</div>
+        </div>
+      </section>
     </div>
   );
 }

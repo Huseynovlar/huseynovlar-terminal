@@ -1117,6 +1117,40 @@ async def get_asset_chart_bundle(
             if not bars_out:
                 source = "mt5_live" if mt5_bars else "unavailable"
 
+    if before is not None and len(bars_out) < 20:
+        db_older_rows = (
+            (
+                await db.execute(
+                    select(MarketBar)
+                    .where(
+                        sql_symbol_match(MarketBar.symbol, code, broker_syms),
+                        MarketBar.timeframe == timeframe,
+                        MarketBar.bar_time < int(before),
+                    )
+                    .order_by(MarketBar.bar_time.desc())
+                    .limit(limit)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if db_older_rows:
+            merged_older: dict[int, dict[str, Any]] = {int(b["time"]): b for b in bars_out}
+            for r in db_older_rows:
+                t_sec = int(r.bar_time)
+                if t_sec < int(before) and t_sec not in merged_older:
+                    merged_older[t_sec] = {
+                        "time": t_sec,
+                        "open": float(r.open),
+                        "high": float(r.high),
+                        "low": float(r.low),
+                        "close": float(r.close),
+                        "volume": float(r.volume or 0),
+                    }
+            bars_out = [merged_older[t] for t in sorted(merged_older.keys())][-limit:]
+            if source in ("unavailable", ""):
+                source = "mt5_db"
+
     # Always enforce strict server-side OHLC sanitization before stats & response
     bars_out = market_data.sanitize_ohlc_bars(bars_out)[-limit:]
 
