@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import os
 import signal
 import time
@@ -151,18 +152,21 @@ class MT5ReadOnlyAdapter:
             return None
         bid = float(getattr(tick, "bid", 0.0) or 0.0)
         ask = float(getattr(tick, "ask", 0.0) or 0.0)
-        if bid <= 0:
+        if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
             return None
-        eff_ask = ask if ask >= bid else bid
-        last = float(getattr(tick, "last", 0.0) or 0.0) or round((bid + eff_ask) / 2.0, 6)
-        vol = float(getattr(tick, "volume_real", 0.0) or getattr(tick, "volume", 0.0) or 1.0)
+        last = float(getattr(tick, "last", 0.0) or 0.0)
+        vol = float(getattr(tick, "volume_real", 0.0) or getattr(tick, "volume", 0.0) or 0.0)
+        if not (math.isfinite(last) and math.isfinite(vol)):
+            return None
         time_msc = int(getattr(tick, "time_msc", 0) or 0)
         if time_msc <= 0:
             t_sec = int(getattr(tick, "time", 0) or 0)
-            time_msc = t_sec * 1000 if t_sec > 0 else int(time.time() * 1000)
+            time_msc = t_sec * 1000
+        if time_msc <= 0:
+            return None
         return {
             "bid": bid,
-            "ask": eff_ask,
+            "ask": ask,
             "last": last,
             "volume": vol,
             "time_msc": time_msc,
@@ -251,10 +255,6 @@ class MT5ReadOnlyAdapter:
             return None
         now_ms = int(time.time() * 1000)
         book = self._mt5.market_book_get(broker_symbol)
-        if not book:
-            # Ensure MarketBook subscription is active in MT5 before reading depth
-            self._mt5.market_book_add(broker_symbol)
-            book = self._mt5.market_book_get(broker_symbol)
 
         bids: list[list[float]] = []
         asks: list[list[float]] = []
@@ -298,7 +298,7 @@ class MT5ReadOnlyAdapter:
             return None
         best_bid = float(tick["bid"])
         best_ask = float(tick["ask"])
-        vol = float(tick["volume"] or 1.0)
+        vol = 0.0  # Quote-only L1: broker did not supply resting order sizes.
         return {
             "depth_mode": "L1",
             "bids": [[best_bid, vol]],
@@ -317,7 +317,7 @@ class MT5MarketFeeder:
         self.config = config
         self.adapter = adapter
         self.symbol_map: dict[str, str] = {}
-        self._last_tick_sig: dict[str, tuple[int, float, float, float]] = {}
+        self._last_tick_sig: dict[str, tuple[int, float, float, float, float]] = {}
         self._last_dom_sig: dict[str, tuple[str, Any, Any]] = {}
         self._dom_symbols: set[str] = set()
         self._stop_event = asyncio.Event()
@@ -462,17 +462,19 @@ class MT5MarketFeeder:
             raw_sym = str(msg.get("symbol") or "")
             canon, broker_sym = self.resolve_broker_symbol(raw_sym)
             if broker_sym:
-                self.adapter.market_book_add(broker_sym)
-                self._dom_symbols.add(canon)
+                if canon not in self._dom_symbols:
+                    self.adapter.market_book_add(broker_sym)
+                    self._dom_symbols.add(canon)
                 self._last_dom_sig.pop(canon, None)
                 self._last_tick_sig.pop(canon, None)
         elif msg_type == "unsubscribe_dom":
             raw_sym = str(msg.get("symbol") or "")
             canon = normalize_broker_symbol(raw_sym, strip_suffixes=self.config.strip_suffixes)
+            subscribed = canon in self._dom_symbols
             self._dom_symbols.discard(canon)
             self._last_dom_sig.pop(canon, None)
             broker_sym = self.symbol_map.get(canon)
-            if broker_sym:
+            if broker_sym and subscribed:
                 self.adapter.market_book_release(broker_sym)
         elif msg_type == "ping":
             await send_fn({"type": "pong", "ts_ms": int(time.time() * 1000)})
@@ -488,9 +490,9 @@ class MT5MarketFeeder:
                     float(tick["bid"]),
                     float(tick["ask"]),
                     float(tick["last"]),
+                    float(tick["volume"]),
                 )
                 if self._last_tick_sig.get(canon) != sig:
-                    self._last_tick_sig[canon] = sig
                     await send_fn(
                         {
                             "type": "tick",
@@ -505,16 +507,16 @@ class MT5MarketFeeder:
                             "instrument_type": INSTRUMENT_TYPE,
                         }
                     )
+                    self._last_tick_sig[canon] = sig
                     sent += 1
 
             if canon in self._dom_symbols:
                 dom = self.adapter.get_dom_snapshot(broker_sym)
                 if dom is not None:
-                    top_b = tuple((float(p), float(v)) for p, v in (dom.get("bids") or [])[:5])
-                    top_a = tuple((float(p), float(v)) for p, v in (dom.get("asks") or [])[:5])
+                    top_b = tuple((float(p), float(v)) for p, v in (dom.get("bids") or [])[:10])
+                    top_a = tuple((float(p), float(v)) for p, v in (dom.get("asks") or [])[:10])
                     dom_sig = (str(dom["depth_mode"]), top_b, top_a)
                     if self._last_dom_sig.get(canon) != dom_sig:
-                        self._last_dom_sig[canon] = dom_sig
                         await send_fn(
                             {
                                 "type": "dom",
@@ -531,7 +533,11 @@ class MT5MarketFeeder:
                                 "instrument_type": INSTRUMENT_TYPE,
                             }
                         )
+                        self._last_dom_sig[canon] = dom_sig
                         sent += 1
+            # A send may complete synchronously; yield periodically even on quiet markets.
+            if sent % 16 == 0:
+                await asyncio.sleep(0)
         return sent
 
     async def run_forever(self) -> None:
