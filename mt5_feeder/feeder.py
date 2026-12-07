@@ -4,7 +4,7 @@ STRICT READ-ONLY ISOLATION:
 - Zero trading operations, zero order placement, zero account mutations.
 - Uses ONLY MetaTrader5 read-only market data APIs:
   symbols_get, symbol_select, symbol_info_tick, copy_rates_from_pos,
-  copy_ticks_from, market_book_add, market_book_get, market_book_release.
+  copy_ticks_range, market_book_add, market_book_get, market_book_release.
 """
 
 from __future__ import annotations
@@ -213,31 +213,46 @@ class MT5ReadOnlyAdapter:
         if self._mt5 is None:
             return []
         count = max(1, min(int(limit), 1000))
-        from_dt = datetime.now(UTC) - timedelta(hours=6)
-        ticks = self._mt5.copy_ticks_from(broker_symbol, from_dt, count, self._mt5.COPY_TICKS_ALL)
+        # Work backwards from the last real broker tick, including closed sessions.
+        latest = self.get_tick(broker_symbol)
+        if latest is None:
+            return []
+        end = datetime.fromtimestamp(latest["time_msc"] / 1000, tz=UTC)
+        # Python MT5 range endpoints have second granularity; filter the upper bound below.
+        end_range = end.replace(microsecond=0) + timedelta(seconds=1)
+        ticks = None
+        for seconds in (60, 600, 3600, 21600, 86400, 604800):
+            ticks = self._mt5.copy_ticks_range(
+                broker_symbol, end_range - timedelta(seconds=seconds), end_range, self._mt5.COPY_TICKS_ALL
+            )
+            if ticks is None:
+                return []
+            if len(ticks) >= count:
+                break
         if ticks is None or len(ticks) == 0:
             return []
         out: list[dict[str, Any]] = []
-        for row in ticks[-count:]:
+        for row in ticks:
             bid = float(row["bid"])
             ask = float(row["ask"])
-            if bid <= 0:
+            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
                 continue
-            eff_ask = ask if ask >= bid else bid
-            last = float(row["last"]) if float(row["last"]) > 0 else round((bid + eff_ask) / 2.0, 6)
+            last = float(row["last"])
             has_vol_real = "volume_real" in row.dtype.names and float(row["volume_real"]) > 0
-            vol = float(row["volume_real"]) if has_vol_real else float(row["volume"] or 1.0)
+            vol = float(row["volume_real"]) if has_vol_real else float(row["volume"] or 0.0)
             time_msc = int(row["time_msc"]) if int(row["time_msc"]) > 0 else int(row["time"]) * 1000
+            if time_msc <= 0 or time_msc > latest["time_msc"] or not (math.isfinite(last) and math.isfinite(vol)):
+                continue
             out.append(
                 {
                     "time_msc": time_msc,
                     "bid": bid,
-                    "ask": eff_ask,
+                    "ask": ask,
                     "last": last,
                     "volume": vol,
                 }
             )
-        return out
+        return out[-count:]
 
     def market_book_add(self, broker_symbol: str) -> bool:
         if self._mt5 is None:
@@ -482,7 +497,7 @@ class MT5MarketFeeder:
     async def poll_once(self, send_fn: Any) -> int:
         """Poll all active symbols and immediately push any changed ticks and subscribed DOM snapshots."""
         sent = 0
-        for canon, broker_sym in list(self.symbol_map.items()):
+        for index, (canon, broker_sym) in enumerate(list(self.symbol_map.items())):
             tick = self.adapter.get_tick(broker_sym)
             if tick is not None:
                 sig = (
@@ -536,7 +551,7 @@ class MT5MarketFeeder:
                         self._last_dom_sig[canon] = dom_sig
                         sent += 1
             # A send may complete synchronously; yield periodically even on quiet markets.
-            if sent % 16 == 0:
+            if index % 16 == 15:
                 await asyncio.sleep(0)
         return sent
 
