@@ -442,11 +442,10 @@ async def test_mt5_non_ticking_symbol_does_not_lock_out_other_feeds_and_ws_isola
             ws_mt5: {"XAUUSD": "mt5_exness", "ETHUSD": "mt5_exness"},
             ws_auto: {"XAUUSD": "auto", "ETHUSD": "auto"},
         }
-        # XAUUSD has active mt5_exness -> mt5_live suppressed to prevent mixing
+        # mt5_live (trading bridge) is ALWAYS isolated from /ws/market regardless of provider
         assert hub._should_deliver(ws_mt5, "tick", {"symbol": "XAUUSD", "source": "mt5_live"}) is False  # type: ignore[arg-type]
         assert hub._should_deliver(ws_mt5, "tick", {"symbol": "XAUUSD", "source": "mt5_exness"}) is True  # type: ignore[arg-type]
-        # ETHUSD has no active mt5_exness -> mt5_live delivered to explicit mt5_exness subscriber, blocked for Auto
-        assert hub._should_deliver(ws_mt5, "tick", {"symbol": "ETHUSD", "source": "mt5_live"}) is True  # type: ignore[arg-type]
+        assert hub._should_deliver(ws_mt5, "tick", {"symbol": "ETHUSD", "source": "mt5_live"}) is False  # type: ignore[arg-type]
         assert hub._should_deliver(ws_auto, "tick", {"symbol": "ETHUSD", "source": "mt5_live"}) is False  # type: ignore[arg-type]
     finally:
         await mt5_feed_manager.unregister(sock)  # type: ignore[arg-type]

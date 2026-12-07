@@ -1776,30 +1776,23 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
             "reason": str(st.get("reason") or ""),
         }
 
-    from app.core.market_ws_hub import market_ws_hub
-
     mt5_active_syms = set(mt5_st.get("active_symbols") or [])
     mt5_feeder_connected = bool(mt5_st["connected"])
     mt5_feeder_has_symbol = mt5_feeder_connected and (not mt5_active_syms or canon in mt5_active_syms)
-    mt5_bridge_has_symbol = market_ws_hub.has_fresh_mt5_live(canon)
-    mt5_bridge_any = market_ws_hub.has_fresh_mt5_live(None)
     if mt5_feeder_has_symbol:
         mt5_status = "connected"
         mt5_reason = f"{mt5_st['active_symbols_count']} симв. · DOM {mt5_st['dom_mode']}"
-    elif mt5_bridge_has_symbol:
-        mt5_status = "connected"
-        mt5_reason = "MT5 Bridge Live"
-    elif mt5_feeder_connected or mt5_bridge_any:
+    elif mt5_feeder_connected:
         mt5_status = "unavailable"
-        mt5_reason = f"Нет {canon} в MT5"
+        mt5_reason = f"Нет {canon} в MT5 фидере"
     else:
         mt5_status = str(mt5_st["provider_status"])
-        mt5_reason = "MT5 фидер/мост не подключён"
+        mt5_reason = "Read-Only MT5 фидер (/ws/mt5-feed) не подключён"
 
     mt5_entry = {
         "id": "mt5_exness",
         "label": "MT5 Exness (Live)",
-        "configured": bool(mt5_st["configured"] or mt5_feeder_connected or mt5_bridge_any),
+        "configured": bool(mt5_st["configured"] or mt5_feeder_connected),
         "status": mt5_status,
         "reason": mt5_reason,
         "instrument_type": "broker_cfd",

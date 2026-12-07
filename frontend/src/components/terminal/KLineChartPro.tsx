@@ -1083,12 +1083,10 @@ export function KLineChartPro({
               { signal: controller.signal },
             );
           } else {
-            const normProv = (provider || "").trim().toLowerCase();
-            const wantsMt5 = normProv.startsWith("mt5") || normProv === "exness";
             const qs = new URLSearchParams({
               timeframe,
               limit: "1000",
-              market_only: wantsMt5 ? "false" : "true",
+              market_only: "true",
               provider,
             });
             bundle = await apiRequest<ChartBundleResponse>(

@@ -45,6 +45,7 @@ export interface UseMarketStreamOptions {
 export function sourceMatchesProvider(frameSource: string, selectedProvider?: string): boolean {
   const p = (selectedProvider || "").trim().toLowerCase();
   const s = (frameSource || "").trim().toLowerCase();
+  if (s === "mt5_live") return false;
   if (
     !p ||
     p === "auto" ||
@@ -54,10 +55,10 @@ export function sourceMatchesProvider(frameSource: string, selectedProvider?: st
     p === "market_history" ||
     p === "unavailable"
   ) {
-    return s !== "mt5_live";
+    return true;
   }
   if (p.startsWith("mt5") || p === "exness") {
-    return s.startsWith("mt5") || s.includes("exness");
+    return s === "mt5_exness" || s.includes("exness");
   }
   if (p.startsWith("capital")) return s.includes("capital");
   if (p.startsWith("binance")) return s.includes("binance");

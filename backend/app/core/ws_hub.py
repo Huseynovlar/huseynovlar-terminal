@@ -433,19 +433,10 @@ class LiveWebSocketHub:
             ev_sym = str(data.get("symbol") or data.get("asset_code") or "").strip().upper()
             if not ev_sym or ev_sym not in syms:
                 return False
-            # Keep MT5 bridge ticks (`mt5_live`) isolated from non-MT5 /ws/market views,
-            # while allowing them when the subscriber explicitly selected MT5 Exness and
-            # Read-Only mt5_exness feeder is NOT already streaming live ticks for this symbol.
+            # Strictly isolate MT5 trading bridge ticks (`mt5_live`) from /ws/market views
+            # (charts/DOM/ticks must use only Read-Only mt5_exness feeder or direct market WS)
             if channels is not None and str(data.get("source") or "") == "mt5_live":
-                prov_map = getattr(self, "_conn_market_providers", None) or {}
-                req_prov = str((prov_map.get(ws) or {}).get(ev_sym) or "").lower()
-                if not (req_prov.startswith("mt5") or req_prov == "exness"):
-                    return False
-                with contextlib.suppress(Exception):
-                    from app.core.market_ws_hub import market_ws_hub
-
-                    if market_ws_hub.is_mt5_primary_for(ev_sym):
-                        return False
+                return False
         return True
 
     async def _fanout_local(self, payload: dict[str, Any]) -> None:
