@@ -1244,7 +1244,7 @@ async def list_robots(
                 .join(TradingAccount, TradingAccount.id == Deal.account_id)
                 .where(
                     Deal.account_id.in_(row_acc_ids),
-                    Deal.entry_type.in_([1, 2]),
+                    Deal.entry_type.in_([1, 2, 3]),
                     Deal.deal_type.in_([0, 1]),
                     ~comment_u.contains("ALLINT"),
                     ~comment_u.contains("INTERNAL"),

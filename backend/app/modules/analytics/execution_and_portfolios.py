@@ -451,18 +451,20 @@ def _serialize_external_portfolio(
         is_opt = (pos.asset_class or "").lower() == "option"
         mult = float(getattr(pos, "multiplier", 1.0) or 1.0) if is_opt else 1.0
         side = (getattr(pos, "side", "long") or "long").lower()
-        side_sign = -1.0 if (is_opt and side == "short") else 1.0
+        side_sign = -1.0 if side == "short" else 1.0
         eff_avg = (
             float(getattr(pos, "avg_premium", 0.0) or 0.0)
             if (is_opt and getattr(pos, "avg_premium", 0.0))
             else pos.avg_price
         )
         cur_px = _live_or_stored_price(pos.symbol, pos.current_price, eff_avg)
-        cost = pos.quantity * eff_avg * mult + pos.commission_usd
+        gross_cost = pos.quantity * eff_avg * mult
+        cost = gross_cost + pos.commission_usd
         mv = pos.quantity * cur_px * mult
-        unrl = (mv - cost) * side_sign
+        # Commission ALWAYS reduces unrealized PnL regardless of long/short direction
+        unrl = (mv - gross_cost) * side_sign - pos.commission_usd
         total_cost += cost
-        total_market_value += mv * side_sign if is_opt else mv
+        total_market_value += mv * side_sign
         total_unrealized += unrl
         total_realized += pos.realized_pnl_usd
         total_comm += pos.commission_usd
@@ -496,6 +498,7 @@ def _serialize_external_portfolio(
                 "portfolio_id": pos.portfolio_id,
                 "symbol": pos.symbol,
                 "asset_class": pos.asset_class,
+                "side": side,
                 "quantity": round(pos.quantity, 6),
                 "avg_price": round(eff_avg, 4),
                 "current_price": round(cur_px, 4),
@@ -530,17 +533,24 @@ def _serialize_external_portfolio(
     if not xirr_flows and positions:
         for pos in positions:
             dt_acq = pos.acquired_at if pos.acquired_at.tzinfo else pos.acquired_at.replace(tzinfo=UTC)
-            xirr_flows.append((dt_acq, -(pos.quantity * pos.avg_price + pos.commission_usd)))
+            is_opt = (pos.asset_class or "").lower() == "option"
+            mult = float(getattr(pos, "multiplier", 1.0) or 1.0) if is_opt else 1.0
+            eff_avg = (
+                float(getattr(pos, "avg_premium", 0.0) or 0.0)
+                if (is_opt and getattr(pos, "avg_premium", 0.0))
+                else pos.avg_price
+            )
+            xirr_flows.append((dt_acq, -(pos.quantity * eff_avg * mult + pos.commission_usd)))
 
-    ending_val = total_market_value + max(0.0, total_realized)
-    if ending_val > 0 and xirr_flows:
+    cash_bal = float(getattr(p, "cash_balance_usd", 0.0) or 0.0)
+    total_val = total_market_value + cash_bal
+    ending_val = total_val + total_realized
+    if xirr_flows and ending_val > 0:
         xirr_flows.append((now, ending_val))
 
     xirr_pct = _compute_xirr(xirr_flows)
     twr_pct = _compute_twr(total_cost or p.initial_cash_usd, ending_val, twr_flows)
 
-    cash_bal = float(getattr(p, "cash_balance_usd", 0.0) or 0.0)
-    total_val = total_market_value + cash_bal
     prov = (getattr(p, "provider", None) or p.kind or "MANUAL").upper()
     last_sync_at = getattr(p, "last_sync_at", None)
 
@@ -1028,9 +1038,28 @@ async def import_external_positions_csv(
     if not p or p.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Портфель не найден")
 
+    existing_rows = (
+        (await db.execute(select(ManualPosition).where(ManualPosition.portfolio_id == p.id))).scalars().all()
+    )
+    seen_keys: set[tuple[str, float, float, str]] = {
+        (
+            r.symbol.upper(),
+            round(float(r.quantity), 6),
+            round(float(r.avg_price), 4),
+            r.acquired_at.strftime("%Y-%m-%d") if r.acquired_at else "",
+        )
+        for r in existing_rows
+    }
+
+    max_rows = 500
     reader = csv.reader(io.StringIO(body.csv_text.strip()))
     imported = 0
+    skipped_duplicates = 0
+    truncated = False
     for row in reader:
+        if imported >= max_rows:
+            truncated = True
+            break
         if not row or len(row) < 3:
             continue
         sym = row[0].strip().upper()
@@ -1051,6 +1080,12 @@ async def import_external_positions_csv(
                     acq = acq.replace(tzinfo=UTC)
             except ValueError:
                 pass
+        dedup_key = (sym[:32], round(qty, 6), round(avg_px, 4), acq.strftime("%Y-%m-%d"))
+        if dedup_key in seen_keys:
+            skipped_duplicates += 1
+            continue
+        seen_keys.add(dedup_key)
+
         comm = 0.0
         if len(row) >= 5 and row[4].strip():
             with contextlib.suppress(ValueError):
@@ -1071,7 +1106,12 @@ async def import_external_positions_csv(
 
     await db.commit()
     await ws_hub.broadcast_entity_changed("external_portfolio", "csv_imported", p.id, {"imported": imported})
-    return {"status": "ok", "imported": imported}
+    return {
+        "status": "ok",
+        "imported": imported,
+        "skipped_duplicates": skipped_duplicates,
+        "truncated": truncated,
+    }
 
 
 @ext_router.post("/portfolio/external/{portfolio_id}/cashflows", status_code=status.HTTP_201_CREATED)

@@ -1877,7 +1877,7 @@ async def get_asset_detail(
                 select(Deal)
                 .where(
                     sql_symbol_match(Deal.symbol, asset.code, asset.broker_symbols),
-                    Deal.entry_type.in_([1, 2]),
+                    Deal.entry_type.in_([1, 2, 3]),
                     Deal.deal_type.in_([0, 1]),
                 )
                 .order_by(Deal.time_msc.desc())

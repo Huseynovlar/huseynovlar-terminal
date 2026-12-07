@@ -803,7 +803,7 @@ async def get_robot_drift(
                     Deal.account_id == robot.account_id,
                     Deal.magic_number == int(robot.magic_number or 0),
                     Deal.deal_type.in_([0, 1]),
-                    Deal.entry_type.in_([1, 2]),
+                    Deal.entry_type.in_([1, 2, 3]),
                 )
                 .order_by(Deal.time_msc.asc())
             )

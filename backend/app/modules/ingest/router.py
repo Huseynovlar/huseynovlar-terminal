@@ -165,7 +165,7 @@ async def _live_portfolio(db: AsyncSession, now: datetime) -> dict[str, Any]:
             await db.execute(
                 select(func.coalesce(func.sum(Deal.net_profit_usd), 0)).where(
                     Deal.account_id.in_(live_ids),
-                    Deal.entry_type.in_([1, 2]),
+                    Deal.entry_type.in_([1, 2, 3]),
                     Deal.deal_type.in_([0, 1]),
                     Deal.time_msc >= today_start,
                     Deal.time_msc < today_start + 86_400_000,
@@ -1103,6 +1103,7 @@ class PositionTickItem(BaseModel):
     current_price: float
     profit: float
     swap: float = 0.0
+    commission: float = 0.0
 
 
 class TicksPayload(BaseModel):
@@ -1113,7 +1114,6 @@ class TicksPayload(BaseModel):
 
 
 def _position_tick_event(body: TicksPayload, account: TradingAccount) -> dict[str, Any]:
-    divisor = account.currency_divisor or 1.0
     return {
         "account_id": account.id,
         "symbol": body.symbol.upper(),
@@ -1123,7 +1123,13 @@ def _position_tick_event(body: TicksPayload, account: TradingAccount) -> dict[st
                 "current_price": p.current_price,
                 "profit": p.profit,
                 "swap": p.swap,
-                "profit_usd": round((p.profit + p.swap) / divisor, 4),
+                "commission": p.commission,
+                "profit_usd": account_amount_to_usd(
+                    p.profit + p.swap + p.commission,
+                    getattr(account, "currency", None),
+                    getattr(account, "currency_divisor", None),
+                    decimals=4,
+                ),
             }
             for p in body.position_pnl
         ],

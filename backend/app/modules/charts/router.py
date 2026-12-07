@@ -1377,7 +1377,7 @@ async def _authenticate_ws_and_portfolio(
                 await db.execute(
                     select(sa_func.coalesce(sa_func.sum(Deal.net_profit_usd), 0)).where(
                         Deal.account_id.in_(live_acc_ids),
-                        Deal.entry_type.in_([1, 2]),
+                        Deal.entry_type.in_([1, 2, 3]),
                         Deal.deal_type.in_([0, 1]),
                         Deal.time_msc >= today_start,
                         Deal.time_msc < today_start + 86_400_000,

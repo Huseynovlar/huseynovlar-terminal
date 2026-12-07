@@ -49,8 +49,17 @@ def test_position_tick_uses_broker_pnl_and_single_server_usc_conversion():
     event = _position_tick_event(body, account)
     assert event["positions"] == [{
         "position_ticket": 10, "current_price": 3650.1, "profit": 1234,
-        "swap": -34, "profit_usd": 12.0,
+        "swap": -34, "commission": 0.0, "profit_usd": 12.0,
     }]
+
+    body_comm = TicksPayload.model_validate({
+        "symbol": "XAUUSDc",
+        "ticks": [{"bid": 3650.1, "ask": 3650.3}],
+        "position_pnl": [
+            {"position_ticket": 11, "current_price": 3650.1, "profit": 1234, "swap": -34, "commission": -50}
+        ],
+    })
+    assert _position_tick_event(body_comm, account)["positions"][0]["profit_usd"] == 11.5
 
 
 async def test_snapshot_broadcasts_portfolio_and_atomic_positions(client: AsyncClient, monkeypatch):

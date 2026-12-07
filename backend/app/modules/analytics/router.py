@@ -78,7 +78,11 @@ def _deal_net_usd(deal: Deal, acc_map: dict[str, TradingAccount]) -> float:
     return (deal.profit + deal.commission + deal.swap + deal.fee) / div
 
 
-def _compute_trade_stats(closed_deals: list[Deal], acc_map: dict[str, TradingAccount]) -> dict[str, Any]:
+def _compute_trade_stats(
+    closed_deals: list[Deal],
+    acc_map: dict[str, TradingAccount],
+    starting_capital: float = 0.0,
+) -> dict[str, Any]:
     if not closed_deals:
         return {
             "total_trades": 0,
@@ -121,10 +125,16 @@ def _compute_trade_stats(closed_deals: list[Deal], acc_map: dict[str, TradingAcc
     payoff = (avg_win / avg_loss) if avg_loss > 0 else (99.99 if avg_win > 0 else 0.0)
     expectancy = net_pnl / total_trades if total_trades else 0.0
 
-    # Consecutive streaks & cumulative drawdown
+    # Consecutive streaks & equity-based peak-to-trough drawdown
     max_consec_w = max_consec_l = cur_w = cur_l = 0
-    cum = peak = max_dd_usd = 0.0
-    for p in pnls:
+    base_cap = max(0.0, float(starting_capital or 0.0))
+    cum = 0.0
+    peak_eq = base_cap
+    max_dd_usd = 0.0
+    max_dd_pct = 0.0
+    daily_pnl_map: dict[str, float] = defaultdict(float)
+
+    for deal, p in zip(ordered, pnls, strict=False):
         if p > 0:
             cur_w += 1
             cur_l = 0
@@ -134,25 +144,60 @@ def _compute_trade_stats(closed_deals: list[Deal], acc_map: dict[str, TradingAcc
             cur_w = 0
             max_consec_l = max(max_consec_l, cur_l)
         cum += p
-        if cum > peak:
-            peak = cum
-        dd = peak - cum
+        equity = base_cap + cum
+        if equity > peak_eq:
+            peak_eq = equity
+        dd = peak_eq - equity
         if dd > max_dd_usd:
             max_dd_usd = dd
+        if peak_eq > 0:
+            dd_pct = (dd / peak_eq) * 100.0
+            if dd_pct > max_dd_pct:
+                max_dd_pct = dd_pct
+        day_key = datetime.fromtimestamp(deal.time_msc / 1000, tz=UTC).strftime("%Y-%m-%d")
+        daily_pnl_map[day_key] += p
 
-    max_dd_pct = (max_dd_usd / peak * 100.0) if peak > 0 else 0.0
     recovery_factor = (net_pnl / max_dd_usd) if max_dd_usd > 0 else (99.99 if net_pnl > 0 else 0.0)
 
-    mean_p = net_pnl / total_trades
-    variance = sum((p - mean_p) ** 2 for p in pnls) / total_trades if total_trades > 1 else 0.0
-    std_p = math.sqrt(variance)
-    sharpe = (mean_p / std_p) * math.sqrt(total_trades) if std_p > 0 else 0.0
+    # Annualized Daily Sharpe Ratio (sqrt(252) trading days)
+    daily_vals = list(daily_pnl_map.values())
+    if len(daily_vals) >= 2:
+        mean_d = sum(daily_vals) / len(daily_vals)
+        var_d = sum((x - mean_d) ** 2 for x in daily_vals) / (len(daily_vals) - 1)
+        std_d = math.sqrt(var_d)
+        sharpe = (mean_d / std_d) * math.sqrt(252.0) if std_d > 0 else 0.0
+    else:
+        sharpe = 0.0
 
-    # CRITICAL USC FIX: normalize commission, swap, and fee by account currency_divisor (100.0 for USC)
+    # Normalize commission, swap, and fee via account_amount_to_usd (handles USC + live FX)
     total_lots = sum(d.volume for d in ordered)
-    total_comm_usd = sum(d.commission / _deal_divisor(d, acc_map) for d in ordered)
-    total_swap_usd = sum(d.swap / _deal_divisor(d, acc_map) for d in ordered)
-    total_fee_usd = sum(d.fee / _deal_divisor(d, acc_map) for d in ordered)
+    total_comm_usd = sum(
+        account_amount_to_usd(
+            d.commission,
+            acc_map[d.account_id].currency if d.account_id in acc_map else "USD",
+            acc_map[d.account_id].currency_divisor if d.account_id in acc_map else 1.0,
+            decimals=4,
+        )
+        for d in ordered
+    )
+    total_swap_usd = sum(
+        account_amount_to_usd(
+            d.swap,
+            acc_map[d.account_id].currency if d.account_id in acc_map else "USD",
+            acc_map[d.account_id].currency_divisor if d.account_id in acc_map else 1.0,
+            decimals=4,
+        )
+        for d in ordered
+    )
+    total_fee_usd = sum(
+        account_amount_to_usd(
+            d.fee,
+            acc_map[d.account_id].currency if d.account_id in acc_map else "USD",
+            acc_map[d.account_id].currency_divisor if d.account_id in acc_map else 1.0,
+            decimals=4,
+        )
+        for d in ordered
+    )
 
     return {
         "total_trades": total_trades,
@@ -353,7 +398,7 @@ async def get_home_summary(
                 select(Deal)
                 .where(
                     Deal.account_id.in_(acc_ids),
-                    Deal.entry_type.in_([1, 2]),
+                    Deal.entry_type.in_([1, 2, 3]),
                     Deal.deal_type.in_([0, 1]),
                     Deal.time_msc >= fetch_since_msc,
                 )
@@ -376,7 +421,9 @@ async def get_home_summary(
         sum(_deal_net_usd(d, acc_map) for d in deals_30d if d.time_msc >= start_today_msc) + total_floating_usd, 2
     )
     week_pnl_usd = round(sum(_deal_net_usd(d, acc_map) for d in deals_30d if d.time_msc >= start_week_msc), 2)
-    stats_30d = _compute_trade_stats(deals_30d, acc_map)
+    net_30d_pnl = sum(_deal_net_usd(d, acc_map) for d in deals_30d)
+    starting_cap_30d = max(0.0, total_balance_usd - net_30d_pnl)
+    stats_30d = _compute_trade_stats(deals_30d, acc_map, starting_capital=starting_cap_30d)
     expectancy_30d = round(stats_30d["net_pnl_usd"] / len(deals_30d), 2) if deals_30d else 0.0
 
     # Build clean trading-only equity curve (strictly excluding ALLINT transfers) over requested period (default 7D)
@@ -669,7 +716,9 @@ async def get_analytics_overview(
     from_msc = _parse_iso_to_msc(from_date) or int((datetime.now(UTC) - timedelta(days=days)).timestamp() * 1000)
     to_msc = _parse_iso_to_msc(to_date, end_of_day=True)
 
-    deal_stmt = select(Deal).where(Deal.entry_type.in_([1, 2]), Deal.deal_type.in_([0, 1]), Deal.time_msc >= from_msc)
+    deal_stmt = select(Deal).where(
+        Deal.entry_type.in_([1, 2, 3]), Deal.deal_type.in_([0, 1]), Deal.time_msc >= from_msc
+    )
     if to_msc is not None:
         deal_stmt = deal_stmt.where(Deal.time_msc < to_msc)
     if account_id:
@@ -700,7 +749,52 @@ async def get_analytics_overview(
     total_equity_usd = sum_accounts_usd(accounts, "last_equity")
     total_floating_usd = sum_accounts_usd(accounts, "last_floating_pnl")
 
-    stats = _compute_trade_stats(list(closed_deals), acc_map)
+    # Load window external cashflows (BalanceOperation + Deal deal_type=2) for true starting capital & chained TWR
+    cf_events: list[tuple[int, float]] = []
+    if allowed_acc_ids:
+        bal_stmt = select(BalanceOperation).where(
+            BalanceOperation.account_id.in_(allowed_acc_ids),
+            BalanceOperation.time_msc >= from_msc,
+        )
+        if to_msc is not None:
+            bal_stmt = bal_stmt.where(BalanceOperation.time_msc < to_msc)
+        bal_ops = (await db.execute(bal_stmt)).scalars().all()
+        seen_cf_tickets: set[tuple[str | None, int]] = set()
+        for op in bal_ops:
+            seen_cf_tickets.add((op.account_id, int(op.mt5_deal_ticket or 0)))
+            if op.op_kind in ("INTERNAL_IN", "INTERNAL_OUT", "INTERNAL_TRANSFER"):
+                continue
+            acc_o = acc_map.get(op.account_id)
+            amt_usd = (
+                float(op.amount_usd)
+                if op.amount_usd
+                else account_amount_to_usd(
+                    op.amount,
+                    acc_o.currency if acc_o else "USD",
+                    acc_o.currency_divisor if acc_o else 1.0,
+                )
+            )
+            cf_events.append((int(op.time_msc), amt_usd))
+
+        bal_deal_stmt = select(Deal).where(
+            Deal.account_id.in_(allowed_acc_ids),
+            Deal.deal_type == 2,
+            Deal.time_msc >= from_msc,
+        )
+        if to_msc is not None:
+            bal_deal_stmt = bal_deal_stmt.where(Deal.time_msc < to_msc)
+        for bd in (await db.execute(bal_deal_stmt)).scalars().all():
+            if (bd.account_id, int(bd.mt5_deal_ticket or 0)) in seen_cf_tickets:
+                continue
+            if _is_internal_transfer_deal(bd):
+                continue
+            cf_events.append((int(bd.time_msc), _deal_net_usd(bd, acc_map)))
+
+    period_net_cf = sum(amt for _, amt in cf_events)
+    period_net_pnl = sum(_deal_net_usd(d, acc_map) for d in closed_deals)
+    starting_capital_usd = max(0.0, total_balance_usd - period_net_pnl - period_net_cf)
+
+    stats = _compute_trade_stats(list(closed_deals), acc_map, starting_capital=starting_capital_usd)
 
     daily_map: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"net_pnl_usd": 0.0, "trades": 0, "wins": 0, "losses": 0}
@@ -754,14 +848,39 @@ async def get_analytics_overview(
         t = hourly_map[h]["trades"]
         hourly_map[h]["win_rate_pct"] = round((hourly_map[h]["wins"] / t) * 100.0, 2) if t else 0.0
 
-    # Extra institutional risk metrics: Sortino, Calmar, Daily VaR (95%)
+    # Extra institutional risk metrics: Sortino, Chained TWR %, Calmar, Daily VaR (95%)
     daily_pnls = [v["net_pnl_usd"] for v in daily_map.values()]
     neg_daily = [x for x in daily_pnls if x < 0]
     downside_std = math.sqrt(sum(x * x for x in neg_daily) / len(neg_daily)) if neg_daily else 0.0
     mean_daily = (sum(daily_pnls) / len(daily_pnls)) if daily_pnls else 0.0
-    sortino = round((mean_daily / downside_std) * math.sqrt(len(daily_pnls)), 2) if downside_std > 0 else 0.0
-    base_cap = max(1.0, total_balance_usd - stats["net_pnl_usd"])
-    twr_total_pct = round((stats["net_pnl_usd"] / base_cap) * 100.0, 2)
+    sortino = round((mean_daily / downside_std) * math.sqrt(252.0), 2) if downside_std > 0 else 0.0
+
+    base_cap = max(1.0, starting_capital_usd if starting_capital_usd > 0 else total_balance_usd - period_net_pnl)
+
+    # True Time-Weighted Return (TWR): chain sub-period returns between cashflows
+    timeline: list[tuple[int, int, float]] = [(int(d.time_msc), 0, _deal_net_usd(d, acc_map)) for d in closed_deals]
+    for ts_cf, cf_amt in cf_events:
+        timeline.append((ts_cf, 1, cf_amt))
+    timeline.sort(key=lambda item: (item[0], item[1]))
+
+    sub_start = max(0.0, starting_capital_usd)
+    sub_pnl = 0.0
+    twr_factor = 1.0
+    for _, kind, val in timeline:
+        if kind == 0:
+            sub_pnl += val
+        else:
+            if sub_start > 1e-6:
+                period_ret = max(-0.9999, sub_pnl / sub_start)
+                twr_factor *= 1.0 + period_ret
+            sub_start = max(0.0, sub_start + sub_pnl + val)
+            sub_pnl = 0.0
+    if sub_start > 1e-6:
+        period_ret = max(-0.9999, sub_pnl / sub_start)
+        twr_factor *= 1.0 + period_ret
+    elif period_net_pnl != 0.0 and total_balance_usd > 1e-6:
+        twr_factor = max(0.0001, 1.0 + (period_net_pnl / base_cap))
+    twr_total_pct = round((twr_factor - 1.0) * 100.0, 2)
     calmar = (
         round(twr_total_pct / stats["max_drawdown_pct"], 2)
         if stats["max_drawdown_pct"] > 0
@@ -1020,7 +1139,7 @@ def _serialize_deal(
         else "Manual",
         "symbol": d.symbol,
         "side": "BUY" if d.deal_type == 0 else "SELL",
-        "entry": "IN" if d.entry_type == 0 else "OUT" if d.entry_type == 1 else "INOUT",
+        "entry": {0: "IN", 1: "OUT", 2: "INOUT", 3: "OUT_BY"}.get(d.entry_type, "INOUT"),
         "entry_type": d.entry_type,
         "volume": d.volume,
         "price": d.price,
@@ -1213,11 +1332,11 @@ async def list_journal_round_trip_trades(
             continue
         if d.position_id and d.position_id > 0:
             by_pos[(d.account_id, int(d.position_id))].append(d)
-        elif d.entry_type in (1, 2):
+        elif d.entry_type in (1, 2, 3):
             standalone_out.append(d)
 
     def _build_trade(group: list[Deal]) -> dict[str, Any] | None:
-        outs = [x for x in group if x.entry_type in (1, 2)]
+        outs = [x for x in group if x.entry_type in (1, 2, 3)]
         if not outs:
             return None
         ins = [x for x in group if x.entry_type == 0]
@@ -1537,7 +1656,7 @@ async def get_treasury_report(
         )
     ops = (await db.execute(op_stmt)).scalars().all()
 
-    deal_stmt = select(Deal).where(Deal.entry_type.in_([1, 2]), Deal.deal_type.in_([0, 1]))
+    deal_stmt = select(Deal).where(Deal.entry_type.in_([1, 2, 3]), Deal.deal_type.in_([0, 1]))
     if account_id:
         deal_stmt = deal_stmt.where(Deal.account_id == account_id)
     elif eff_broker or env != "all":
@@ -1843,7 +1962,7 @@ async def get_treasury_operation(
             await db.execute(
                 select(Deal).where(
                     Deal.account_id == target_account_id,
-                    Deal.entry_type.in_([1, 2]),
+                    Deal.entry_type.in_([1, 2, 3]),
                     Deal.time_msc <= target_time_msc,
                 )
             )
@@ -2062,7 +2181,7 @@ async def export_full_exness_statement_csv(
                 d.magic_number,
                 d.symbol,
                 "BUY" if d.deal_type == 0 else "SELL",
-                "IN" if d.entry_type == 0 else "OUT" if d.entry_type == 1 else "INOUT",
+                {0: "IN", 1: "OUT", 2: "INOUT", 3: "OUT_BY"}.get(d.entry_type, "INOUT"),
                 d.volume,
                 d.price,
                 d.profit,
@@ -2106,7 +2225,7 @@ async def export_full_exness_statement_xlsx(
     positions = (await db.execute(pos_stmt)).scalars().all()
     ops = (await db.execute(op_stmt)).scalars().all()
 
-    closed_deals = [d for d in deals if d.entry_type in (1, 2)]
+    closed_deals = [d for d in deals if d.entry_type in (1, 2, 3)]
     stats = _compute_trade_stats(closed_deals, acc_map)
 
     wb = Workbook()
@@ -2185,7 +2304,7 @@ async def export_full_exness_statement_xlsx(
                 d.magic_number,
                 d.symbol,
                 "BUY" if d.deal_type == 0 else "SELL",
-                "IN" if d.entry_type == 0 else "OUT" if d.entry_type == 1 else "INOUT",
+                {0: "IN", 1: "OUT", 2: "INOUT", 3: "OUT_BY"}.get(d.entry_type, "INOUT"),
                 d.volume,
                 d.price,
                 round(d.profit / div, 2),

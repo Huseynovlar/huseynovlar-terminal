@@ -173,7 +173,7 @@ async def collect_page_context(
                 (
                     await db.execute(
                         select(Deal)
-                        .where(Deal.account_id.in_(acc_ids), Deal.entry_type.in_([1, 2]))
+                        .where(Deal.account_id.in_(acc_ids), Deal.entry_type.in_([1, 2, 3]))
                         .order_by(Deal.time_msc.desc())
                         .limit(40)
                     )
