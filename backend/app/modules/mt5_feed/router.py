@@ -1617,7 +1617,8 @@ class MT5FeedManager:
                     {"symbols": symbols, "timeout": timeout},
                     timeout=timeout,
                 )
-                quotes = res.get("quotes") if isinstance(res, dict) else None
+                payload = res.get("result") if isinstance(res, dict) and res.get("ok") else None
+                quotes = payload.get("quotes") if isinstance(payload, dict) else None
                 return quotes if isinstance(quotes, dict) else {}
             return {}
         canon_list = list(
@@ -1708,7 +1709,8 @@ class MT5FeedManager:
                     },
                     timeout=timeout,
                 )
-                bars = res.get("bars") if isinstance(res, dict) else None
+                payload = res.get("result") if isinstance(res, dict) and res.get("ok") else None
+                bars = payload.get("bars") if isinstance(payload, dict) else None
                 if isinstance(bars, list) and bars:
                     canon_db = canonical_asset_code(symbol) or symbol.strip().upper()
                     tf_db = timeframe.strip().upper()
@@ -1776,7 +1778,8 @@ class MT5FeedManager:
                     {"symbol": symbol, "limit": validated_limit, "timeout": timeout},
                     timeout=timeout,
                 )
-                ticks = res.get("ticks") if isinstance(res, dict) else None
+                payload = res.get("result") if isinstance(res, dict) and res.get("ok") else None
+                ticks = payload.get("ticks") if isinstance(payload, dict) else None
                 return ticks if isinstance(ticks, list) and ticks else None
             return None
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
