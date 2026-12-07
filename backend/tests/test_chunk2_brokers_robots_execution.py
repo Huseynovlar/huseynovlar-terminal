@@ -40,7 +40,7 @@ async def test_chunk2_brokers_anti_phantom_bridge_set_kill_switch_drift_executio
                 "name": "Gold Cent",
                 "mt5_login": "458114324",
                 "mt5_server": "ICMarketsSC-MT5",
-                "account_type": "RAW_SPREAD",
+                "account_type": "STANDARD_CENT",
                 "currency": "USC",
             },
         )

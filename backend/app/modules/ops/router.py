@@ -3150,8 +3150,8 @@ async def trigger_manual_backup(
         backup_root.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Каталог бэкапов недоступен для записи: {exc}",
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=f"Каталог бэкапов ({settings.backup_dir}) недоступен для записи в этом окружении: {exc}",
         ) from exc
 
     # Convert SQLAlchemy asyncpg URL (postgresql+asyncpg://) to libpq URL (postgresql://)

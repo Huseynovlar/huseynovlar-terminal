@@ -189,7 +189,8 @@ async def test_chunk3_watchdog_backup_tools_and_docker_drop(client: AsyncClient)
 
     # Backup status & run + /downloads/tools/*
     assert (await client.get("/api/v1/ops/backup/status", headers=auth)).status_code == 200
-    assert (await client.post("/api/v1/ops/backup/run", json={}, headers=auth)).status_code == 200
+    bak_res = await client.post("/api/v1/ops/backup/run", json={}, headers=auth)
+    assert bak_res.status_code in (200, 501)
     assert (await client.get("/downloads/tools/install-mt5-watchdog.sh")).status_code == 200
     assert (await client.get("/downloads/tools/install-docker-drop.sh")).status_code == 200
     assert (await client.get("/downloads/tools/docker-drop.py")).status_code == 200

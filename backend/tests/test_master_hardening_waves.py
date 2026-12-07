@@ -58,9 +58,13 @@ async def test_wave1_dl_token_scope_ops_settings_and_honest_backup(client: Async
     )
     assert r_tg.status_code == 200
 
-    # POST /ops/backup/run must return honest 501 on SQLite instead of faking OK
+    # POST /ops/backup/run must return honest 501 when pg_dump/backup_dir is unavailable,
+    # or 200 with a real dump file (never 500 or a fake OK without size_bytes)
     r_bak = await client.post("/api/v1/ops/backup/run", headers=headers, json={})
-    assert r_bak.status_code == 501
+    assert r_bak.status_code in (200, 501)
+    if r_bak.status_code == 200:
+        assert r_bak.json().get("filename")
+        assert int(r_bak.json().get("size_bytes") or 0) > 0
 
 
 def test_wave2_live_only_fx_rates_never_use_static_fallback():
