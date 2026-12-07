@@ -22,18 +22,45 @@ _SYMBOL_FAMILIES: dict[str, tuple[str, ...]] = {
     "USOIL": ("USOIL", "WTI", "XTIUSD", "USCRUDE", "CL=F"),
     "UKOIL": ("UKOIL", "BRENT", "XBRUSD", "UKBRENT", "BZ=F"),
     "NGAS": ("NGAS", "XNGUSD", "NATGAS", "NG=F"),
-    "BTCUSD": ("BTCUSD", "BTCUSDT", "BTCUSDC", "BTC-USD", "XBTUSD", "BTC"),
-    "ETHUSD": ("ETHUSD", "ETHUSDT", "ETHUSDC", "ETH-USD", "ETH"),
-    "SOLUSD": ("SOLUSD", "SOLUSDT", "SOLUSDC", "SOL-USD", "SOL"),
-    "BNBUSD": ("BNBUSD", "BNBUSDT", "BNB-USD", "BNB"),
-    "XRPUSD": ("XRPUSD", "XRPUSDT", "XRP-USD", "XRP"),
-    "ADAUSD": ("ADAUSD", "ADAUSDT", "ADA-USD", "ADA"),
-    "DOGEUSD": ("DOGEUSD", "DOGEUSDT", "DOGE-USD", "DOGE"),
-    "TONUSD": ("TONUSD", "TONUSDT", "TON-USD", "TON"),
-    "LTCUSD": ("LTCUSD", "LTCUSDT", "LTC-USD", "LTC"),
-    "AVAXUSD": ("AVAXUSD", "AVAXUSDT", "AVAX-USD", "AVAX"),
-    "DOTUSD": ("DOTUSD", "DOTUSDT", "DOT-USD", "DOT"),
-    "LINKUSD": ("LINKUSD", "LINKUSDT", "LINK-USD", "LINK"),
+    "BTCUSD": ("BTCUSD", "BTC-USD", "XBTUSD", "BTC"),
+    "BTCUSDT": ("BTCUSDT", "BTC-USDT", "XBTUSDT"),
+    "BTCUSDC": ("BTCUSDC", "BTC-USDC", "XBTUSDC"),
+    "ETHUSD": ("ETHUSD", "ETH-USD", "ETH"),
+    "ETHUSDT": ("ETHUSDT", "ETH-USDT"),
+    "ETHUSDC": ("ETHUSDC", "ETH-USDC"),
+    "SOLUSD": ("SOLUSD", "SOL-USD", "SOL"),
+    "SOLUSDT": ("SOLUSDT", "SOL-USDT"),
+    "SOLUSDC": ("SOLUSDC", "SOL-USDC"),
+    "BNBUSD": ("BNBUSD", "BNB-USD", "BNB"),
+    "BNBUSDT": ("BNBUSDT", "BNB-USDT"),
+    "BNBUSDC": ("BNBUSDC", "BNB-USDC"),
+    "XRPUSD": ("XRPUSD", "XRP-USD", "XRP"),
+    "XRPUSDT": ("XRPUSDT", "XRP-USDT"),
+    "XRPUSDC": ("XRPUSDC", "XRP-USDC"),
+    "ADAUSD": ("ADAUSD", "ADA-USD", "ADA"),
+    "ADAUSDT": ("ADAUSDT", "ADA-USDT"),
+    "ADAUSDC": ("ADAUSDC", "ADA-USDC"),
+    "DOGEUSD": ("DOGEUSD", "DOGE-USD", "DOGE"),
+    "DOGEUSDT": ("DOGEUSDT", "DOGE-USDT"),
+    "DOGEUSDC": ("DOGEUSDC", "DOGE-USDC"),
+    "TONUSD": ("TONUSD", "TON-USD", "TON"),
+    "TONUSDT": ("TONUSDT", "TON-USDT"),
+    "TONUSDC": ("TONUSDC", "TON-USDC"),
+    "LTCUSD": ("LTCUSD", "LTC-USD", "LTC"),
+    "LTCUSDT": ("LTCUSDT", "LTC-USDT"),
+    "LTCUSDC": ("LTCUSDC", "LTC-USDC"),
+    "AVAXUSD": ("AVAXUSD", "AVAX-USD", "AVAX"),
+    "AVAXUSDT": ("AVAXUSDT", "AVAX-USDT"),
+    "AVAXUSDC": ("AVAXUSDC", "AVAX-USDC"),
+    "DOTUSD": ("DOTUSD", "DOT-USD", "DOT"),
+    "DOTUSDT": ("DOTUSDT", "DOT-USDT"),
+    "DOTUSDC": ("DOTUSDC", "DOT-USDC"),
+    "LINKUSD": ("LINKUSD", "LINK-USD", "LINK"),
+    "LINKUSDT": ("LINKUSDT", "LINK-USDT"),
+    "LINKUSDC": ("LINKUSDC", "LINK-USDC"),
+    "SUIUSD": ("SUIUSD", "SUI-USD", "SUI"),
+    "SUIUSDT": ("SUIUSDT", "SUI-USDT"),
+    "SUIUSDC": ("SUIUSDC", "SUI-USDC"),
 }
 
 _ALIAS_TO_CANONICAL: dict[str, str] = {}
@@ -64,6 +91,19 @@ _KNOWN_SHORT_BASES: set[str] = set(_ALIAS_TO_CANONICAL.keys()) | {
     "EURCAD",
     "EURNZD",
 }
+
+_FX_METAL_USD_CENT_STEMS: frozenset[str] = frozenset(
+    {
+        "EURUSD",
+        "GBPUSD",
+        "AUDUSD",
+        "NZDUSD",
+        "XAUUSD",
+        "XAGUSD",
+        "XPTUSD",
+        "XPDUSD",
+    }
+)
 
 _BROKER_SUFFIXES: tuple[str, ...] = (
     "",
@@ -120,16 +160,14 @@ def canonical_asset_code(raw: str | None) -> str:
             cand = up[: -len(suf)]
             return _ALIAS_TO_CANONICAL.get(cand, cand)
 
-    # Strip USDT/USDC for crypto pairs
-    for suf in ("USDT", "USDC"):
-        if up.endswith(suf) and len(up) > len(suf) + 1:
-            base = up[: -len(suf)]
-            cand = f"{base}USD"
-            return _ALIAS_TO_CANONICAL.get(cand, cand)
-
-    # Strip single-letter MT5 account suffix (C/M/Z) when base >=6 chars or known base (USTECM)
+    # Preserve distinct quote currencies (USD vs USDT vs USDC); never collapse USDT/USDC into USD.
+    # Strip single-letter MT5 account suffix (C/M/Z) when base >=6 chars or known base (USTECM),
+    # while never chopping the 'C' from a USDC-quoted crypto instrument (e.g. BTCUSDC, PEPEUSDC),
+    # except for FX/metal uppercase cent symbols (EURUSDC -> EURUSD, XAUUSDC -> XAUUSD).
     if len(up) >= 4 and up[-1] in ("C", "M", "Z"):
         stem = up[:-1]
+        if up.endswith("USDC") and stem not in _FX_METAL_USD_CENT_STEMS:
+            return _ALIAS_TO_CANONICAL.get(up, up)
         if len(stem) >= 6 or stem in _KNOWN_SHORT_BASES:
             return _ALIAS_TO_CANONICAL.get(stem, stem)
 
@@ -160,7 +198,10 @@ def expand_symbol_variants(code: str, extra_symbols: list[str] | None = None) ->
         # Only append MT5 broker suffixes to clean alphanumeric symbols
         if base.isalnum() and len(base) >= 3:
             for suf in _BROKER_SUFFIXES:
-                variants.add(f"{base}{suf}")
+                cand = f"{base}{suf}"
+                if suf == "C" and cand in _ALIAS_TO_CANONICAL and _ALIAS_TO_CANONICAL[cand] != canon:
+                    continue
+                variants.add(cand)
 
     return sorted(variants)
 

@@ -294,25 +294,38 @@ async def _persist_bar_v2(msg: dict[str, Any]) -> None:
             iid = str(msg["instrument_id"])
             tf = str(msg["timeframe"]).upper()
             bar_open_ms = int(msg["open_time_utc_ms"])
-            # Ensure parent instrument exists
+            # Ensure parent instrument exists (preferring known catalog metadata)
             inst = await db.get(MarketInstrumentV2, iid)
             if inst is None:
+                cat_entry = mt5_feed_manager._catalog_by_id.get(iid) or {}
+                broker_sym = str(msg.get("broker_symbol") or cat_entry.get("broker_symbol") or iid)
+                canon = str(cat_entry.get("canonical_symbol") or canonical_asset_code(broker_sym) or "")
                 db.add(
                     MarketInstrumentV2(
                         instrument_id=iid,
-                        provider_id=str(msg.get("provider_id") or PROVIDER_ID),
-                        server_id="default",
-                        account_type="standard",
-                        broker_symbol=str(msg.get("broker_symbol") or iid),
-                        canonical_symbol=canonical_asset_code(str(msg.get("broker_symbol") or "")) or "",
+                        provider_id=str(msg.get("provider_id") or cat_entry.get("provider_id") or PROVIDER_ID),
+                        server_id=str(cat_entry.get("server_id") or "default"),
+                        account_type=str(cat_entry.get("account_type") or "standard"),
+                        broker_symbol=broker_sym,
+                        canonical_symbol=canon,
                         metadata_json={"chart_mode": msg.get("chart_mode")},
                     )
                 )
                 await db.flush()
             existing = await db.get(MarketBarV2, (iid, tf, bar_open_ms))
             rev = int(msg.get("revision") or 0)
+            in_final = bool(msg.get("final", False))
+            in_auth = bool(msg.get("authoritative", False))
             if existing is not None:
-                if rev >= int(existing.revision):
+                # Never downgrade a finalized authoritative bar back to forming/non-authoritative
+                if existing.final and existing.authoritative and (not in_final or not in_auth):
+                    return
+                should_apply = (
+                    rev >= int(existing.revision)
+                    or (not existing.final and in_final)
+                    or (not existing.authoritative and in_auth)
+                )
+                if should_apply:
                     existing.open = Decimal(str(msg["open"]))
                     existing.high = Decimal(str(msg["high"]))
                     existing.low = Decimal(str(msg["low"]))
@@ -321,9 +334,9 @@ async def _persist_bar_v2(msg: dict[str, Any]) -> None:
                     existing.real_volume = (
                         Decimal(str(msg["real_volume"])) if msg.get("real_volume") is not None else None
                     )
-                    existing.revision = rev
-                    existing.final = bool(msg.get("final", False))
-                    existing.authoritative = bool(msg.get("authoritative", False))
+                    existing.revision = max(int(existing.revision), rev)
+                    existing.final = existing.final or in_final
+                    existing.authoritative = existing.authoritative or in_auth
             else:
                 db.add(
                     MarketBarV2(
@@ -339,8 +352,8 @@ async def _persist_bar_v2(msg: dict[str, Any]) -> None:
                             Decimal(str(msg["real_volume"])) if msg.get("real_volume") is not None else None
                         ),
                         revision=rev,
-                        final=bool(msg.get("final", False)),
-                        authoritative=bool(msg.get("authoritative", False)),
+                        final=in_final,
+                        authoritative=in_auth,
                     )
                 )
             await db.commit()
@@ -934,16 +947,21 @@ class MT5FeedManager:
             return None
         with contextlib.suppress(TypeError, ValueError):
             self._catalog_revision = max(0, int(msg.get("catalog_revision") or 0))
+        new_by_id: dict[str, dict[str, Any]] = {}
+        new_by_canon: dict[str, dict[str, Any]] = {}
         for item in entries:
             if not isinstance(item, dict) or not item.get("instrument_id"):
                 continue
             iid = str(item["instrument_id"])
             canon = str(item.get("canonical_symbol") or "").strip().upper()
-            self._catalog_by_id[iid] = item
+            new_by_id[iid] = item
             if canon:
-                self._catalog_by_canon[canon] = item
+                new_by_canon.setdefault(canon, item)
                 self._active_symbols.add(canon)
             await _persist_instrument_v2(item)
+        if new_by_id:
+            self._catalog_by_id = new_by_id
+            self._catalog_by_canon = new_by_canon
         return {"type": "catalog_ack", "catalog_revision": self._catalog_revision, "count": len(entries)}
 
     async def _handle_v2_dom_snapshot(self, msg: dict[str, Any], now_ms: int) -> dict[str, Any] | None:

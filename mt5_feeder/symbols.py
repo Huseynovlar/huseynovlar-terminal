@@ -64,19 +64,45 @@ CANONICAL_ALIAS_FAMILIES: dict[str, tuple[str, ...]] = {
     "NGAS": ("NGAS", "XNGUSD", "NATGAS"),
     "XAUUSD": ("XAUUSD", "GOLD", "XAU"),
     "XAGUSD": ("XAGUSD", "SILVER", "XAG"),
-    "BTCUSD": ("BTCUSD", "BTCUSDT", "BTCUSDC", "XBTUSD"),
-    "ETHUSD": ("ETHUSD", "ETHUSDT", "ETHUSDC"),
-    "SOLUSD": ("SOLUSD", "SOLUSDT", "SOLUSDC"),
-    "BNBUSD": ("BNBUSD", "BNBUSDT"),
-    "XRPUSD": ("XRPUSD", "XRPUSDT"),
-    "ADAUSD": ("ADAUSD", "ADAUSDT"),
-    "DOGEUSD": ("DOGEUSD", "DOGEUSDT"),
-    "LTCUSD": ("LTCUSD", "LTCUSDT"),
-    "TONUSD": ("TONUSD", "TONUSDT"),
-    "AVAXUSD": ("AVAXUSD", "AVAXUSDT"),
-    "LINKUSD": ("LINKUSD", "LINKUSDT"),
-    "DOTUSD": ("DOTUSD", "DOTUSDT"),
-    "SUIUSD": ("SUIUSD", "SUIUSDT"),
+    "BTCUSD": ("BTCUSD", "XBTUSD"),
+    "BTCUSDT": ("BTCUSDT", "XBTUSDT"),
+    "BTCUSDC": ("BTCUSDC", "XBTUSDC"),
+    "ETHUSD": ("ETHUSD",),
+    "ETHUSDT": ("ETHUSDT",),
+    "ETHUSDC": ("ETHUSDC",),
+    "SOLUSD": ("SOLUSD",),
+    "SOLUSDT": ("SOLUSDT",),
+    "SOLUSDC": ("SOLUSDC",),
+    "BNBUSD": ("BNBUSD",),
+    "BNBUSDT": ("BNBUSDT",),
+    "BNBUSDC": ("BNBUSDC",),
+    "XRPUSD": ("XRPUSD",),
+    "XRPUSDT": ("XRPUSDT",),
+    "XRPUSDC": ("XRPUSDC",),
+    "ADAUSD": ("ADAUSD",),
+    "ADAUSDT": ("ADAUSDT",),
+    "ADAUSDC": ("ADAUSDC",),
+    "DOGEUSD": ("DOGEUSD",),
+    "DOGEUSDT": ("DOGEUSDT",),
+    "DOGEUSDC": ("DOGEUSDC",),
+    "LTCUSD": ("LTCUSD",),
+    "LTCUSDT": ("LTCUSDT",),
+    "LTCUSDC": ("LTCUSDC",),
+    "TONUSD": ("TONUSD",),
+    "TONUSDT": ("TONUSDT",),
+    "TONUSDC": ("TONUSDC",),
+    "AVAXUSD": ("AVAXUSD",),
+    "AVAXUSDT": ("AVAXUSDT",),
+    "AVAXUSDC": ("AVAXUSDC",),
+    "LINKUSD": ("LINKUSD",),
+    "LINKUSDT": ("LINKUSDT",),
+    "LINKUSDC": ("LINKUSDC",),
+    "DOTUSD": ("DOTUSD",),
+    "DOTUSDT": ("DOTUSDT",),
+    "DOTUSDC": ("DOTUSDC",),
+    "SUIUSD": ("SUIUSD",),
+    "SUIUSDT": ("SUIUSDT",),
+    "SUIUSDC": ("SUIUSDC",),
 }
 
 _ALIAS_TO_CANONICAL: dict[str, str] = {}
@@ -154,7 +180,8 @@ def normalize_broker_symbol(raw: str | None, strip_suffixes: tuple[str, ...] = (
             return _ALIAS_TO_CANONICAL.get(cand, cand)
 
     # Strip uppercase single-letter broker suffix ONLY when the stem is a known canonical/forex base.
-    # Never chop arbitrary 6+ char tickers ending in M/C/Z (e.g. PLATINUM, QUALCOMM, BROADCOM, ETHEREUM).
+    # Known crypto USDC pairs (BTCUSDC, SOLUSDC, ...) already matched _ALIAS_TO_CANONICAL above,
+    # while FX/metal uppercase cent symbols (EURUSDC -> EURUSD, XAUUSDC -> XAUUSD) still normalize.
     if len(up) >= 4 and up[-1] in suffix_chars_upper:
         stem = up[:-1]
         if stem in _KNOWN_BASES:

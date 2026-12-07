@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .bars import AuthoritativeBarTracker, sanitize_copy_rates_v2
 from .capture import (
     HistoryFetchResult,
     MT5IpcOwner,
@@ -109,6 +110,7 @@ class FeederConfig:
     journal_max_per_instrument: int = 4096
     batch_max_events: int = 128
     history_deadline_sec: float = 4.0
+    bar_ipc_budget_per_cycle: int = 4
     use_ipc_owner_thread: bool = False
     # Local Native MQL5 WebSocket IPC Bridge (active ONLY when capture_mode in ('native', 'native_shadow'))
     native_ipc_host: str = "127.0.0.1"
@@ -162,6 +164,10 @@ class FeederConfig:
             hist_deadline = max(0.5, min(30.0, float(os.getenv("MT5_FEEDER_HISTORY_DEADLINE_SEC", "4.0").strip())))
         except ValueError:
             hist_deadline = 4.0
+        try:
+            bar_ipc_budget = max(1, min(16, int(os.getenv("MT5_FEEDER_BAR_IPC_BUDGET", "4").strip())))
+        except ValueError:
+            bar_ipc_budget = 4
         use_ipc_thread = _parse_bool_env(
             "MT5_FEEDER_IPC_OWNER_THREAD",
             default=(v2_enabled or capture_mode in ("python_v2", "native", "native_shadow")),
@@ -200,6 +206,7 @@ class FeederConfig:
             journal_spool_path=os.getenv("MT5_FEEDER_JOURNAL_SPOOL_PATH", "").strip(),
             batch_max_events=batch_max,
             history_deadline_sec=hist_deadline,
+            bar_ipc_budget_per_cycle=bar_ipc_budget,
             use_ipc_owner_thread=use_ipc_thread,
             native_ipc_host=os.getenv("MT5_NATIVE_IPC_HOST", "127.0.0.1").strip() or "127.0.0.1",
             native_ipc_port=native_port,
@@ -364,6 +371,55 @@ class MT5ReadOnlyAdapter:
                 }
             )
         return sanitize_ohlcv_bars(raw_bars)
+
+    def copy_rates_v2(
+        self,
+        broker_symbol: str,
+        timeframe: str,
+        limit: int = 2,
+        before_ts: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch authoritative MT5 CopyRates preserving honest tick_volume and nullable real_volume."""
+        if self._mt5 is None:
+            return []
+        tf_code = self._tf_map.get(timeframe.upper())
+        if tf_code is None:
+            return []
+        count = max(1, min(int(limit), RPC_MAX_BARS))
+        if before_ts is not None and int(before_ts) > 0 and hasattr(self._mt5, "copy_rates_from"):
+            date_from = datetime.fromtimestamp(int(before_ts) - 1, tz=UTC)
+            rates = self._mt5.copy_rates_from(broker_symbol, tf_code, date_from, count)
+        else:
+            rates = self._mt5.copy_rates_from_pos(broker_symbol, tf_code, 0, count)
+        if rates is None or len(rates) == 0:
+            return []
+        raw_bars: list[dict[str, Any]] = []
+        for row in rates:
+            t_sec = int(row["time"])
+            if before_ts is not None and int(before_ts) > 0 and t_sec >= int(before_ts):
+                continue
+            dtype = getattr(row, "dtype", None)
+            names = getattr(dtype, "names", None) if dtype is not None else None
+            has_tv = (names and "tick_volume" in names) or (isinstance(row, dict) and "tick_volume" in row)
+            has_rv = (names and "real_volume" in names) or (isinstance(row, dict) and "real_volume" in row)
+            tick_vol = int(row["tick_volume"]) if has_tv else 0
+            real_vol: float | None = None
+            if has_rv and row["real_volume"] is not None:
+                rv_f = float(row["real_volume"])
+                if math.isfinite(rv_f) and rv_f >= 0.0:
+                    real_vol = rv_f
+            raw_bars.append(
+                {
+                    "open_time_utc_ms": t_sec * 1000,
+                    "open": float(row["open"]),
+                    "high": float(row["high"]),
+                    "low": float(row["low"]),
+                    "close": float(row["close"]),
+                    "tick_volume": max(0, tick_vol),
+                    "real_volume": real_vol,
+                }
+            )
+        return sanitize_copy_rates_v2(raw_bars)
 
     def copy_ticks_range_raw(
         self,
@@ -545,6 +601,9 @@ class MT5MarketFeeder:
             spool_path=config.journal_spool_path or None,
         )
         self.cursor_engine = TickCursorEngine(metrics=self.metrics)
+        self.bar_tracker = AuthoritativeBarTracker(
+            max_ipc_calls_per_cycle=config.bar_ipc_budget_per_cycle,
+        )
         self.ipc_owner: MT5IpcOwner | None = (
             MT5IpcOwner(
                 adapter,
@@ -672,6 +731,7 @@ class MT5MarketFeeder:
                 self.adapter.market_book_add(broker_sym)
         self._last_tick_sig.clear()
         self._last_dom_sig.clear()
+        self.bar_tracker.mark_reconnect()
 
     def _list_raw_symbol_items(self) -> list[Any]:
         fn = getattr(self.adapter, "list_available_symbol_infos", None)
@@ -791,6 +851,9 @@ class MT5MarketFeeder:
 
     def _subscribe_dom_idempotent(self, canon: str, broker_sym: str) -> bool:
         """Idempotently subscribe to DOM for `broker_sym`. Calls market_book_add at most once."""
+        rec = self.catalog.get_by_broker_symbol(broker_sym)
+        if rec is not None:
+            self.bar_tracker.mark_active(rec.instrument_id)
         if broker_sym in self._dom_broker_symbols:
             self._dom_symbols.add(canon)
             self._last_dom_sig.pop(canon, None)
@@ -810,6 +873,10 @@ class MT5MarketFeeder:
         """Idempotently release DOM for `broker_sym`. Calls market_book_release at most once."""
         self._dom_symbols.discard(canon)
         self._last_dom_sig.pop(canon, None)
+        if broker_sym:
+            rec = self.catalog.get_by_broker_symbol(broker_sym)
+            if rec is not None:
+                self.bar_tracker.unmark_active(rec.instrument_id)
         if broker_sym and broker_sym in self._dom_broker_symbols:
             self._dom_broker_symbols.discard(broker_sym)
             self._last_dom_sig.pop(broker_sym, None)
@@ -919,14 +986,18 @@ class MT5MarketFeeder:
                 error = f"symbol_not_found:{canon}"
             elif timeframe not in SUPPORTED_TIMEFRAMES:
                 error = f"unsupported_timeframe:{timeframe}"
-            elif before_ts is not None:
-                bars = await self._run_ipc_history(
-                    lambda b=broker_sym: self.adapter.copy_rates(b, timeframe, limit=limit, before_ts=before_ts)
-                )
             else:
-                bars = await self._run_ipc_history(
-                    lambda b=broker_sym: self.adapter.copy_rates(b, timeframe, limit=limit)
-                )
+                rec_bar = self.catalog.get_by_broker_symbol(broker_sym)
+                if rec_bar is not None:
+                    self.bar_tracker.mark_active(rec_bar.instrument_id)
+                if before_ts is not None:
+                    bars = await self._run_ipc_history(
+                        lambda b=broker_sym: self.adapter.copy_rates(b, timeframe, limit=limit, before_ts=before_ts)
+                    )
+                else:
+                    bars = await self._run_ipc_history(
+                        lambda b=broker_sym: self.adapter.copy_rates(b, timeframe, limit=limit)
+                    )
             await send_fn(
                 {
                     "type": "bars_response",
@@ -1366,6 +1437,8 @@ class MT5MarketFeeder:
                         if self.source_controller is not None:
                             self.source_controller.record_published_seq(inst_id, seq)
                         self.metrics.inc("events_durable")
+                    if accepted:
+                        self.bar_tracker.note_tick_activity(inst_id)
             elif callable(get_raw_fn):
                 raw_tick = await self._run_ipc_live(lambda b=broker_sym: get_raw_fn(b))
                 if raw_tick is not None:
@@ -1405,6 +1478,7 @@ class MT5MarketFeeder:
                             self.metrics.inc("events_captured")
                             self.metrics.inc("events_durable")
                             self.metrics.mark_symbol_received(inst_id)
+                            self.bar_tracker.note_tick_activity(inst_id)
                         self._last_tick_sig[inst_id] = sig
 
             # Flush unacked journal events in bounded batches (ACK advances ONLY on receiver ack!)
@@ -1462,10 +1536,64 @@ class MT5MarketFeeder:
             if index % 16 == 15:
                 await asyncio.sleep(0)
 
+        # 3. Bounded authoritative OHLCV bar_update reconciliation (CopyRates)
+        sent += await self.poll_authoritative_bars_v2(send_fn)
+
         q_depth, q_age = self.journal.queue_stats()
         self.metrics.set_gauge("queue_depth", q_depth)
         self.metrics.set_gauge("queue_oldest_age_ms", q_age)
         self.metrics.full_scan_ms.observe((time.monotonic() - t0) * 1000.0)
+        return sent
+
+    async def poll_authoritative_bars_v2(
+        self,
+        send_fn: Any,
+        *,
+        now_utc_ms: int | None = None,
+        now_mono: float | None = None,
+        budget: int | None = None,
+    ) -> int:
+        """Fetch due authoritative CopyRates bars within bounded IPC budget and emit `bar_update` frames."""
+        copy_v2_fn = getattr(self.adapter, "copy_rates_v2", None)
+        copy_v1_fn = getattr(self.adapter, "copy_rates", None)
+        if not callable(copy_v2_fn) and not callable(copy_v1_fn):
+            return 0
+
+        utc_ms = now_utc_ms if now_utc_ms is not None else int(time.time() * 1000)
+        tasks = self.bar_tracker.collect_due_tasks(now_utc_ms=utc_ms, now_mono=now_mono, budget=budget)
+        if not tasks:
+            return 0
+
+        sent = 0
+        for task in tasks:
+            rec = self.catalog.entries.get(task.instrument_id)
+            if rec is None:
+                continue
+            broker_sym = rec.broker_symbol
+            if callable(copy_v2_fn):
+                raw_rates = await self._run_ipc_history(
+                    lambda b=broker_sym, tf=task.timeframe, c=task.count: copy_v2_fn(b, tf, limit=c)
+                )
+            else:
+                raw_rates = await self._run_ipc_history(
+                    lambda b=broker_sym, tf=task.timeframe, c=task.count: copy_v1_fn(b, tf, limit=c)
+                )
+            if not raw_rates:
+                continue
+            through_seq = self.journal.latest_seq(rec.instrument_id)
+            updates = self.bar_tracker.build_updates_from_rates(
+                rec,
+                task.timeframe,
+                raw_rates,
+                feed_id=self.config.feed_id,
+                stream_epoch=self.stream_epoch,
+                through_seq=through_seq if through_seq > 0 else None,
+                now_utc_ms=utc_ms,
+            )
+            for bar_msg in updates:
+                await send_fn(bar_msg)
+                self.metrics.inc("bar_updates_sent")
+                sent += 1
         return sent
 
     def build_heartbeat_v2(self) -> dict[str, Any]:
@@ -1517,6 +1645,7 @@ class MT5MarketFeeder:
                         backoff = self.config.reconnect_min_sec
                         self._last_tick_sig.clear()
                         self._last_dom_sig.clear()
+                        self.bar_tracker.mark_reconnect()
                         logger.info(
                             "mt5_feeder: connected to %s (v2=%s, mode=%s)",
                             self.config.ws_url,

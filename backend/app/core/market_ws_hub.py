@@ -182,7 +182,7 @@ def classify_instrument_type(sym: str) -> str:
         return "forex"
     if s in _KNOWN_ETFS:
         return "etf"
-    if s in _CRYPTO_CANON_SET or (s.endswith("USD") and len(s) > 4):
+    if s in _CRYPTO_CANON_SET or (s.endswith(("USD", "USDT", "USDC")) and len(s) > 4):
         return "spot"
     return "spot"
 
@@ -190,7 +190,7 @@ def classify_instrument_type(sym: str) -> str:
 def _is_us_equity_symbol(sym: str) -> bool:
     if sym in _CRYPTO_CANON_SET or sym in _FX_METAL_SET or sym in _INDEX_COMMODITY_SET:
         return False
-    if sym.endswith("USD") or sym.endswith("USDT"):
+    if sym.endswith("USD") or sym.endswith("USDT") or sym.endswith("USDC"):
         return False
     return 1 <= len(sym) <= 5 and sym.isalpha()
 

@@ -41,14 +41,44 @@ const KNOWN_BASES = new Set([
   "EURAUD",
   "EURCHF",
   "BTCUSD",
+  "BTCUSDT",
+  "BTCUSDC",
   "ETHUSD",
+  "ETHUSDT",
+  "ETHUSDC",
   "SOLUSD",
+  "SOLUSDT",
+  "SOLUSDC",
   "BNBUSD",
+  "BNBUSDT",
+  "BNBUSDC",
   "XRPUSD",
+  "XRPUSDT",
+  "XRPUSDC",
   "ADAUSD",
+  "ADAUSDT",
+  "ADAUSDC",
   "DOGEUSD",
+  "DOGEUSDT",
+  "DOGEUSDC",
   "TONUSD",
+  "TONUSDT",
+  "TONUSDC",
   "LTCUSD",
+  "LTCUSDT",
+  "LTCUSDC",
+  "AVAXUSD",
+  "AVAXUSDT",
+  "AVAXUSDC",
+  "LINKUSD",
+  "LINKUSDT",
+  "LINKUSDC",
+  "DOTUSD",
+  "DOTUSDT",
+  "DOTUSDC",
+  "SUIUSD",
+  "SUIUSDT",
+  "SUIUSDC",
 ]);
 
 const CANONICAL_ALIASES: Record<string, string> = {
@@ -74,32 +104,60 @@ const CANONICAL_ALIASES: Record<string, string> = {
   BRENT: "UKOIL",
   XBRUSD: "UKOIL",
   BTC: "BTCUSD",
-  BTCUSDT: "BTCUSD",
+  XBTUSD: "BTCUSD",
   BTCUSD: "BTCUSD",
+  BTCUSDT: "BTCUSDT",
+  XBTUSDT: "BTCUSDT",
+  BTCUSDC: "BTCUSDC",
+  XBTUSDC: "BTCUSDC",
   ETH: "ETHUSD",
-  ETHUSDT: "ETHUSD",
   ETHUSD: "ETHUSD",
+  ETHUSDT: "ETHUSDT",
+  ETHUSDC: "ETHUSDC",
   SOL: "SOLUSD",
-  SOLUSDT: "SOLUSD",
   SOLUSD: "SOLUSD",
+  SOLUSDT: "SOLUSDT",
+  SOLUSDC: "SOLUSDC",
   BNB: "BNBUSD",
-  BNBUSDT: "BNBUSD",
   BNBUSD: "BNBUSD",
+  BNBUSDT: "BNBUSDT",
+  BNBUSDC: "BNBUSDC",
   XRP: "XRPUSD",
-  XRPUSDT: "XRPUSD",
   XRPUSD: "XRPUSD",
+  XRPUSDT: "XRPUSDT",
+  XRPUSDC: "XRPUSDC",
   ADA: "ADAUSD",
-  ADAUSDT: "ADAUSD",
   ADAUSD: "ADAUSD",
+  ADAUSDT: "ADAUSDT",
+  ADAUSDC: "ADAUSDC",
   DOGE: "DOGEUSD",
-  DOGEUSDT: "DOGEUSD",
   DOGEUSD: "DOGEUSD",
+  DOGEUSDT: "DOGEUSDT",
+  DOGEUSDC: "DOGEUSDC",
   TON: "TONUSD",
-  TONUSDT: "TONUSD",
   TONUSD: "TONUSD",
+  TONUSDT: "TONUSDT",
+  TONUSDC: "TONUSDC",
   LTC: "LTCUSD",
-  LTCUSDT: "LTCUSD",
   LTCUSD: "LTCUSD",
+  LTCUSDT: "LTCUSDT",
+  LTCUSDC: "LTCUSDC",
+  AVAX: "AVAXUSD",
+  AVAXUSD: "AVAXUSD",
+  AVAXUSDT: "AVAXUSDT",
+  AVAXUSDC: "AVAXUSDC",
+  LINK: "LINKUSD",
+  LINKUSD: "LINKUSD",
+  LINKUSDT: "LINKUSDT",
+  LINKUSDC: "LINKUSDC",
+  DOT: "DOTUSD",
+  DOTUSD: "DOTUSD",
+  DOTUSDT: "DOTUSDT",
+  DOTUSDC: "DOTUSDC",
+  SUI: "SUIUSD",
+  SUIUSD: "SUIUSD",
+  SUIUSDT: "SUIUSDT",
+  SUIUSDC: "SUIUSDC",
 };
 
 export function normalizeCleanSymbol(raw: string): string {
@@ -121,9 +179,21 @@ export function normalizeCleanSymbol(raw: string): string {
     }
   }
 
+  // Never strip the trailing 'C' from a USDC-quoted crypto instrument (e.g. BTCUSDC, PEPEUSDC),
+  // while still normalizing FX/metal uppercase cent symbols (EURUSDC -> EURUSD, XAUUSDC -> XAUUSD).
   if (up.length >= 4 && /[CMZ]$/.test(up)) {
     const stem = up.slice(0, -1);
-    if (stem.length >= 6 || KNOWN_BASES.has(stem)) {
+    const isFxMetalUsdCent =
+      up.endsWith("USDC") &&
+      (stem === "EURUSD" ||
+        stem === "GBPUSD" ||
+        stem === "AUDUSD" ||
+        stem === "NZDUSD" ||
+        stem === "XAUUSD" ||
+        stem === "XAGUSD" ||
+        stem === "XPTUSD" ||
+        stem === "XPDUSD");
+    if ((!up.endsWith("USDC") || isFxMetalUsdCent) && (stem.length >= 6 || KNOWN_BASES.has(stem))) {
       up = stem;
     }
   }
@@ -212,6 +282,8 @@ export class MarketWsMultiplexer {
 
   // Per-(symbol, provider) replay cursors for ordered resume after reconnect
   private replayCursors = new Map<string, ReplayCursorState>();
+  // In-flight replay streams buffering live frames until Replay -> Live seam completes
+  private resumingStreams = new Map<string, { buffered: MarketWsFrame[]; pages: number }>();
 
   // rAF coalesced batch buffer for visual tick / orderbook
   private pendingCoalesced = new Map<string, MarketWsFrame>();
@@ -472,11 +544,16 @@ export class MarketWsMultiplexer {
 
         if (wasReconnect) {
           // Request ordered replay from server for any tracked (symbol, provider) cursors
+          let requestedAnyResume = false;
           for (const cursor of this.replayCursors.values()) {
             if (restoredSymbols.has(cursor.symbol) && cursor.last_seq > 0) {
+              const prov = (cursor.provider || "mt5_exness").trim().toLowerCase();
+              const streamKey = `${cursor.symbol}::${prov}`;
+              this.resumingStreams.set(streamKey, { buffered: [], pages: 0 });
+              requestedAnyResume = true;
               this.sendJson({
                 type: "resume",
-                provider: cursor.provider || "mt5_exness",
+                provider: prov,
                 symbol: cursor.symbol,
                 instrument_id: cursor.instrument_id || cursor.symbol,
                 after_seq: cursor.last_seq,
@@ -484,12 +561,8 @@ export class MarketWsMultiplexer {
               });
             }
           }
-          for (const cb of this.resyncListeners) {
-            try {
-              cb();
-            } catch {
-              // isolate
-            }
+          if (!requestedAnyResume) {
+            this.triggerResyncListeners();
           }
         }
 
@@ -601,18 +674,124 @@ export class MarketWsMultiplexer {
 
     if (type === "resume_response") {
       const events = Array.isArray(raw.events) ? (raw.events as Array<Record<string, unknown>>) : [];
-      const defaultProv = String(raw.provider_id || raw.provider || "");
-      const defaultSym = canonicalMarketSymbol(String(raw.symbol || raw.instrument_id || ""));
-      for (const ev of events) {
-        const evType = String(ev.type || "tick");
-        if (evType === "tick" || evType === "bar_update" || evType === "orderbook" || evType === "gap") {
-          this.ingestRawMessage({
-            ...ev,
-            type: evType,
-            symbol: ev.symbol || defaultSym,
-            source: ev.source || ev.provider_id || defaultProv,
-            is_replay: true,
+      const defaultProv = String(raw.provider_id || raw.provider || "").trim().toLowerCase();
+      const rawInstId = String(raw.instrument_id || "");
+      const instTail = rawInstId.includes(":") ? rawInstId.split(":").pop() || "" : rawInstId;
+      const defaultSym = canonicalMarketSymbol(String(raw.symbol || instTail || ""));
+      const streamKey = defaultSym ? `${defaultSym}::${defaultProv}` : "";
+      const isExpired = Boolean(raw.expired) || raw.error_code === "REPLAY_EXPIRED";
+      const hasMore = Boolean(raw.has_more);
+      const hasGap = Boolean(raw.has_gap);
+
+      if (isExpired) {
+        if (streamKey) {
+          this.resumingStreams.delete(streamKey);
+          this.replayCursors.delete(streamKey);
+        }
+        if (defaultSym) {
+          this.deliverValidatedFrame({
+            type: "gap",
+            symbol: defaultSym,
+            source: defaultProv || "mt5_exness",
+            data: {
+              symbol: defaultSym,
+              instrument_id: rawInstId || undefined,
+              reason: "REPLAY_EXPIRED",
+              recoverable: false,
+              oldest_seq: raw.oldest_seq ?? null,
+              highest_seq: raw.highest_seq ?? null,
+            },
+            seq: null,
+            stream_epoch: typeof raw.stream_epoch === "string" ? raw.stream_epoch : null,
           });
+        }
+        this.triggerResyncListeners();
+        return;
+      }
+
+      let lastPageSeq: number | null = null;
+      let lastPageEpoch: string | null = typeof raw.stream_epoch === "string" ? raw.stream_epoch : null;
+
+      for (const ev of events) {
+        const inner =
+          ev.payload && typeof ev.payload === "object" ? (ev.payload as Record<string, unknown>) : ev;
+        const evType = String(ev.event_type || ev.type || inner.type || "tick");
+        if (evType === "tick" || evType === "bar_update" || evType === "orderbook" || evType === "gap") {
+          const evSeqRaw = ev.seq ?? inner.seq;
+          const evSeq = typeof evSeqRaw === "number" && Number.isFinite(evSeqRaw) ? evSeqRaw : null;
+          if (evSeq !== null) {
+            lastPageSeq = lastPageSeq === null ? evSeq : Math.max(lastPageSeq, evSeq);
+          }
+          const evEpoch =
+            typeof ev.stream_epoch === "string"
+              ? ev.stream_epoch
+              : typeof inner.stream_epoch === "string"
+                ? inner.stream_epoch
+                : lastPageEpoch;
+          if (evEpoch) lastPageEpoch = evEpoch;
+
+          const evSym = canonicalMarketSymbol(
+            String(inner.symbol || inner.asset_code || ev.symbol || defaultSym),
+          );
+          if (!evSym) continue;
+          const evSrc = String(inner.source || inner.provider_id || ev.provider_id || defaultProv);
+          this.deliverValidatedFrame({
+            type: evType,
+            symbol: evSym,
+            source: evSrc,
+            data: {
+              ...inner,
+              symbol: evSym,
+              source: evSrc,
+              ...(rawInstId && !inner.instrument_id ? { instrument_id: rawInstId } : {}),
+              ...(evSeq !== null && inner.seq === undefined ? { seq: evSeq } : {}),
+              ...(evEpoch && !inner.stream_epoch ? { stream_epoch: evEpoch } : {}),
+              is_replay: true,
+            },
+            seq: evSeq,
+            stream_epoch: evEpoch,
+          });
+        }
+      }
+
+      if (hasGap && defaultSym) {
+        this.deliverValidatedFrame({
+          type: "gap",
+          symbol: defaultSym,
+          source: defaultProv || "mt5_exness",
+          data: {
+            symbol: defaultSym,
+            instrument_id: rawInstId || undefined,
+            reason: "REPLAY_INTERNAL_GAP",
+            recoverable: false,
+            gap_ranges: Array.isArray(raw.gap_ranges) ? raw.gap_ranges : [],
+          },
+          seq: null,
+          stream_epoch: lastPageEpoch,
+        });
+      }
+
+      const resumeState = streamKey ? this.resumingStreams.get(streamKey) : undefined;
+      if (hasMore && lastPageSeq !== null && defaultSym && (!resumeState || resumeState.pages < 20)) {
+        if (resumeState) {
+          resumeState.pages += 1;
+        }
+        this.sendJson({
+          type: "resume",
+          provider: defaultProv || "mt5_exness",
+          symbol: defaultSym,
+          instrument_id: rawInstId || defaultSym,
+          after_seq: lastPageSeq,
+          ...(lastPageEpoch ? { stream_epoch: lastPageEpoch } : {}),
+        });
+        return;
+      }
+
+      // Replay finished: flush buffered live frames strictly after the last replayed seq (seamless handoff)
+      if (streamKey && resumeState) {
+        this.resumingStreams.delete(streamKey);
+        for (const bufferedFrame of resumeState.buffered) {
+          this.deliverValidatedFrame(bufferedFrame);
         }
       }
       return;
@@ -681,10 +860,48 @@ export class MarketWsMultiplexer {
     this.routeValidatedFrame(frame);
   }
 
+  private triggerResyncListeners(): void {
+    for (const cb of this.resyncListeners) {
+      try {
+        cb();
+      } catch {
+        // isolate
+      }
+    }
+  }
+
   private routeValidatedFrame(frame: MarketWsFrame): void {
+    const prov = (frame.source || "").trim().toLowerCase();
+    const streamKey = `${frame.symbol}::${prov}`;
+    const resumeState = this.resumingStreams.get(streamKey);
+    if (resumeState && !frame.data.is_replay && frame.type !== "gap") {
+      // Buffer live frames while Replay pages are in-flight so Replay -> Live has zero out-of-order/loss
+      if (resumeState.buffered.length < 2048) {
+        resumeState.buffered.push(frame);
+      }
+      return;
+    }
+    this.deliverValidatedFrame(frame);
+  }
+
+  private deliverValidatedFrame(frame: MarketWsFrame): void {
     if (this.health !== "live") {
       this.health = "live";
       this.emitStatus();
+    }
+
+    // Deduplicate sequenced tick frames already delivered in the same stream_epoch
+    if (frame.type === "tick" && frame.seq !== null && frame.seq !== undefined && Number.isFinite(frame.seq)) {
+      const prov = (frame.source || "").trim().toLowerCase();
+      const prev = this.replayCursors.get(`${frame.symbol}::${prov}`);
+      if (
+        prev &&
+        frame.stream_epoch &&
+        prev.stream_epoch === frame.stream_epoch &&
+        frame.seq <= prev.last_seq
+      ) {
+        return;
+      }
     }
 
     // 1. Track monotonic replay cursor per (symbol, source)
@@ -744,6 +961,7 @@ export class MarketWsMultiplexer {
     for (const key of Array.from(this.replayCursors.keys())) {
       if (prov ? key === `${sym}::${prov}` : key.startsWith(`${sym}::`)) {
         this.replayCursors.delete(key);
+        this.resumingStreams.delete(key);
       }
     }
     // Also clear any pending visual coalesced frames for this symbol so stale provider frames never flush

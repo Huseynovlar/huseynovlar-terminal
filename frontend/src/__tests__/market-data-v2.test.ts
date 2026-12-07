@@ -183,7 +183,7 @@ const {
   resolveChangePct,
   resolveQuoteDirection,
 } = await import("../lib/dom-ticks-utils.ts");
-const { MarketWsMultiplexer } = await import("../framework/open-market-ws.ts");
+const { MarketWsMultiplexer, canonicalMarketSymbol } = await import("../framework/open-market-ws.ts");
 const { DesktopTransportCoordinator } = await import("../services/desktopTransportCoordinator.ts");
 const {
   enqueueMarketQuoteUpdate,
@@ -694,3 +694,157 @@ test("test_e2e_replay_deterministic_bars_and_per_source_isolation: authoritative
   assert.equal(getMarketQuoteForSource("XAUUSD", "mt5_exness")?.price, 2652.1);
   assert.equal(useMarketQuotesStore.getState().quotes.XAUUSD?.price, 2652.1);
 });
+
+test("test_canonical_symbol_usd_usdt_usdc_separation: USD, USDT, and USDC never collide while XBTUSD -> BTCUSD", () => {
+  for (const base of ["BTC", "ETH", "SOL", "BNB", "XRP", "ADA", "DOGE", "LTC", "TON", "AVAX", "LINK", "DOT", "SUI"]) {
+    assert.equal(canonicalMarketSymbol(`${base}USDm`), `${base}USD`);
+    assert.equal(canonicalMarketSymbol(`${base}USDTm`), `${base}USDT`);
+    assert.equal(canonicalMarketSymbol(`${base}USDCm`), `${base}USDC`);
+    assert.equal(canonicalMarketSymbol(`${base}USDC`), `${base}USDC`);
+  }
+  assert.equal(canonicalMarketSymbol("XBTUSDm"), "BTCUSD");
+  assert.equal(canonicalMarketSymbol("XBTUSD"), "BTCUSD");
+  assert.equal(canonicalMarketSymbol("BTCUSDc"), "BTCUSD");
+  assert.equal(canonicalMarketSymbol("BTCUSDCc"), "BTCUSDC");
+});
+
+test("test_replay_resume_payload_unwrap_pagination_expired_and_live_seam: seamless Replay -> Live without duplicates or loss", () => {
+  const mux = new MarketWsMultiplexer();
+  const deliveredSeqs: number[] = [];
+  const gapReasons: string[] = [];
+  let resyncCalls = 0;
+
+  const unsub = mux.subscribeAnalytical(
+    "BTCUSDT",
+    (frame) => {
+      if (frame.type === "tick" && typeof frame.seq === "number") {
+        deliveredSeqs.push(frame.seq);
+      } else if (frame.type === "gap") {
+        gapReasons.push(String(frame.data.reason || ""));
+      }
+    },
+    {
+      provider: "mt5_exness",
+      onResync: () => {
+        resyncCalls += 1;
+      },
+    },
+  );
+
+  try {
+    // 1. Live tick seq=1 establishes cursor
+    mux.ingestRawMessage({
+      type: "tick",
+      data: {
+        symbol: "BTCUSDT",
+        instrument_id: "mt5_exness:default:standard:BTCUSDTm",
+        provider_id: "mt5_exness",
+        source: "mt5_exness",
+        stream_epoch: "ep-1",
+        seq: 1,
+        bid: 95000,
+        ask: 95001,
+      },
+    });
+    assert.deepEqual(deliveredSeqs, [1]);
+
+    // 2. Simulate reconnect resume_response with nested payload + has_more pagination + duplicate live seq
+    mux.ingestRawMessage({
+      type: "resume_response",
+      status: "ok",
+      provider_id: "mt5_exness",
+      symbol: "BTCUSDT",
+      instrument_id: "mt5_exness:default:standard:BTCUSDTm",
+      stream_epoch: "ep-1",
+      expired: false,
+      has_more: true,
+      has_gap: false,
+      events: [
+        {
+          seq: 2,
+          event_type: "tick",
+          stream_epoch: "ep-1",
+          provider_id: "mt5_exness",
+          payload: { symbol: "BTCUSDT", bid: 95002, ask: 95003, seq: 2, source: "mt5_exness" },
+        },
+        {
+          seq: 3,
+          event_type: "tick",
+          stream_epoch: "ep-1",
+          provider_id: "mt5_exness",
+          payload: { symbol: "BTCUSDT", bid: 95004, ask: 95005, seq: 3, source: "mt5_exness" },
+        },
+      ],
+    });
+
+    // Duplicate seq=3 arriving live must be deduplicated
+    mux.ingestRawMessage({
+      type: "tick",
+      data: {
+        symbol: "BTCUSDT",
+        instrument_id: "mt5_exness:default:standard:BTCUSDTm",
+        source: "mt5_exness",
+        stream_epoch: "ep-1",
+        seq: 3,
+        bid: 95004,
+        ask: 95005,
+      },
+    });
+
+    // Page 2 finishes replay (seq=4)
+    mux.ingestRawMessage({
+      type: "resume_response",
+      status: "ok",
+      provider_id: "mt5_exness",
+      symbol: "BTCUSDT",
+      instrument_id: "mt5_exness:default:standard:BTCUSDTm",
+      stream_epoch: "ep-1",
+      expired: false,
+      has_more: false,
+      has_gap: false,
+      events: [
+        {
+          seq: 4,
+          event_type: "tick",
+          stream_epoch: "ep-1",
+          provider_id: "mt5_exness",
+          payload: { symbol: "BTCUSDT", bid: 95006, ask: 95007, seq: 4, source: "mt5_exness" },
+        },
+      ],
+    });
+
+    // Live seq=5 continues seamlessly
+    mux.ingestRawMessage({
+      type: "tick",
+      data: {
+        symbol: "BTCUSDT",
+        instrument_id: "mt5_exness:default:standard:BTCUSDTm",
+        source: "mt5_exness",
+        stream_epoch: "ep-1",
+        seq: 5,
+        bid: 95008,
+        ask: 95009,
+      },
+    });
+    assert.deepEqual(deliveredSeqs, [1, 2, 3, 4, 5]);
+
+    // 3. REPLAY_EXPIRED must emit gap frame, clear stale cursor, and trigger resync snapshot
+    mux.ingestRawMessage({
+      type: "resume_response",
+      status: "expired",
+      error_code: "REPLAY_EXPIRED",
+      provider_id: "mt5_exness",
+      symbol: "BTCUSDT",
+      instrument_id: "mt5_exness:default:standard:BTCUSDTm",
+      stream_epoch: "ep-1",
+      expired: true,
+      events: [],
+    });
+    assert.deepEqual(gapReasons, ["REPLAY_EXPIRED"]);
+    assert.equal(resyncCalls, 1);
+    assert.equal(mux.getReplayCursor("BTCUSDT", "mt5_exness"), undefined);
+  } finally {
+    unsub();
+  }
+});
+

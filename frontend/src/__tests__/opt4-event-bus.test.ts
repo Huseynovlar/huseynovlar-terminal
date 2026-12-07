@@ -217,12 +217,13 @@ test("1. Event isolation: quote frame notifies ONLY matching symbol/type subscri
     tickListenerHits += 1;
   });
 
-  liveEventBus.publish({ type: "tick", data: { symbol: "BTCUSDT", price: 98500.5 } });
+  liveEventBus.publish({ type: "tick", data: { symbol: "XBTUSD", price: 98500.5 } });
+  liveEventBus.publish({ type: "tick", data: { symbol: "BTCUSDT", price: 98505.0 } });
   flushAnimationFrames();
 
-  assert.equal(btcSelectorHits, 1, "BTCUSD selector must fire once");
-  assert.equal(tickListenerHits, 1, "tick listener must fire once");
-  assert.equal(xauSelectorHits, 0, "XAUUSD selector must NOT fire on BTCUSD tick");
+  assert.equal(btcSelectorHits, 1, "BTCUSD selector must fire once for XBTUSD and NOT collide with BTCUSDT");
+  assert.equal(tickListenerHits, 2, "tick listener must fire for both XBTUSD and BTCUSDT");
+  assert.equal(xauSelectorHits, 0, "XAUUSD selector must NOT fire on BTCUSD/BTCUSDT tick");
   assert.equal(tradeListenerHits, 0, "trade/kill_switch listener must NOT fire on tick");
 
   // Zustand per-symbol quote store preserves referential identity of untouched symbols

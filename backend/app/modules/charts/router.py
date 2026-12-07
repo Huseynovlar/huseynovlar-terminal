@@ -29,7 +29,9 @@ from app.db.models import (
     Deal,
     EconomicEvent,
     MarketBar,
+    MarketBarV2,
     MarketCache,
+    MarketInstrumentV2,
     OpenPositionLive,
     Robot,
     TradingAccount,
@@ -970,6 +972,35 @@ async def get_asset_chart_bundle(
                     "close": float(b.close),
                     "volume": int(b.volume or 0),
                 }
+        if get_settings().market_provider_storage_v2:
+            with contextlib.suppress(Exception):
+                v2_rows = (
+                    (
+                        await db.execute(
+                            select(MarketBarV2)
+                            .join(MarketInstrumentV2, MarketInstrumentV2.instrument_id == MarketBarV2.instrument_id)
+                            .where(
+                                MarketInstrumentV2.canonical_symbol == code,
+                                MarketBarV2.timeframe == timeframe,
+                            )
+                            .order_by(MarketBarV2.bar_open_ms.desc())
+                            .limit(limit)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for b2 in reversed(v2_rows):
+                    bt = int(b2.bar_open_ms) // 1000
+                    if bt > 0:
+                        mt5_by_time[bt] = {
+                            "time": bt,
+                            "open": float(b2.open),
+                            "high": float(b2.high),
+                            "low": float(b2.low),
+                            "close": float(b2.close),
+                            "volume": int(b2.tick_volume or 0),
+                        }
         mt5_bars = [mt5_by_time[t] for t in sorted(mt5_by_time.keys())][-limit:]
 
     # 2. Direct market data history (when market_only=True, live MT5 feeder is active, or DB bars are stale)

@@ -310,7 +310,10 @@ class LiveWebSocketHub:
                         inst = str(data.get("instrument_id") or data.get("symbol") or "")
                         if prov and inst:
                             with contextlib.suppress(TypeError, ValueError):
-                                writer.last_cursors[f"{prov}:{inst}"] = int(data["seq"])
+                                ckey = f"{prov}:{inst}"
+                                if ckey not in writer.last_cursors and len(writer.last_cursors) >= 512:
+                                    writer.last_cursors.pop(next(iter(writer.last_cursors)))
+                                writer.last_cursors[ckey] = int(data["seq"])
                 except TimeoutError:
                     self._send_timeouts += 1
                     writer.closed = True
@@ -580,7 +583,17 @@ class LiveWebSocketHub:
                     )
                 return
             provider_id = str(parsed.get("provider") or parsed.get("provider_id") or "mt5_exness").strip().lower()
-            instrument_id = str(parsed.get("instrument_id") or parsed.get("symbol") or "").strip()
+            raw_symbol = str(parsed.get("symbol") or "").strip().upper()
+            instrument_id = str(parsed.get("instrument_id") or raw_symbol or "").strip()
+            if instrument_id and ":" not in instrument_id and provider_id == "mt5_exness":
+                with contextlib.suppress(Exception):
+                    from app.core.symbols import canonical_asset_code
+                    from app.modules.mt5_feed.router import mt5_feed_manager
+
+                    canon_lookup = canonical_asset_code(instrument_id) or instrument_id.upper()
+                    cat_entry = mt5_feed_manager._catalog_by_canon.get(canon_lookup)
+                    if cat_entry and cat_entry.get("instrument_id"):
+                        instrument_id = str(cat_entry["instrument_id"])
             try:
                 after_seq = int(parsed.get("after_seq", 0))
                 limit = max(1, min(int(parsed.get("limit", 500)), 2000))
@@ -610,8 +623,13 @@ class LiveWebSocketHub:
                         "status": "expired" if res.expired else "ok",
                         "error_code": res.error_code,
                         "provider_id": provider_id,
+                        "symbol": raw_symbol or None,
                         "instrument_id": instrument_id,
+                        "stream_epoch": epoch,
                         "expired": res.expired,
+                        "has_more": res.has_more,
+                        "has_gap": res.has_gap,
+                        "gap_ranges": [list(g) for g in res.gap_ranges],
                         "oldest_seq": res.oldest_seq,
                         "highest_seq": res.highest_seq,
                         "events": res.events,

@@ -38,7 +38,9 @@ export function getMarketSessionStatus(
   // 1. Crypto trades 24/7/365
   const isCrypto =
     cls.includes("CRYPTO") ||
-    Array.from(CRYPTO_HINTS).some((c) => sym === c || sym === `${c}USD` || sym === `${c}USDT`);
+    Array.from(CRYPTO_HINTS).some(
+      (c) => sym === c || sym === `${c}USD` || sym === `${c}USDT` || sym === `${c}USDC`,
+    );
   if (isCrypto) {
     return { isOpen: true, label: "24/7", detail: "Крипторынок открыт круглосуточно", tone: "live" };
   }
