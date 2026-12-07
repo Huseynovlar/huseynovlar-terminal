@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 SLOW_ENDPOINT_WARN_MS = 300.0
 
 _SENSITIVE_QUERY_RE = re.compile(
-    r"([?&](?:api_key|token|access_token|drop_token|refresh_token|secret|password|key)=)([^&\s\"']+)",
+    r"([?&](?:api_key|token|dl_token|access_token|drop_token|refresh_token|secret|password|key)=)([^&\s\"']+)",
     re.IGNORECASE,
 )
 _SENSITIVE_HEADER_RE = re.compile(

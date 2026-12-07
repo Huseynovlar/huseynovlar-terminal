@@ -307,8 +307,9 @@ export function KillSwitchModal({
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
             <button
               type="button"
+              disabled={scope !== "all" && !targetId}
               onClick={() => setPendingAction("resume")}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--bull)] bg-[var(--bull-bg)] px-3 text-xs font-medium text-[var(--bull)] hover:opacity-90"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--bull)] bg-[var(--bull-bg)] px-3 text-xs font-medium text-[var(--bull)] hover:opacity-90 disabled:opacity-50"
             >
               <Play className="size-3.5" />
               Возобновить торговлю (2FA)

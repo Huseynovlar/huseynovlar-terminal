@@ -9,7 +9,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_operator
 from app.core.ws_hub import ws_hub
 from app.db.models import (
     Deal,
@@ -354,7 +354,7 @@ async def list_briefs(
 async def generate_brief(
     req: BriefGenerateRequest,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_operator),
 ):
     now = datetime.now(UTC)
     if req.period_key:
@@ -485,7 +485,7 @@ async def update_brief_notes(
     brief_id: str,
     body: BriefNotesPatch,
     db: AsyncSession = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_operator),
 ):
     brief = await db.get(DeskBrief, brief_id)
     if not brief:
@@ -694,7 +694,7 @@ async def get_etf_holdings(
 async def import_etf_csv(
     req: EtfImportCsvRequest,
     db: AsyncSession = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_operator),
 ):
     try:
         parsed = parse_holdings_csv(req.csv_text, req.symbol, req.fund_name)

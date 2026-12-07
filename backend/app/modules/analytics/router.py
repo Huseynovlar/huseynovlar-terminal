@@ -21,7 +21,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, record_audit, require_admin
+from app.core.deps import get_current_user, record_audit, require_admin, require_operator
 from app.core.ip_utils import extract_client_ip
 from app.core.money import account_amount_to_usd, sum_accounts_usd
 from app.core.pagination import Page
@@ -1110,7 +1110,7 @@ async def update_journal_deal(
     deal_id: str,
     body: DealUpdateRequest,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     deal = await db.get(Deal, deal_id)

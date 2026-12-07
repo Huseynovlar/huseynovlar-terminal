@@ -129,11 +129,23 @@ def parse_exness_tick_bytes(filename: str, raw_bytes: bytes, fallback_symbol: st
     """Parse Exness free Bid/Ask tick history (.zip or .csv) into sorted tick dicts."""
     csv_chunks: list[str] = []
     low_name = filename.lower()
+    max_uncompressed_bytes = 100 * 1024 * 1024
     if low_name.endswith(".zip"):
-        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
-            for member in zf.namelist():
-                if member.lower().endswith(".csv"):
-                    csv_chunks.append(zf.read(member).decode("utf-8", errors="ignore"))
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                total_uncompressed = 0
+                for info in zf.infolist():
+                    if info.is_dir() or not info.filename.lower().endswith(".csv"):
+                        continue
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > max_uncompressed_bytes:
+                        raise ValueError("Распакованный размер ZIP-архива превышает безопасный лимит 100 МБ")
+                    chunk_bytes = zf.read(info)
+                    if len(chunk_bytes) > max_uncompressed_bytes:
+                        raise ValueError("Размер файла внутри ZIP-архива превышает безопасный лимит 100 МБ")
+                    csv_chunks.append(chunk_bytes.decode("utf-8", errors="ignore"))
+        except zipfile.BadZipFile as exc:
+            raise ValueError("Повреждённый или некорректный ZIP-архив") from exc
     else:
         csv_chunks.append(raw_bytes.decode("utf-8", errors="ignore"))
 

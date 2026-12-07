@@ -183,9 +183,9 @@ async def list_selections(
     }
 
 
-async def _get_selection_or_404(db: AsyncSession, selection_id: str) -> MarketSelection:
+async def _get_selection_or_404(db: AsyncSession, selection_id: str, user: User) -> MarketSelection:
     sel = (await db.execute(select(MarketSelection).where(MarketSelection.id == selection_id))).scalar_one_or_none()
-    if sel is None:
+    if sel is None or (sel.user_id and sel.user_id != user.id and user.role != "admin"):
         raise HTTPException(status_code=404, detail="Выборка (selection_id) не найдена")
     return sel
 
@@ -194,9 +194,9 @@ async def _get_selection_or_404(db: AsyncSession, selection_id: str) -> MarketSe
 async def get_selection_members(
     selection_id: str,
     db: AsyncSession = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    sel = await _get_selection_or_404(db, selection_id)
+    sel = await _get_selection_or_404(db, selection_id, current_user)
     snapshot = await resolve_selection_snapshot(db, sel)
     await db.commit()
     return snapshot
@@ -206,9 +206,9 @@ async def get_selection_members(
 async def get_selection_map(
     selection_id: str,
     db: AsyncSession = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    sel = await _get_selection_or_404(db, selection_id)
+    sel = await _get_selection_or_404(db, selection_id, current_user)
     snapshot = await resolve_selection_snapshot(db, sel)
     await db.commit()
     return build_treemap_from_snapshot(snapshot)
@@ -218,9 +218,9 @@ async def get_selection_map(
 async def get_selection_breadth(
     selection_id: str,
     db: AsyncSession = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    sel = await _get_selection_or_404(db, selection_id)
+    sel = await _get_selection_or_404(db, selection_id, current_user)
     snapshot = await resolve_selection_snapshot(db, sel)
     await db.commit()
     return build_breadth_and_scatter_from_snapshot(snapshot)
@@ -257,7 +257,9 @@ async def create_watchlist(
 
     # Auto-create a linked MarketSelection if none provided so news/calendar/explorer work immediately
     linked_sel_id = body.selection_id
-    if not linked_sel_id:
+    if linked_sel_id:
+        await _get_selection_or_404(db, linked_sel_id, current_user)
+    else:
         sel = MarketSelection(
             user_id=current_user.id,
             name=f"Список: {body.name.strip()}",
@@ -322,7 +324,12 @@ async def update_watchlist(
         wl.symbols_json = clean_syms
         if wl.selection_id:
             sel = (
-                await db.execute(select(MarketSelection).where(MarketSelection.id == wl.selection_id))
+                await db.execute(
+                    select(MarketSelection).where(
+                        MarketSelection.id == wl.selection_id,
+                        MarketSelection.user_id == current_user.id,
+                    )
+                )
             ).scalar_one_or_none()
             if sel is not None:
                 f = dict(sel.filters_json or {})

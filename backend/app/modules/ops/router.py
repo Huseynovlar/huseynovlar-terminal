@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import re
 import resource
@@ -22,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import DockerNodeConfig, Settings, get_settings, load_integrations_env
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.database import get_db
-from app.core.deps import get_current_user, record_audit, require_operator
+from app.core.deps import get_current_user, record_audit, require_admin, require_operator
 from app.core.ip_utils import extract_client_ip
 from app.core.pagination import Page
 from app.db.models import (
@@ -35,6 +36,8 @@ from app.db.models import (
     TradingAccount,
     User,
 )
+
+logger = logging.getLogger(__name__)
 
 _PROCESS_STARTED_AT = time.monotonic()
 _PREV_PROC_CPU: tuple[int, int] | None = None
@@ -618,8 +621,8 @@ async def _resolve_integration_secret(
             decrypted = decrypt_secret(row.value_enc, settings.vault_master_key).strip()
             if decrypted:
                 return decrypted, "vault"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Vault decryption failed for key %s: %s", vault_key, exc)
     return "", "unconfigured"
 
 
@@ -1649,10 +1652,10 @@ async def trigger_kill_switch(
     account_id_or_login: str,
     body: KillSwitchRequest,
     request: Request,
-    user: User = Depends(require_operator),
+    user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Queue emergency CLOSE_ALL command. Accepts account UUID or mt5_login."""
+    """Queue emergency CLOSE_ALL command. Accepts account UUID or mt5_login (admin-only, deduplicated)."""
     if body.confirm_text.strip().upper() != "CLOSE ALL":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1662,6 +1665,29 @@ async def trigger_kill_switch(
     account = await _resolve_account(db, account_id_or_login)
     if not account:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+    if getattr(account, "is_archived", False) or not getattr(account, "is_active", True):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot trigger Kill Switch on an archived or inactive account",
+        )
+
+    existing_cmd = (
+        await db.execute(
+            select(PendingCommand).where(
+                PendingCommand.account_id == account.id,
+                PendingCommand.command == "CLOSE_ALL",
+                PendingCommand.consumed.is_(False),
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_cmd is not None:
+        return {
+            "status": "already_queued",
+            "command_id": existing_cmd.id,
+            "account_id": account.id,
+            "mt5_login": account.mt5_login,
+            "note": "CLOSE_ALL is already queued and awaiting next MT5 Bridge heartbeat.",
+        }
 
     cmd = PendingCommand(account_id=account.id, command="CLOSE_ALL", payload={"requested_by": user.username})
     db.add(cmd)
@@ -1687,12 +1713,13 @@ async def trigger_kill_switch(
 @router.get("/setup-wizard/{account_id_or_login}/bridge.set")
 async def download_mt5_bridge_set(
     account_id_or_login: str,
+    request: Request,
     url_mode: str = Query(default="internal", pattern="^(internal|external)$"),
-    _: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> PlainTextResponse:
-    """Generate MT5 .set preset (accepts UUID or mt5_login; supports Bearer, cookie, or dl_token)."""
+    """Generate MT5 .set preset (admin-only; accepts UUID or mt5_login; audited)."""
     account = await _resolve_account(db, account_id_or_login)
     if not account:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
@@ -1708,8 +1735,23 @@ async def download_mt5_bridge_set(
             decrypted = decrypt_secret(account.api_key_enc, settings.vault_master_key).strip()
             if decrypted:
                 api_key_line = decrypted
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "ops.bridge_set: vault decryption failed for account %s (%s)",
+                account.id,
+                type(exc).__name__,
+            )
+
+    await record_audit(
+        db,
+        action="ops.bridge_set_downloaded",
+        user_id=user.id,
+        resource_type="trading_account",
+        resource_id=account.id,
+        ip_address=extract_client_ip(request),
+        details={"mt5_login": account.mt5_login, "url_mode": url_mode},
+    )
+    await db.commit()
 
     content = "\r\n".join(
         [
@@ -2029,6 +2071,7 @@ async def get_ai_settings(
 @router.put("/settings/ai")
 async def update_ai_settings(
     body: AiSettingsUpdate,
+    request: Request,
     user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -2036,11 +2079,13 @@ async def update_ai_settings(
     await _vault_set(db, "ai_timeout_sec", str(body.timeout_sec), settings)
     await record_audit(
         db,
-        user=user,
+        user_id=user.id,
         action="settings.ai.updated",
         resource_type="settings",
         resource_id="freellmapi",
+        ip_address=extract_client_ip(request),
         details={"timeout_sec": body.timeout_sec},
+        request=request,
     )
     await db.commit()
     return await get_ai_settings(user, db, settings)
@@ -2578,6 +2623,7 @@ class MarketKeyUpdate(BaseModel):
 @router.put("/settings/market-keys")
 async def update_market_data_keys(
     body: MarketKeyUpdate,
+    request: Request,
     user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -2591,11 +2637,13 @@ async def update_market_data_keys(
     if updated:
         await record_audit(
             db,
-            user=user,
+            user_id=user.id,
             action="settings.market_keys.updated",
             resource_type="settings",
             resource_id=",".join(updated),
+            ip_address=extract_client_ip(request),
             details={"updated": updated},
+            request=request,
         )
         await db.commit()
     return await get_market_data_keys(refresh=True, _=user, db=db, settings=settings)
@@ -2652,6 +2700,7 @@ async def get_telegram_settings(
 @router.put("/settings/telegram")
 async def update_telegram_settings(
     body: TelegramSettingsUpdate,
+    request: Request,
     user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -2677,11 +2726,13 @@ async def update_telegram_settings(
     )
     await record_audit(
         db,
-        user=user,
+        user_id=user.id,
         action="settings.telegram.updated",
         resource_type="settings",
         resource_id="telegram",
+        ip_address=extract_client_ip(request),
         details={"internal_url": clean_url},
+        request=request,
     )
     await db.commit()
     return await get_telegram_settings(user, db, settings)
@@ -3050,14 +3101,19 @@ class ManualBackupRequest(BaseModel):
     totp_code: str | None = Field(default=None, max_length=16)
 
 
+_MANUAL_BACKUP_LOCK = asyncio.Lock()
+
+
 @router.post("/backup/run")
 async def trigger_manual_backup(
     body: ManualBackupRequest = ManualBackupRequest(),
     request: Request = None,  # type: ignore[assignment]
-    user: User = Depends(require_operator),
+    user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    import shutil
+
     from app.core.security import verify_totp_code
 
     verification = "Password"
@@ -3069,17 +3125,87 @@ async def trigger_manual_backup(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Неверный код 2FA")
         verification = "2FA TOTP"
 
+    db_url = settings.database_url or ""
+    pg_dump_bin = shutil.which("pg_dump")
+    is_postgres = db_url.startswith("postgresql")
+
+    if not is_postgres or not pg_dump_bin:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=(
+                "Ручной бэкап PostgreSQL недоступен в этом окружении "
+                "(pg_dump не установлен или используется не PostgreSQL)."
+            ),
+        )
+
+    if _MANUAL_BACKUP_LOCK.locked():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Резервное копирование уже выполняется. Подождите завершения текущей операции.",
+        )
+
     now = datetime.now(UTC)
+    backup_root = Path(settings.backup_dir)
+    try:
+        backup_root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Каталог бэкапов недоступен для записи: {exc}",
+        ) from exc
+
+    # Convert SQLAlchemy asyncpg URL (postgresql+asyncpg://) to libpq URL (postgresql://)
+    libpq_url = db_url.replace("postgresql+asyncpg://", "postgresql://", 1).replace(
+        "postgresql+psycopg://", "postgresql://", 1
+    )
+    filename = f"ht_manual_{now.strftime('%Y%m%d_%H%M%S')}.dump"
+    target_path = backup_root / filename
+
+    async with _MANUAL_BACKUP_LOCK:
+        proc = await asyncio.create_subprocess_exec(
+            pg_dump_bin,
+            "--format=custom",
+            "--no-owner",
+            "--no-acl",
+            f"--file={target_path}",
+            libpq_url,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            _, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=120.0)
+        except TimeoutError as exc:
+            proc.kill()
+            target_path.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Превышено время ожидания pg_dump (120 сек).",
+            ) from exc
+
+        if proc.returncode != 0:
+            err_msg = (stderr_bytes or b"").decode("utf-8", errors="ignore").strip()[:300]
+            target_path.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Ошибка pg_dump (код {proc.returncode}): {err_msg or 'неизвестная ошибка'}",
+            )
+
+    size_bytes = target_path.stat().st_size if target_path.exists() else 0
     await record_audit(
         db,
-        action="ops.backup_triggered",
+        action="ops.backup_completed",
         user_id=user.id,
         resource_type="postgresql",
-        resource_id="huseynovlar_terminal",
+        resource_id=filename,
         ip_address=extract_client_ip(request) if request else "",
         verification_method=verification,
         status="Успешно",
-        details={"backup_dir": settings.backup_dir, "encrypted": bool(settings.backup_age_recipient)},
+        details={
+            "backup_dir": settings.backup_dir,
+            "filename": filename,
+            "size_bytes": size_bytes,
+            "encrypted": bool(settings.backup_age_recipient),
+        },
         request=request,
     )
     await db.commit()
@@ -3087,7 +3213,9 @@ async def trigger_manual_backup(
         "status": "OK",
         "triggered_at_utc": now.isoformat(),
         "backup_dir": settings.backup_dir,
-        "message": "Зашифрованный бэкап PostgreSQL поставлен в очередь и зафиксирован в Журнале аудита.",
+        "filename": filename,
+        "size_bytes": size_bytes,
+        "message": f"Бэкап PostgreSQL успешно создан ({filename}, {round(size_bytes / 1024, 1)} КБ).",
     }
 
 

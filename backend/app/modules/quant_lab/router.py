@@ -14,7 +14,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_operator
 from app.core.market_ws_hub import market_ws_hub
 from app.core.symbols import canonical_asset_code
 from app.db.models import Deal, OpenPositionLive, Robot, RobotRejection, TradingAccount, User
@@ -163,7 +163,7 @@ async def get_robot_rejections(
 async def import_rejections_log(
     body: ImportRejectionsLogRequest,
     db: AsyncSession = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_operator),
 ) -> dict[str, Any]:
     """Import candidate filter rejections from MT5 Strategy Tester / EA log and evaluate shadow R on real ticks."""
     target_account_id = body.account_id
@@ -411,17 +411,29 @@ async def get_executable_liquidity_profile(
 async def upload_exness_tick_archive(
     symbol: str,
     file: UploadFile = File(...),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_operator),
 ) -> dict[str, Any]:
     """Upload a free Exness Bid/Ask .zip or .csv tick archive for multi-day liquidity & competing risks analysis."""
     canon = canonical_asset_code(symbol) or symbol.strip().upper()
-    raw = await file.read()
+    max_upload_bytes = 50 * 1024 * 1024
+    chunks: list[bytes] = []
+    total_read = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_upload_bytes:
+            raise HTTPException(status_code=413, detail="Размер файла превышает 50 МБ")
+        chunks.append(chunk)
+    raw = b"".join(chunks)
     if not raw:
         raise HTTPException(status_code=400, detail="Пустой файл архива тиков")
-    if len(raw) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Размер файла превышает 50 МБ")
 
-    parsed = parse_exness_tick_bytes(file.filename or "ticks.csv", raw, fallback_symbol=canon)
+    try:
+        parsed = parse_exness_tick_bytes(file.filename or "ticks.csv", raw, fallback_symbol=canon)
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
     if not parsed:
         raise HTTPException(status_code=422, detail="Не удалось распознать Bid/Ask тики Exness из файла")
 

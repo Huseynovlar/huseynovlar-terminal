@@ -46,6 +46,28 @@ async def get_current_user(
         token = request.cookies.get("ht_access_token")
         expected_type = "access"
     elif request.query_params.get("dl_token"):
+        if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Download token is restricted to GET/HEAD requests",
+            )
+        req_path = (request.url.path or "").lower()
+        allowed_dl_markers = (
+            "/files/",
+            "/downloads/",
+            "/statement.",
+            "/pdf",
+            "/bridge.set",
+            "/bridge-set",
+            "/export",
+            ".csv",
+            ".xlsx",
+        )
+        if not any(marker in req_path for marker in allowed_dl_markers):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Download token is restricted to download endpoints",
+            )
         token = request.query_params.get("dl_token")
         expected_type = "download"
 

@@ -23,7 +23,7 @@ from app.core import market_data
 from app.core.config import Settings, get_settings
 from app.core.crypto import decrypt_secret
 from app.core.database import get_db
-from app.core.deps import get_current_user, record_audit, require_admin
+from app.core.deps import get_current_user, record_audit, require_admin, require_operator
 from app.core.http_pool import (
     gather_bounded,
     get_shared_http_client,
@@ -3238,7 +3238,7 @@ async def get_ai_briefing(
 async def delete_ai_briefing(
     briefing_id: str,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     b = await db.get(AiBriefing, briefing_id)
