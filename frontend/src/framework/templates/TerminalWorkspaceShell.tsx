@@ -106,7 +106,7 @@ export function TerminalWorkspaceShell({
           )}
 
           <div
-            className="flex shrink-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--bg-panel)] pb-2 transition-[height] duration-[180ms] ease-[var(--ease-pro)] lg:max-h-[45vh] lg:border-t-0"
+            className="flex shrink-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--bg-panel)] pb-2 transition-[height] duration-[260ms] ease-[var(--ease-pro)] lg:max-h-[45vh] lg:border-t-0"
             style={{ height: dockCollapsed ? 36 : Math.max(220, dockHeight) }}
           >
             {bottomDock}

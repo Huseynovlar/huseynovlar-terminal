@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { cn } from "cn";
 import { Check, ChevronDown, Search } from "lucide-react";
 
+import { useAnimatedPresence } from "@/lib/motion";
 import { filterOptions, moveHighlight, type SelectOption } from "@/lib/select-options";
 
 export type DropSelectOption = SelectOption;
@@ -240,6 +241,7 @@ export function DropSelect({
   }
 
   const effectiveTotal = totalCount ?? filtered.length;
+  const { mounted: menuMounted, exiting: menuExiting } = useAnimatedPresence(open, 140);
 
   return (
     <>
@@ -264,13 +266,13 @@ export function DropSelect({
         </span>
         <ChevronDown
           className={cn(
-            "size-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-[150ms] ease-[var(--ease-pro)]",
+            "size-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-[220ms] ease-[var(--ease-pro)]",
             open && "rotate-180",
           )}
         />
       </button>
 
-      {open && coords && typeof document !== "undefined"
+      {menuMounted && coords && typeof document !== "undefined"
         ? createPortal(
             <div
               ref={menuRef}
@@ -282,7 +284,8 @@ export function DropSelect({
                 transform: coords.flipUp ? "translateY(-100%)" : undefined,
               }}
               className={cn(
-                "ht-menu-enter z-[9999] flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]",
+                menuExiting ? "ht-menu-exit" : "ht-menu-enter",
+                "z-[9999] flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]",
                 menuClassName,
               )}
               onKeyDown={handleKeyDown}

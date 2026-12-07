@@ -107,7 +107,7 @@ export function SegmentedTabs<T extends string = string>({
             height: indicator.height,
             transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0)`,
             transition:
-              "transform 180ms var(--ease-pro), width 180ms var(--ease-pro), height 180ms var(--ease-pro)",
+              "transform 240ms var(--ease-pro), width 240ms var(--ease-pro), height 240ms var(--ease-pro)",
           }}
           className="pointer-events-none absolute top-0 left-0 z-0 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)]"
         />

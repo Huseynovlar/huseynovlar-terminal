@@ -76,7 +76,7 @@ export function SplitViewInspector({
     const t = window.setTimeout(() => {
       setMounted(false);
       setExiting(false);
-    }, 130);
+    }, 200);
     return () => window.clearTimeout(t);
   }, [open, mounted]);
 

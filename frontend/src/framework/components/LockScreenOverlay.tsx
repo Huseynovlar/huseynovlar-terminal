@@ -76,7 +76,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
     window.setTimeout(() => {
       setScreenLocked(false);
       setUnlocking(false);
-    }, 160);
+    }, 220);
   }, [setScreenLocked]);
 
   useEffect(() => {

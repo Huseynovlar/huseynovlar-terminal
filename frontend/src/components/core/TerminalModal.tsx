@@ -174,7 +174,7 @@ export function TerminalModal({
     const t = window.setTimeout(() => {
       setMounted(false);
       setExiting(false);
-    }, 130);
+    }, 180);
     return () => window.clearTimeout(t);
   }, [open, mounted]);
 

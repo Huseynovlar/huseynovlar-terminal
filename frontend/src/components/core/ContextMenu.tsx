@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 import { cn } from "cn";
 import { Check, ChevronRight } from "lucide-react";
 
+import { useAnimatedPresence } from "@/lib/motion";
+
 export interface ContextMenuItem {
   id: string;
   label: string;
@@ -126,7 +128,9 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
     };
   }, [open, items, activeIndex, openSubId, onClose]);
 
-  if (!open || typeof document === "undefined") return null;
+  const { mounted: menuMounted, exiting: menuExiting } = useAnimatedPresence(open, 140);
+
+  if (!menuMounted || typeof document === "undefined") return null;
 
   return createPortal(
     <div
@@ -134,7 +138,10 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
       role="menu"
       style={{ position: "fixed", left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
-      className="ht-menu-enter z-[9999] min-w-[220px] max-w-[310px] select-none rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]"
+      className={cn(
+        menuExiting ? "ht-menu-exit" : "ht-menu-enter",
+        "z-[9999] min-w-[220px] max-w-[310px] select-none rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]",
+      )}
     >
       {title ? (
         <div className="border-b border-[var(--border-subtle)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">

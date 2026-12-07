@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
+
 /**
- * Runtime helpers for the Huseynovlar Institutional Motion System.
- * Used by JS-driven animation engines (Apache ECharts, MapLibre flyTo, exit timers)
- * so they immediately respect "Минимум анимаций" (.reduced-motion / data-reduced-motion)
- * and system prefers-reduced-motion.
+ * Runtime helpers for the Huseynovlar Apple-Style Institutional Motion System.
+ * Used by JS-driven animation engines (Apache ECharts, MapLibre flyTo) and
+ * enter/exit presence hooks so everything immediately respects
+ * "Минимум анимаций" (.reduced-motion / data-reduced-motion) and OS prefers-reduced-motion.
  */
 
 export function isReducedMotionEnabled(): boolean {
@@ -28,4 +30,39 @@ export function applyReducedMotionToDom(enabled: boolean): void {
     root.removeAttribute("data-reduced-motion");
     root.classList.remove("reduced-motion");
   }
+}
+
+/**
+ * Keeps an element mounted during its CSS exit transition so closing animations
+ * (menus, modals, drawers, inspectors, command bar) play smoothly instead of snapping out.
+ * Instant unmount when reduced-motion is enabled.
+ */
+export function useAnimatedPresence(
+  open: boolean,
+  exitMs = 180,
+): { mounted: boolean; exiting: boolean } {
+  const [mounted, setMounted] = useState(open);
+  const [exiting, setExiting] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setExiting(false);
+      return;
+    }
+    if (!mounted) return;
+    if (isReducedMotionEnabled() || exitMs <= 0) {
+      setMounted(false);
+      setExiting(false);
+      return;
+    }
+    setExiting(true);
+    const timer = window.setTimeout(() => {
+      setMounted(false);
+      setExiting(false);
+    }, exitMs);
+    return () => window.clearTimeout(timer);
+  }, [open, mounted, exitMs]);
+
+  return { mounted, exiting };
 }

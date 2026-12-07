@@ -1,18 +1,20 @@
 /* ============================================================================
- * UI-MOTION-PRO: Huseynovlar Institutional Motion System (Dark & Light Mode)
- * - Fast, precise, native-feel curves: cubic-bezier(0.2, 0.8, 0.2, 1), 90–220ms
+ * Huseynovlar Apple-Style Institutional Motion System (Dark & Light Mode)
+ * - Silky macOS/iOS deceleration curve: cubic-bezier(0.22, 1, 0.36, 1)
+ * - Perceptible, fluid enter & exit choreography (180–320ms), zero bounce
  * - Strictly GPU-accelerated properties (transform, opacity, color, border-color, background-color)
- * - Zero bounce, zero backdrop-blur, zero layout-thrashing
- * - 0ms delay on live MT5 ticks/candles/DOM
- * - Full support for `.reduced-motion`, `[data-reduced-motion="true"]`, and `prefers-reduced-motion: reduce`
+ * - Zero backdrop-blur, zero layout-thrashing, strictly 0ms delay on live MT5 ticks/candles/DOM
+ * - Full instant 0ms override for `.reduced-motion`, `[data-reduced-motion="true"]`, and OS reduce
  * ========================================================================== */
 
 :root {
-  --ease-pro: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  --dur-press: 90ms;
-  --dur-fast: 150ms;
-  --dur-normal: 200ms;
+  --ease-pro: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-press: 110ms;
+  --dur-fast: 180ms;
+  --dur-normal: 260ms;
+  --dur-drawer: 280ms;
+  --dur-exit: 180ms;
   --dur-flash: 380ms;
 }
 
@@ -29,7 +31,7 @@
 }
 
 .ht-pressable:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.975);
 }
 
 button:not([data-no-press="true"]):not(:disabled),
@@ -45,66 +47,76 @@ button:not([data-no-press="true"]):not(:disabled),
 
 button:not([data-no-press="true"]):not(:disabled):active,
 [role="tab"]:not(:disabled):active {
-  transform: scale(0.98);
+  transform: scale(0.975);
 }
 
-/* Smooth focus-visible ring (120ms) */
+/* Smooth focus-visible ring */
 :focus-visible {
   outline: 1px solid var(--accent-blue);
   outline-offset: 1px;
-  transition: outline-color 120ms var(--ease-pro);
+  transition: outline-color var(--dur-fast) var(--ease-pro);
 }
 
-/* Smooth input / textarea focus border (140ms) */
+/* Smooth input / textarea focus border */
 input,
 textarea {
   transition:
-    border-color 140ms var(--ease-pro),
-    background-color 140ms var(--ease-pro),
-    color 140ms var(--ease-pro);
+    border-color var(--dur-fast) var(--ease-pro),
+    background-color var(--dur-fast) var(--ease-pro),
+    color var(--dur-fast) var(--ease-pro);
 }
 
 /* ----------------------------------------------------------------------------
- * 2. Page / Route & Tab Content Transitions
+ * 2. Page / Route & Tab Content Transitions (Apple-style silky lift)
  * -------------------------------------------------------------------------- */
 @keyframes ht-page-in {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translate3d(0, 10px, 0) scale(0.996);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .ht-page-enter {
-  animation: ht-page-in 180ms var(--ease-pro) both;
+  animation: ht-page-in var(--dur-normal) var(--ease-pro) both;
+  will-change: transform, opacity;
 }
 
 @keyframes ht-tab-panel-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .ht-tab-panel-enter {
-  animation: ht-tab-panel-in 160ms var(--ease-pro) both;
+  animation: ht-tab-panel-in 220ms var(--ease-pro) both;
 }
 
+/* Subtle Apple stagger for grids/lists when mounted */
+.ht-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.ht-stagger > *:nth-child(2) { animation-delay: 28ms; }
+.ht-stagger > *:nth-child(3) { animation-delay: 56ms; }
+.ht-stagger > *:nth-child(4) { animation-delay: 84ms; }
+.ht-stagger > *:nth-child(5) { animation-delay: 112ms; }
+.ht-stagger > *:nth-child(6) { animation-delay: 140ms; }
+
 /* ----------------------------------------------------------------------------
- * 3. Sidebar Active Indicator & Icon Tactility
+ * 3. Sidebar Active Indicator, Smooth Collapse Label Fade & Icon Tactility
  * -------------------------------------------------------------------------- */
 [data-sidebar="menu-button"] {
   position: relative;
   transition:
     background-color var(--dur-fast) var(--ease-pro),
     color var(--dur-fast) var(--ease-pro),
+    padding var(--dur-drawer) var(--ease-pro),
     transform var(--dur-press) var(--ease-pro);
 }
 
@@ -114,14 +126,14 @@ textarea {
   left: 0;
   top: 4px;
   bottom: 4px;
-  width: 2px;
-  border-radius: 1px;
+  width: 2.5px;
+  border-radius: 2px;
   background-color: var(--accent-blue);
   opacity: 0;
-  transform: scaleY(0.4);
+  transform: scaleY(0.35);
   transition:
-    opacity var(--dur-fast) var(--ease-pro),
-    transform var(--dur-fast) var(--ease-pro);
+    opacity 220ms var(--ease-pro),
+    transform 240ms var(--ease-pro);
 }
 
 [data-sidebar="menu-button"][data-active="true"]::before {
@@ -130,57 +142,78 @@ textarea {
 }
 
 [data-sidebar="menu-button"] > svg {
-  transition: transform var(--dur-press) var(--ease-pro), color var(--dur-fast) var(--ease-pro);
+  transition:
+    transform var(--dur-press) var(--ease-pro),
+    color var(--dur-fast) var(--ease-pro);
+}
+
+[data-sidebar="menu-button"]:hover > svg {
+  transform: scale(1.04);
 }
 
 [data-sidebar="menu-button"]:active > svg {
-  transform: scale(0.96);
+  transform: scale(0.94);
+}
+
+[data-sidebar="menu-button"] > span {
+  transition:
+    opacity 200ms var(--ease-pro),
+    transform 220ms var(--ease-pro);
+}
+
+[data-collapsible="icon"] [data-sidebar="menu-button"] > span {
+  opacity: 0;
+  transform: translateX(-6px);
 }
 
 /* ----------------------------------------------------------------------------
- * 4. SplitViewInspector, Modals, Dialogs, Dropdowns, Popovers & Toasts
+ * 4. SplitViewInspector, Right Drawers, Modals, Menus, Command Bar & Toasts
  * -------------------------------------------------------------------------- */
 @keyframes ht-inspector-in {
   from {
     opacity: 0;
-    transform: translateX(14px);
+    transform: translate3d(28px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes ht-inspector-out {
   from {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   to {
     opacity: 0;
-    transform: translateX(10px);
+    transform: translate3d(24px, 0, 0);
   }
 }
 
 .ht-inspector-enter {
-  animation: ht-inspector-in 190ms var(--ease-pro) both;
+  animation: ht-inspector-in var(--dur-drawer) var(--ease-pro) both;
+  will-change: transform, opacity;
 }
 
 .ht-inspector-exit {
-  animation: ht-inspector-out 130ms var(--ease-exit) both;
+  animation: ht-inspector-out 200ms var(--ease-exit) both;
+  pointer-events: none;
 }
 
-@keyframes ht-fade-soft {
+@keyframes ht-content-swap {
   from {
     opacity: 0;
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .ht-inspector-content-swap {
-  animation: ht-fade-soft 140ms var(--ease-pro) both;
+  animation: ht-content-swap 200ms var(--ease-pro) both;
 }
 
 @keyframes ht-backdrop-in {
@@ -202,56 +235,77 @@ textarea {
 }
 
 .ht-backdrop-enter {
-  animation: ht-backdrop-in var(--dur-fast) var(--ease-pro) both;
+  animation: ht-backdrop-in 220ms var(--ease-pro) both;
 }
 
 .ht-backdrop-exit {
-  animation: ht-backdrop-out 130ms var(--ease-exit) both;
+  animation: ht-backdrop-out var(--dur-exit) var(--ease-exit) both;
 }
 
 @keyframes ht-modal-in {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(6px);
+    transform: translate3d(0, 10px, 0) scale(0.95);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes ht-modal-out {
   from {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
-    transform: scale(0.97) translateY(4px);
+    transform: translate3d(0, 8px, 0) scale(0.96);
   }
 }
 
 .ht-modal-enter {
-  animation: ht-modal-in 180ms var(--ease-pro) both;
+  animation: ht-modal-in var(--dur-normal) var(--ease-pro) both;
+  will-change: transform, opacity;
 }
 
 .ht-modal-exit {
-  animation: ht-modal-out 130ms var(--ease-exit) both;
+  animation: ht-modal-out var(--dur-exit) var(--ease-exit) both;
+  pointer-events: none;
 }
 
 @keyframes ht-menu-in {
   from {
     opacity: 0;
-    transform: scale(0.98) translateY(-4px);
+    transform: translate3d(0, -6px, 0) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ht-menu-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.965);
   }
 }
 
 .ht-menu-enter {
-  animation: ht-menu-in 130ms var(--ease-pro) both;
+  animation: ht-menu-in 190ms var(--ease-pro) both;
+  transform-origin: top center;
+  will-change: transform, opacity;
+}
+
+.ht-menu-exit {
+  animation: ht-menu-out 140ms var(--ease-exit) both;
+  transform-origin: top center;
+  pointer-events: none;
 }
 
 @keyframes ht-toast-progress {
@@ -275,19 +329,21 @@ textarea {
 }
 
 /* ----------------------------------------------------------------------------
- * 5. Tables, Live Price Tick Flash (380ms), and Calm Unified Shimmer (1.6s)
+ * 5. Tables, Live Price Tick Flash (380ms), and Calm Unified Shimmer
  * -------------------------------------------------------------------------- */
 @keyframes ht-table-reveal {
   from {
     opacity: 0;
+    transform: translate3d(0, 4px, 0);
   }
   to {
     opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .ht-table-reveal {
-  animation: ht-table-reveal 160ms var(--ease-pro) both;
+  animation: ht-table-reveal 240ms var(--ease-pro) both;
 }
 
 @keyframes ht-tick-flash-up {
@@ -323,25 +379,27 @@ textarea {
 @keyframes ht-slide-in-top {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translate3d(0, -8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .ht-feed-enter {
-  animation: ht-slide-in-top var(--dur-fast) var(--ease-pro) both;
+  animation: ht-slide-in-top 220ms var(--ease-pro) both;
 }
 
 /* ----------------------------------------------------------------------------
- * 6. Accordions (grid-template-rows: 0fr -> 1fr, 180ms) & Chevron Rotation
+ * 6. Accordions (grid-template-rows: 0fr -> 1fr, 260ms) & Chevron Rotation
  * -------------------------------------------------------------------------- */
 .ht-accordion {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 180ms var(--ease-pro), opacity 160ms var(--ease-pro);
+  transition:
+    grid-template-rows var(--dur-normal) var(--ease-pro),
+    opacity 220ms var(--ease-pro);
   opacity: 0;
 }
 
@@ -356,7 +414,7 @@ textarea {
 }
 
 .ht-chevron {
-  transition: transform var(--dur-fast) var(--ease-pro);
+  transition: transform 220ms var(--ease-pro);
 }
 
 .ht-chevron[data-open="true"] {
@@ -364,7 +422,7 @@ textarea {
 }
 
 .ht-chevron-right {
-  transition: transform var(--dur-fast) var(--ease-pro);
+  transition: transform 220ms var(--ease-pro);
 }
 
 .ht-chevron-right[data-open="true"] {
@@ -377,31 +435,31 @@ textarea {
 @keyframes ht-auth-card-in {
   from {
     opacity: 0;
-    transform: scale(0.98);
+    transform: translate3d(0, 10px, 0) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .ht-auth-card-enter {
-  animation: ht-auth-card-in var(--dur-normal) var(--ease-pro) both;
+  animation: ht-auth-card-in 280ms var(--ease-pro) both;
 }
 
 @keyframes ht-auth-step-in {
   from {
     opacity: 0;
-    transform: translateX(10px);
+    transform: translate3d(14px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .ht-auth-step-enter {
-  animation: ht-auth-step-in 180ms var(--ease-pro) both;
+  animation: ht-auth-step-in 240ms var(--ease-pro) both;
 }
 
 @keyframes ht-shake {
@@ -410,10 +468,10 @@ textarea {
     transform: translateX(0);
   }
   20% {
-    transform: translateX(-4px);
+    transform: translateX(-5px);
   }
   45% {
-    transform: translateX(4px);
+    transform: translateX(5px);
   }
   70% {
     transform: translateX(-3px);
@@ -424,16 +482,16 @@ textarea {
 }
 
 .ht-shake {
-  animation: ht-shake 240ms var(--ease-pro);
+  animation: ht-shake 260ms var(--ease-pro);
 }
 
 @keyframes ht-touchid-ring {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.32);
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.34);
   }
   50% {
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.14);
+    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.14);
   }
 }
 
@@ -444,21 +502,23 @@ textarea {
 @keyframes ht-lock-out {
   from {
     opacity: 1;
+    transform: scale(1);
   }
   to {
     opacity: 0;
+    transform: scale(1.02);
   }
 }
 
 .ht-lock-exit {
-  animation: ht-lock-out 160ms var(--ease-exit) both;
+  animation: ht-lock-out 220ms var(--ease-exit) both;
   pointer-events: none;
 }
 
 @keyframes ht-copy-check-in {
   from {
-    opacity: 0.6;
-    transform: scale(0.85);
+    opacity: 0.4;
+    transform: scale(0.75);
   }
   to {
     opacity: 1;
@@ -467,43 +527,43 @@ textarea {
 }
 
 .ht-copy-morph {
-  animation: ht-copy-check-in 160ms var(--ease-pro) both;
+  animation: ht-copy-check-in 200ms var(--ease-pro) both;
 }
 
 @keyframes ht-console-card-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .ht-console-card-enter {
-  animation: ht-console-card-in var(--dur-fast) var(--ease-pro) both;
+  animation: ht-console-card-in 220ms var(--ease-pro) both;
 }
 
 @keyframes ht-float-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translate3d(0, 8px, 0) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .ht-float-enter {
-  animation: ht-float-in var(--dur-fast) var(--ease-pro) both;
+  animation: ht-float-in 200ms var(--ease-pro) both;
 }
 
 @keyframes ht-check-pop {
   from {
     opacity: 0;
-    transform: scale(0.8);
+    transform: scale(0.72);
   }
   to {
     opacity: 1;
@@ -512,29 +572,31 @@ textarea {
 }
 
 .ht-check-pop {
-  animation: ht-check-pop 120ms var(--ease-pro) both;
+  animation: ht-check-pop 160ms var(--ease-pro) both;
 }
 
 @keyframes ht-window-in {
   from {
     opacity: 0;
+    transform: scale(0.985);
   }
   to {
     opacity: 1;
+    transform: scale(1);
   }
 }
 
 .ht-window-reveal {
-  animation: ht-window-in 140ms var(--ease-pro) both;
+  animation: ht-window-in 180ms var(--ease-pro) both;
 }
 
 @keyframes ht-bmap-warning-ring {
   0% {
     transform: scale(0.75);
-    opacity: 0.7;
+    opacity: 0.72;
   }
   100% {
-    transform: scale(1.9);
+    transform: scale(2);
     opacity: 0;
   }
 }
@@ -551,6 +613,8 @@ textarea {
   --dur-press: 0ms;
   --dur-fast: 0ms;
   --dur-normal: 0ms;
+  --dur-drawer: 0ms;
+  --dur-exit: 0ms;
   --dur-flash: 0ms;
 }
 
@@ -597,6 +661,8 @@ textarea {
     --dur-press: 0ms;
     --dur-fast: 0ms;
     --dur-normal: 0ms;
+    --dur-drawer: 0ms;
+    --dur-exit: 0ms;
     --dur-flash: 0ms;
   }
 

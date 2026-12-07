@@ -9,6 +9,7 @@ import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { getActiveAiPageContext } from "@/framework/use-ai-page-context";
 import { exportFile } from "@/lib/export-file";
+import { useAnimatedPresence } from "@/lib/motion";
 
 interface AiHistoryRow {
   id: string;
@@ -352,13 +353,15 @@ export function AiInspectorDrawer() {
     void exportFile(md, `ai-summary-${row.id.slice(0, 8)}.md`, "text/markdown;charset=utf-8");
   };
 
+  const { mounted: aiMounted } = useAnimatedPresence(open, 280);
+
   return (
     <aside
       aria-label="AI-инспектор"
       style={{ width: open ? `${panelWidth}px` : "0px" }}
       className={`relative flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-panel)] text-[var(--text-primary)] ${
-        open ? "border-l border-[var(--border-subtle)]" : "border-l-0"
-      } ${resizing ? "" : "transition-[width] duration-[190ms] ease-[var(--ease-pro)]"}`}
+        open ? "border-l border-[var(--border-subtle)] opacity-100" : "pointer-events-none border-l-0 opacity-0"
+      } ${resizing ? "" : "transition-[width,opacity] duration-[280ms] ease-[var(--ease-pro)]"}`}
     >
       {/* Left Resizable Split Pane Handle (double-click resets width) */}
       {open ? (
@@ -372,7 +375,7 @@ export function AiInspectorDrawer() {
         />
       ) : null}
 
-      {open ? (
+      {aiMounted ? (
         <>
           {/* Header */}
           <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">

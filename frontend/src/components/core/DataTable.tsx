@@ -244,7 +244,7 @@ const DataTableRow = React.memo(function DataTableRowInner<T>({
       onContextMenu={(e) => onRowContext(row, rowIdx, e)}
       className={cn(
         rowHeightClass,
-        "transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]",
+        "transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]",
         isSelected && "bg-[var(--bg-elevated)]",
         isFocused && "ring-1 ring-inset ring-[var(--accent-blue)]",
         clickable && "cursor-pointer",
@@ -1112,7 +1112,7 @@ function DataTableInner<T>({
                         isSorted ? (
                           <ArrowUp
                             className={cn(
-                              "size-3 text-[var(--accent-blue)] transition-transform duration-[150ms] ease-[var(--ease-pro)]",
+                              "size-3 text-[var(--accent-blue)] transition-transform duration-[200ms] ease-[var(--ease-pro)]",
                               activeSort.dir === "desc" && "rotate-180",
                             )}
                           />

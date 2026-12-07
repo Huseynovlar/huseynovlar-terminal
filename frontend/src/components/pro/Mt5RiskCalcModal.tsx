@@ -190,8 +190,6 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
     }
   };
 
-  if (!open) return null;
-
   const accountOptions = [
     { value: "manual", label: "Ручной баланс (USD)" },
     ...accounts.map((a) => ({

@@ -11,6 +11,7 @@ import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
+import { useAnimatedPresence } from "@/lib/motion";
 import {
   COMMAND_HINTS,
   loadCommandHistory,
@@ -540,10 +541,15 @@ export function TerminalCommandBar({
     }
   };
 
+  const lastRectRef = useRef<{ top: number; left: number; width: number } | null>(null);
+  if (dropdownRect) lastRectRef.current = dropdownRect;
+  const activeRect = dropdownRect ?? lastRectRef.current;
+  const { mounted: barMounted, exiting: barExiting } = useAnimatedPresence(Boolean(focused && dropdownRect), 140);
+
   return (
     <div ref={containerRef} className="relative min-w-[260px] max-w-[420px] flex-1">
       <div
-        className={`flex h-[34px] items-center gap-1.5 rounded-[4px] border px-2.5 transition-colors ${
+        className={`flex h-[34px] items-center gap-1.5 rounded-[4px] border px-2.5 transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
           focused
             ? "border-[var(--accent-blue)] bg-[var(--bg-panel)]"
             : "border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--border-strong)]"
@@ -567,13 +573,15 @@ export function TerminalCommandBar({
         </kbd>
       </div>
 
-      {focused &&
-        dropdownRect &&
+      {barMounted &&
+        activeRect &&
         typeof document !== "undefined" &&
         createPortal(
           <div
-            style={{ top: dropdownRect.top, left: dropdownRect.left, width: dropdownRect.width }}
-            className="ht-modal-enter fixed z-[9995] overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]"
+            style={{ top: activeRect.top, left: activeRect.left, width: activeRect.width }}
+            className={`${
+              barExiting ? "ht-menu-exit" : "ht-menu-enter"
+            } fixed z-[9995] overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]`}
           >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] text-[var(--text-muted)]">
               <span className="font-semibold uppercase tracking-[0.06em]">

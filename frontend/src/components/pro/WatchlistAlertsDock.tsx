@@ -10,6 +10,7 @@ import { apiRequest, apiRequestPaged } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { soundEngine, type SoundEventKey } from "@/framework/sound-engine";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
+import { useAnimatedPresence } from "@/lib/motion";
 
 export interface ProAlertItem {
   id: string;
@@ -321,12 +322,18 @@ export function WatchlistAlertsDock({
     }
   };
 
-  if (!open) return null;
+  const { mounted: dockMounted, exiting: dockExiting } = useAnimatedPresence(open, 220);
+
+  if (!dockMounted) return null;
 
   const activeAlertsCount = alerts.filter((a) => a.enabled).length;
 
   return (
-    <aside className="flex h-full w-[260px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
+    <aside
+      className={`${
+        dockExiting ? "ht-inspector-exit" : "ht-inspector-enter"
+      } flex h-full w-[260px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]`}
+    >
       {/* Dock Header Tabs */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-2">
         <div className="flex items-center gap-1">
