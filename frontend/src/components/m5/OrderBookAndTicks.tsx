@@ -5,46 +5,51 @@ import { Activity, BookOpen, Layers } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiRequest } from "@/framework/api-client";
-import { canonicalMarketSymbol } from "@/framework/open-market-ws";
+import { canonicalMarketSymbol, marketWsHub } from "@/framework/open-market-ws";
 import { useLiveEvents } from "@/framework/use-live-socket";
-
-interface DepthLevel {
-  price: number;
-  qty: number;
-}
-
-interface CombinedTickPoint {
-  ts: number;
-  bid: number; // BUY / Bid line (green #10b981)
-  ask: number; // SELL / Ask line (red #ef4444)
-  side: "buy" | "sell";
-}
+import {
+  extractConfirmedTradeSide,
+  formatDomSize,
+  formatSessionAgeRu,
+  parseDepthLevel,
+  resolveQuoteDirection,
+  type TruthfulDepthLevel,
+  type TruthfulTickPoint,
+} from "@/lib/dom-ticks-utils";
 
 interface TicksHistoryResponse {
   symbol: string;
   ticks?: Array<{
     ts_ms?: number;
+    source_time_utc_ms?: number | null;
     bid?: number;
     ask?: number;
+    last?: number | null;
     price?: number;
+    volume_real?: number | null;
+    flags?: number | null;
     side?: string;
+    trade_side?: string | null;
+    quote_direction?: string | null;
+    kind?: string;
     source?: string;
   }>;
   orderbook?: {
-    bids?: Array<[number, number]>;
-    asks?: Array<[number, number]>;
+    bids?: Array<[number, number | null]>;
+    asks?: Array<[number, number | null]>;
+    depth_mode?: string;
     source?: string;
   } | null;
 }
 
 function sourceDisplayName(src: string): string {
-  if (src === "mt5_exness") return "MT5 Exness Feed (WSS)";
-  if (src === "tiingo_fx") return "Tiingo FX Live WS";
-  if (src === "mt5_live") return "MT5 Live Stream";
-  if (src === "binance_vision" || src === "binance") return "Binance Live WS";
+  if (src === "mt5_exness") return "MT5 Exness (WSS)";
+  if (src === "tiingo_fx") return "Tiingo FX WS";
+  if (src === "mt5_live") return "MT5 Bridge";
+  if (src === "binance_vision" || src === "binance") return "Binance WS";
   if (src === "alpaca_iex") return "Alpaca IEX WS";
   if (src === "finnhub") return "Finnhub WS";
-  return "Live WebSocket";
+  return src || "Market WS";
 }
 
 function pad2(n: number): string {
@@ -67,9 +72,12 @@ function formatMt5TimeSec(ms: number): string {
 }
 
 /**
- * Real-time Order Book (DOM) + MetaTrader 5 Style Unified Tick Chart (#25):
- * Plots RED (Ask / Sell) and GREEN (Bid / Buy) lines together in ONE chart with
- * right-axis floating price badges, dashed grid, and bottom UTC time scale.
+ * Real-time Order Book (DOM) + Unified Bid/Ask Tick Chart (Market Data Engine V2 — WP4):
+ * - Unknown DOM liquidity sizes render truthfully as "—" / N/A (never fabricated 0.01 or 1.00).
+ * - Strictly separates confirmed trades (`trade_side` from broker flags) from quote changes
+ *   (`quote_direction`). Never fabricates aggressor side from mid-price movement.
+ * - Uses real broker tick history (never fabricates synthetic ticks from `initialPrice`/OHLC)
+ *   and displays elapsed session age when the market is closed/stale.
  */
 export function OrderBookAndTicks({
   symbol,
@@ -78,23 +86,29 @@ export function OrderBookAndTicks({
   symbol: string;
   initialPrice?: number | null;
 }) {
-  const [bids, setBids] = useState<DepthLevel[]>([]);
-  const [asks, setAsks] = useState<DepthLevel[]>([]);
-  const [ticks, setTicks] = useState<CombinedTickPoint[]>([]);
-  const [buyCount, setBuyCount] = useState(0);
-  const [sellCount, setSellCount] = useState(0);
-  const [feedLabel, setFeedLabel] = useState<string>("Live WebSocket");
+  const [bids, setBids] = useState<TruthfulDepthLevel[]>([]);
+  const [asks, setAsks] = useState<TruthfulDepthLevel[]>([]);
+  const [depthMode, setDepthMode] = useState<"L2" | "L1" | "UNKNOWN">("UNKNOWN");
+  const [ticks, setTicks] = useState<TruthfulTickPoint[]>([]);
+  const [quoteUpCount, setQuoteUpCount] = useState(0);
+  const [quoteDownCount, setQuoteDownCount] = useState(0);
+  const [confirmedBuyCount, setConfirmedBuyCount] = useState(0);
+  const [confirmedSellCount, setConfirmedSellCount] = useState(0);
+  const [feedLabel, setFeedLabel] = useState<string>("Market WS");
   const [feedLive, setFeedLive] = useState(false);
 
   const canonSym = useMemo(() => canonicalMarketSymbol(symbol), [symbol]);
-  const ticksRef = useRef<CombinedTickPoint[]>([]);
+  const ticksRef = useRef<TruthfulTickPoint[]>([]);
   const hasL2Ref = useRef(false);
-  const bidLadderRef = useRef<Map<string, DepthLevel>>(new Map());
-  const askLadderRef = useRef<Map<string, DepthLevel>>(new Map());
-  const latestBidsRef = useRef<DepthLevel[] | null>(null);
-  const latestAsksRef = useRef<DepthLevel[] | null>(null);
-  const pendingBuyDeltaRef = useRef(0);
-  const pendingSellDeltaRef = useRef(0);
+  const bidLadderRef = useRef<Map<string, TruthfulDepthLevel>>(new Map());
+  const askLadderRef = useRef<Map<string, TruthfulDepthLevel>>(new Map());
+  const latestBidsRef = useRef<TruthfulDepthLevel[] | null>(null);
+  const latestAsksRef = useRef<TruthfulDepthLevel[] | null>(null);
+  const latestDepthModeRef = useRef<"L2" | "L1" | "UNKNOWN" | null>(null);
+  const pendingQuoteUpRef = useRef(0);
+  const pendingQuoteDownRef = useRef(0);
+  const pendingConfirmedBuyRef = useRef(0);
+  const pendingConfirmedSellRef = useRef(0);
   const pendingLabelRef = useRef<string | null>(null);
   const dirtyTicksRef = useRef(false);
   const dirtyDomRef = useRef(false);
@@ -118,16 +132,30 @@ export function OrderBookAndTicks({
         setAsks(latestAsksRef.current);
         latestAsksRef.current = null;
       }
+      if (latestDepthModeRef.current) {
+        setDepthMode(latestDepthModeRef.current);
+        latestDepthModeRef.current = null;
+      }
     }
-    if (pendingBuyDeltaRef.current > 0) {
-      const d = pendingBuyDeltaRef.current;
-      pendingBuyDeltaRef.current = 0;
-      setBuyCount((c) => c + d);
+    if (pendingQuoteUpRef.current > 0) {
+      const d = pendingQuoteUpRef.current;
+      pendingQuoteUpRef.current = 0;
+      setQuoteUpCount((c) => c + d);
     }
-    if (pendingSellDeltaRef.current > 0) {
-      const d = pendingSellDeltaRef.current;
-      pendingSellDeltaRef.current = 0;
-      setSellCount((c) => c + d);
+    if (pendingQuoteDownRef.current > 0) {
+      const d = pendingQuoteDownRef.current;
+      pendingQuoteDownRef.current = 0;
+      setQuoteDownCount((c) => c + d);
+    }
+    if (pendingConfirmedBuyRef.current > 0) {
+      const d = pendingConfirmedBuyRef.current;
+      pendingConfirmedBuyRef.current = 0;
+      setConfirmedBuyCount((c) => c + d);
+    }
+    if (pendingConfirmedSellRef.current > 0) {
+      const d = pendingConfirmedSellRef.current;
+      pendingConfirmedSellRef.current = 0;
+      setConfirmedSellCount((c) => c + d);
     }
     if (pendingLabelRef.current !== null) {
       const lbl = pendingLabelRef.current;
@@ -147,200 +175,55 @@ export function OrderBookAndTicks({
     rafIdRef.current = window.requestAnimationFrame(flushVisualState);
   };
 
-  // Pause visual repaints while tab is hidden and immediately resync on visibility restore
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const onVisibilityChange = () => {
-      if (!document.hidden && (dirtyTicksRef.current || dirtyDomRef.current || pendingBuyDeltaRef.current > 0 || pendingSellDeltaRef.current > 0)) {
-        scheduleVisualFlush();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      if (rafIdRef.current !== null) {
-        window.cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
-    };
-  }, []);
-
-  // 1. Reset & immediately hydrate recent buffered ticks over WebSocket RPC (GET /charts/ticks/{symbol})
-  useEffect(() => {
-    const controller = new AbortController();
-    setBids([]);
-    setAsks([]);
-    setTicks([]);
-    setBuyCount(0);
-    setSellCount(0);
-    setFeedLive(false);
-    setFeedLabel("Live WebSocket");
-    ticksRef.current = [];
-    hasL2Ref.current = false;
-    bidLadderRef.current.clear();
-    askLadderRef.current.clear();
-    latestBidsRef.current = null;
-    latestAsksRef.current = null;
-    pendingBuyDeltaRef.current = 0;
-    pendingSellDeltaRef.current = 0;
-    pendingLabelRef.current = null;
-    dirtyTicksRef.current = false;
-    dirtyDomRef.current = false;
-    dirtyFeedLiveRef.current = false;
-
-    apiRequest<TicksHistoryResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?limit=140`, {
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        const rawList = Array.isArray(res.ticks) ? res.ticks : [];
-        const hydrated: CombinedTickPoint[] = [];
-        let bCnt = 0;
-        let sCnt = 0;
-        let lastSrc = "";
-        for (const item of rawList) {
-          const bid = Number(item.bid ?? item.price ?? 0);
-          const ask = Number(item.ask ?? bid);
-          if (!(bid > 0)) continue;
-          const effAsk = ask >= bid ? ask : bid;
-          const side: "buy" | "sell" = item.side === "sell" ? "sell" : "buy";
-          if (side === "buy") bCnt += 1;
-          else sCnt += 1;
-          if (item.source && item.source !== "history_seed") lastSrc = item.source;
-          hydrated.push({
-            ts: Number(item.ts_ms ?? Date.now()),
-            bid,
-            ask: effAsk,
-            side,
-          });
-        }
-        if (hydrated.length > 0 && ticksRef.current.length === 0) {
-          ticksRef.current = hydrated;
-          setTicks(hydrated);
-          setBuyCount(bCnt);
-          setSellCount(sCnt);
-          if (lastSrc) {
-            setFeedLabel(sourceDisplayName(lastSrc));
-            setFeedLive(true);
-          }
-          // Populate initial DOM ladder from observed Bid/Ask levels
-          const dec = hydrated[hydrated.length - 1]!.bid < 10 ? 5 : 2;
-          for (const pt of hydrated.slice(-24)) {
-            bidLadderRef.current.set(pt.bid.toFixed(dec), { price: pt.bid, qty: 1 });
-            askLadderRef.current.set(pt.ask.toFixed(dec), { price: pt.ask, qty: 1 });
-          }
-          setBids(
-            Array.from(bidLadderRef.current.values())
-              .sort((a, b) => b.price - a.price)
-              .slice(0, 8),
-          );
-          setAsks(
-            Array.from(askLadderRef.current.values())
-              .sort((a, b) => a.price - b.price)
-              .slice(0, 8),
-          );
-        }
-        if (res.orderbook?.bids?.length || res.orderbook?.asks?.length) {
-          const obDepthMode = String((res.orderbook as { depth_mode?: string }).depth_mode ?? "").toUpperCase();
-          const obBids = res.orderbook.bids ?? [];
-          const obAsks = res.orderbook.asks ?? [];
-          const isRealL2 = obDepthMode === "L2" || (obDepthMode !== "L1" && (obBids.length > 1 || obAsks.length > 1));
-          if (isRealL2) {
-            hasL2Ref.current = true;
-            setBids(obBids.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
-            setAsks(obAsks.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) })));
-          } else if (!hasL2Ref.current) {
-            const topBid = Number(obBids[0]?.[0] ?? 0);
-            const topBidQty = Math.max(0.01, Number(obBids[0]?.[1] ?? 1));
-            const topAsk = Number(obAsks[0]?.[0] ?? 0);
-            const topAskQty = Math.max(0.01, Number(obAsks[0]?.[1] ?? 1));
-            const refPx = topBid || topAsk;
-            if (refPx > 0) {
-              const dec = refPx < 10 ? 5 : 2;
-              if (topBid > 0) bidLadderRef.current.set(topBid.toFixed(dec), { price: topBid, qty: topBidQty });
-              if (topAsk > 0) askLadderRef.current.set(topAsk.toFixed(dec), { price: topAsk, qty: topAskQty });
-              setBids(
-                Array.from(bidLadderRef.current.values())
-                  .sort((a, b) => b.price - a.price)
-                  .slice(0, 8),
-              );
-              setAsks(
-                Array.from(askLadderRef.current.values())
-                  .sort((a, b) => a.price - b.price)
-                  .slice(0, 8),
-              );
-            }
-          }
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      controller.abort();
-    };
-  }, [canonSym]);
-
-  // Seed fallback if neither buffer nor WS has delivered a point yet
-  useEffect(() => {
-    if (initialPrice && initialPrice > 0 && ticksRef.current.length === 0) {
-      const sp = initialPrice < 10 ? 0.0001 : initialPrice > 1000 ? 0.16 : 0.02;
-      const seed: CombinedTickPoint = {
-        ts: Date.now(),
-        bid: Number((initialPrice - sp / 2).toFixed(5)),
-        ask: Number((initialPrice + sp / 2).toFixed(5)),
-        side: "buy",
-      };
-      ticksRef.current = [seed];
-      setTicks([seed]);
-    }
-  }, [initialPrice]);
-
-  // 2. Append live real-time ticks & L2 depth from /api/v1/ws/live (60fps rAF batched, zero dropped ticks)
-  useLiveEvents(["tick", "orderbook", "bar_update", "snapshot"], (evt) => {
-    const d = (evt.data ?? {}) as Record<string, unknown>;
+  const ingestIncomingMarketPayload = (evtType: string, d: Record<string, unknown>, explicitSource?: string) => {
     const evtSym = canonicalMarketSymbol(String(d.symbol ?? d.asset_code ?? ""));
     if (!evtSym || evtSym !== canonSym) return;
 
-    const src = String(d.source ?? (evt.type === "snapshot" ? "mt5_live" : ""));
+    const src = String(explicitSource ?? d.source ?? "");
+    if (src === "mt5_live") return;
     if (src) pendingLabelRef.current = sourceDisplayName(src);
     dirtyFeedLiveRef.current = true;
 
-    if (evt.type === "orderbook") {
-      const rawBids = Array.isArray(d.bids) ? (d.bids as Array<[number, number]>) : [];
-      const rawAsks = Array.isArray(d.asks) ? (d.asks as Array<[number, number]>) : [];
-      const depthMode = String(d.depth_mode ?? "").toUpperCase();
-      const isRealL2 = depthMode === "L2" || (depthMode !== "L1" && (rawBids.length > 1 || rawAsks.length > 1));
+    if (evtType === "orderbook") {
+      const rawBids = Array.isArray(d.bids) ? d.bids : [];
+      const rawAsks = Array.isArray(d.asks) ? d.asks : [];
+      const parsedBids = rawBids
+        .map((lvl) => parseDepthLevel(lvl as [unknown, unknown]))
+        .filter((x): x is TruthfulDepthLevel => x !== null);
+      const parsedAsks = rawAsks
+        .map((lvl) => parseDepthLevel(lvl as [unknown, unknown]))
+        .filter((x): x is TruthfulDepthLevel => x !== null);
+
+      const rawMode = String(d.depth_mode ?? "").toUpperCase();
+      const isRealL2 = rawMode === "L2" || (rawMode !== "L1" && (parsedBids.length > 1 || parsedAsks.length > 1));
       if (isRealL2) {
-        if (rawBids.length > 0) {
-          hasL2Ref.current = true;
-          latestBidsRef.current = rawBids.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) }));
-          dirtyDomRef.current = true;
-        }
-        if (rawAsks.length > 0) {
-          hasL2Ref.current = true;
-          latestAsksRef.current = rawAsks.slice(0, 8).map(([p, q]) => ({ price: Number(p), qty: Number(q) }));
-          dirtyDomRef.current = true;
-        }
+        hasL2Ref.current = true;
+        latestDepthModeRef.current = "L2";
+        if (parsedBids.length > 0) latestBidsRef.current = parsedBids.slice(0, 10);
+        if (parsedAsks.length > 0) latestAsksRef.current = parsedAsks.slice(0, 10);
+        dirtyDomRef.current = true;
         scheduleVisualFlush();
         return;
       }
-      // L1 top-of-book: merge into observed price ladder so DOM keeps 5+ Bid/Ask levels
+
       if (!hasL2Ref.current) {
-        const topBid = Number(d.best_bid ?? rawBids[0]?.[0] ?? 0);
-        const topAsk = Number(d.best_ask ?? rawAsks[0]?.[0] ?? 0);
-        const bidQty = Math.max(0.01, Number(rawBids[0]?.[1] ?? 1));
-        const askQty = Math.max(0.01, Number(rawAsks[0]?.[1] ?? 1));
-        if (topBid > 0) {
-          const effAsk = topAsk >= topBid ? topAsk : topBid;
-          const dec = topBid < 10 ? 5 : 2;
+        latestDepthModeRef.current = "L1";
+        const topBidLvl = parsedBids[0] ?? (Number(d.best_bid) > 0 ? { price: Number(d.best_bid), qty: null } : null);
+        const topAskLvl = parsedAsks[0] ?? (Number(d.best_ask) > 0 ? { price: Number(d.best_ask), qty: null } : null);
+        if (topBidLvl && topBidLvl.price > 0) {
+          const effAskPrice = topAskLvl && topAskLvl.price >= topBidLvl.price ? topAskLvl.price : topBidLvl.price;
+          const dec = topBidLvl.price < 10 ? 5 : 2;
           for (const [k, v] of bidLadderRef.current.entries()) {
-            if (v.price > effAsk) bidLadderRef.current.delete(k);
+            if (v.price > effAskPrice) bidLadderRef.current.delete(k);
           }
           for (const [k, v] of askLadderRef.current.entries()) {
-            if (v.price < topBid) askLadderRef.current.delete(k);
+            if (v.price < topBidLvl.price) askLadderRef.current.delete(k);
           }
-          bidLadderRef.current.set(topBid.toFixed(dec), { price: topBid, qty: bidQty });
-          askLadderRef.current.set(effAsk.toFixed(dec), { price: effAsk, qty: askQty });
+          bidLadderRef.current.set(topBidLvl.price.toFixed(dec), topBidLvl);
+          askLadderRef.current.set(effAskPrice.toFixed(dec), {
+            price: effAskPrice,
+            qty: topAskLvl ? topAskLvl.qty : null,
+          });
           const sortedBids = Array.from(bidLadderRef.current.values())
             .sort((a, b) => b.price - a.price)
             .slice(0, 8);
@@ -358,28 +241,59 @@ export function OrderBookAndTicks({
       return;
     }
 
-    const barObj = d.bar && typeof d.bar === "object" ? (d.bar as Record<string, unknown>) : d;
-    const rawBid = Number(d.bid ?? d.price ?? barObj.close ?? 0);
+    if (evtType !== "tick") return;
+
+    const rawBid = Number(d.bid ?? d.price ?? 0);
     const rawAsk = Number(d.ask ?? (rawBid > 0 ? rawBid : 0));
-    if (!(rawBid > 0)) return;
+    if (!Number.isFinite(rawBid) || rawBid <= 0) return;
 
     const bid = rawBid;
-    const effAsk = rawAsk >= bid ? rawAsk : bid;
-    const bidSz = Math.max(0.01, Number(d.bid_size ?? d.qty ?? 1));
-    const askSz = Math.max(0.01, Number(d.ask_size ?? d.qty ?? 1));
-    const now = Number(d.ts_ms ?? Date.now());
+    const effAsk = Number.isFinite(rawAsk) && rawAsk >= bid ? rawAsk : bid;
+    const lastVal =
+      d.last !== null && d.last !== undefined && Number.isFinite(Number(d.last)) && Number(d.last) > 0
+        ? Number(d.last)
+        : null;
+    const volReal =
+      d.volume_real !== null && d.volume_real !== undefined && Number.isFinite(Number(d.volume_real))
+        ? Number(d.volume_real)
+        : null;
+
+    // Never fabricate liquidity sizes from missing/null tick fields
+    const bidSz =
+      d.bid_size !== null && d.bid_size !== undefined && Number.isFinite(Number(d.bid_size))
+        ? Number(d.bid_size)
+        : null;
+    const askSz =
+      d.ask_size !== null && d.ask_size !== undefined && Number.isFinite(Number(d.ask_size))
+        ? Number(d.ask_size)
+        : null;
+
+    const rawTs = Number(d.source_time_utc_ms ?? d.ts_ms ?? 0);
+    const ts = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : Date.now();
 
     const prevLast = ticksRef.current[ticksRef.current.length - 1];
     const mid = (bid + effAsk) / 2;
-    const prevMid = prevLast ? (prevLast.bid + prevLast.ask) / 2 : mid;
-    const side: "buy" | "sell" =
-      d.side === "sell" ? "sell" : d.side === "buy" ? "buy" : mid >= prevMid ? "buy" : "sell";
+    const prevMid = prevLast ? (prevLast.bid + prevLast.ask) / 2 : null;
+    const tradeSide = extractConfirmedTradeSide(d);
+    const quoteDirection = resolveQuoteDirection(d, prevMid, mid);
+    const kind: "trade" | "quote" = tradeSide !== null || d.kind === "trade" ? "trade" : "quote";
 
-    const next: CombinedTickPoint = { ts: now, bid, ask: effAsk, side };
+    const next: TruthfulTickPoint = {
+      ts,
+      bid,
+      ask: effAsk,
+      last: lastVal,
+      kind,
+      tradeSide,
+      quoteDirection,
+      volumeReal: volReal,
+      source: src || "market_ws",
+    };
     ticksRef.current = [...ticksRef.current.slice(-139), next];
     dirtyTicksRef.current = true;
 
     if (!hasL2Ref.current) {
+      latestDepthModeRef.current = "L1";
       const dec = bid < 10 ? 5 : 2;
       for (const [k, v] of bidLadderRef.current.entries()) {
         if (v.price > effAsk) bidLadderRef.current.delete(k);
@@ -404,32 +318,246 @@ export function OrderBookAndTicks({
       dirtyDomRef.current = true;
     }
 
-    if (side === "buy") pendingBuyDeltaRef.current += 1;
-    else pendingSellDeltaRef.current += 1;
+    if (tradeSide === "buy") pendingConfirmedBuyRef.current += 1;
+    else if (tradeSide === "sell") pendingConfirmedSellRef.current += 1;
+    if (quoteDirection === "up") pendingQuoteUpRef.current += 1;
+    else if (quoteDirection === "down") pendingQuoteDownRef.current += 1;
     scheduleVisualFlush();
+  };
+
+  // Pause visual repaints while tab is hidden and immediately resync on visibility restore
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => {
+      if (
+        !document.hidden &&
+        (dirtyTicksRef.current ||
+          dirtyDomRef.current ||
+          pendingQuoteUpRef.current > 0 ||
+          pendingQuoteDownRef.current > 0 ||
+          pendingConfirmedBuyRef.current > 0 ||
+          pendingConfirmedSellRef.current > 0)
+      ) {
+        scheduleVisualFlush();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, []);
+
+  // 1. Reset & hydrate real broker ticks from GET /charts/ticks/{symbol} (never fabricate synthetic seeds)
+  useEffect(() => {
+    const controller = new AbortController();
+    setBids([]);
+    setAsks([]);
+    setDepthMode("UNKNOWN");
+    setTicks([]);
+    setQuoteUpCount(0);
+    setQuoteDownCount(0);
+    setConfirmedBuyCount(0);
+    setConfirmedSellCount(0);
+    setFeedLive(false);
+    setFeedLabel("Market WS");
+    ticksRef.current = [];
+    hasL2Ref.current = false;
+    bidLadderRef.current.clear();
+    askLadderRef.current.clear();
+    latestBidsRef.current = null;
+    latestAsksRef.current = null;
+    latestDepthModeRef.current = null;
+    pendingQuoteUpRef.current = 0;
+    pendingQuoteDownRef.current = 0;
+    pendingConfirmedBuyRef.current = 0;
+    pendingConfirmedSellRef.current = 0;
+    pendingLabelRef.current = null;
+    dirtyTicksRef.current = false;
+    dirtyDomRef.current = false;
+    dirtyFeedLiveRef.current = false;
+
+    apiRequest<TicksHistoryResponse>(`/charts/ticks/${encodeURIComponent(canonSym)}?limit=140`, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const rawList = Array.isArray(res.ticks) ? res.ticks : [];
+        const hydrated: TruthfulTickPoint[] = [];
+        let qUp = 0;
+        let qDown = 0;
+        let tBuy = 0;
+        let tSell = 0;
+        let lastSrc = "";
+        let prevMid: number | null = null;
+
+        for (const item of rawList) {
+          if (item.source === "history_seed") continue;
+          const bid = Number(item.bid ?? item.price ?? 0);
+          const ask = Number(item.ask ?? bid);
+          if (!Number.isFinite(bid) || bid <= 0) continue;
+          const effAsk = Number.isFinite(ask) && ask >= bid ? ask : bid;
+          const mid = (bid + effAsk) / 2;
+          const rawRec = item as unknown as Record<string, unknown>;
+          const tradeSide = extractConfirmedTradeSide(rawRec);
+          const quoteDirection = resolveQuoteDirection(rawRec, prevMid, mid);
+          prevMid = mid;
+
+          if (tradeSide === "buy") tBuy += 1;
+          else if (tradeSide === "sell") tSell += 1;
+          if (quoteDirection === "up") qUp += 1;
+          else if (quoteDirection === "down") qDown += 1;
+
+          if (item.source) lastSrc = item.source;
+          const rawTs = Number(item.source_time_utc_ms ?? item.ts_ms ?? 0);
+          if (!Number.isFinite(rawTs) || rawTs <= 0) continue;
+
+          hydrated.push({
+            ts: rawTs,
+            bid,
+            ask: effAsk,
+            last:
+              item.last !== null && item.last !== undefined && Number.isFinite(Number(item.last))
+                ? Number(item.last)
+                : null,
+            kind: tradeSide !== null || item.kind === "trade" ? "trade" : "quote",
+            tradeSide,
+            quoteDirection,
+            volumeReal:
+              item.volume_real !== null &&
+              item.volume_real !== undefined &&
+              Number.isFinite(Number(item.volume_real))
+                ? Number(item.volume_real)
+                : null,
+            source: item.source || "market_ws",
+          });
+        }
+
+        if (hydrated.length > 0 && ticksRef.current.length === 0) {
+          ticksRef.current = hydrated;
+          setTicks(hydrated);
+          setQuoteUpCount(qUp);
+          setQuoteDownCount(qDown);
+          setConfirmedBuyCount(tBuy);
+          setConfirmedSellCount(tSell);
+          if (lastSrc) {
+            setFeedLabel(sourceDisplayName(lastSrc));
+            setFeedLive(true);
+          }
+          // Populate initial observed L1 ladder WITHOUT fabricating sizes (qty: null)
+          const dec = hydrated[hydrated.length - 1]!.bid < 10 ? 5 : 2;
+          for (const pt of hydrated.slice(-24)) {
+            bidLadderRef.current.set(pt.bid.toFixed(dec), { price: pt.bid, qty: null });
+            askLadderRef.current.set(pt.ask.toFixed(dec), { price: pt.ask, qty: null });
+          }
+          setBids(
+            Array.from(bidLadderRef.current.values())
+              .sort((a, b) => b.price - a.price)
+              .slice(0, 8),
+          );
+          setAsks(
+            Array.from(askLadderRef.current.values())
+              .sort((a, b) => a.price - b.price)
+              .slice(0, 8),
+          );
+          setDepthMode("L1");
+        }
+
+        if (res.orderbook?.bids?.length || res.orderbook?.asks?.length) {
+          const obDepthMode = String(res.orderbook.depth_mode ?? "").toUpperCase();
+          const obBids = (res.orderbook.bids ?? [])
+            .map((lvl) => parseDepthLevel(lvl))
+            .filter((x): x is TruthfulDepthLevel => x !== null);
+          const obAsks = (res.orderbook.asks ?? [])
+            .map((lvl) => parseDepthLevel(lvl))
+            .filter((x): x is TruthfulDepthLevel => x !== null);
+          const isRealL2 = obDepthMode === "L2" || (obDepthMode !== "L1" && (obBids.length > 1 || obAsks.length > 1));
+          if (isRealL2) {
+            hasL2Ref.current = true;
+            setDepthMode("L2");
+            setBids(obBids.slice(0, 10));
+            setAsks(obAsks.slice(0, 10));
+          } else if (!hasL2Ref.current) {
+            setDepthMode("L1");
+            const topBid = obBids[0];
+            const topAsk = obAsks[0];
+            const refPx = topBid?.price || topAsk?.price || 0;
+            if (refPx > 0) {
+              const dec = refPx < 10 ? 5 : 2;
+              if (topBid) bidLadderRef.current.set(topBid.price.toFixed(dec), topBid);
+              if (topAsk) askLadderRef.current.set(topAsk.price.toFixed(dec), topAsk);
+              setBids(
+                Array.from(bidLadderRef.current.values())
+                  .sort((a, b) => b.price - a.price)
+                  .slice(0, 8),
+              );
+              setAsks(
+                Array.from(askLadderRef.current.values())
+                  .sort((a, b) => a.price - b.price)
+                  .slice(0, 8),
+              );
+            }
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      controller.abort();
+    };
+  }, [canonSym]);
+
+  // 2. Subscribe to ordered pre-coalesce analytical lane on /ws/market
+  useEffect(() => {
+    if (typeof window === "undefined" || !canonSym) return;
+    const unsub = marketWsHub.subscribeAnalytical(canonSym, (frame) => {
+      if (frame.type === "tick" || frame.type === "orderbook") {
+        ingestIncomingMarketPayload(frame.type, frame.data, frame.source);
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, [canonSym]);
+
+  // Also accept relayed orderbook/tick frames from legacy /ws/live if present
+  useLiveEvents(["tick", "orderbook"], (evt) => {
+    const d = (evt.data ?? {}) as Record<string, unknown>;
+    ingestIncomingMarketPayload(evt.type, d);
   });
 
-  const maxQty = useMemo(() => {
-    const all = [...bids, ...asks].map((l) => l.qty);
-    return Math.max(0.0001, ...all);
-  }, [bids, asks]);
-
-  const { bidSum, askSum, spread, spreadBps } = useMemo(() => {
-    const bSum = bids.reduce((acc, l) => acc + l.qty, 0);
-    const aSum = asks.reduce((acc, l) => acc + l.qty, 0);
+  const { hasKnownLiquidity, maxQty, bidSum, askSum, spread, spreadBps } = useMemo(() => {
+    const knownQtys = [...bids, ...asks]
+      .map((l) => l.qty)
+      .filter((q): q is number => q !== null && Number.isFinite(q) && q > 0);
+    const hasLiq = knownQtys.length > 0;
+    const mQty = hasLiq ? Math.max(...knownQtys) : 0;
+    const bSum = bids.reduce((acc, l) => acc + (l.qty ?? 0), 0);
+    const aSum = asks.reduce((acc, l) => acc + (l.qty ?? 0), 0);
     const bestBid = bids[0]?.price ?? ticks[ticks.length - 1]?.bid ?? 0;
     const bestAsk = asks[0]?.price ?? ticks[ticks.length - 1]?.ask ?? 0;
     const sp = bestBid > 0 && bestAsk > 0 ? Math.max(0, bestAsk - bestBid) : 0;
     const bps = bestBid > 0 && sp > 0 ? (sp / bestBid) * 10000 : 0;
-    return { bidSum: bSum, askSum: aSum, spread: sp, spreadBps: bps };
+    return { hasKnownLiquidity: hasLiq, maxQty: mQty, bidSum: bSum, askSum: aSum, spread: sp, spreadBps: bps };
   }, [bids, asks, ticks]);
 
-  const buyPressurePct = bidSum + askSum > 0 ? Math.round((bidSum / (bidSum + askSum)) * 100) : 50;
+  const buyPressurePct =
+    hasKnownLiquidity && bidSum + askSum > 0 ? Math.round((bidSum / (bidSum + askSum)) * 100) : null;
+  const latestTickTs = ticks.length > 0 ? ticks[ticks.length - 1]!.ts : null;
+  const sessionAgeLabel = useMemo(() => {
+    if (!latestTickTs) return null;
+    const ageMs = Date.now() - latestTickTs;
+    if (ageMs < 120_000) return null;
+    return formatSessionAgeRu(latestTickTs);
+  }, [latestTickTs]);
+
   const refPrice = ticks[ticks.length - 1]?.bid ?? bids[0]?.price ?? initialPrice ?? 0;
   const decimals = refPrice > 0 && refPrice < 10 ? 5 : 3;
   const domDecimals = refPrice > 0 && refPrice < 10 ? 5 : 2;
 
-  // MT5 Market Watch Style Combined Tick Chart Geometry
   const mt5TickSvg = useMemo(() => {
     if (ticks.length === 0) return null;
     const pts = ticks.length === 1 ? [ticks[0]!, ticks[0]!] : ticks;
@@ -456,7 +584,6 @@ export function OrderBookAndTicks({
     const plotRight = w - axisRightW;
     const plotW = plotRight - padLeft;
     const plotH = h - padTop - padBottom;
-    // Leave small MT5 right margin before axis so horizontal current-price lines extend cleanly
     const traceWidth = plotW * 0.94;
 
     const mapX = (i: number) => padLeft + (i / Math.max(1, pts.length - 1)) * traceWidth;
@@ -470,7 +597,6 @@ export function OrderBookAndTicks({
     const lastAskY = mapY(last.ask);
     const lastBidY = mapY(last.bid);
 
-    // Prevent Ask & Bid right-axis pills from overlapping when spread is very tight
     let askBadgeY = lastAskY;
     let bidBadgeY = lastBidY;
     if (Math.abs(bidBadgeY - askBadgeY) < 15) {
@@ -479,7 +605,6 @@ export function OrderBookAndTicks({
       bidBadgeY = midY + 8;
     }
 
-    // 7 horizontal price grid levels (like MT5)
     const yTicks = Array.from({ length: 7 }, (_, idx) => {
       const ratio = idx / 6;
       const y = padTop + ratio * plotH;
@@ -487,7 +612,6 @@ export function OrderBookAndTicks({
       return { y, price };
     });
 
-    // 6 vertical time grid columns + bottom time labels
     const xTicks = Array.from({ length: 6 }, (_, idx) => {
       const ratio = idx / 5;
       const x = padLeft + ratio * plotW;
@@ -523,76 +647,90 @@ export function OrderBookAndTicks({
   }, [ticks]);
 
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
       {/* Live Order Book (DOM) */}
-      <Card className="border-border/70">
-        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-          <CardTitle className="flex items-center gap-1.5 text-sm">
-            <Layers className="size-4 text-primary" />
-            Стакан цен (DOM) — {symbol.toUpperCase()}
+      <Card className="rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-none">
+        <CardHeader className="flex flex-row items-center justify-between gap-2 px-3 py-2">
+          <CardTitle className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+            <Layers className="size-3.5 text-[var(--accent-blue)]" />
+            Стакан котировок ({depthMode === "L2" ? "L2 DOM" : "L1 OTC"}) — {symbol.toUpperCase()}
           </CardTitle>
           <Badge
             variant="outline"
-            className={`inline-flex items-center gap-1.5 font-mono text-[10px] ${
-              feedLive ? "border-emerald-500/40 text-emerald-500" : "text-muted-foreground"
+            className={`inline-flex items-center gap-1.5 rounded-[2px] font-mono text-[10px] ${
+              feedLive ? "border-[var(--bull)] text-[var(--bull)]" : "border-[var(--border-subtle)] text-[var(--text-muted)]"
             }`}
           >
-            <span className={`size-1.5 rounded-full ${feedLive ? "animate-pulse bg-emerald-500" : "bg-muted-foreground"}`} />
+            <span className={`size-1.5 rounded-full ${feedLive ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`} />
             {feedLabel}
           </Badge>
         </CardHeader>
-        <CardContent className="space-y-2.5">
+        <CardContent className="space-y-2 px-3 pb-3">
           {bids.length === 0 && asks.length === 0 ? (
-            <div className="rounded-md border border-dashed border-border/70 p-6 text-center text-xs text-muted-foreground">
+            <div className="rounded-[4px] border border-dashed border-[var(--border-subtle)] p-5 text-center text-xs text-[var(--text-muted)]">
               <BookOpen className="mx-auto mb-1.5 size-4 opacity-70" />
-              Подключение стакана котировок <span className="font-mono font-semibold">{symbol.toUpperCase()}</span>...
+              Ожидание котировок <span className="font-mono font-semibold">{symbol.toUpperCase()}</span>
             </div>
           ) : (
             <>
               <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[10px] text-muted-foreground">
-                  <span className="text-emerald-500">BUY (Bid) {buyPressurePct}%</span>
+                <div className="flex justify-between font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                  <span className="text-[var(--bull)]">
+                    Bid {buyPressurePct !== null ? `${buyPressurePct}%` : "N/A"}
+                  </span>
                   <span>
                     Спред: {spread.toFixed(domDecimals)} ({spreadBps.toFixed(1)} bps)
                   </span>
-                  <span className="text-rose-500">SELL (Ask) {100 - buyPressurePct}%</span>
+                  <span className="text-[var(--bear)]">
+                    Ask {buyPressurePct !== null ? `${100 - buyPressurePct}%` : "N/A"}
+                  </span>
                 </div>
-                <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-rose-500/30">
-                  <div className="bg-emerald-500 transition-all duration-150" style={{ width: `${buyPressurePct}%` }} />
-                </div>
+                {buyPressurePct !== null ? (
+                  <div className="flex h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bear-bg)]">
+                    <div className="bg-[var(--bull)] transition-all duration-150" style={{ width: `${buyPressurePct}%` }} />
+                  </div>
+                ) : (
+                  <div className="rounded-[2px] bg-[var(--bg-elevated)] px-2 py-0.5 text-center font-mono text-[10px] text-[var(--text-muted)]">
+                    Объём заявок недоступен у брокера (N/A · L1 OTC)
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
                 <div className="space-y-0.5">
-                  <div className="flex justify-between text-[10px] text-muted-foreground">
+                  <div className="flex justify-between text-[10px] text-[var(--text-muted)]">
                     <span>Объём</span>
-                    <span className="text-emerald-500">Buy (Bid)</span>
+                    <span className="text-[var(--bull)]">Bid</span>
                   </div>
                   {bids.map((lvl, idx) => (
-                    <div key={`b-${idx}`} className="relative flex justify-between overflow-hidden rounded px-1.5 py-0.5">
-                      <div
-                        className="pointer-events-none absolute inset-y-0 right-0 bg-emerald-500/15"
-                        style={{ width: `${Math.min(100, (lvl.qty / maxQty) * 100)}%` }}
-                      />
-                      <span className="relative text-muted-foreground">{lvl.qty.toFixed(2)}</span>
-                      <span className="relative font-semibold text-emerald-500">{lvl.price.toFixed(domDecimals)}</span>
+                    <div key={`b-${idx}`} className="relative flex justify-between overflow-hidden rounded-[2px] px-1.5 py-0.5">
+                      {lvl.qty !== null && maxQty > 0 ? (
+                        <div
+                          className="pointer-events-none absolute inset-y-0 right-0 bg-[var(--bull-bg)]"
+                          style={{ width: `${Math.min(100, (lvl.qty / maxQty) * 100)}%` }}
+                        />
+                      ) : null}
+                      <span className="relative text-[var(--text-muted)]">{formatDomSize(lvl.qty)}</span>
+                      <span className="relative font-semibold text-[var(--bull)]">{lvl.price.toFixed(domDecimals)}</span>
                     </div>
                   ))}
                 </div>
 
                 <div className="space-y-0.5">
-                  <div className="flex justify-between text-[10px] text-muted-foreground">
-                    <span className="text-rose-500">Sell (Ask)</span>
+                  <div className="flex justify-between text-[10px] text-[var(--text-muted)]">
+                    <span className="text-[var(--bear)]">Ask</span>
                     <span>Объём</span>
                   </div>
                   {asks.map((lvl, idx) => (
-                    <div key={`a-${idx}`} className="relative flex justify-between overflow-hidden rounded px-1.5 py-0.5">
-                      <div
-                        className="pointer-events-none absolute inset-y-0 left-0 bg-rose-500/15"
-                        style={{ width: `${Math.min(100, (lvl.qty / maxQty) * 100)}%` }}
-                      />
-                      <span className="relative font-semibold text-rose-500">{lvl.price.toFixed(domDecimals)}</span>
-                      <span className="relative text-muted-foreground">{lvl.qty.toFixed(2)}</span>
+                    <div key={`a-${idx}`} className="relative flex justify-between overflow-hidden rounded-[2px] px-1.5 py-0.5">
+                      {lvl.qty !== null && maxQty > 0 ? (
+                        <div
+                          className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bear-bg)]"
+                          style={{ width: `${Math.min(100, (lvl.qty / maxQty) * 100)}%` }}
+                        />
+                      ) : null}
+                      <span className="relative font-semibold text-[var(--bear)]">{lvl.price.toFixed(domDecimals)}</span>
+                      <span className="relative text-[var(--text-muted)]">{formatDomSize(lvl.qty)}</span>
                     </div>
                   ))}
                 </div>
@@ -602,43 +740,48 @@ export function OrderBookAndTicks({
         </CardContent>
       </Card>
 
-      {/* MetaTrader 5 Style Unified Tick Chart: RED (Ask / Sell) + GREEN (Bid / Buy) in ONE window */}
-      <Card className="border-border/70">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
-          <CardTitle className="flex items-center gap-1.5 text-sm">
-            <Activity className="size-4 text-emerald-500" />
-            Тиковый график MT5 — Ask (красный) / Bid (зелёный)
+      {/* Unified Bid/Ask Tick Chart */}
+      <Card className="rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-none">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <CardTitle className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+            <Activity className="size-3.5 text-[var(--bull)]" />
+            Тиковый поток — Ask / Bid
           </CardTitle>
-          {mt5TickSvg ? (
-            <div className="flex items-center gap-2 font-mono text-xs font-bold tabular-nums">
-              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-500">
-                BID {mt5TickSvg.last.bid.toFixed(decimals)}
+          <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold tabular-nums">
+            {sessionAgeLabel ? (
+              <span className="rounded-[2px] border border-[var(--accent-amber)] px-1.5 py-0.5 text-[10px] text-[var(--accent-amber)]">
+                Закрыт · {sessionAgeLabel}
               </span>
-              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-500">
-                ASK {mt5TickSvg.last.ask.toFixed(decimals)}
-              </span>
-            </div>
-          ) : (
-            <span className="font-mono text-[11px] text-muted-foreground">Загрузка тиков…</span>
-          )}
+            ) : null}
+            {mt5TickSvg ? (
+              <>
+                <span className="rounded-[2px] bg-[var(--bull-bg)] px-1.5 py-0.5 text-[var(--bull)]">
+                  BID {mt5TickSvg.last.bid.toFixed(decimals)}
+                </span>
+                <span className="rounded-[2px] bg-[var(--bear-bg)] px-1.5 py-0.5 text-[var(--bear)]">
+                  ASK {mt5TickSvg.last.ask.toFixed(decimals)}
+                </span>
+              </>
+            ) : (
+              <span className="text-[10px] text-[var(--text-muted)]">Нет тиков</span>
+            )}
+          </div>
         </CardHeader>
-        <CardContent className="space-y-1.5">
+        <CardContent className="space-y-1.5 px-3 pb-3">
           {mt5TickSvg ? (
             <>
-              <div className="overflow-hidden rounded-md border border-zinc-800 bg-[#1c1d21]">
+              <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
                 <svg viewBox={`0 0 ${mt5TickSvg.w} ${mt5TickSvg.h}`} className="h-56 w-full select-none">
-                  {/* Plot Frame */}
                   <rect
                     x={mt5TickSvg.padLeft}
                     y={mt5TickSvg.padTop}
                     width={mt5TickSvg.plotRight - mt5TickSvg.padLeft}
                     height={mt5TickSvg.plotBottom - mt5TickSvg.padTop}
-                    fill="#1c1d21"
-                    stroke="rgba(161, 161, 170, 0.28)"
+                    fill="var(--bg-panel)"
+                    stroke="var(--border-subtle)"
                     strokeWidth="1"
                   />
 
-                  {/* Vertical Dashed Time Grid + Bottom Timestamps */}
                   {mt5TickSvg.xTicks.map((xt, idx) => (
                     <g key={`xg-${idx}`}>
                       {idx > 0 && idx < mt5TickSvg.xTicks.length - 1 ? (
@@ -647,7 +790,7 @@ export function OrderBookAndTicks({
                           y1={mt5TickSvg.padTop}
                           x2={xt.x}
                           y2={mt5TickSvg.plotBottom}
-                          stroke="rgba(161, 161, 170, 0.16)"
+                          stroke="var(--border-subtle)"
                           strokeDasharray="3 3"
                         />
                       ) : null}
@@ -655,16 +798,15 @@ export function OrderBookAndTicks({
                         x={idx === 0 ? xt.x : idx === mt5TickSvg.xTicks.length - 1 ? xt.x - 4 : xt.x}
                         y={mt5TickSvg.h - 6}
                         textAnchor={idx === 0 ? "start" : idx === mt5TickSvg.xTicks.length - 1 ? "end" : "middle"}
-                        fill="#d4d4d8"
+                        fill="var(--text-muted)"
                         fontSize="9.5"
-                        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                        fontFamily="IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
                       >
                         {xt.label}
                       </text>
                     </g>
                   ))}
 
-                  {/* Horizontal Dashed Price Grid + Right Axis Labels */}
                   {mt5TickSvg.yTicks.map((yt, idx) => (
                     <g key={`yg-${idx}`}>
                       <line
@@ -672,46 +814,43 @@ export function OrderBookAndTicks({
                         y1={yt.y}
                         x2={mt5TickSvg.plotRight}
                         y2={yt.y}
-                        stroke="rgba(161, 161, 170, 0.16)"
+                        stroke="var(--border-subtle)"
                         strokeDasharray="3 3"
                       />
                       <text
                         x={mt5TickSvg.plotRight + 5}
                         y={yt.y + 3}
-                        fill="#d4d4d8"
+                        fill="var(--text-muted)"
                         fontSize="9.5"
-                        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                        fontFamily="IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
                       >
                         {yt.price.toFixed(decimals)}
                       </text>
                     </g>
                   ))}
 
-                  {/* SELL / Ask Tick Line (RED) */}
                   <polyline
                     fill="none"
-                    stroke="#f87171"
+                    stroke="var(--bear)"
                     strokeWidth="1.45"
                     strokeLinejoin="miter"
                     points={mt5TickSvg.askPoints}
                   />
 
-                  {/* BUY / Bid Tick Line (GREEN) */}
                   <polyline
                     fill="none"
-                    stroke="#10b981"
+                    stroke="var(--bull)"
                     strokeWidth="1.45"
                     strokeLinejoin="miter"
                     points={mt5TickSvg.bidPoints}
                   />
 
-                  {/* Horizontal current-price extension lines to right axis (exact MT5 look) */}
                   <line
                     x1={mt5TickSvg.lastX}
                     y1={mt5TickSvg.lastAskY}
                     x2={mt5TickSvg.plotRight}
                     y2={mt5TickSvg.lastAskY}
-                    stroke="#ef4444"
+                    stroke="var(--bear)"
                     strokeWidth="1.2"
                   />
                   <line
@@ -719,13 +858,12 @@ export function OrderBookAndTicks({
                     y1={mt5TickSvg.lastBidY}
                     x2={mt5TickSvg.plotRight}
                     y2={mt5TickSvg.lastBidY}
-                    stroke="#10b981"
+                    stroke="var(--bull)"
                     strokeWidth="1.2"
                   />
 
-                  {/* Right-Axis Floating ASK Pill (RED) */}
                   <g transform={`translate(${mt5TickSvg.plotRight + 1}, ${mt5TickSvg.askBadgeY - 7.5})`}>
-                    <rect width={64} height={15} rx={2} fill="#ef4444" />
+                    <rect width={64} height={15} rx={2} fill="var(--bear)" />
                     <text
                       x={32}
                       y={10.5}
@@ -733,39 +871,50 @@ export function OrderBookAndTicks({
                       fill="#ffffff"
                       fontSize="9.5"
                       fontWeight="700"
-                      fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                      fontFamily="IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
                     >
                       {mt5TickSvg.last.ask.toFixed(decimals)}
                     </text>
                   </g>
 
-                  {/* Right-Axis Floating BID Pill (GREEN) */}
                   <g transform={`translate(${mt5TickSvg.plotRight + 1}, ${mt5TickSvg.bidBadgeY - 7.5})`}>
-                    <rect width={64} height={15} rx={2} fill="#10b981" />
+                    <rect width={64} height={15} rx={2} fill="var(--bull)" />
                     <text
                       x={32}
                       y={10.5}
                       textAnchor="middle"
-                      fill="#042f2e"
+                      fill="#ffffff"
                       fontSize="9.5"
                       fontWeight="700"
-                      fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                      fontFamily="IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
                     >
                       {mt5TickSvg.last.bid.toFixed(decimals)}
                     </text>
                   </g>
                 </svg>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground tabular-nums">
-                <span className="text-emerald-500">● Зелёная — Bid / Buy ({buyCount})</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                <span>
+                  Котировки: <span className="text-[var(--bull)]">↑{quoteUpCount}</span> /{" "}
+                  <span className="text-[var(--bear)]">↓{quoteDownCount}</span>
+                </span>
                 <span>Окно: {ticks.length} тиков</span>
-                <span className="text-rose-500">● Красная — Ask / Sell ({sellCount})</span>
+                <span>
+                  {confirmedBuyCount + confirmedSellCount > 0 ? (
+                    <>
+                      Сделки: <span className="text-[var(--bull)]">Buy {confirmedBuyCount}</span> /{" "}
+                      <span className="text-[var(--bear)]">Sell {confirmedSellCount}</span>
+                    </>
+                  ) : (
+                    "Сделки: N/A (поток котировок)"
+                  )}
+                </span>
               </div>
             </>
           ) : (
-            <div className="flex h-56 flex-col items-center justify-center rounded-md border border-dashed border-border/70 p-4 text-center text-xs text-muted-foreground">
-              <Activity className="mb-1.5 size-4 animate-pulse opacity-70" />
-              Загрузка тикового графика MT5...
+            <div className="flex h-56 flex-col items-center justify-center rounded-[4px] border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
+              <Activity className="mb-1.5 size-4 opacity-70" />
+              Ожидание реальных тиков от брокера…
             </div>
           )}
         </CardContent>

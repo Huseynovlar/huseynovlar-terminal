@@ -158,7 +158,10 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
       return {
         ...row,
         price: q.price,
-        change_24h_pct: Number.isFinite(q.changePct) && q.changePct !== 0 ? q.changePct : row.change_24h_pct,
+        change_24h_pct:
+          typeof q.changePct === "number" && Number.isFinite(q.changePct)
+            ? q.changePct
+            : row.change_24h_pct,
       };
     });
   }, [data?.items, liveQuotes]);

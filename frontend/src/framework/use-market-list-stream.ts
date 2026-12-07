@@ -117,35 +117,49 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
         const bid = Number(d.bid ?? 0);
         const ask = Number(d.ask ?? bid);
         const price = Number(d.price ?? (bid && ask ? (bid + ask) / 2 : bid || ask));
-        if (!(price > 0)) continue;
+        if (!Number.isFinite(price) || !(price > 0)) continue;
         const spreadBps =
           bid > 0 && ask >= bid ? ((ask - bid) / ((ask + bid) / 2)) * 10_000 : null;
         const src = formatProviderLabel(String(d.source ?? "") || "Market WS");
         const cur = next[sym];
-        const prevPx = cur?.price ?? price;
+        const sameSource = !cur?.source || cur.source === "Server 24H" || cur.source === src;
+        const prevPx = sameSource ? (cur?.price ?? price) : price;
         const serverPct = d.change_24h_pct ?? d.change_pct;
+        const parsedServerPct =
+          serverPct !== null && serverPct !== undefined && Number.isFinite(Number(serverPct))
+            ? Number(serverPct)
+            : null;
         const changePct =
-          serverPct != null ? Number(serverPct) : (cur?.changePct ?? 0);
+          parsedServerPct !== null ? parsedServerPct : (sameSource ? (cur?.changePct ?? 0) : 0);
         const flash: "bull" | "bear" | null =
-          price > prevPx ? "bull" : price < prevPx ? "bear" : null;
+          sameSource && price > prevPx ? "bull" : sameSource && price < prevPx ? "bear" : null;
         const serverSpark = Array.isArray(d.sparkline_24h) ? (d.sparkline_24h as number[]) : null;
         const nextSpark = serverSpark
           ? serverSpark
-          : cur && cur.spark.length > 1
+          : sameSource && cur && cur.spark.length > 1
             ? [...cur.spark.slice(0, -1), price]
             : [price];
         next[sym] = {
           price,
           changePct,
           high24h:
-            d.high_24h != null
+            d.high_24h != null && Number.isFinite(Number(d.high_24h))
               ? Number(d.high_24h)
-              : Math.max(cur?.high24h ?? price, price),
+              : sameSource
+                ? Math.max(cur?.high24h ?? price, price)
+                : price,
           low24h:
-            d.low_24h != null
+            d.low_24h != null && Number.isFinite(Number(d.low_24h))
               ? Number(d.low_24h)
-              : Math.min(cur?.low24h ?? price, price),
-          volume24h: d.volume_24h != null ? Number(d.volume_24h) : (cur?.volume24h ?? null),
+              : sameSource
+                ? Math.min(cur?.low24h ?? price, price)
+                : price,
+          volume24h:
+            d.volume_24h != null && Number.isFinite(Number(d.volume_24h))
+              ? Number(d.volume_24h)
+              : sameSource
+                ? (cur?.volume24h ?? null)
+                : null,
           spreadBps,
           source: src,
           flash,
@@ -166,7 +180,7 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
             flash: null,
             spark: [ob.mid],
           };
-        } else {
+        } else if (cur.source === "Server 24H" || cur.source === ob.src) {
           next[sym] = { ...cur, spreadBps: ob.spreadBps };
         }
       }

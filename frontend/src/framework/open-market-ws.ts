@@ -142,15 +142,25 @@ export function canonicalMarketSymbol(raw: string): string {
 export type SharedMarketHealth = "connecting" | "live" | "reconnecting" | "stale";
 
 export interface MarketWsFrame {
-  type: "tick" | "orderbook" | "liquidation";
+  type: "tick" | "tick_batch" | "orderbook" | "bar_update" | "liquidation" | "gap";
   symbol: string;
   source: string;
   data: Record<string, unknown>;
+  seq?: number | null;
+  stream_epoch?: string | null;
 }
 
 export interface MarketWsStatusSnapshot {
   health: SharedMarketHealth;
   latencyMs: number | null;
+}
+
+export interface ReplayCursorState {
+  symbol: string;
+  provider: string;
+  instrument_id?: string;
+  stream_epoch?: string | null;
+  last_seq: number;
 }
 
 type FrameSubscriber = (frame: MarketWsFrame) => void;
@@ -164,15 +174,19 @@ interface RefCountedSub {
 }
 
 /**
- * Shared reference-counted `/api/v1/ws/market` WebSocket multiplexer.
+ * Shared reference-counted `/api/v1/ws/market` WebSocket multiplexer (Market Data Engine V2).
  * - One underlying WebSocket connection per runtime identity.
  * - Ref-counted `(symbol, provider)` subscriptions: sends `subscribe` on 0->1,
- *   sends `unsubscribe` on 1->0, restores all active subscriptions + triggers resync on reconnect.
- * - Coalesces high-frequency `tick` and `orderbook` frames per `(type, symbol, source)`
- *   and flushes in batches on every `requestAnimationFrame` (60fps, zero artificial delay).
- * - Dispatches `liquidation` frames losslessly and immediately.
+ *   sends `unsubscribe` on 1->0, restores all active subscriptions + sends `resume` cursors on reconnect.
+ * - Dual-lane dispatch:
+ *   1. Analytical lane (`subscribeAnalytical` / `lane: "analytical"`): delivers ordered `tick`, expanded
+ *      `tick_batch` events, `bar_update`, `orderbook`, `liquidation`, and `gap` IMMEDIATELY BEFORE
+ *      visual rAF coalescing (never drops intrabar extremes, works even while tab/window is hidden).
+ *   2. Visual lane (`subscribeSymbol` default): coalesces high-frequency `tick` and `orderbook` frames
+ *      per `(type, symbol, source)` and flushes on every `requestAnimationFrame` (60fps).
+ * - `bar_update`, `liquidation`, and `gap` are ALWAYS dispatched immediately and losslessly.
  */
-class MarketWsMultiplexer {
+export class MarketWsMultiplexer {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
   private idleCloseTimer: number | null = null;
@@ -189,12 +203,17 @@ class MarketWsMultiplexer {
   private refCounts = new Map<string, RefCountedSub>();
   // Active explicit provider hint per symbol (e.g. "mt5_exness") so reconnects & generic list subs never clobber it
   private symbolProviderHints = new Map<string, string>();
-  // Symbol-indexed frame listeners: symbol -> Set<FrameSubscriber>
+  // Visual (rAF-coalesced) symbol-indexed frame listeners: symbol -> Set<FrameSubscriber>
   private symbolListeners = new Map<string, Set<FrameSubscriber>>();
+  // Analytical (ordered, pre-coalesce) symbol-indexed frame listeners: symbol -> Set<FrameSubscriber>
+  private analyticalListeners = new Map<string, Set<FrameSubscriber>>();
   private statusListeners = new Set<StatusSubscriber>();
   private resyncListeners = new Set<ResyncSubscriber>();
 
-  // rAF coalesced batch buffer for tick / orderbook
+  // Per-(symbol, provider) replay cursors for ordered resume after reconnect
+  private replayCursors = new Map<string, ReplayCursorState>();
+
+  // rAF coalesced batch buffer for visual tick / orderbook
   private pendingCoalesced = new Map<string, MarketWsFrame>();
   private rafId: number | null = null;
   private rafFallbackTimer: number | null = null;
@@ -225,7 +244,7 @@ class MarketWsMultiplexer {
         if (subscribe) {
           if (!this.remoteOwnerUnsubs.has(canon)) {
             const unsub = this.subscribeSymbol(canon, () => {
-              // Owner relays all incoming market frames via relayMarketFrame
+              // Owner relays all incoming market frames via relayMarketFrame / relayAnalyticalFrame
             });
             this.remoteOwnerUnsubs.set(canon, unsub);
           }
@@ -243,6 +262,32 @@ class MarketWsMultiplexer {
       bindOwnerRemoteSubs();
     }
 
+    desktopTransportCoordinator.onRelayedAnalyticalFrames((frames) => {
+      if (desktopTransportCoordinator.isTransportOwner()) return;
+      this.lastFrameAt = Date.now();
+      if (this.health !== "live") {
+        this.health = "live";
+        this.emitStatus();
+      }
+      for (const frame of frames) {
+        const canon = canonicalMarketSymbol(frame.symbol);
+        if (!canon) continue;
+        const typedFrame: MarketWsFrame = {
+          type: frame.type,
+          symbol: canon,
+          source: frame.source,
+          data: frame.data,
+          seq: frame.seq ?? null,
+          stream_epoch: frame.stream_epoch ?? null,
+        };
+        this.recordReplayCursor(typedFrame);
+        this.dispatchAnalyticalFrame(typedFrame);
+        if (typedFrame.type === "bar_update" || typedFrame.type === "gap") {
+          this.dispatchVisualFrame(typedFrame);
+        }
+      }
+    });
+
     desktopTransportCoordinator.onRelayedMarketFrame((frame) => {
       if (desktopTransportCoordinator.isTransportOwner()) return;
       this.lastFrameAt = Date.now();
@@ -255,10 +300,12 @@ class MarketWsMultiplexer {
         symbol: canonicalMarketSymbol(frame.symbol),
         source: frame.source,
         data: frame.data,
+        seq: frame.seq ?? null,
+        stream_epoch: frame.stream_epoch ?? null,
       };
       if (!typedFrame.symbol) return;
-      if (typedFrame.type === "liquidation") {
-        this.dispatchFrame(typedFrame);
+      if (typedFrame.type === "liquidation" || typedFrame.type === "bar_update" || typedFrame.type === "gap") {
+        this.dispatchVisualFrame(typedFrame);
         return;
       }
       this.pendingCoalesced.set(`${typedFrame.type}::${typedFrame.symbol}::${typedFrame.source}`, typedFrame);
@@ -413,15 +460,30 @@ class MarketWsMultiplexer {
           }
         }
         for (const [sym, prov] of restoredSymbols.entries()) {
+          const hasAnalytical = (this.analyticalListeners.get(sym)?.size ?? 0) > 0;
           this.sendJson({
             type: "subscribe",
             channel: "market",
             symbol: sym,
             ...(prov ? { provider: prov } : {}),
+            ...(hasAnalytical ? { lane: "analytical" } : {}),
           });
         }
 
         if (wasReconnect) {
+          // Request ordered replay from server for any tracked (symbol, provider) cursors
+          for (const cursor of this.replayCursors.values()) {
+            if (restoredSymbols.has(cursor.symbol) && cursor.last_seq > 0) {
+              this.sendJson({
+                type: "resume",
+                provider: cursor.provider || "mt5_exness",
+                symbol: cursor.symbol,
+                instrument_id: cursor.instrument_id || cursor.symbol,
+                after_seq: cursor.last_seq,
+                ...(cursor.stream_epoch ? { stream_epoch: cursor.stream_epoch } : {}),
+              });
+            }
+          }
           for (const cb of this.resyncListeners) {
             try {
               cb();
@@ -456,66 +518,7 @@ class MarketWsMultiplexer {
         if (this.ws !== socket) return;
         try {
           const raw = JSON.parse(String(msg.data)) as Record<string, unknown>;
-          const type = String(raw.type || "");
-          this.lastFrameAt = Date.now();
-
-          if (type === "pong") {
-            if (this.pingSentAt !== null) {
-              const measured = Math.max(1, Math.round(performance.now() - this.pingSentAt));
-              this.pingSentAt = null;
-              if (this.latencyMs === null || Math.abs(measured - this.latencyMs) >= 5) {
-                this.latencyMs = measured;
-                this.emitStatus();
-              }
-            }
-            if (this.health !== "live") {
-              this.health = "live";
-              this.emitStatus();
-            }
-            return;
-          }
-
-          if (type === "welcome" || type === "heartbeat" || type === "subscribed" || type === "unsubscribed") {
-            if (this.health !== "live") {
-              this.health = "live";
-              this.emitStatus();
-            }
-            return;
-          }
-
-          if (type !== "tick" && type !== "orderbook" && type !== "liquidation") return;
-
-          const d = (raw.data && typeof raw.data === "object" ? raw.data : raw) as Record<string, unknown>;
-          const sym = canonicalMarketSymbol(String(d.symbol || d.asset_code || ""));
-          if (!sym) return;
-
-          const src = String(d.source || "");
-          const frame: MarketWsFrame = {
-            type,
-            symbol: sym,
-            source: src,
-            data: d,
-          };
-
-          if (this.health !== "live") {
-            this.health = "live";
-            this.emitStatus();
-          }
-
-          // Relay to secondary desktop windows (batched at 60fps on rAF; liquidation immediate)
-          if (isTauriDesktop() && desktopTransportCoordinator.isTransportOwner()) {
-            desktopTransportCoordinator.relayMarketFrame(frame);
-          }
-
-          if (type === "liquidation") {
-            // Lossless immediate dispatch
-            this.dispatchFrame(frame);
-            return;
-          }
-
-          // Coalescible high-frequency UI frame: keep latest per (type, symbol, source), flush on rAF (60fps)
-          this.pendingCoalesced.set(`${type}::${sym}::${src}`, frame);
-          this.scheduleFlush();
+          this.ingestRawMessage(raw);
         } catch {
           // ignore malformed frames
         }
@@ -561,9 +564,201 @@ class MarketWsMultiplexer {
     }
   }
 
+  /**
+   * Routes a parsed WebSocket JSON message through the dual-lane pipeline:
+   * 1. Analytical listeners receive ordered events (`tick`, expanded `tick_batch`, `bar_update`,
+   *    `orderbook`, `liquidation`, `gap`, `resume_response` events) IMMEDIATELY BEFORE visual rAF coalescing.
+   * 2. Visual listeners receive 60fps rAF-coalesced `tick`/`orderbook` snapshots and immediate
+   *    `bar_update`/`liquidation`/`gap` frames.
+   */
+  ingestRawMessage(raw: Record<string, unknown>): void {
+    const type = String(raw.type || "");
+    this.lastFrameAt = Date.now();
+
+    if (type === "pong") {
+      if (this.pingSentAt !== null) {
+        const measured = Math.max(1, Math.round(performance.now() - this.pingSentAt));
+        this.pingSentAt = null;
+        if (this.latencyMs === null || Math.abs(measured - this.latencyMs) >= 5) {
+          this.latencyMs = measured;
+          this.emitStatus();
+        }
+      }
+      if (this.health !== "live") {
+        this.health = "live";
+        this.emitStatus();
+      }
+      return;
+    }
+
+    if (type === "welcome" || type === "heartbeat" || type === "subscribed" || type === "unsubscribed") {
+      if (this.health !== "live") {
+        this.health = "live";
+        this.emitStatus();
+      }
+      return;
+    }
+
+    if (type === "resume_response") {
+      const events = Array.isArray(raw.events) ? (raw.events as Array<Record<string, unknown>>) : [];
+      const defaultProv = String(raw.provider_id || raw.provider || "");
+      const defaultSym = canonicalMarketSymbol(String(raw.symbol || raw.instrument_id || ""));
+      for (const ev of events) {
+        const evType = String(ev.type || "tick");
+        if (evType === "tick" || evType === "bar_update" || evType === "orderbook" || evType === "gap") {
+          this.ingestRawMessage({
+            ...ev,
+            type: evType,
+            symbol: ev.symbol || defaultSym,
+            source: ev.source || ev.provider_id || defaultProv,
+            is_replay: true,
+          });
+        }
+      }
+      return;
+    }
+
+    if (type === "tick_batch") {
+      const batchSym = canonicalMarketSymbol(
+        String(raw.symbol || raw.broker_symbol || raw.instrument_id || ""),
+      );
+      const batchSrc = String(raw.provider_id || raw.source || "");
+      const batchEpoch = typeof raw.stream_epoch === "string" ? raw.stream_epoch : null;
+      const events = Array.isArray(raw.events) ? (raw.events as Array<Record<string, unknown>>) : [];
+      for (const ev of events) {
+        const evSym = canonicalMarketSymbol(String(ev.symbol || batchSym));
+        if (!evSym) continue;
+        const mergedData: Record<string, unknown> = {
+          ...ev,
+          symbol: evSym,
+          source: String(ev.source || batchSrc),
+          ...(batchEpoch && !ev.stream_epoch ? { stream_epoch: batchEpoch } : {}),
+          ...(raw.instrument_id && !ev.instrument_id ? { instrument_id: raw.instrument_id } : {}),
+        };
+        const seqVal = typeof mergedData.seq === "number" && Number.isFinite(mergedData.seq) ? mergedData.seq : null;
+        const frame: MarketWsFrame = {
+          type: "tick",
+          symbol: evSym,
+          source: String(mergedData.source || batchSrc),
+          data: mergedData,
+          seq: seqVal,
+          stream_epoch: batchEpoch,
+        };
+        this.routeValidatedFrame(frame);
+      }
+      return;
+    }
+
+    if (
+      type !== "tick" &&
+      type !== "orderbook" &&
+      type !== "bar_update" &&
+      type !== "liquidation" &&
+      type !== "gap"
+    ) {
+      return;
+    }
+
+    const d = (raw.data && typeof raw.data === "object" ? raw.data : raw) as Record<string, unknown>;
+    const sym = canonicalMarketSymbol(String(d.symbol || d.asset_code || raw.symbol || raw.broker_symbol || ""));
+    if (!sym) return;
+
+    const src = String(d.source || d.provider_id || raw.source || raw.provider_id || "");
+    const seqRaw = d.seq ?? raw.seq ?? d.through_seq;
+    const seq = typeof seqRaw === "number" && Number.isFinite(seqRaw) ? seqRaw : null;
+    const epochRaw = d.stream_epoch ?? raw.stream_epoch;
+    const streamEpoch = typeof epochRaw === "string" && epochRaw.length > 0 ? epochRaw : null;
+
+    const frame: MarketWsFrame = {
+      type,
+      symbol: sym,
+      source: src,
+      data: d,
+      seq,
+      stream_epoch: streamEpoch,
+    };
+
+    this.routeValidatedFrame(frame);
+  }
+
+  private routeValidatedFrame(frame: MarketWsFrame): void {
+    if (this.health !== "live") {
+      this.health = "live";
+      this.emitStatus();
+    }
+
+    // 1. Track monotonic replay cursor per (symbol, source)
+    this.recordReplayCursor(frame);
+
+    // 2. ANALYTICAL LANE FIRST: dispatch ordered events BEFORE visual rAF coalescing (even while hidden!)
+    this.dispatchAnalyticalFrame(frame);
+
+    // 3. Relay to secondary desktop windows when transport owner
+    if (isTauriDesktop() && desktopTransportCoordinator.isTransportOwner()) {
+      if (frame.type === "bar_update" || frame.type === "gap" || frame.type === "tick") {
+        desktopTransportCoordinator.relayAnalyticalFrame(frame);
+      }
+      desktopTransportCoordinator.relayMarketFrame(frame);
+    }
+
+    // 4. Lossless immediate visual dispatch for bar_update, liquidation, gap
+    if (frame.type === "liquidation" || frame.type === "bar_update" || frame.type === "gap") {
+      this.dispatchVisualFrame(frame);
+      return;
+    }
+
+    // 5. Visual lane coalescing: keep latest per (type, symbol, source), flush on rAF (60fps)
+    this.pendingCoalesced.set(`${frame.type}::${frame.symbol}::${frame.source}`, frame);
+    this.scheduleFlush();
+  }
+
+  private recordReplayCursor(frame: MarketWsFrame): void {
+    const seq = frame.seq;
+    if (seq === null || seq === undefined || !Number.isFinite(seq)) return;
+    const prov = (frame.source || "").trim().toLowerCase();
+    const key = `${frame.symbol}::${prov}`;
+    const prev = this.replayCursors.get(key);
+    const instId = typeof frame.data.instrument_id === "string" ? frame.data.instrument_id : undefined;
+    if (!prev || prev.stream_epoch !== frame.stream_epoch || seq > prev.last_seq) {
+      this.replayCursors.set(key, {
+        symbol: frame.symbol,
+        provider: prov,
+        instrument_id: instId ?? prev?.instrument_id,
+        stream_epoch: frame.stream_epoch ?? prev?.stream_epoch ?? null,
+        last_seq: seq,
+      });
+    }
+  }
+
+  getReplayCursor(rawSymbol: string, provider?: string): ReplayCursorState | undefined {
+    const sym = canonicalMarketSymbol(rawSymbol);
+    if (!sym) return undefined;
+    const prov = (provider || "").trim().toLowerCase();
+    return this.replayCursors.get(`${sym}::${prov}`);
+  }
+
+  resetReplayCursor(rawSymbol: string, provider?: string): void {
+    const sym = canonicalMarketSymbol(rawSymbol);
+    if (!sym) return;
+    const prov = (provider || "").trim().toLowerCase();
+    for (const key of Array.from(this.replayCursors.keys())) {
+      if (prov ? key === `${sym}::${prov}` : key.startsWith(`${sym}::`)) {
+        this.replayCursors.delete(key);
+      }
+    }
+    // Also clear any pending visual coalesced frames for this symbol so stale provider frames never flush
+    for (const key of Array.from(this.pendingCoalesced.keys())) {
+      if (key.includes(`::${sym}::`)) {
+        this.pendingCoalesced.delete(key);
+      }
+    }
+    desktopTransportCoordinator.resetSecondaryCursor(sym, provider);
+  }
+
   private scheduleFlush() {
     if (this.rafId !== null || this.rafFallbackTimer !== null) return;
     // Pause visual animation loops while hidden; latest values stay in pendingCoalesced until shown
+    // (Analytical listeners already received every event synchronously in routeValidatedFrame!)
     if (isTauriDesktop() && !desktopTransportCoordinator.isWindowVisible()) return;
     if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
       this.rafId = window.requestAnimationFrame(() => {
@@ -583,11 +778,23 @@ class MarketWsMultiplexer {
     const batch = Array.from(this.pendingCoalesced.values());
     this.pendingCoalesced.clear();
     for (const frame of batch) {
-      this.dispatchFrame(frame);
+      this.dispatchVisualFrame(frame);
     }
   }
 
-  private dispatchFrame(frame: MarketWsFrame) {
+  private dispatchAnalyticalFrame(frame: MarketWsFrame) {
+    const listeners = this.analyticalListeners.get(frame.symbol);
+    if (!listeners || listeners.size === 0) return;
+    for (const cb of listeners) {
+      try {
+        cb(frame);
+      } catch {
+        // isolate subscriber errors
+      }
+    }
+  }
+
+  private dispatchVisualFrame(frame: MarketWsFrame) {
     const listeners = this.symbolListeners.get(frame.symbol);
     if (!listeners || listeners.size === 0) return;
     for (const cb of listeners) {
@@ -628,26 +835,41 @@ class MarketWsMultiplexer {
     }, 2500);
   }
 
-  subscribeSymbol(
+  /**
+   * Subscribes to the ordered, pre-coalesce analytical lane for a symbol.
+   * Receives every `tick`, expanded `tick_batch` event, `bar_update`, `orderbook`, `liquidation`,
+   * and `gap` in arrival order BEFORE rAF coalescing (and even while hidden).
+   */
+  subscribeAnalytical(
     rawSymbol: string,
     listener: FrameSubscriber,
     options?: { provider?: string; onResync?: ResyncSubscriber },
+  ): () => void {
+    return this.subscribeSymbol(rawSymbol, listener, { ...options, lane: "analytical" });
+  }
+
+  subscribeSymbol(
+    rawSymbol: string,
+    listener: FrameSubscriber,
+    options?: { provider?: string; onResync?: ResyncSubscriber; lane?: "visual" | "analytical" },
   ): () => void {
     const sym = canonicalMarketSymbol(rawSymbol);
     if (!sym) return () => {};
 
     this.ensureDesktopTransportBound();
 
+    const lane = options?.lane ?? "visual";
     const provider = options?.provider?.trim() || undefined;
     if (provider) {
       this.symbolProviderHints.set(sym, provider);
     }
     const key = this.subKey(sym, provider);
 
-    let set = this.symbolListeners.get(sym);
+    const targetMap = lane === "analytical" ? this.analyticalListeners : this.symbolListeners;
+    let set = targetMap.get(sym);
     if (!set) {
       set = new Set();
-      this.symbolListeners.set(sym, set);
+      targetMap.set(sym, set);
     }
     set.add(listener);
 
@@ -660,12 +882,13 @@ class MarketWsMultiplexer {
     const effectiveProvider = provider ?? this.symbolProviderHints.get(sym);
     if (existing) {
       existing.count += 1;
-      if (provider && !isSecondaryDesktop) {
+      if ((provider || lane === "analytical") && !isSecondaryDesktop) {
         this.sendJson({
           type: "subscribe",
           channel: "market",
           symbol: sym,
-          provider,
+          ...(effectiveProvider ? { provider: effectiveProvider } : {}),
+          ...(lane === "analytical" ? { lane: "analytical" } : {}),
         });
       }
     } else {
@@ -678,6 +901,7 @@ class MarketWsMultiplexer {
           channel: "market",
           symbol: sym,
           ...(effectiveProvider ? { provider: effectiveProvider } : {}),
+          ...(lane === "analytical" ? { lane: "analytical" } : {}),
         });
       }
     }
@@ -690,10 +914,10 @@ class MarketWsMultiplexer {
       if (released) return;
       released = true;
 
-      const curSet = this.symbolListeners.get(sym);
+      const curSet = targetMap.get(sym);
       if (curSet) {
         curSet.delete(listener);
-        if (curSet.size === 0) this.symbolListeners.delete(sym);
+        if (curSet.size === 0) targetMap.delete(sym);
       }
 
       if (options?.onResync) {
@@ -715,6 +939,7 @@ class MarketWsMultiplexer {
           }
           if (!stillHeldForSymbol) {
             this.symbolProviderHints.delete(sym);
+            this.resetReplayCursor(sym);
             if (isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner()) {
               desktopTransportCoordinator.requestMarketSymbol(sym, false);
             } else {
@@ -737,8 +962,16 @@ class MarketWsMultiplexer {
     const sym = canonicalMarketSymbol(rawSymbol);
     if (!sym) return;
     const normProv = provider?.trim() || undefined;
-    if (normProv && normProv.toLowerCase() !== "auto") {
-      this.symbolProviderHints.set(sym, normProv);
+    const prevHint = this.symbolProviderHints.get(sym);
+    const nextHint = normProv && normProv.toLowerCase() !== "auto" ? normProv : undefined;
+
+    if (prevHint !== nextHint) {
+      // Clear replay cursor & pending coalesced frames when provider changes (prevents cross-source mixing)
+      this.resetReplayCursor(sym);
+    }
+
+    if (nextHint) {
+      this.symbolProviderHints.set(sym, nextHint);
     } else {
       this.symbolProviderHints.delete(sym);
     }

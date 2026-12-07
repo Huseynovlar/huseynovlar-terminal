@@ -8,10 +8,28 @@ import {
 } from "@/services/tauriBridge";
 
 export interface RelayedMarketFrame {
-  type: "tick" | "orderbook" | "liquidation";
+  type: "tick" | "tick_batch" | "orderbook" | "bar_update" | "liquidation" | "gap";
   symbol: string;
   source: string;
   data: Record<string, unknown>;
+  seq?: number | null;
+  stream_epoch?: string | null;
+  lane?: "analytical" | "visual";
+}
+
+export interface ReplayCursorEntry {
+  symbol: string;
+  source?: string;
+  after_seq: number;
+  stream_epoch?: string | null;
+}
+
+export interface RelayedReplayResponse {
+  window?: string;
+  symbol: string;
+  source?: string;
+  expired: boolean;
+  frames: RelayedMarketFrame[];
 }
 
 export interface RelayedTransportStatus {
@@ -34,10 +52,12 @@ export interface RelayedSnapshotPayload {
     string,
     {
       price: number;
-      changePct: number;
+      changePct: number | null;
       bid?: number;
       ask?: number;
       source?: string;
+      seq?: number;
+      streamEpoch?: string;
     }
   >;
   connected?: boolean;
@@ -45,6 +65,8 @@ export interface RelayedSnapshotPayload {
 
 type LiveRelayListener = (evt: Record<string, unknown>) => void;
 type MarketRelayListener = (frame: RelayedMarketFrame) => void;
+type AnalyticalRelayListener = (frames: RelayedMarketFrame[]) => void;
+type ReplayResponseListener = (resp: RelayedReplayResponse) => void;
 type SnapshotRelayListener = (snap: RelayedSnapshotPayload) => void;
 type OwnerChangeListener = (isOwner: boolean, ownerLabel: string) => void;
 type StatusRelayListener = (status: RelayedTransportStatus) => void;
@@ -52,20 +74,26 @@ type VisibilityListener = (visible: boolean) => void;
 type RemoteMarketSubHandler = (symbol: string, subscribe: boolean) => void;
 type SnapshotProvider = (symbols?: string[]) => RelayedSnapshotPayload;
 
+const MAX_OWNER_REPLAY_PER_SYMBOL = 500;
+const MAX_ANALYTICAL_BATCH_SIZE = 256;
+
 /**
- * Centralized Desktop Multi-Window Transport Coordinator (OPT-3 Section 1):
+ * Centralized Desktop Multi-Window Transport Coordinator (OPT-3 + Market Data Engine V2 WP4):
  * - In Web Browser mode: `isTransportOwner()` is unconditionally `true` (zero overhead).
  * - In Tauri Desktop mode:
  *   - ONLY the active owner window (`main`, or a promoted `monitor-*` on owner close) holds live WebSockets.
  *   - Critical & live MT5 events (`trade_event`, `account_update`, `ea_telemetry_update`, `positions_update`,
  *     `position_tick`, `robot_state*`, `entity.changed`, `kill_switch.ack`, etc.) are relayed IMMEDIATELY
  *     and LOSSLESSLY (MT5 Real-Time Zero-Degradation Rule).
- *   - High-frequency market frames (`tick`, `orderbook`) are batched per animation frame (60fps) into a single
- *     compact `market_batch` IPC frame to secondary windows (`monitor-*`, `pip`, `popover`).
- *   - Secondary windows never open duplicate `/ws/live` or `/ws/market` sockets; they forward symbol interests
- *     to the owner via `desktop:transport-control` and hydrate instantaneously from owner snapshots.
+ *   - Analytical market events (`bar_update`, ordered `tick` events, `gap`) are relayed in bounded ordered
+ *     batches (`market_analytical_batch`) WITHOUT dropping intermediate extremes, and retained in a bounded
+ *     per-symbol replay ring so hidden/secondary windows can resume seamlessly on visibility restore.
+ *   - High-frequency visual snapshots (`tick`, `orderbook`) are coalesced per animation frame (60fps) into
+ *     a compact `market_batch` IPC frame for lightweight windows (`pip`, `popover`).
+ *   - Strict Lock Screen gate: when `ownerLocked || !ownerAuthenticated`, zero sensitive frames or replay
+ *     batches are relayed and all pending relay queues are purged immediately.
  */
-class DesktopTransportCoordinator {
+export class DesktopTransportCoordinator {
   private initialized = false;
   private initPromise: Promise<void> | null = null;
   private windowLabel = "main";
@@ -76,6 +104,8 @@ class DesktopTransportCoordinator {
 
   private liveListeners = new Set<LiveRelayListener>();
   private marketListeners = new Set<MarketRelayListener>();
+  private analyticalListeners = new Set<AnalyticalRelayListener>();
+  private replayListeners = new Set<ReplayResponseListener>();
   private snapshotListeners = new Set<SnapshotRelayListener>();
   private ownerListeners = new Set<OwnerChangeListener>();
   private statusListeners = new Set<StatusRelayListener>();
@@ -87,10 +117,18 @@ class DesktopTransportCoordinator {
   private remoteWindowSymbols = new Map<string, Set<string>>();
   private remoteSymbolRefCount = new Map<string, number>();
 
-  // Owner-side rAF market batch buffer
+  // Owner-side rAF visual market batch buffer (coalesced latest-only)
   private pendingMarketBatch = new Map<string, RelayedMarketFrame>();
   private marketBatchRaf: number | null = null;
   private marketBatchTimer: number | null = null;
+
+  // Owner-side ordered analytical batch buffer (lossless within bounded capacity) + replay ring
+  private pendingAnalyticalBatch: RelayedMarketFrame[] = [];
+  private analyticalFlushTimer: number | null = null;
+  private ownerReplayRing = new Map<string, RelayedMarketFrame[]>();
+
+  // Secondary-side replay cursors per `${symbol}::${source}` for hidden-window resume
+  private secondaryCursors = new Map<string, ReplayCursorEntry>();
 
   // Secondary-side latest known transport status
   private lastStatus: RelayedTransportStatus = {
@@ -148,6 +186,9 @@ class DesktopTransportCoordinator {
           if (!evt) return;
           if (typeof evt.locked === "boolean") this.ownerLocked = evt.locked;
           if (typeof evt.authenticated === "boolean") this.ownerAuthenticated = evt.authenticated;
+          if (this.ownerLocked || !this.ownerAuthenticated) {
+            this.purgePendingRelays();
+          }
         },
       );
 
@@ -175,6 +216,40 @@ class DesktopTransportCoordinator {
                   // isolate
                 }
               }
+            }
+            return;
+          }
+
+          if (channel === "market_analytical_batch") {
+            const frames = (payload as { frames?: RelayedMarketFrame[] })?.frames;
+            if (Array.isArray(frames) && frames.length > 0) {
+              this.dispatchRelayedAnalyticalFrames(frames);
+            }
+            return;
+          }
+
+          if (channel === "replay") {
+            const resp = payload as RelayedReplayResponse | undefined;
+            if (resp && typeof resp === "object" && (!resp.window || resp.window === this.windowLabel)) {
+              if (Array.isArray(resp.frames) && resp.frames.length > 0) {
+                this.dispatchRelayedAnalyticalFrames(resp.frames);
+              }
+              for (const cb of this.replayListeners) {
+                try {
+                  cb(resp);
+                } catch {
+                  // isolate
+                }
+              }
+            }
+            return;
+          }
+
+          if (channel === "bar_update") {
+            if (payload && typeof payload === "object") {
+              const barFrame = payload as RelayedMarketFrame;
+              this.dispatchRelayedAnalyticalFrames([barFrame]);
+              this.dispatchRelayedMarketFrame(barFrame);
             }
             return;
           }
@@ -229,6 +304,7 @@ class DesktopTransportCoordinator {
         action?: string;
         symbol?: string;
         symbols?: string[];
+        cursors?: ReplayCursorEntry[];
         window?: string;
       }>("desktop:transport-control", (evt) => {
         if (!this.isTransportOwner() || !evt?.action) return;
@@ -242,6 +318,12 @@ class DesktopTransportCoordinator {
           if (this.canRelaySensitiveData() && this.snapshotProvider) {
             const snap = this.snapshotProvider(evt.symbols);
             void relaySharedWsEvent("snapshot", snap);
+          }
+        } else if (evt.action === "request_replay") {
+          if (!this.canRelaySensitiveData() || !Array.isArray(evt.cursors)) return;
+          for (const cursor of evt.cursors) {
+            const resp = this.buildReplayResponse(cursor, winId);
+            void relaySharedWsEvent("replay", resp);
           }
         }
       });
@@ -260,6 +342,23 @@ class DesktopTransportCoordinator {
     return this.initPromise;
   }
 
+  private purgePendingRelays(): void {
+    this.pendingMarketBatch.clear();
+    this.pendingAnalyticalBatch = [];
+    if (this.marketBatchRaf !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(this.marketBatchRaf);
+      this.marketBatchRaf = null;
+    }
+    if (this.marketBatchTimer !== null && typeof window !== "undefined") {
+      window.clearTimeout(this.marketBatchTimer);
+      this.marketBatchTimer = null;
+    }
+    if (this.analyticalFlushTimer !== null && typeof window !== "undefined") {
+      window.clearTimeout(this.analyticalFlushTimer);
+      this.analyticalFlushTimer = null;
+    }
+  }
+
   private handleVisibilityChange(visible: boolean) {
     if (this.windowVisible === visible) return;
     this.windowVisible = visible;
@@ -272,17 +371,126 @@ class DesktopTransportCoordinator {
     }
     if (visible && !this.isTransportOwner()) {
       this.requestSnapshot();
+      const cursors = Array.from(this.secondaryCursors.values());
+      if (cursors.length > 0) {
+        this.requestReplay(cursors);
+      }
+    }
+  }
+
+  private recordSecondaryCursor(frame: RelayedMarketFrame) {
+    if (!frame?.symbol) return;
+    const seq = typeof frame.seq === "number" ? frame.seq : typeof frame.data?.seq === "number" ? frame.data.seq : null;
+    if (seq === null || !Number.isFinite(seq)) return;
+    const src = (frame.source || "").trim().toLowerCase();
+    const key = `${frame.symbol.toUpperCase()}::${src}`;
+    const epoch =
+      (typeof frame.stream_epoch === "string" ? frame.stream_epoch : null) ??
+      (typeof frame.data?.stream_epoch === "string" ? frame.data.stream_epoch : null);
+    const prev = this.secondaryCursors.get(key);
+    if (!prev || prev.stream_epoch !== epoch || seq > prev.after_seq) {
+      this.secondaryCursors.set(key, {
+        symbol: frame.symbol.toUpperCase(),
+        source: src || undefined,
+        after_seq: seq,
+        stream_epoch: epoch,
+      });
+    }
+  }
+
+  private dispatchRelayedAnalyticalFrames(frames: RelayedMarketFrame[]) {
+    const valid = frames.filter((f) => Boolean(f?.symbol));
+    if (valid.length === 0) return;
+    for (const f of valid) {
+      this.recordSecondaryCursor(f);
+    }
+    for (const cb of this.analyticalListeners) {
+      try {
+        cb(valid);
+      } catch {
+        // isolate
+      }
     }
   }
 
   private dispatchRelayedMarketFrame(frame: RelayedMarketFrame) {
     if (!frame?.symbol) return;
+    this.recordSecondaryCursor(frame);
     for (const cb of this.marketListeners) {
       try {
         cb(frame);
       } catch {
         // isolate
       }
+    }
+  }
+
+  /**
+   * Builds an ordered replay response from the owner's bounded per-symbol analytical ring.
+   * Marks `expired: true` if the requested `after_seq` fell off the ring or `stream_epoch` changed.
+   */
+  buildReplayResponse(cursor: ReplayCursorEntry, targetWindow?: string): RelayedReplayResponse {
+    const sym = cursor.symbol.trim().toUpperCase();
+    const srcFilter = (cursor.source || "").trim().toLowerCase();
+    const ring = this.ownerReplayRing.get(sym) ?? [];
+    const matching = srcFilter
+      ? ring.filter((f) => (f.source || "").trim().toLowerCase() === srcFilter)
+      : ring;
+
+    if (matching.length === 0) {
+      return {
+        window: targetWindow,
+        symbol: sym,
+        source: srcFilter || undefined,
+        expired: false,
+        frames: [],
+      };
+    }
+
+    const firstSeq = this.extractFrameSeq(matching[0]!);
+    const latestEpoch = this.extractFrameEpoch(matching[matching.length - 1]!);
+    const epochMismatch =
+      Boolean(cursor.stream_epoch && latestEpoch && cursor.stream_epoch !== latestEpoch);
+    const seqExpired =
+      firstSeq !== null && cursor.after_seq > 0 && firstSeq > cursor.after_seq + 1;
+
+    const frames = epochMismatch
+      ? matching.slice()
+      : matching.filter((f) => {
+          const s = this.extractFrameSeq(f);
+          return s === null || s > cursor.after_seq;
+        });
+
+    return {
+      window: targetWindow,
+      symbol: sym,
+      source: srcFilter || undefined,
+      expired: epochMismatch || seqExpired,
+      frames,
+    };
+  }
+
+  private extractFrameSeq(frame: RelayedMarketFrame): number | null {
+    const s = frame.seq ?? frame.data?.seq;
+    return typeof s === "number" && Number.isFinite(s) ? s : null;
+  }
+
+  private extractFrameEpoch(frame: RelayedMarketFrame): string | null {
+    const ep = frame.stream_epoch ?? frame.data?.stream_epoch;
+    return typeof ep === "string" && ep.length > 0 ? ep : null;
+  }
+
+  private appendToOwnerReplayRing(frame: RelayedMarketFrame): void {
+    const sym = frame.symbol.trim().toUpperCase();
+    if (!sym) return;
+    let ring = this.ownerReplayRing.get(sym);
+    if (!ring) {
+      ring = [];
+      this.ownerReplayRing.set(sym, ring);
+    }
+    ring.push(frame);
+    if (ring.length > MAX_OWNER_REPLAY_PER_SYMBOL) {
+      ring.splice(0, ring.length - MAX_OWNER_REPLAY_PER_SYMBOL);
     }
   }
 
@@ -316,9 +524,12 @@ class DesktopTransportCoordinator {
   setSessionGateState(authenticated: boolean, locked: boolean): void {
     this.ownerAuthenticated = authenticated;
     this.ownerLocked = locked;
+    if (locked || !authenticated) {
+      this.purgePendingRelays();
+    }
   }
 
-  private canRelaySensitiveData(): boolean {
+  canRelaySensitiveData(): boolean {
     if (!isTauriDesktop() || !this.isTransportOwner()) return false;
     return this.ownerAuthenticated && !this.ownerLocked;
   }
@@ -333,6 +544,21 @@ class DesktopTransportCoordinator {
 
   isWindowVisible(): boolean {
     return this.windowVisible;
+  }
+
+  getSecondaryCursors(): ReplayCursorEntry[] {
+    return Array.from(this.secondaryCursors.values());
+  }
+
+  resetSecondaryCursor(symbol: string, source?: string): void {
+    const sym = symbol.trim().toUpperCase();
+    if (!sym) return;
+    const srcFilter = (source || "").trim().toLowerCase();
+    for (const key of Array.from(this.secondaryCursors.keys())) {
+      if (srcFilter ? key === `${sym}::${srcFilter}` : key.startsWith(`${sym}::`)) {
+        this.secondaryCursors.delete(key);
+      }
+    }
   }
 
   /**
@@ -380,14 +606,57 @@ class DesktopTransportCoordinator {
   }
 
   /**
+   * Relays an ordered analytical market frame (`bar_update`, ordered `tick`, `gap`) to secondary
+   * windows without coalescing away intermediate extremes, and retains it in the bounded owner
+   * replay ring for hidden-window resume.
+   */
+  relayAnalyticalFrame(frame: RelayedMarketFrame): void {
+    if (!this.canRelaySensitiveData()) return;
+    const tagged: RelayedMarketFrame = { ...frame, lane: "analytical" };
+    this.appendToOwnerReplayRing(tagged);
+
+    if (tagged.type === "bar_update" || tagged.type === "gap") {
+      void relaySharedWsEvent("bar_update", tagged);
+      return;
+    }
+
+    this.pendingAnalyticalBatch.push(tagged);
+    if (this.pendingAnalyticalBatch.length >= MAX_ANALYTICAL_BATCH_SIZE) {
+      this.flushAnalyticalBatch();
+      return;
+    }
+    if (this.analyticalFlushTimer === null && typeof window !== "undefined") {
+      this.analyticalFlushTimer = window.setTimeout(() => {
+        this.analyticalFlushTimer = null;
+        this.flushAnalyticalBatch();
+      }, 4);
+    }
+  }
+
+  private flushAnalyticalBatch(): void {
+    if (this.pendingAnalyticalBatch.length === 0) return;
+    if (!this.canRelaySensitiveData()) {
+      this.pendingAnalyticalBatch = [];
+      return;
+    }
+    const frames = this.pendingAnalyticalBatch;
+    this.pendingAnalyticalBatch = [];
+    void relaySharedWsEvent("market_analytical_batch", { frames });
+  }
+
+  /**
    * Relays market frames to secondary windows:
-   * - `liquidation` is relayed immediately and losslessly.
-   * - `tick` / `orderbook` are coalesced per animation frame (60fps) into a single compact batch.
+   * - `liquidation` / `bar_update` / `gap` are relayed immediately and losslessly.
+   * - `tick` / `orderbook` are coalesced per animation frame (60fps) into a compact visual batch.
    */
   relayMarketFrame(frame: RelayedMarketFrame): void {
     if (!this.canRelaySensitiveData()) return;
     if (frame.type === "liquidation") {
       void relaySharedWsEvent("market", frame);
+      return;
+    }
+    if (frame.type === "bar_update" || frame.type === "gap") {
+      this.relayAnalyticalFrame(frame);
       return;
     }
     this.pendingMarketBatch.set(`${frame.type}::${frame.symbol}::${frame.source}`, frame);
@@ -448,6 +717,15 @@ class DesktopTransportCoordinator {
     });
   }
 
+  requestReplay(cursors: ReplayCursorEntry[]): void {
+    if (!isTauriDesktop() || this.isTransportOwner() || cursors.length === 0) return;
+    void relayTransportControl({
+      action: "request_replay",
+      cursors,
+      window: this.windowLabel,
+    });
+  }
+
   getLastTransportStatus(): RelayedTransportStatus {
     return this.lastStatus;
   }
@@ -463,6 +741,20 @@ class DesktopTransportCoordinator {
     this.marketListeners.add(listener);
     return () => {
       this.marketListeners.delete(listener);
+    };
+  }
+
+  onRelayedAnalyticalFrames(listener: AnalyticalRelayListener): () => void {
+    this.analyticalListeners.add(listener);
+    return () => {
+      this.analyticalListeners.delete(listener);
+    };
+  }
+
+  onRelayedReplay(listener: ReplayResponseListener): () => void {
+    this.replayListeners.add(listener);
+    return () => {
+      this.replayListeners.delete(listener);
     };
   }
 

@@ -39,7 +39,7 @@ import {
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { formatHotkeyLabel } from "@/framework/hotkeys";
-import { canonicalMarketSymbol } from "@/framework/open-market-ws";
+import { canonicalMarketSymbol, marketWsHub } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { TerminalDropdown } from "@/framework/templates";
 import { useLiveEvents } from "@/framework/use-live-socket";
@@ -47,8 +47,18 @@ import {
   formatProviderLabel,
   type MarketFeedHealth,
   type MarketTickEvent,
+  parseBarUpdateFrame,
+  parseTickFrame,
+  sourceMatchesProvider,
 } from "@/framework/use-market-stream";
 import { exportFile } from "@/lib/export-file";
+import {
+  applyTickToBar,
+  type ChartMode,
+  normalizeChartMode,
+  reconcileAuthoritativeBar,
+  type TrackedBar,
+} from "@/lib/market-bar-engine";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { ensureTradeOverlays, type PriceBadge } from "./mt5-overlays";
 
@@ -228,6 +238,7 @@ export interface ChartBundleResponse {
   asset_code: string;
   timeframe: string;
   source: string;
+  chart_mode?: string;
   bars: Array<{
     time: number;
     open: number;
@@ -235,6 +246,8 @@ export interface ChartBundleResponse {
     low: number;
     close: number;
     volume?: number;
+    tick_volume?: number;
+    real_volume?: number | null;
   }>;
   has_more?: boolean;
   mt5_zones_series?: Mt5ZonePoint[];
@@ -962,8 +975,11 @@ export function KLineChartPro({
   const requestSeqRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const activeStreamKeyRef = useRef<string>("");
+  const trackedBarRef = useRef<TrackedBar | null>(null);
+  const chartModeRef = useRef<ChartMode>("BID");
+  const analyticalDeliveredRef = useRef<boolean>(false);
 
-  // Configure DataLoader with strict ${symbol}:${timeframe} request isolation + AbortController + precision/scale reset
+  // Configure DataLoader with strict ${symbol}:${timeframe}:${provider} request isolation + AbortController + precision/scale reset
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !symbol) return;
@@ -973,13 +989,16 @@ export function KLineChartPro({
     activeStreamKeyRef.current = streamKey;
     const seq = ++requestSeqRef.current;
 
-    // Abort any in-flight candle fetch from previous symbol/timeframe
+    // Abort any in-flight candle fetch from previous symbol/timeframe/provider & reset replay cursor
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    marketWsHub.resetReplayCursor(cleanSym);
 
-    // Cleanly reset last bar, Y-axis auto-fit, and precision on symbol/timeframe change
+    // Cleanly reset last bar, tracked V2 bar state, Y-axis auto-fit, and precision on symbol/timeframe/provider change
     lastBarRef.current = null;
+    trackedBarRef.current = null;
+    analyticalDeliveredRef.current = false;
     scrolledAwayRef.current = false;
     yAutoPausedRef.current = false;
     setScrolledAway(false);
@@ -996,7 +1015,7 @@ export function KLineChartPro({
         const h = Number(b.high);
         const l = Number(b.low);
         const c = Number(b.close);
-        const v = Number(b.volume ?? 0);
+        const v = Number(b.tick_volume ?? b.volume ?? 0);
         if (
           !Number.isFinite(tsMs) ||
           tsMs <= 0 ||
@@ -1095,7 +1114,7 @@ export function KLineChartPro({
             );
           }
 
-          // Discard stale response if symbol/timeframe changed while request was in flight
+          // Discard stale response if symbol/timeframe/provider changed while request was in flight
           if (
             controller.signal.aborted ||
             seq !== requestSeqRef.current ||
@@ -1107,7 +1126,31 @@ export function KLineChartPro({
           const klineBars = sanitizeBars(bundle.bars);
 
           if (!isOlderChunk) {
-            lastBarRef.current = klineBars.length > 0 ? { ...klineBars[klineBars.length - 1]! } : null;
+            const resolvedChartMode = normalizeChartMode(bundle.chart_mode);
+            chartModeRef.current = resolvedChartMode;
+            const lastLoaded = klineBars.length > 0 ? { ...klineBars[klineBars.length - 1]! } : null;
+            lastBarRef.current = lastLoaded;
+            const rawLast = bundle.bars && bundle.bars.length > 0 ? bundle.bars[bundle.bars.length - 1] : null;
+            trackedBarRef.current = lastLoaded
+              ? {
+                  timestamp: lastLoaded.timestamp,
+                  open: lastLoaded.open,
+                  high: lastLoaded.high,
+                  low: lastLoaded.low,
+                  close: lastLoaded.close,
+                  volume: lastLoaded.volume ?? 0,
+                  tick_volume: Number(rawLast?.tick_volume ?? lastLoaded.volume ?? 0),
+                  real_volume:
+                    typeof rawLast?.real_volume === "number" && Number.isFinite(rawLast.real_volume)
+                      ? rawLast.real_volume
+                      : null,
+                  chart_mode: resolvedChartMode,
+                  revision: 0,
+                  final: false,
+                  authoritative: false,
+                  through_seq: null,
+                }
+              : null;
             const refPx = lastBarRef.current?.close ?? bundle.market_stats?.price ?? null;
             const dynPrec = getSymbolPricePrecision(cleanSym, refPx);
             // Update price precision WITHOUT calling chart.setSymbol() inside getBars (which wipes history!)
@@ -1678,91 +1721,110 @@ export function KLineChartPro({
     }
   }, [mode, openPositions, showOpenPositions, symbol, mt5Zones, showMt5Zones, isDark, latestTick]);
 
-  // Non-destructive live tick merge into KLineChart v10 current bar (never wipes historical candles)
-  useEffect(() => {
-    if (!latestTick || !liveCallbackRef.current) return;
-    // Strict symbol isolation: never apply ticks from another symbol
-    if (canonicalMarketSymbol(latestTick.symbol) !== canonicalMarketSymbol(symbol)) return;
-    const price = latestTick.price > 0 ? latestTick.price : latestTick.bid;
-    if (!Number.isFinite(price) || price <= 0) return;
+  // Shared helper to push a TrackedBar into KLineChart v10 without dropping hidden-tab extremes
+  const commitTrackedBarToChart = useCallback(
+    (nextTracked: TrackedBar, isNewBar: boolean) => {
+      trackedBarRef.current = nextTracked;
+      const klineBar: KLineData = {
+        timestamp: nextTracked.timestamp,
+        open: nextTracked.open,
+        high: nextTracked.high,
+        low: nextTracked.low,
+        close: nextTracked.close,
+        volume: nextTracked.tick_volume,
+      };
+      lastBarRef.current = klineBar;
 
-    // Wait for historical bars to load before applying live tick updates (prevents wiping/replacing history)
-    const prev = lastBarRef.current;
-    if (!prev || !(prev.close > 0)) return;
-
-    // Outlier guard: ignore extreme >25% single-tick jump from last known valid close
-    if (Math.abs(price - prev.close) / prev.close > 0.25) return;
-
-    const tickMs = Number(latestTick.ts_ms);
-    if (!Number.isFinite(tickMs) || tickMs <= 0) return;
-    const tfMs = TF_SECONDS[timeframe] * 1000;
-    const bucketMs = Math.floor(tickMs / tfMs) * tfMs;
-
-    // Auto-consistency check (BUG-11 6.1): if first live tick is >2x TF newer than last loaded bar
-    // or abnormally detached (>1.5%) from last bar close, trigger 1 silent refetch from active live provider.
-    const curStreamKey = `${canonicalMarketSymbol(symbol)}::${timeframe}::${provider}`;
-    const hasTimeGap = bucketMs - prev.timestamp > 2 * tfMs;
-    const hasPriceGap = prev.close > 0 && Math.abs(price - prev.close) / prev.close > 0.015;
-    if ((hasTimeGap || hasPriceGap) && autoHealKeyRef.current !== curStreamKey) {
-      autoHealKeyRef.current = curStreamKey;
-      setAutoHealTick((n) => n + 1);
-      return;
-    }
-
-    let effBucketMs = bucketMs;
-    // Ignore stale ticks older than the last candle's bucket start, UNLESS prev.timestamp is ahead of wall-clock UTC
-    // (e.g. MT5 broker server timezone UTC+2/+3 bars paired with UTC live ticks)
-    if (effBucketMs < prev.timestamp) {
-      if (prev.timestamp > Date.now() + tfMs) {
-        effBucketMs = prev.timestamp;
-      } else {
+      if (typeof document !== "undefined" && document.hidden) {
+        pendingHiddenBarRef.current = klineBar;
         return;
       }
-    }
+      pendingHiddenBarRef.current = null;
+      liveCallbackRef.current?.(klineBar);
 
-    let nextBar: KLineData;
-    const isNewBar = effBucketMs > prev.timestamp;
-    if (!isNewBar) {
-      nextBar = {
-        timestamp: effBucketMs,
-        open: prev.open,
-        high: Math.max(prev.high, price),
-        low: Math.min(prev.low, price),
-        close: price,
-        volume: (prev.volume ?? 0) + (latestTick.bid_size ?? 0),
-      };
-    } else {
-      // Never stitch open to a stale close across a >2x timeframe gap (avoids giant jumping spikes)
-      const hasLargeGap = effBucketMs - prev.timestamp > 2 * tfMs;
-      const openPx = hasLargeGap ? price : prev.close;
-      nextBar = {
-        timestamp: effBucketMs,
-        open: openPx,
-        high: Math.max(openPx, price),
-        low: Math.min(openPx, price),
-        close: price,
-        volume: latestTick.bid_size ?? 0,
-      };
-    }
-
-    lastBarRef.current = nextBar;
-    if (typeof document !== "undefined" && document.hidden) {
-      pendingHiddenBarRef.current = nextBar;
-      return;
-    }
-    pendingHiddenBarRef.current = null;
-    liveCallbackRef.current(nextBar);
-
-    // Smart Auto-Follow (X & Y) strictly when user is on the right edge (disabled when viewing history)
-    if (!scrolledAwayRef.current) {
-      if (isNewBar) {
-        chartRef.current?.scrollToRealTime(120);
+      // Smart Auto-Follow (X & Y) strictly when user is on the right edge (disabled when viewing history)
+      if (!scrolledAwayRef.current) {
+        if (isNewBar) {
+          chartRef.current?.scrollToRealTime(120);
+        }
+        if (!yAutoPausedRef.current) {
+          applyCandleYAxisAutoScale(chartRef.current);
+        }
       }
-      if (!yAutoPausedRef.current) {
-        applyCandleYAxisAutoScale(chartRef.current);
-      }
-    }
-  }, [latestTick, symbol, timeframe, provider]);
+    },
+    [applyCandleYAxisAutoScale],
+  );
+
+  // Market Data Engine V2 (WP4): Subscribe to ordered pre-coalesce analytical lane for
+  // authoritative `bar_update` and ordered `tick` events (preserves intrabar extremes across rAF bursts
+  // and while hidden, respects BID/LAST chart_mode, honest open, separate tick_volume/real_volume).
+  useEffect(() => {
+    const cleanSym = canonicalMarketSymbol(symbol);
+    if (!cleanSym) return;
+    const tfSec = TF_SECONDS[timeframe];
+
+    const unsub = marketWsHub.subscribeAnalytical(
+      cleanSym,
+      (frame) => {
+        if (!liveCallbackRef.current) return;
+        if (!sourceMatchesProvider(frame.source, provider)) return;
+
+        if (frame.type === "bar_update") {
+          const parsedBar = parseBarUpdateFrame(cleanSym, frame);
+          if (!parsedBar || parsedBar.timeframe !== timeframe) return;
+          chartModeRef.current = parsedBar.chart_mode;
+          const { bar, applied, isNewBar } = reconcileAuthoritativeBar(trackedBarRef.current, parsedBar);
+          if (applied && bar) {
+            analyticalDeliveredRef.current = true;
+            commitTrackedBarToChart(bar, isNewBar);
+          }
+          return;
+        }
+
+        if (frame.type === "tick") {
+          const prev = trackedBarRef.current;
+          // Wait for historical bars to load before applying live tick updates (prevents wiping history)
+          if (!prev || !(prev.close > 0)) return;
+          const parsedTick = parseTickFrame(cleanSym, frame);
+          if (!parsedTick) return;
+
+          const res = applyTickToBar(prev, parsedTick, tfSec, chartModeRef.current);
+          if (res.anomalyFlagged || !res.bar || res.bar === prev) return;
+
+          // Auto-consistency check: if first live tick is >2x TF newer than last loaded bar
+          // or abnormally detached (>1.5%) from last bar close, trigger 1 silent refetch from active provider.
+          const curStreamKey = `${cleanSym}::${timeframe}::${provider}`;
+          const tfMs = tfSec * 1000;
+          const hasTimeGap = res.bar.timestamp - prev.timestamp > 2 * tfMs;
+          const hasPriceGap = prev.close > 0 && Math.abs(res.bar.close - prev.close) / prev.close > 0.015;
+          if ((hasTimeGap || hasPriceGap) && autoHealKeyRef.current !== curStreamKey) {
+            autoHealKeyRef.current = curStreamKey;
+            setAutoHealTick((n) => n + 1);
+            return;
+          }
+
+          analyticalDeliveredRef.current = true;
+          commitTrackedBarToChart(res.bar, res.isNewBar);
+        }
+      },
+      { provider },
+    );
+
+    return () => {
+      unsub();
+    };
+  }, [symbol, timeframe, provider, commitTrackedBarToChart]);
+
+  // Fallback merge when parent injects `latestTick` directly without an active analytical WS frame
+  useEffect(() => {
+    if (!latestTick || !liveCallbackRef.current || analyticalDeliveredRef.current) return;
+    if (canonicalMarketSymbol(latestTick.symbol) !== canonicalMarketSymbol(symbol)) return;
+    const prev = trackedBarRef.current;
+    if (!prev || !(prev.close > 0)) return;
+    const res = applyTickToBar(prev, latestTick, TF_SECONDS[timeframe], chartModeRef.current);
+    if (res.anomalyFlagged || !res.bar || res.bar === prev) return;
+    commitTrackedBarToChart(res.bar, res.isNewBar);
+  }, [latestTick, symbol, timeframe, commitTrackedBarToChart]);
 
   // Persistent Chart Drawings (PostgreSQL + cross-window sync via /ws/account)
   const saveDrawingsToServer = useCallback(() => {

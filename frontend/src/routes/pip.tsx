@@ -129,7 +129,10 @@ function PipMiniWindowPage() {
       setData((prev) => ({
         ...prev,
         price: q && q.price > 0 ? q.price : prev.price,
-        changePct: q && Number.isFinite(q.changePct) ? q.changePct : prev.changePct,
+        changePct:
+          q && typeof q.changePct === "number" && Number.isFinite(q.changePct)
+            ? q.changePct
+            : prev.changePct,
         openPositions: lp ? Number(lp.open_positions_count ?? prev.openPositions) : prev.openPositions,
         floatingPnl: lp ? Number(lp.total_floating_pnl_usd ?? prev.floatingPnl) : prev.floatingPnl,
         equityUsd: lp ? Number(lp.total_equity_usd ?? prev.equityUsd) : prev.equityUsd,

@@ -899,19 +899,29 @@ fn broadcast_ticker_group(
         .map_err(|e| e.to_string())
 }
 
+pub(crate) fn is_sensitive_relay_channel(channel: &str) -> bool {
+    matches!(
+        channel,
+        "live"
+            | "account"
+            | "market"
+            | "market_batch"
+            | "market_analytical_batch"
+            | "bar_update"
+            | "replay"
+            | "snapshot"
+    )
+}
+
 /// Shared 6-WSS transport relay: owner window relays incoming frames to monitor/PiP/popover windows.
-/// Strictly checks auth/lock state before relaying sensitive account/market frames.
+/// Strictly checks auth/lock state before relaying sensitive account/market/analytical/replay frames.
 #[tauri::command]
 fn relay_ws_event(
     app: AppHandle,
     channel: String,
     payload: serde_json::Value,
 ) -> Result<(), String> {
-    let is_sensitive = matches!(
-        channel.as_str(),
-        "live" | "account" | "market" | "market_batch" | "snapshot"
-    );
-    if is_sensitive && !is_session_unlocked(&app) {
+    if is_sensitive_relay_channel(channel.as_str()) && !is_session_unlocked(&app) {
         return Ok(());
     }
     app.emit(
@@ -1288,6 +1298,26 @@ mod acl_tests {
             "Commands in invoke_handler missing from capabilities/desktop.json: {:?}",
             missing_in_cap
         );
+    }
+
+    #[test]
+    fn sensitive_relay_channels_require_unlocked_session() {
+        for ch in [
+            "live",
+            "account",
+            "market",
+            "market_batch",
+            "market_analytical_batch",
+            "bar_update",
+            "replay",
+            "snapshot",
+        ] {
+            assert!(
+                super::is_sensitive_relay_channel(ch),
+                "channel {ch} must be gated behind session unlock"
+            );
+        }
+        assert!(!super::is_sensitive_relay_channel("transport_status"));
     }
 }
 

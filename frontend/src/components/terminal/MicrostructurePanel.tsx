@@ -391,23 +391,21 @@ export function MicrostructurePanel({
     if (isRealL2) {
       hasL2Ref.current = true;
       lastL2AtRef.current = performance.now();
-      if (latestOrderbook.bids.length > 0) setRawBids(latestOrderbook.bids.slice(0, 10));
-      if (latestOrderbook.asks.length > 0) setRawAsks(latestOrderbook.asks.slice(0, 10));
+      if (latestOrderbook.bids.length > 0) {
+        setRawBids(latestOrderbook.bids.slice(0, 10).map(([p, q]) => [p, q ?? 0]));
+      }
+      if (latestOrderbook.asks.length > 0) {
+        setRawAsks(latestOrderbook.asks.slice(0, 10).map(([p, q]) => [p, q ?? 0]));
+      }
     } else if (!hasL2Ref.current || performance.now() - lastL2AtRef.current >= 5000) {
       const refBid = Number(latestOrderbook.bids[0]?.[0] ?? 0);
       const refAsk = Number(latestOrderbook.asks[0]?.[0] ?? refBid);
-      const refQty = Math.max(0.01, Number(latestOrderbook.bids[0]?.[1] ?? 1));
+      const rawBidQty = latestOrderbook.bids[0]?.[1];
+      const rawAskQty = latestOrderbook.asks[0]?.[1];
       if (refBid > 0) {
         const effAsk = refAsk >= refBid ? refAsk : refBid;
-        const step = refBid < 10 ? 0.00005 : refBid > 1000 ? 0.1 : 0.01;
-        const synBids: Array<[number, number]> = [];
-        const synAsks: Array<[number, number]> = [];
-        for (let i = 0; i < 6; i += 1) {
-          synBids.push([refBid - i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
-          synAsks.push([effAsk + i * step, Math.max(0.01, refQty * (1 + i * 0.35))]);
-        }
-        setRawBids(synBids);
-        setRawAsks(synAsks);
+        setRawBids([[refBid, typeof rawBidQty === "number" && Number.isFinite(rawBidQty) ? rawBidQty : 0]]);
+        setRawAsks([[effAsk, typeof rawAskQty === "number" && Number.isFinite(rawAskQty) ? rawAskQty : 0]]);
       }
     }
     void formatProviderLabel;

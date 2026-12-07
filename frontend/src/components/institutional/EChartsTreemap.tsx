@@ -88,7 +88,10 @@ export function EChartsTreemap({
         const canon = item.canonical_symbol || item.ticker.replace("-USD", "USD").replace("=X", "").replace("=F", "");
         const lq = liveQuotes[canon] || liveQuotes[item.ticker];
         const price = lq?.price ?? item.price;
-        const pct = lq && Number.isFinite(lq.changePct) && lq.changePct !== 0 ? lq.changePct : item.change_pct;
+        const pct =
+          lq && typeof lq.changePct === "number" && Number.isFinite(lq.changePct)
+            ? lq.changePct
+            : item.change_pct;
         const vol = lq?.volume24h ?? item.volume;
         const bg = getDiscreteTileColor(pct, isLight);
         const isNeutral = Math.abs(pct) < 0.35;
