@@ -95,6 +95,7 @@ jobs:
           tar -cf - --exclude='__pycache__' --exclude='*.pyc' -C mt5_feeder . | tar -xf - -C bundle/mt5_feeder
           printf '%s\n' "$GITHUB_SHA" > bundle/mt5_feeder.commit_sha
           (cd bundle/mt5_feeder && find . -type f | LC_ALL=C sort | xargs sha256sum) > bundle/mt5_feeder.sha256
+          (find backend/app/ingest_service.py backend/app/modules/mt5_feed -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | awk '{print $1}') > bundle/market_ingest.sha256
           tar -czf release.tgz -C bundle .
 
       - name: Wait for deployment server

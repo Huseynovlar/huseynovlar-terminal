@@ -338,3 +338,27 @@ async def test_ws_hub_active_subscriptions_refcount_and_disconnect_cleanup() -> 
     assert "active_ingest_latency" in status
     assert "background_ingest_latency" in status
     assert "backend_dispatch_latency" in status
+
+
+def test_standalone_market_ingest_service_and_readiness(monkeypatch: pytest.MonkeyPatch) -> None:
+    from starlette.testclient import TestClient
+
+    from app.core.config import get_settings
+    from app.ingest_service import create_ingest_app
+
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    get_settings.cache_clear()
+    try:
+        app = create_ingest_app()
+        with TestClient(app) as tc:
+            hz = tc.get("/healthz")
+            assert hz.status_code == 200
+            assert hz.json()["service"] == "terminal-market-ingest"
+            rz = tc.get("/readyz")
+            assert rz.status_code == 200
+            assert rz.json()["status"] == "ready"
+            st = tc.get("/api/v1/mt5-feed/status")
+            assert st.status_code == 200
+            assert "diagnostic_state" in st.json()
+    finally:
+        get_settings.cache_clear()

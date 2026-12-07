@@ -81,13 +81,27 @@ validate_private_bind_ip() {
   fi
 }
 
+MARKET_INGEST_TAG_FILE="$BASE/market_ingest_tag"
+MARKET_INGEST_HASH_FILE="$BASE/market_ingest.sha256"
+INGEST_TAG="$TAG"
+if [ -f "$TMP/market_ingest.sha256" ] && [ -f "$MARKET_INGEST_HASH_FILE" ] && [ -f "$MARKET_INGEST_TAG_FILE" ]; then
+  if cmp -s "$TMP/market_ingest.sha256" "$MARKET_INGEST_HASH_FILE"; then
+    EXISTING_INGEST_TAG="$(cat "$MARKET_INGEST_TAG_FILE" 2>/dev/null || true)"
+    if [ -n "$EXISTING_INGEST_TAG" ] && docker image inspect "huseynovlar-terminal-backend:$EXISTING_INGEST_TAG" >/dev/null 2>&1; then
+      INGEST_TAG="$EXISTING_INGEST_TAG"
+      echo "INFO: market-ingest code unchanged; keeping terminal-market-ingest on $INGEST_TAG (zero feeder disconnect)."
+    fi
+  fi
+fi
+
 dc() {
   local tag="$1"; shift
+  local ingest_tag="${INGEST_TAG:-$tag}"
   local -a compose_files=(-f "$BASE/docker-compose.yml")
   if [ -f "$BASE/docker-compose.override.yml" ]; then
     compose_files+=(-f "$BASE/docker-compose.override.yml")
   fi
-  IMAGE_TAG="$tag" docker compose -p huseynovlar-terminal --env-file "$BASE/.env" \
+  IMAGE_TAG="$tag" MARKET_INGEST_IMAGE_TAG="$ingest_tag" docker compose -p huseynovlar-terminal --env-file "$BASE/.env" \
     "${compose_files[@]}" "$@"
 }
 
@@ -204,7 +218,9 @@ rollback_deploy() {
 if dc "$TAG" up -d --remove-orphans --wait --wait-timeout 150 && verify_private_ingest; then
   echo "$PREV" > "$BASE/previous_tag"
   echo "$TAG" > "$BASE/current_tag"
-  echo "Deployed huseynovlar-terminal:$TAG (private ingest verified on http://${BIND_IP}:8000/healthz)"
+  echo "$INGEST_TAG" > "$MARKET_INGEST_TAG_FILE"
+  [ -f "$TMP/market_ingest.sha256" ] && cp "$TMP/market_ingest.sha256" "$MARKET_INGEST_HASH_FILE"
+  echo "Deployed huseynovlar-terminal:$TAG (backend=http://${BIND_IP}:8000/healthz, market-ingest=$INGEST_TAG)"
 
   # -------------------------------------------------------------------------
   # 5. Post-success cleanup: disable & remove legacy temporary proxy files

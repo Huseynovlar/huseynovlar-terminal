@@ -122,6 +122,46 @@ services:
       retries: 3
       start_period: 15s
 
+  market-ingest:
+    <<: *hardening
+    image: huseynovlar-terminal-backend:${MARKET_INGEST_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    container_name: terminal-market-ingest
+    ports:
+      - "${BACKEND_PRIVATE_BIND_IP:?BACKEND_PRIVATE_BIND_IP required}:${MARKET_INGEST_PORT:-8001}:8001"
+    command: ["uvicorn", "app.ingest_service:app", "--host", "0.0.0.0", "--port", "8001", "--loop", "uvloop", "--http", "httptools", "--workers", "1", "--timeout-graceful-shutdown", "10"]
+    env_file:
+      - path: /etc/huseynovlar/config.env
+        required: false
+      - path: /opt/huseynovlar-terminal/.env
+        required: false
+    environment:
+      CONFIG_DIR: /app/config
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:?VAULT_MASTER_KEY is required}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-terminal_app}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-huseynovlar_terminal}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
+    volumes:
+      - ${CONFIG_HOST_DIR:-./config}:/app/config:ro
+    networks:
+      panel_internal: {}
+      panel_egress: {}
+      exness_mt5_ingest:
+        aliases:
+          - market-ingest.terminal.local
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+    cpu_shares: 1024
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 4s
+      retries: 3
+      start_period: 10s
+
   worker:
     <<: *hardening
     image: huseynovlar-terminal-backend:${IMAGE_TAG:-latest}

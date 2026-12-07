@@ -166,8 +166,9 @@ struct SymbolCursor
    ulong          dom_seq;
    bool           dom_subscribed;
 
-   // Adaptive deadline-driven scheduler state (v2.11)
+   // Adaptive deadline-driven scheduler state (v2.11+)
    bool           is_active;
+   bool           pinned_active;
    ENUM_SYMBOL_CLASS sym_class;
    double         activity_ewma;
    ulong          next_due_ms;
@@ -1651,6 +1652,47 @@ void HandleControlMessage(const string &text)
       return;
    }
 
+   if(msg_type == "subscribe_active" || msg_type == "unsubscribe_active")
+   {
+      string sym = "";
+      if(!JsonExtractString(text, "instrument_id", sym))
+         JsonExtractString(text, "symbol", sym);
+      int idx = FindCursorByCanonicalOrRaw(sym);
+      if(idx >= 0)
+      {
+         bool pin = (msg_type == "subscribe_active");
+         g_cursors[idx].pinned_active = pin;
+         if(pin)
+         {
+            g_cursors[idx].is_active   = true;
+            g_cursors[idx].sym_class   = SYM_CLASS_HOT;
+            g_cursors[idx].next_due_ms = GetTickCount64();
+         }
+      }
+      return;
+   }
+
+   if(msg_type == "active_subscriptions_sync")
+   {
+      int n = ArraySize(g_cursors);
+      ulong now_ms = GetTickCount64();
+      for(int i = 0; i < n; i++)
+      {
+         // Match either broker_symbol or instrument_id quoted inside JSON payload
+         bool matched = (StringFind(text, "\"" + g_cursors[i].broker_symbol + "\"") >= 0) ||
+                        (StringFind(text, "\"" + g_cursors[i].instrument_id + "\"") >= 0) ||
+                        (StringFind(text, "\"" + g_cursors[i].canonical_symbol + "\"") >= 0);
+         g_cursors[i].pinned_active = matched;
+         if(matched)
+         {
+            g_cursors[i].is_active   = true;
+            g_cursors[i].sym_class   = SYM_CLASS_HOT;
+            g_cursors[i].next_due_ms = now_ms;
+         }
+      }
+      return;
+   }
+
    if(msg_type == "rpc_request")
    {
       string method = "";
@@ -2165,6 +2207,7 @@ bool AddSymbolToCatalog(const string sym)
 
    ulong now_tk                       = GetTickCount64();
    g_cursors[idx].is_active           = false;
+   g_cursors[idx].pinned_active       = false;
    g_cursors[idx].sym_class           = SYM_CLASS_COLD;
    g_cursors[idx].activity_ewma       = 0.0;
    g_cursors[idx].next_due_ms         = now_tk;
@@ -2902,7 +2945,7 @@ void UpdateSymbolClassAndDue(const int idx, const int got_ticks, const ulong age
    g_cursors[idx].activity_ewma = g_cursors[idx].activity_ewma * 0.75 + inst_rate * 0.25;
 
    ulong interval_ms = IDLE_POLL_INTERVAL_MS;
-   if(got_ticks > 0 || g_cursors[idx].activity_ewma >= 1.5)
+   if(g_cursors[idx].pinned_active || got_ticks > 0 || g_cursors[idx].activity_ewma >= 1.5)
    {
       g_cursors[idx].sym_class = SYM_CLASS_HOT;
       g_cursors[idx].is_active = true;
@@ -3379,6 +3422,29 @@ int OnInit()
    WsBeginConnect();
    EventSetMillisecondTimer(MathMax(1, InpScanIntervalMs));
    return INIT_SUCCEEDED;
+}
+
+//+------------------------------------------------------------------+
+//| OnTick — Lightweight Event-Driven Capture for Chart Symbol        |
+//| Uses bounded CopyTicksRange into ring buffer ONLY; zero blocking  |
+//| network I/O (drained asynchronously by OnTimer).                  |
+//+------------------------------------------------------------------+
+void OnTick()
+{
+   if(g_ws_state != WS_STATE_OPEN)
+      return;
+   int idx = FindCursorByCanonicalOrRaw(_Symbol);
+   if(idx < 0)
+      return;
+   bool reached_end = false;
+   int got = PollSymbolTransactional(idx, false, reached_end);
+   if(got > 0)
+   {
+      ulong now_tick_ms = GetTickCount64();
+      g_cursors[idx].last_activity_ms = NowUtcMs();
+      g_cursors[idx].last_polled_ms   = now_tick_ms;
+      g_cursors[idx].next_due_ms      = now_tick_ms + HOT_POLL_INTERVAL_MS;
+   }
 }
 
 //+------------------------------------------------------------------+
