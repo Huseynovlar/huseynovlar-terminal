@@ -21,6 +21,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
+from app.core.market_control_plane import market_control_plane
 from app.core.orjson_response import TerminalORJSONResponse
 from app.core.ws_hub import ws_hub
 from app.main import install_secret_log_redaction
@@ -39,8 +40,10 @@ def create_ingest_app() -> FastAPI:
     async def _lifespan(_app: FastAPI):
         install_secret_log_redaction()
         cfg = get_settings()
+        mt5_feed_manager.bind_control_plane()
         if cfg.environment != "test":
             await ws_hub.start_redis_bridge(cfg.redis_url)
+            await market_control_plane.start(cfg.redis_url, role="ingest")
         state["ready"] = True
         state["draining"] = False
         try:
@@ -54,6 +57,7 @@ def create_ingest_app() -> FastAPI:
                 with contextlib.suppress(Exception):
                     await ws.close(code=1001, reason="Ingest service draining")
             if cfg.environment != "test":
+                await market_control_plane.stop()
                 await ws_hub.stop_redis_bridge()
 
     app = FastAPI(

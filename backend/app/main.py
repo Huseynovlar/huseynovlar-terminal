@@ -122,6 +122,11 @@ async def _lifespan(_app: FastAPI):
         finally:
             await engine.dispose()
         await ws_hub.start_redis_bridge(settings.redis_url)
+        from app.core.market_control_plane import market_control_plane
+        from app.modules.mt5_feed.router import mt5_feed_manager
+
+        mt5_feed_manager.bind_control_plane()
+        await market_control_plane.start(settings.redis_url, role="backend")
         await ws_hub.broadcast(
             "app.frontend_updated",
             {"version": settings.app_version, "ts": __import__("time").time()},
@@ -147,10 +152,13 @@ async def _lifespan(_app: FastAPI):
         await stop_news_live_streams()
         await stop_onchain_streams()
         if settings.environment != "test":
+            from app.core.market_control_plane import market_control_plane
+
             await mt5_watchdog.stop()
             await equity_ws_bridge.stop()
             await capitalcom_manager.stop()
             await market_ws_hub.stop()
+            await market_control_plane.stop()
             await ws_hub.stop_redis_bridge()
         from app.core.raw_json_cache import close_shared_raw_cache_redis
 

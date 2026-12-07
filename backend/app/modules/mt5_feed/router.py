@@ -468,11 +468,25 @@ class MT5FeedManager:
         if math.isfinite(duration_ms) and 0.0 <= duration_ms <= 60_000.0:
             self._client_render_latency_samples_ms.append(float(duration_ms))
 
-    def is_connected(self) -> bool:
-        return self._ws is not None
+    def is_connected(self, *, local_only: bool = False) -> bool:
+        if self._ws is not None:
+            return True
+        if not local_only:
+            from app.core.market_control_plane import market_control_plane
 
-    def is_fresh(self, stale_sec: int | None = None) -> bool:
+            remote = market_control_plane.get_cached_remote_ingest_status()
+            if remote is not None and bool(remote.get("connected")):
+                return True
+        return False
+
+    def is_fresh(self, stale_sec: int | None = None, *, local_only: bool = False) -> bool:
         if self._ws is None:
+            if not local_only:
+                from app.core.market_control_plane import market_control_plane
+
+                remote = market_control_plane.get_cached_remote_ingest_status()
+                if remote is not None:
+                    return bool(remote.get("fresh"))
             return False
         limit_sec = stale_sec if stale_sec is not None else max(3, int(get_settings().mt5_feeder_stale_sec or 15))
         now_ms = int(time.time() * 1000)
@@ -515,11 +529,22 @@ class MT5FeedManager:
             return "NO_NEW_TICKS"
         return "LIVE"
 
-    def get_status(self, settings: Settings | None = None) -> dict[str, Any]:
+    def get_status(self, settings: Settings | None = None, *, local_only: bool = False) -> dict[str, Any]:
+        from app.core.market_control_plane import market_control_plane
+
         cfg = settings or get_settings()
+        if not local_only and self._ws is None:
+            remote = market_control_plane.get_cached_remote_ingest_status()
+            if remote is not None:
+                merged = dict(remote)
+                merged["via_redis_control_plane"] = True
+                merged["ws_hub_metrics"] = ws_hub.get_metrics()
+                merged["control_plane"] = market_control_plane.get_metrics()
+                return merged
+
         configured = bool((cfg.mt5_feeder_api_key or "").strip() or cfg.mt5_feeder_enabled)
-        connected = self.is_connected()
-        fresh = self.is_fresh(cfg.mt5_feeder_stale_sec)
+        connected = self.is_connected(local_only=True)
+        fresh = self.is_fresh(cfg.mt5_feeder_stale_sec, local_only=True)
         if connected:
             prov_status = "connected"
             transport_status = "UP"
@@ -590,6 +615,9 @@ class MT5FeedManager:
             "rejected_frames": self._rejected_frames_count,
             "connected_at": self._connected_at,
             "reconnect_count": self._reconnect_count,
+            "via_redis_control_plane": False,
+            "ws_hub_metrics": ws_hub.get_metrics(),
+            "control_plane": market_control_plane.get_metrics(),
         }
 
     def render_prometheus_metrics(self, settings: Settings | None = None) -> str:
@@ -663,7 +691,81 @@ class MT5FeedManager:
 
         return "\n".join(lines) + "\n"
 
+    def bind_control_plane(self) -> None:
+        """Register Ingest/Backend callbacks on the Redis Control Plane."""
+        from app.core.market_control_plane import market_control_plane
+
+        market_control_plane.configure_callbacks(
+            on_distributed_subs=self._on_distributed_subs,
+            get_ingest_status=lambda: self.get_status(local_only=True),
+            handle_rpc=self._handle_control_plane_rpc,
+        )
+
+    async def _on_distributed_subs(
+        self,
+        distributed_active: dict[str, dict[str, Any]],
+        distributed_dom_refcounts: dict[str, int],
+    ) -> None:
+        """Apply aggregated distributed active & DOM subscriptions from Redis Control Plane to the MT5 Feeder."""
+        # Merge local WS active subs + distributed Backend active subs
+        merged_active: dict[str, dict[str, Any]] = {}
+        for item in ws_hub.active_priority_subscriptions():
+            key = item.get("instrument_id") or item.get("symbol") or ""
+            if key:
+                merged_active[key] = item
+        for key, item in distributed_active.items():
+            merged_active[key] = dict(item)
+        await self.sync_active_subscriptions(list(merged_active.values()))
+
+        # Reconcile DOM subscriptions with distributed refcounts
+        desired_dom = ws_hub.active_market_symbols() | {
+            sym for sym, cnt in distributed_dom_refcounts.items() if cnt > 0
+        }
+        to_add = desired_dom - self._subscribed_dom
+        to_remove = self._subscribed_dom - desired_dom
+        for sym in sorted(to_add):
+            await self.subscribe_dom(sym)
+        for sym in sorted(to_remove):
+            if not ws_hub.has_market_subscriber(sym) and distributed_dom_refcounts.get(sym, 0) <= 0:
+                self._subscribed_dom.discard(sym)
+                if self._ws is not None:
+                    await self._send_json({"type": "unsubscribe_dom", "symbol": sym})
+
+    async def _handle_control_plane_rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Execute distributed RPCs forwarded from Backend (:8000) to Ingest (:8001)."""
+        if self._ws is None:
+            return {"error": "feeder_disconnected"}
+        if method == "get_quotes":
+            symbols = params.get("symbols") or []
+            timeout = float(params.get("timeout") or 3.0)
+            quotes = await self.request_quotes(list(symbols), timeout=timeout)
+            return {"quotes": quotes}
+        if method == "get_bars":
+            symbol = str(params.get("symbol") or "")
+            timeframe = str(params.get("timeframe") or "M15")
+            limit = int(params.get("limit") or 500)
+            timeout = float(params.get("timeout") or 5.0)
+            before_ts = params.get("before_ts")
+            bars = await self.request_bars(
+                symbol,
+                timeframe=timeframe,
+                limit=limit,
+                timeout=timeout,
+                before_ts=int(before_ts) if isinstance(before_ts, int) else None,
+                persist_db=False,
+            )
+            return {"bars": bars}
+        if method == "get_ticks":
+            symbol = str(params.get("symbol") or "")
+            limit = int(params.get("limit") or 300)
+            timeout = float(params.get("timeout") or 5.0)
+            ticks = await self.request_ticks(symbol, limit=limit, timeout=timeout)
+            return {"ticks": ticks}
+        return {"error": f"unknown_rpc_method:{method}"}
+
     async def register(self, ws: WebSocket) -> None:
+        from app.core.market_control_plane import market_control_plane
+
         async with self._lock:
             if self._ever_connected:
                 self._reconnect_count += 1
@@ -674,18 +776,23 @@ class MT5FeedManager:
             self._last_message_at = now_ms
             market_ws_hub._update_provider_telemetry(PROVIDER_ID, status="connected")
 
-        # Re-subscribe all currently active /ws/market and DOM symbols after reconnect
-        targets = set(self._subscribed_dom) | ws_hub.active_market_symbols()
+        # Re-subscribe all currently active /ws/market and DOM symbols (local + distributed) after reconnect
+        dist_dom = {
+            sym for sym, cnt in market_control_plane.get_distributed_dom_refcounts().items() if cnt > 0
+        }
+        targets = set(self._subscribed_dom) | ws_hub.active_market_symbols() | dist_dom
         self._subscribed_dom.update(targets)
         for sym in list(targets):
             await self._send_json({"type": "subscribe_dom", "symbol": sym})
 
-        # Sync all explicit ACTIVE priority subscriptions immediately on reconnect
+        # Sync all explicit ACTIVE priority subscriptions (local + distributed) immediately on reconnect
         active_list = ws_hub.active_priority_subscriptions()
         for item in active_list:
             key = item.get("instrument_id") or item.get("symbol") or ""
             if key:
                 self._subscribed_active[key] = item
+        for key, item in market_control_plane.get_distributed_active().items():
+            self._subscribed_active[key] = dict(item)
         if self._subscribed_active:
             await self._send_json(
                 {
@@ -693,17 +800,25 @@ class MT5FeedManager:
                     "subscriptions": list(self._subscribed_active.values()),
                 }
             )
+        if market_control_plane.is_connected and market_control_plane.role == "ingest":
+            asyncio.create_task(market_control_plane.publish_ingest_status_now())
 
     async def unregister(self, ws: WebSocket) -> None:
+        from app.core.market_control_plane import market_control_plane
+
+        disconnected_active = False
         async with self._lock:
             if self._ws is ws:
                 self._ws = None
                 self._ipc_state = "disconnected"
+                disconnected_active = True
                 market_ws_hub._update_provider_telemetry(PROVIDER_ID, status="waiting", inc_reconnect=True)
                 for req_id, fut in list(self._pending_rpc.items()):
                     if not fut.done():
                         fut.set_result({"error": "feeder_disconnected"})
                     self._pending_rpc.pop(req_id, None)
+        if disconnected_active and market_control_plane.is_connected and market_control_plane.role == "ingest":
+            asyncio.create_task(market_control_plane.publish_ingest_status_now())
 
     async def _send_json(self, payload: dict[str, Any]) -> bool:
         ws = self._ws
@@ -726,10 +841,12 @@ class MT5FeedManager:
             await self._send_json({"type": "subscribe_dom", "symbol": canon})
 
     async def unsubscribe_dom(self, symbol: str) -> None:
+        from app.core.market_control_plane import market_control_plane
+
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if not canon:
             return
-        if ws_hub.has_market_subscriber(canon):
+        if ws_hub.has_market_subscriber(canon) or market_control_plane.get_dom_refcount(canon) > 0:
             return
         if canon not in self._subscribed_dom:
             return
@@ -761,11 +878,18 @@ class MT5FeedManager:
             await self._send_json({"type": "subscribe_active", **entry})
 
     async def unsubscribe_active(self, symbol: str, *, instrument_id: str = "") -> None:
+        from app.core.market_control_plane import market_control_plane
+
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         key = instrument_id.strip() or canon
         if not key:
             return
-        if ws_hub.has_active_subscriber(key) or (canon and ws_hub.has_active_subscriber(canon)):
+        if (
+            ws_hub.has_active_subscriber(key)
+            or (canon and ws_hub.has_active_subscriber(canon))
+            or market_control_plane.get_active_refcount(key) > 0
+            or (canon and market_control_plane.get_active_refcount(canon) > 0)
+        ):
             return
         removed = self._subscribed_active.pop(key, None)
         if canon and canon != key:
@@ -1118,11 +1242,10 @@ class MT5FeedManager:
             )
             if entry is not None:
                 entry["broker_symbol"] = broker_symbol
-                if ws_hub.has_market_subscriber(canon):
-                    await ws_hub.broadcast("tick", entry)
-                    self._backend_dispatch_samples_ms.append(
-                        max(0.0, (time.monotonic() - t_dispatch_start) * 1000.0)
-                    )
+                await ws_hub.publish_market_event("tick", entry, symbol=canon)
+                self._backend_dispatch_samples_ms.append(
+                    max(0.0, (time.monotonic() - t_dispatch_start) * 1000.0)
+                )
                 if cfg.market_replay_enabled:
                     await ws_hub.replay_store.append_event(
                         provider_id=provider_id,
@@ -1263,8 +1386,7 @@ class MT5FeedManager:
         }
         market_ws_hub.set_orderbook(canon, ob_payload, provider=provider_id, instrument_id=instrument_id)
         market_ws_hub._update_provider_telemetry(provider_id, got_message=True, latency_ms=self._latency_ms)
-        if canon in self._subscribed_dom or ws_hub.has_market_subscriber(canon):
-            await ws_hub.broadcast("orderbook", ob_payload)
+        await ws_hub.publish_market_event("orderbook", ob_payload, symbol=canon)
         return ob_payload
 
     async def _handle_v2_bar_update(self, msg: dict[str, Any]) -> dict[str, Any] | None:
@@ -1289,8 +1411,7 @@ class MT5FeedManager:
             "source": str(msg.get("provider_id") or PROVIDER_ID),
             "provider": str(msg.get("provider_id") or PROVIDER_ID),
         }
-        if ws_hub.has_market_subscriber(canon):
-            await ws_hub.broadcast("bar_update", bar_payload)
+        await ws_hub.publish_market_event("bar_update", bar_payload, symbol=canon)
         return bar_payload
 
     def _handle_v2_heartbeat(self, msg: dict[str, Any]) -> dict[str, Any] | None:
@@ -1388,8 +1509,7 @@ class MT5FeedManager:
             entry["is_delayed"] = (not ts_valid) or (age_ms is None) or not (0 <= age_ms <= 15_000)
             entry["volume"] = max(0.0, vol)
             entry["size_available"] = False
-            if ws_hub.has_market_subscriber(canon):
-                await ws_hub.broadcast("tick", entry)
+            await ws_hub.publish_market_event("tick", entry, symbol=canon)
 
     async def _handle_v1_dom(self, msg: dict[str, Any], now_ms: int) -> None:
         raw_sym = str(msg.get("symbol") or "").strip()
@@ -1445,8 +1565,7 @@ class MT5FeedManager:
         }
         market_ws_hub.set_orderbook(canon, ob_payload, provider=PROVIDER_ID)
         market_ws_hub._update_provider_telemetry(PROVIDER_ID, got_message=True, latency_ms=self._latency_ms)
-        if canon in self._subscribed_dom or ws_hub.has_market_subscriber(canon):
-            await ws_hub.broadcast("orderbook", ob_payload)
+        await ws_hub.publish_market_event("orderbook", ob_payload, symbol=canon)
 
     async def request_quotes(
         self,
@@ -1460,7 +1579,19 @@ class MT5FeedManager:
                 f"get_quotes supports at most {RPC_MAX_QUOTES} symbols",
                 error_code="INVALID_REQUEST",
             )
-        if self._ws is None or not symbols:
+        if not symbols:
+            return {}
+        if self._ws is None:
+            from app.core.market_control_plane import market_control_plane
+
+            if market_control_plane.is_connected and market_control_plane.role == "backend":
+                res = await market_control_plane.rpc_call(
+                    "get_quotes",
+                    {"symbols": symbols, "timeout": timeout},
+                    timeout=timeout,
+                )
+                quotes = res.get("quotes") if isinstance(res, dict) else None
+                return quotes if isinstance(quotes, dict) else {}
             return {}
         canon_list = list(
             dict.fromkeys(
@@ -1536,6 +1667,27 @@ class MT5FeedManager:
         if before_ts is not None and (isinstance(before_ts, bool) or not isinstance(before_ts, int) or before_ts <= 0):
             raise RPCValidationError("before_ts must be a positive integer", error_code="INVALID_REQUEST")
         if self._ws is None:
+            from app.core.market_control_plane import market_control_plane
+
+            if market_control_plane.is_connected and market_control_plane.role == "backend":
+                res = await market_control_plane.rpc_call(
+                    "get_bars",
+                    {
+                        "symbol": symbol,
+                        "timeframe": timeframe,
+                        "limit": validated_limit,
+                        "timeout": timeout,
+                        "before_ts": before_ts,
+                    },
+                    timeout=timeout,
+                )
+                bars = res.get("bars") if isinstance(res, dict) else None
+                if isinstance(bars, list) and bars:
+                    canon_db = canonical_asset_code(symbol) or symbol.strip().upper()
+                    tf_db = timeframe.strip().upper()
+                    if persist_db and canon_db and tf_db in SUPPORTED_TIMEFRAMES:
+                        await _persist_bars_to_db(canon_db, tf_db, bars)
+                    return bars
             return None
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         tf = timeframe.strip().upper()
@@ -1589,6 +1741,16 @@ class MT5FeedManager:
     ) -> list[dict[str, Any]] | None:
         validated_limit = validate_rpc_limit(limit, maximum=RPC_MAX_TICKS, field_name="limit")
         if self._ws is None:
+            from app.core.market_control_plane import market_control_plane
+
+            if market_control_plane.is_connected and market_control_plane.role == "backend":
+                res = await market_control_plane.rpc_call(
+                    "get_ticks",
+                    {"symbol": symbol, "limit": validated_limit, "timeout": timeout},
+                    timeout=timeout,
+                )
+                ticks = res.get("ticks") if isinstance(res, dict) else None
+                return ticks if isinstance(ticks, list) and ticks else None
             return None
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if not canon:

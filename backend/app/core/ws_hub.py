@@ -6,6 +6,7 @@ import json
 import logging
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -128,9 +129,12 @@ class LiveWebSocketHub:
         self._conn_active_subs: dict[WebSocket, dict[tuple[str, str], float]] = {}
         self._lock = asyncio.Lock()
         self._redis: Any = None
+        self._redis_injected: bool = False
         self._redis_url: str = ""
         self._pubsub: Any = None
         self._listener_task: asyncio.Task[None] | None = None
+        self._publisher_task: asyncio.Task[None] | None = None
+        self._redis_pub_queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=4096)
         self._redis_connected = False
         self._stop_redis = False
         self.replay_store = BoundedReplayStore()
@@ -140,6 +144,13 @@ class LiveWebSocketHub:
         self._total_enqueued: int = 0
         self._redis_reconnects: int = 0
         self._max_queue_depth_seen: int = 0
+        self._redis_publish_sent: int = 0
+        self._redis_publish_dropped: int = 0
+        self._redis_publish_errors: int = 0
+        self._redis_publish_batches: int = 0
+        self._redis_publish_peak_depth: int = 0
+        self._redis_publish_latency_ms: deque[float] = deque(maxlen=1024)
+        self._redis_remote_cache_synced: int = 0
 
     @property
     def connection_count(self) -> int:
@@ -177,6 +188,22 @@ class LiveWebSocketHub:
                     return True
         return False
 
+    def _notify_control_plane_subs(self) -> None:
+        """Push local active + DOM subscription snapshot to the Redis Control Plane (non-blocking)."""
+        with contextlib.suppress(Exception):
+            from app.core.market_control_plane import market_control_plane
+
+            if not market_control_plane.is_connected:
+                return
+            active_list = self.active_priority_subscriptions()
+            dom_syms = self.active_market_symbols()
+            asyncio.create_task(
+                market_control_plane.sync_local_subscriptions(
+                    active_subs=active_list,
+                    dom_symbols=dom_syms,
+                )
+            )
+
     def get_metrics(self) -> dict[str, Any]:
         max_depth = 0
         total_queued_bytes = 0
@@ -185,12 +212,26 @@ class LiveWebSocketHub:
             if qsize > max_depth:
                 max_depth = qsize
             total_queued_bytes += writer.queued_bytes
+        pub_lat = sorted(self._redis_publish_latency_ms)
+        pub_p50 = round(pub_lat[len(pub_lat) // 2], 3) if pub_lat else None
+        pub_p95 = round(pub_lat[min(len(pub_lat) - 1, int(len(pub_lat) * 0.95))], 3) if pub_lat else None
+        pub_p99 = round(pub_lat[min(len(pub_lat) - 1, int(len(pub_lat) * 0.99))], 3) if pub_lat else None
         return {
             "connections": len(self._connections),
             "active_writers": len(self._writers),
             "active_priority_subscriptions": len(self.active_priority_subscriptions()),
             "redis_connected": self._redis_connected,
             "redis_reconnects": self._redis_reconnects,
+            "redis_publish_sent": self._redis_publish_sent,
+            "redis_publish_dropped": self._redis_publish_dropped,
+            "redis_publish_errors": self._redis_publish_errors,
+            "redis_publish_batches": self._redis_publish_batches,
+            "redis_publish_queue_depth": self._redis_pub_queue.qsize(),
+            "redis_publish_peak_depth": max(self._redis_publish_peak_depth, self._redis_pub_queue.qsize()),
+            "redis_publish_p50_ms": pub_p50,
+            "redis_publish_p95_ms": pub_p95,
+            "redis_publish_p99_ms": pub_p99,
+            "redis_remote_cache_synced": self._redis_remote_cache_synced,
             "current_max_queue_depth": max_depth,
             "peak_queue_depth": max(self._max_queue_depth_seen, max_depth),
             "total_queued_bytes": total_queued_bytes,
@@ -200,22 +241,27 @@ class LiveWebSocketHub:
             "replay": self.replay_store.get_metrics(),
         }
 
-    async def start_redis_bridge(self, redis_url: str) -> None:
-        """Connect to Redis Pub/Sub channel `terminal:live` for multi-worker & worker->backend fanout."""
-        if not redis_url or self._listener_task is not None:
+    async def start_redis_bridge(self, redis_url: str, *, redis_client: Any = None) -> None:
+        """Connect to Redis Pub/Sub channel `terminal:live` for multi-worker & ingest->backend fanout."""
+        if (not redis_url and redis_client is None) or self._listener_task is not None:
             return
         self._redis_url = redis_url
+        self._redis_injected = redis_client is not None
         self._stop_redis = False
+        self._redis_pub_queue = asyncio.Queue(maxsize=4096)
         cfg = get_settings()
         self.replay_store = BoundedReplayStore(
             max_events_per_stream=cfg.market_replay_stream_maxlen,
             retention_sec=cfg.market_replay_retention_sec,
         )
         try:
-            import redis.asyncio as aioredis
+            if redis_client is not None:
+                client = redis_client
+            else:
+                import redis.asyncio as aioredis
 
-            client = aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=2.0)
-            await client.ping()
+                client = aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=2.0)
+                await client.ping()
             pubsub = client.pubsub()
             await pubsub.subscribe(self._channel)
             self._redis = client
@@ -224,17 +270,28 @@ class LiveWebSocketHub:
             if cfg.market_replay_enabled:
                 self.replay_store.attach_redis(client)
             self._listener_task = asyncio.create_task(self._listen_redis())
-            logger.info("ws_hub: connected to Redis Pub/Sub channel %s", self._channel)
+            self._publisher_task = asyncio.create_task(self._run_redis_publisher())
+            logger.info("ws_hub: connected to Redis Pub/Sub channel %s (pipelined publisher active)", self._channel)
         except Exception as exc:
             self._redis_connected = False
             logger.warning("ws_hub: Redis unavailable (%s); falling back to local broadcast", exc)
 
     async def stop_redis_bridge(self) -> None:
         self._stop_redis = True
-        task = self._listener_task
-        self._listener_task = None
         self._redis_connected = False
         self.replay_store.attach_redis(None)
+
+        pub_task = self._publisher_task
+        self._publisher_task = None
+        if pub_task is not None:
+            with contextlib.suppress(asyncio.QueueFull):
+                self._redis_pub_queue.put_nowait(None)
+            pub_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await pub_task
+
+        task = self._listener_task
+        self._listener_task = None
         if task is not None:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -245,13 +302,142 @@ class LiveWebSocketHub:
                 await self._pubsub.close()
             self._pubsub = None
         if self._redis is not None:
-            with contextlib.suppress(Exception):
-                await self._redis.aclose()
+            if not self._redis_injected:
+                with contextlib.suppress(Exception):
+                    await self._redis.aclose()
             self._redis = None
+        self._redis_injected = False
+
+    def _enqueue_redis_publish(self, raw_envelope: str) -> bool:
+        """Enqueue a serialized envelope into the bounded pipelined Redis publisher queue."""
+        if self._redis is None or not self._redis_connected:
+            return False
+        q = self._redis_pub_queue
+        try:
+            q.put_nowait(raw_envelope)
+            qsize = q.qsize()
+            if qsize > self._redis_publish_peak_depth:
+                self._redis_publish_peak_depth = qsize
+            return True
+        except asyncio.QueueFull:
+            self._redis_publish_dropped += 1
+            if self._redis_publish_dropped == 1 or self._redis_publish_dropped % 100 == 0:
+                logger.warning(
+                    "ws_hub: Redis publish queue full (maxsize=%d); dropped=%d",
+                    q.maxsize,
+                    self._redis_publish_dropped,
+                )
+            return False
+
+    async def _run_redis_publisher(self) -> None:
+        """Drain `_redis_pub_queue` in pipelined batches (up to 64 frames) so ingress never blocks on Redis RTT."""
+        max_batch = 64
+        while not self._stop_redis:
+            try:
+                first = await self._redis_pub_queue.get()
+                if first is None:
+                    break
+                batch: list[str] = [first]
+                while len(batch) < max_batch:
+                    try:
+                        nxt = self._redis_pub_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                    if nxt is None:
+                        self._stop_redis = True
+                        break
+                    batch.append(nxt)
+
+                client = self._redis
+                if client is None or not self._redis_connected:
+                    self._redis_publish_dropped += len(batch)
+                    continue
+
+                t0 = time.monotonic()
+                try:
+                    pipe_fn = getattr(client, "pipeline", None)
+                    if len(batch) > 1 and callable(pipe_fn):
+                        async with pipe_fn(transaction=False) as pipe:
+                            for raw_env in batch:
+                                pipe.publish(self._channel, raw_env)
+                            await pipe.execute()
+                    else:
+                        for raw_env in batch:
+                            await client.publish(self._channel, raw_env)
+                    elapsed_ms = (time.monotonic() - t0) * 1000.0
+                    self._redis_publish_sent += len(batch)
+                    self._redis_publish_batches += 1
+                    self._redis_publish_latency_ms.append(elapsed_ms)
+                except Exception as exc:  # noqa: BLE001
+                    self._redis_publish_errors += 1
+                    logger.warning("ws_hub: Redis pipelined publish failed (%s)", exc)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self._redis_publish_errors += 1
+                logger.warning("ws_hub: Redis publisher loop error (%s)", exc)
+                await asyncio.sleep(0.05)
+
+    def _sync_remote_market_cache(self, event_type: str, data: dict[str, Any]) -> None:
+        """Keep Backend's local `market_ws_hub` cache synchronized with events published by Ingest over Redis."""
+        if event_type not in ("tick", "orderbook"):
+            return
+        with contextlib.suppress(Exception):
+            from app.core.market_ws_hub import market_ws_hub
+
+            sym = str(data.get("symbol") or data.get("asset_code") or "").strip().upper()
+            if not sym:
+                return
+            prov = str(data.get("provider") or data.get("source") or "mt5_exness").strip()
+            inst_id = str(data.get("instrument_id") or "").strip() or None
+
+            if event_type == "tick":
+                bid = float(data.get("bid") or 0.0)
+                ask = float(data.get("ask") or 0.0)
+                if bid <= 0:
+                    return
+                eff_ask = ask if ask >= bid else bid
+                ts_raw = data.get("ts_ms") or data.get("source_time_utc_ms")
+                ts_ms = int(ts_raw) if isinstance(ts_raw, (int, float)) and ts_raw > 0 else None
+                src_utc = data.get("source_time_utc_ms")
+                rec_utc = data.get("received_time_utc_ms")
+                seq_raw = data.get("seq")
+                flags_raw = data.get("flags")
+                market_ws_hub.record_tick(
+                    sym,
+                    bid,
+                    eff_ask,
+                    bid_size=data.get("bid_size"),
+                    ask_size=data.get("ask_size"),
+                    source=prov,
+                    min_interval=0.0,
+                    ts_ms=ts_ms,
+                    instrument_type=data.get("instrument_type"),
+                    instrument_id=inst_id,
+                    stream_epoch=str(data.get("stream_epoch") or ""),
+                    seq=int(seq_raw) if isinstance(seq_raw, int) else None,
+                    is_replay=bool(data.get("is_replay")),
+                    trade_side=data.get("trade_side"),
+                    flags=int(flags_raw) if isinstance(flags_raw, int) else None,
+                    last=data.get("last"),
+                    last_raw=data.get("last_raw"),
+                    volume_integer=data.get("volume_integer"),
+                    volume_real=data.get("volume_real"),
+                    quality_flags=data.get("quality_flags") if isinstance(data.get("quality_flags"), list) else None,
+                    size_available=data.get("size_available"),
+                    source_time_utc_ms=int(src_utc) if isinstance(src_utc, int) else None,
+                    received_time_utc_ms=int(rec_utc) if isinstance(rec_utc, int) else None,
+                )
+                market_ws_hub._update_provider_telemetry(prov, status="connected", got_message=True)
+                self._redis_remote_cache_synced += 1
+            elif event_type == "orderbook":
+                market_ws_hub.set_orderbook(sym, data, provider=prov, instrument_id=inst_id)
+                market_ws_hub._update_provider_telemetry(prov, status="connected", got_message=True)
+                self._redis_remote_cache_synced += 1
 
     async def _reconnect_redis_once(self) -> bool:
         """Attempt a single Redis Pub/Sub reconnect after a dropped connection."""
-        if not self._redis_url or self._stop_redis:
+        if not self._redis_url or self._stop_redis or self._redis_injected:
             return False
         import redis.asyncio as aioredis
 
@@ -308,6 +494,7 @@ class LiveWebSocketHub:
                     event_type = envelope.get("type")
                     data = envelope.get("data")
                     if isinstance(event_type, str) and isinstance(data, dict):
+                        self._sync_remote_market_cache(event_type, data)
                         await self._fanout_local({"type": event_type, "data": data})
             except asyncio.CancelledError:
                 raise
@@ -315,7 +502,7 @@ class LiveWebSocketHub:
                 self._redis_connected = False
                 self._pubsub = None
                 logger.warning("ws_hub: Redis listener disconnected (%s); will attempt reconnect", exc)
-                if not self._redis_url:
+                if not self._redis_url or self._redis_injected:
                     break
 
     async def _run_client_writer(self, writer: _ClientWriter) -> None:
@@ -474,6 +661,7 @@ class LiveWebSocketHub:
                 for _prov, key in removed_active:
                     if not self.has_active_subscriber(key):
                         asyncio.create_task(mt5_feed_manager.unsubscribe_active(key, instrument_id=key))
+            self._notify_control_plane_subs()
 
     async def send_heartbeat(self, ws: WebSocket) -> bool:
         now = datetime.now(UTC)
@@ -714,6 +902,7 @@ class LiveWebSocketHub:
                     from app.modules.mt5_feed.router import mt5_feed_manager
 
                     asyncio.create_task(mt5_feed_manager.subscribe_dom(sym))
+                self._notify_control_plane_subs()
             with contextlib.suppress(Exception):
                 await ws.send_json({"type": "subscribed", "channel": ch or "all", "symbol": sym or None})
         elif msg_type == "unsubscribe" and parsed is not None:
@@ -742,6 +931,8 @@ class LiveWebSocketHub:
                     from app.modules.mt5_feed.router import mt5_feed_manager
 
                     asyncio.create_task(mt5_feed_manager.unsubscribe_dom(sym))
+            if sym:
+                self._notify_control_plane_subs()
             with contextlib.suppress(Exception):
                 await ws.send_json({"type": "unsubscribed", "channel": ch or "all", "symbol": sym or None})
         elif msg_type == "subscribe_active" and parsed is not None:
@@ -770,6 +961,7 @@ class LiveWebSocketHub:
                                 ttl_sec=ttl_sec,
                             )
                         )
+                self._notify_control_plane_subs()
             with contextlib.suppress(Exception):
                 await ws.send_json(
                     {
@@ -802,6 +994,7 @@ class LiveWebSocketHub:
                         from app.modules.mt5_feed.router import mt5_feed_manager
 
                         asyncio.create_task(mt5_feed_manager.unsubscribe_active(sym or inst_id, instrument_id=inst_id))
+                self._notify_control_plane_subs()
             with contextlib.suppress(Exception):
                 await ws.send_json(
                     {
@@ -848,6 +1041,7 @@ class LiveWebSocketHub:
                 from app.modules.mt5_feed.router import mt5_feed_manager
 
                 asyncio.create_task(mt5_feed_manager.sync_active_subscriptions(all_active))
+            self._notify_control_plane_subs()
             with contextlib.suppress(Exception):
                 await ws.send_json(
                     {
@@ -1009,34 +1203,47 @@ class LiveWebSocketHub:
                         self._conn_market_symbols.pop(ws, None)
                         self._conn_market_providers.pop(ws, None)
 
-    async def _publish_redis_bg(self, raw_envelope: str) -> None:
-        try:
-            if self._redis is not None and self._redis_connected:
-                await self._redis.publish(self._channel, raw_envelope)
-        except Exception as exc:
-            logger.warning("ws_hub: Redis publish failed (%s)", exc)
-        finally:
-            self._redis_pub_inflight = max(0, getattr(self, "_redis_pub_inflight", 1) - 1)
+    async def publish_market_event(
+        self,
+        event_type: str,
+        data: dict[str, Any],
+        *,
+        symbol: str | None = None,
+    ) -> None:
+        """Publish a market data event to Redis Data Plane (always when connected) and local WS clients (when present).
+
+        Critical separation of concerns:
+        - Independent Market Ingest (:8001) has ZERO local browser WS subscribers. It MUST still publish
+          ticks/orderbooks/bars into Redis Pub/Sub via the bounded pipelined queue so Backend (:8000)
+          can update its local cache and fan out to browser/Tauri clients.
+        - Local WS fanout is skipped when no local subscriber exists, avoiding unnecessary serialization.
+        """
+        if self._redis is not None and self._redis_connected:
+            envelope = {"type": event_type, "data": data, "_origin": self._instance_id}
+            self._enqueue_redis_publish(orjson_dumps_str(envelope))
+
+        if self._connections and (not symbol or self.has_market_subscriber(symbol)):
+            await self._fanout_local({"type": event_type, "data": data})
 
     async def broadcast(self, event_type: str, data: dict[str, Any]) -> None:
         payload = {"type": event_type, "data": data}
         # Local fanout is non-blocking (bounded per-client queue enqueue) so slow clients
         # NEVER delay Redis publish or ingress!
-        await self._fanout_local(payload)
+        if self._connections:
+            await self._fanout_local(payload)
 
         if self._redis is not None and self._redis_connected:
             envelope = {"type": event_type, "data": data, "_origin": self._instance_id}
             raw_envelope = orjson_dumps_str(envelope)
-            if event_type in ("tick", "tick_batch", "orderbook"):
-                # Non-blocking publish for 60 FPS ticks/DOM: never stall ingress on Redis RTT
-                inflight = getattr(self, "_redis_pub_inflight", 0)
-                if inflight < 64:
-                    self._redis_pub_inflight = inflight + 1
-                    asyncio.create_task(self._publish_redis_bg(raw_envelope))
+            if event_type in ("tick", "tick_batch", "orderbook", "bar_update"):
+                # Bounded pipelined publisher queue: zero unbounded task spawning, zero silent drops
+                self._enqueue_redis_publish(raw_envelope)
             else:
                 try:
                     await self._redis.publish(self._channel, raw_envelope)
+                    self._redis_publish_sent += 1
                 except Exception as exc:
+                    self._redis_publish_errors += 1
                     logger.warning("ws_hub: Redis publish failed (%s)", exc)
 
 
