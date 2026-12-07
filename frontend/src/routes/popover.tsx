@@ -571,7 +571,7 @@ function MenuBarPopoverPage() {
   };
 
   return (
-    <div className="flex h-dvh w-full flex-col justify-between bg-[var(--bg-panel)] p-3 text-[var(--text-primary)] select-none">
+    <div className="ht-window-reveal flex h-dvh w-full flex-col justify-between bg-[var(--bg-panel)] p-3 text-[var(--text-primary)] select-none">
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pro-scroll">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
           <div data-tauri-drag-region className="flex min-w-0 flex-1 cursor-grab items-center gap-2 pr-2">

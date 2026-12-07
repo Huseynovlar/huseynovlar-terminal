@@ -583,7 +583,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                       />
                     </button>
                     {linkMenuOpen ? (
-                      <div className="absolute right-0 top-8 z-[9999] w-56 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1.5">
+                      <div className="ht-menu-enter absolute right-0 top-8 z-[9999] w-56 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1.5">
                         <div className="border-b border-[var(--border-subtle)] px-2 pb-1.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
                           Синхронизирует выбранный актив между окнами одного цвета
                         </div>
@@ -682,7 +682,9 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   </div>
                 }
               >
-                <Outlet />
+                <div key={routeLoc.pathname} className="ht-page-enter min-h-full">
+                  <Outlet />
+                </div>
               </Suspense>
             </div>
             {!focusMode ? (

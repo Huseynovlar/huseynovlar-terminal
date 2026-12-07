@@ -134,7 +134,7 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
       role="menu"
       style={{ position: "fixed", left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
-      className="ht-modal-enter z-[9999] min-w-[220px] max-w-[310px] select-none rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]"
+      className="ht-menu-enter z-[9999] min-w-[220px] max-w-[310px] select-none rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]"
     >
       {title ? (
         <div className="border-b border-[var(--border-subtle)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
@@ -200,7 +200,7 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
                 <div
                   role="menu"
                   className={cn(
-                    "absolute top-0 z-[10000] min-w-[196px] max-w-[260px] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]",
+                    "ht-menu-enter absolute top-0 z-[10000] min-w-[196px] max-w-[260px] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]",
                     subFlipLeft ? "right-full mr-0.5" : "left-full ml-0.5",
                   )}
                 >

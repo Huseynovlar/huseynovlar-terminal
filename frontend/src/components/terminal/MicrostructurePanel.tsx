@@ -784,7 +784,7 @@ export function MicrostructurePanel({
                   tapeRows.map((t, idx) => (
                     <div
                       key={`${t.ts}-${idx}`}
-                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 hover:bg-[var(--bg-elevated)]"
+                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
                     >
                       <span className="text-left text-[var(--text-muted)]">{formatUtcTime(t.ts)}</span>
                       <span className={`text-right ${t.side === "buy" ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
@@ -810,7 +810,7 @@ export function MicrostructurePanel({
                   liquidations.map((liq, idx) => (
                     <div
                       key={`${liq.ts_ms}-${idx}`}
-                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 hover:bg-[var(--bg-elevated)]"
+                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
                     >
                       <span className={liq.side === "BUY" ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
                         {liq.side === "BUY" ? "SHORT LIQ" : "LONG LIQ"}

@@ -2577,13 +2577,17 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => {
-                chartRef.current?.scrollToRealTime(160);
+                const reduced =
+                  typeof document !== "undefined" &&
+                  (document.documentElement.classList.contains("reduced-motion") ||
+                    document.documentElement.getAttribute("data-reduced-motion") === "true");
+                chartRef.current?.scrollToRealTime(reduced ? 0 : 160);
                 applyCandleYAxisAutoScale(chartRef.current);
                 scrolledAwayRef.current = false;
                 yAutoPausedRef.current = false;
                 setScrolledAway(false);
               }}
-              className="absolute right-[72px] bottom-10 z-20 inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+              className="ht-float-enter ht-pressable absolute right-[72px] bottom-10 z-20 inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
               title="Вернуться к текущей цене и включить Smart Auto-Follow (R / End)"
             >
               <span>→ К текущей цене</span>

@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 import { cn } from "cn";
 import { X } from "lucide-react";
 
+import { isReducedMotionEnabled } from "@/lib/motion";
+
 export type TerminalModalSize = "sm" | "md" | "lg" | "xl" | "2xl" | "full";
 
 export interface TerminalModalProps {
@@ -153,14 +155,40 @@ export function TerminalModal({
     };
   }, [open]);
 
-  if (!open || typeof document === "undefined") return null;
+  const [mounted, setMounted] = React.useState(open);
+  const [exiting, setExiting] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setExiting(false);
+      return;
+    }
+    if (!mounted) return;
+    if (isReducedMotionEnabled()) {
+      setMounted(false);
+      setExiting(false);
+      return;
+    }
+    setExiting(true);
+    const t = window.setTimeout(() => {
+      setMounted(false);
+      setExiting(false);
+    }, 130);
+    return () => window.clearTimeout(t);
+  }, [open, mounted]);
+
+  if (!mounted || typeof document === "undefined") return null;
 
   return createPortal(
     <div
       role="presentation"
-      className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/65 p-4"
+      className={cn(
+        exiting ? "ht-backdrop-exit pointer-events-none" : "ht-backdrop-enter",
+        "fixed inset-0 z-[9990] flex items-center justify-center bg-black/65 p-4",
+      )}
       onMouseDown={(event) => {
-        if (closeOnOverlayClick && event.target === event.currentTarget) {
+        if (!exiting && closeOnOverlayClick && event.target === event.currentTarget) {
           onClose();
         }
       }}
@@ -173,7 +201,8 @@ export function TerminalModal({
         aria-label={!title ? ariaLabel : undefined}
         tabIndex={-1}
         className={cn(
-          "ht-modal-enter flex max-h-[88vh] w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)] outline-none",
+          exiting ? "ht-modal-exit" : "ht-modal-enter",
+          "flex max-h-[88vh] w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)] outline-none",
           SIZE_CLASSES[size],
           className,
         )}

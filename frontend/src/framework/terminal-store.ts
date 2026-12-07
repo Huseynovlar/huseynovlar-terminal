@@ -420,8 +420,13 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
           } catch {
             // ignore
           }
-          if (prefs.reduced_motion) document.documentElement.setAttribute("data-reduced-motion", "true");
-          else document.documentElement.removeAttribute("data-reduced-motion");
+          if (prefs.reduced_motion) {
+            document.documentElement.setAttribute("data-reduced-motion", "true");
+            document.documentElement.classList.add("reduced-motion");
+          } else {
+            document.documentElement.removeAttribute("data-reduced-motion");
+            document.documentElement.classList.remove("reduced-motion");
+          }
         }
         if (typeof prefs.timezone === "string" && prefs.timezone) {
           patch.timezone = (prefs.timezone === "Exness" ? "UTC" : prefs.timezone) as TimezoneMode;

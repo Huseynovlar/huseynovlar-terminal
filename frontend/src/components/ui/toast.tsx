@@ -35,13 +35,13 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
     <ToastPrimitive.Root
       data-slot="toast"
       className={cn(
-        "group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] will-change-transform outline-none select-none focus-visible:border-[var(--accent-blue)]",
+        "group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] will-change-transform outline-none select-none focus-visible:border-[var(--accent-blue)]",
         "[--gap:0.5rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset-y)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-movement-y))] [--peek:0.5rem] [--scale:calc(max(0,1-(var(--toast-index)*0.06)))] [--shrink:calc(1-var(--scale))]",
-        "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_160ms_cubic-bezier(0.2,0,0,1),opacity_160ms,height_140ms]",
+        "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_200ms_var(--ease-pro),opacity_180ms_var(--ease-pro),height_160ms_var(--ease-pro)]",
         "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
         "data-expanded:h-(--toast-height) data-expanded:[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--offset-y))]",
-        "data-limited:opacity-0 data-starting-style:[transform:translateX(110%)]",
-        "[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateX(110%)]",
+        "data-limited:opacity-0 data-starting-style:opacity-0 data-starting-style:[transform:translateX(20px)]",
+        "[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:opacity-0 [&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateX(24px)]",
         "data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))]",
         "data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--offset-y))]",
         "data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--offset-y))]",
@@ -62,7 +62,7 @@ function ToastContent({ className, ...props }: ToastPrimitive.Content.Props) {
     <ToastPrimitive.Content
       data-slot="toast-content"
       className={cn(
-        "flex h-full items-center gap-2.5 overflow-hidden px-3 py-2.5 transition-opacity duration-150 ease-[cubic-bezier(0.2,0,0,1)] data-behind:opacity-0 data-expanded:opacity-100",
+        "flex h-full items-center gap-2.5 overflow-hidden px-3 py-2.5 transition-opacity duration-[150ms] ease-[var(--ease-pro)] data-behind:opacity-0 data-expanded:opacity-100",
         className
       )}
       {...props}
@@ -198,7 +198,11 @@ function ToastErrorCopyButton({ entry }: { entry: ErrorLogEntry }) {
       }}
       className="ht-pressable mt-1 inline-flex h-6 w-fit items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
     >
-      {copied ? <CheckIcon className="size-3 text-[var(--bull)]" /> : <CopyIcon className="size-3" />}
+      {copied ? (
+        <CheckIcon key="check" className="ht-copy-morph size-3 text-[var(--bull)]" />
+      ) : (
+        <CopyIcon key="copy" className="size-3" />
+      )}
       <span>{copied ? "Скопировано" : "Копировать полную ошибку"}</span>
     </button>
   )
@@ -217,6 +221,21 @@ function ToastList() {
         }
       | undefined
     const isClickable = typeof meta?.onClick === "function"
+    const timeoutMs =
+      typeof toastItem.timeout === "number" && toastItem.timeout > 0
+        ? toastItem.timeout
+        : toastItem.type === "loading"
+          ? 0
+          : 5000
+    const progressColor =
+      meta?.highImpact || toastItem.type === "error"
+        ? "bg-[var(--bear)]"
+        : toastItem.type === "success"
+          ? "bg-[var(--bull)]"
+          : toastItem.type === "warning"
+            ? "bg-[var(--accent-amber)]"
+            : "bg-[var(--accent-blue)]"
+
     return (
       <Toast
         key={toastItem.id}
@@ -261,6 +280,17 @@ function ToastList() {
           <ToastAction />
           <ToastClose onClick={(e) => e.stopPropagation()} />
         </ToastContent>
+        {timeoutMs > 0 ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--border-subtle)]/40"
+          >
+            <div
+              className={cn("ht-toast-progress-bar h-full w-full opacity-85", progressColor)}
+              style={{ animationDuration: `${timeoutMs}ms` }}
+            />
+          </div>
+        ) : null}
       </Toast>
     )
   })

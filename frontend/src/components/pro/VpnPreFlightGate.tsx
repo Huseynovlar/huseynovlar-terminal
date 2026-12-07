@@ -76,7 +76,7 @@ export function VpnPreFlightGate({ onStatusChange }: VpnPreFlightGateProps) {
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[var(--bg-canvas)] p-4 text-[var(--text-primary)]">
-      <div className="w-[360px] max-w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5">
+      <div className="ht-auth-card-enter w-[360px] max-w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5">
         <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] pb-3">
           <AppLogo className="size-7 shrink-0" />
           <span className="text-[13px] font-semibold tracking-wide text-[var(--text-primary)]">
@@ -132,27 +132,29 @@ export function VpnPreFlightGate({ onStatusChange }: VpnPreFlightGateProps) {
           </div>
         </details>
 
-        {showServerInput ? (
-          <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
-            <label htmlFor="vpn-server-url" className="block text-[11px] text-[var(--text-secondary)]">
-              Адрес сервера терминала
-            </label>
-            <input
-              id="vpn-server-url"
-              type="url"
-              value={serverUrl}
-              onChange={(e) => {
-                setServerUrl(e.target.value);
-                try {
-                  window.localStorage.setItem(SERVER_URL_KEY, e.target.value);
-                } catch {
-                  // ignore
-                }
-              }}
-              className="h-8 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-2.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-            />
+        <div className="ht-accordion" data-open={showServerInput ? "true" : "false"}>
+          <div className="ht-accordion-inner">
+            <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
+              <label htmlFor="vpn-server-url" className="block text-[11px] text-[var(--text-secondary)]">
+                Адрес сервера терминала
+              </label>
+              <input
+                id="vpn-server-url"
+                type="url"
+                value={serverUrl}
+                onChange={(e) => {
+                  setServerUrl(e.target.value);
+                  try {
+                    window.localStorage.setItem(SERVER_URL_KEY, e.target.value);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="h-8 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-2.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              />
+            </div>
           </div>
-        ) : null}
+        </div>
       </div>
     </div>
   );

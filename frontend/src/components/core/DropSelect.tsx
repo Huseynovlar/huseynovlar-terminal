@@ -264,7 +264,7 @@ export function DropSelect({
         </span>
         <ChevronDown
           className={cn(
-            "size-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-100",
+            "size-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-[150ms] ease-[var(--ease-pro)]",
             open && "rotate-180",
           )}
         />
@@ -282,7 +282,7 @@ export function DropSelect({
                 transform: coords.flipUp ? "translateY(-100%)" : undefined,
               }}
               className={cn(
-                "ht-modal-enter z-[9999] flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]",
+                "ht-menu-enter z-[9999] flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]",
                 menuClassName,
               )}
               onKeyDown={handleKeyDown}

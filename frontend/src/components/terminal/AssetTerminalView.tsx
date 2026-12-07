@@ -12,7 +12,6 @@ import { navigateBackWithState } from "@/hooks/usePersistedRouteFilters";
 import {
   ArrowLeft,
   ChevronDown,
-  ChevronUp,
   Copy,
   MoreVertical,
   Pencil,
@@ -2140,22 +2139,24 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             )}
           </div>
         ) : (
-          <MicrostructurePanel
-            symbol={displayCode}
-            initialPrice={displayPrice}
-            latestTick={latestTick}
-            latestOrderbook={latestOrderbook}
-            liquidations={liquidations}
-            feedHealth={feedHealth}
-            feedProvider={feedProvider}
-            feedLatencyMs={feedLatencyMs}
-            activeProvider={effectiveStreamProvider}
-            resolvedProvider={marketStats?.provider || undefined}
-            sourceSwitchKey={sourceSwitchKey}
-            sourceSwitching={sourceSwitching}
-            initialTicks={bootstrapTicks}
-            bootstrapLoading={bootstrapLoading}
-          />
+          <div key="microstructure" className="ht-inspector-content-swap flex h-full min-h-0 flex-1 flex-col">
+            <MicrostructurePanel
+              symbol={displayCode}
+              initialPrice={displayPrice}
+              latestTick={latestTick}
+              latestOrderbook={latestOrderbook}
+              liquidations={liquidations}
+              feedHealth={feedHealth}
+              feedProvider={feedProvider}
+              feedLatencyMs={feedLatencyMs}
+              activeProvider={effectiveStreamProvider}
+              resolvedProvider={marketStats?.provider || undefined}
+              sourceSwitchKey={sourceSwitchKey}
+              sourceSwitching={sourceSwitching}
+              initialTicks={bootstrapTicks}
+              bootstrapLoading={bootstrapLoading}
+            />
+          </div>
         )
       }
       strip={null}
@@ -2172,7 +2173,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   setDockTab(tab.id);
                   setDockCollapsed(false);
                 }}
-                className={`flex h-full shrink-0 items-center border-b-2 text-[11px] font-medium transition-colors duration-75 ${
+                className={`flex h-full shrink-0 items-center border-b-2 text-[11px] font-medium transition-colors duration-[150ms] ease-[var(--ease-pro)] ${
                   dockTab === tab.id && !dockCollapsed
                     ? "border-[var(--accent-blue)] text-[var(--text-primary)]"
                     : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -2189,13 +2190,16 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             className="flex size-6 items-center justify-center rounded-[3px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             title={dockCollapsed ? "Развернуть нижнюю панель" : "Свернуть нижнюю панель"}
           >
-            {dockCollapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+            <ChevronDown
+              data-open={dockCollapsed ? "true" : "false"}
+              className="ht-chevron size-3.5"
+            />
           </button>
         </div>
 
         {/* Dock Content */}
         {!dockCollapsed ? (
-          <div className="pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
+          <div key={dockTab} className="ht-tab-panel-enter pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
             {dockTab === "robots" && effectiveMode === "portfolio" ? (
               <DataTable
                 key="asset-robots-v1"

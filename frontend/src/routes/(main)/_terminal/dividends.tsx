@@ -767,72 +767,74 @@ function DividendsPage() {
                     </button>
                   </div>
 
-                  {filtersOpen ? (
-                    <div className="grid grid-cols-2 gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 sm:grid-cols-3 lg:grid-cols-6">
-                      <DropSelect
-                        value={assetType}
-                        onValueChange={setAssetType}
-                        options={[
-                          { value: "ALL", label: "Тип: Все" },
-                          { value: "STOCK", label: "Акции" },
-                          { value: "ETF", label: "ETF" },
-                          { value: "REIT", label: "REIT / BDC" },
-                        ]}
-                      />
+                  <div className="ht-accordion" data-open={filtersOpen ? "true" : "false"}>
+                    <div className="ht-accordion-inner">
+                      <div className="grid grid-cols-2 gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 sm:grid-cols-3 lg:grid-cols-6">
+                        <DropSelect
+                          value={assetType}
+                          onValueChange={setAssetType}
+                          options={[
+                            { value: "ALL", label: "Тип: Все" },
+                            { value: "STOCK", label: "Акции" },
+                            { value: "ETF", label: "ETF" },
+                            { value: "REIT", label: "REIT / BDC" },
+                          ]}
+                        />
 
-                      <DropSelect
-                        value={frequency}
-                        onValueChange={setFrequency}
-                        options={[
-                          { value: "ALL", label: "Частота: Все" },
-                          { value: "monthly", label: "Ежемесячно" },
-                          { value: "quarterly", label: "Квартально" },
-                        ]}
-                      />
+                        <DropSelect
+                          value={frequency}
+                          onValueChange={setFrequency}
+                          options={[
+                            { value: "ALL", label: "Частота: Все" },
+                            { value: "monthly", label: "Ежемесячно" },
+                            { value: "quarterly", label: "Квартально" },
+                          ]}
+                        />
 
-                      <DropSelect
-                        value={sector}
-                        onValueChange={setSector}
-                        options={[
-                          { value: "ALL", label: "Сектор: Все" },
-                          ...(screener?.sectors ?? []).map((s) => ({ value: s, label: s })),
-                        ]}
-                      />
+                        <DropSelect
+                          value={sector}
+                          onValueChange={setSector}
+                          options={[
+                            { value: "ALL", label: "Сектор: Все" },
+                            ...(screener?.sectors ?? []).map((s) => ({ value: s, label: s })),
+                          ]}
+                        />
 
-                      <input
-                        type="number"
-                        step="5"
-                        value={maxPayout}
-                        onChange={(e) => setMaxPayout(e.target.value)}
-                        placeholder="Макс. FCF Pay %"
-                        className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-                      />
+                        <input
+                          type="number"
+                          step="5"
+                          value={maxPayout}
+                          onChange={(e) => setMaxPayout(e.target.value)}
+                          placeholder="Макс. FCF Pay %"
+                          className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                        />
 
-                      <input
-                        type="number"
-                        step="1"
-                        value={minStreak}
-                        onChange={(e) => setMinStreak(e.target.value)}
-                        placeholder="Мин. лет роста"
-                        className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-                      />
+                        <input
+                          type="number"
+                          step="1"
+                          value={minStreak}
+                          onChange={(e) => setMinStreak(e.target.value)}
+                          placeholder="Мин. лет роста"
+                          className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                        />
 
-                      <button
-                        type="button"
-                        disabled={rareFilterCount === 0}
-                        onClick={() => {
-                          setAssetType("ALL");
-                          setFrequency("ALL");
-                          setSector("ALL");
-                          setMaxPayout("");
-                          setMinStreak("");
-                        }}
-                        className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
-                      >
-                        Сбросить фильтры
-                      </button>
+                        <button
+                          type="button"
+                          disabled={rareFilterCount === 0}
+                          onClick={() => {
+                            setAssetType("ALL");
+                            setFrequency("ALL");
+                            setSector("ALL");
+                            setMaxPayout("");
+                            setMinStreak("");
+                          }}
+                          className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                        >
+                          Сбросить фильтры
+                        </button>
+                      </div>
                     </div>
-                  ) : null}
+                  </div>
                 </div>
               );
             })()}

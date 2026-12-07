@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import * as echarts from "@/lib/echarts";
+import { isReducedMotionEnabled } from "@/lib/motion";
 
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
@@ -94,9 +95,15 @@ export function EChartBox({ option, height = 280, className = "", notMerge = fal
             }
           : option.tooltip ?? baseTooltip;
 
+      const reduced = isReducedMotionEnabled();
       chart.setOption(
         {
           backgroundColor: "transparent",
+          animation: !reduced,
+          animationDuration: reduced ? 0 : 320,
+          animationEasing: "cubicOut",
+          animationDurationUpdate: reduced ? 0 : 220,
+          animationEasingUpdate: "cubicOut",
           textStyle: {
             fontFamily: "IBM Plex Mono, IBM Plex Sans, monospace",
             color: textColor,
@@ -110,6 +117,13 @@ export function EChartBox({ option, height = 280, className = "", notMerge = fal
             containLabel: true,
           },
           ...option,
+          ...(reduced
+            ? {
+                animation: false,
+                animationDuration: 0,
+                animationDurationUpdate: 0,
+              }
+            : {}),
           tooltip: mergedTooltip,
           ...(option.xAxis && !Array.isArray(option.xAxis)
             ? {

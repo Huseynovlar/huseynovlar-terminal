@@ -2,16 +2,18 @@ import * as React from "react";
 
 import { cn } from "cn";
 
+import { isReducedMotionEnabled } from "@/lib/motion";
+
 export type PriceTickDirection = "up" | "down" | null;
 
 /**
  * Tracks the previous numeric price tick for a given symbol and returns
- * a brief MT5-style flash direction (`"up"` | `"down"` | `null`) lasting `durationMs` (default 260ms).
+ * a brief MT5-style flash direction (`"up"` | `"down"` | `null`) lasting `durationMs` (default 380ms).
  */
 export function usePriceTickFlash(
   symbol: string,
   price: number | null | undefined,
-  durationMs = 260,
+  durationMs = 380,
 ): { direction: PriceTickDirection; flashKey: number } {
   const prevRef = React.useRef<{ sym: string; price: number } | null>(null);
   const [state, setState] = React.useState<{ direction: PriceTickDirection; flashKey: number }>({
@@ -64,8 +66,9 @@ function defaultFormatPrice(val: number): string {
 
 /**
  * MT5-style Live Price Cell (`<LivePriceCell />`):
- * - Price ticks UP -> brief green text + subtle green background flash (`220ms`).
- * - Price ticks DOWN -> brief red text + subtle red background flash (`220ms`).
+ * - Price ticks UP -> clean emerald flash (`380ms ease-out`, GPU CSS animation).
+ * - Price ticks DOWN -> clean rose flash (`380ms ease-out`, GPU CSS animation).
+ * - Triggers CSS animation directly via DOM ref with ZERO extra React re-renders per tick.
  * - Strictly `font-mono tabular-nums`.
  */
 export const LivePriceCell = React.memo(function LivePriceCell({
@@ -77,7 +80,33 @@ export const LivePriceCell = React.memo(function LivePriceCell({
   fallback = "—",
   className,
 }: LivePriceCellProps) {
-  const { direction } = usePriceTickFlash(symbol, price);
+  const spanRef = React.useRef<HTMLSpanElement | null>(null);
+  const prevRef = React.useRef<{ sym: string; price: number } | null>(null);
+
+  React.useEffect(() => {
+    const el = spanRef.current;
+    if (!el || price == null || !Number.isFinite(price) || price <= 0) return;
+
+    const prev = prevRef.current;
+    if (!prev || prev.sym !== symbol) {
+      prevRef.current = { sym: symbol, price };
+      el.classList.remove("ht-tick-up", "ht-tick-down");
+      return;
+    }
+
+    if (price !== prev.price) {
+      const cls = price > prev.price ? "ht-tick-up" : "ht-tick-down";
+      prevRef.current = { sym: symbol, price };
+      if (isReducedMotionEnabled()) {
+        el.classList.remove("ht-tick-up", "ht-tick-down");
+        return;
+      }
+      el.classList.remove("ht-tick-up", "ht-tick-down");
+      // Force single reflow on this inline cell to restart CSS keyframe without React state churn
+      void el.offsetWidth;
+      el.classList.add(cls);
+    }
+  }, [symbol, price]);
 
   const display =
     formatted !== undefined
@@ -88,10 +117,9 @@ export const LivePriceCell = React.memo(function LivePriceCell({
 
   return (
     <span
+      ref={spanRef}
       className={cn(
-        "inline-block rounded-[2px] px-1 py-px font-mono tabular-nums transition-colors duration-150",
-        direction === "up" && "ht-tick-up",
-        direction === "down" && "ht-tick-down",
+        "inline-block rounded-[2px] px-1 py-px font-mono tabular-nums",
         className,
       )}
     >

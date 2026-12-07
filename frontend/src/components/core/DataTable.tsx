@@ -244,7 +244,7 @@ const DataTableRow = React.memo(function DataTableRowInner<T>({
       onContextMenu={(e) => onRowContext(row, rowIdx, e)}
       className={cn(
         rowHeightClass,
-        "transition-colors hover:bg-[var(--bg-elevated)]",
+        "transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]",
         isSelected && "bg-[var(--bg-elevated)]",
         isFocused && "ring-1 ring-inset ring-[var(--accent-blue)]",
         clickable && "cursor-pointer",
@@ -896,7 +896,7 @@ function DataTableInner<T>({
       tabIndex={-1}
       onKeyDown={handleContainerKeyDown}
       className={cn(
-        "flex w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] outline-none",
+        "ht-table-reveal flex w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] outline-none",
         className,
       )}
     >
@@ -919,7 +919,7 @@ function DataTableInner<T>({
                     type="button"
                     onClick={() => setSearchQuery("")}
                     aria-label="Очистить поиск"
-                    className="absolute top-1/2 right-1.5 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    className="ht-copy-morph absolute top-1/2 right-1.5 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     <X className="size-3" />
                   </button>
@@ -1110,13 +1110,14 @@ function DataTableInner<T>({
                       <span>{col.header}</span>
                       {col.sortable !== false ? (
                         isSorted ? (
-                          activeSort.dir === "asc" ? (
-                            <ArrowUp className="size-3 text-[var(--accent-blue)]" />
-                          ) : (
-                            <ArrowDown className="size-3 text-[var(--accent-blue)]" />
-                          )
+                          <ArrowUp
+                            className={cn(
+                              "size-3 text-[var(--accent-blue)] transition-transform duration-[150ms] ease-[var(--ease-pro)]",
+                              activeSort.dir === "desc" && "rotate-180",
+                            )}
+                          />
                         ) : (
-                          <ArrowUpDown className="size-3 opacity-35 group-hover:opacity-80" />
+                          <ArrowUpDown className="size-3 opacity-35 transition-opacity duration-[150ms] group-hover:opacity-80" />
                         )
                       ) : null}
                     </span>

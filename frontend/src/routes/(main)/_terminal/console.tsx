@@ -514,7 +514,7 @@ function ConsolePage() {
                       }),
                     )
                   }
-                  className={`space-y-2 rounded-[4px] border bg-[var(--bg-panel)] p-3 ${
+                  className={`ht-console-card-enter space-y-2 rounded-[4px] border bg-[var(--bg-panel)] p-3 ${
                     blk.pinned ? "border-[var(--accent-blue)]" : "border-[var(--border-subtle)]"
                   }`}
                 >

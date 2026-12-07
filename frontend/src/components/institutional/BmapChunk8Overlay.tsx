@@ -526,16 +526,23 @@ export function BmapChunk8Overlay({
           <span className="font-mono text-[10px] text-[var(--text-muted)]">{panelOpen ? "−" : "+"}</span>
         </button>
 
-        {panelOpen && (
-          <div className="pro-scroll max-h-[58vh] space-y-2.5 overflow-y-auto p-2.5 pb-4 text-[11px]">
-            {/* Sanctioned vessels badge */}
-            <div className="flex items-center justify-between rounded-[4px] border border-red-500/30 bg-red-500/10 px-2 py-1 text-[10px] text-red-500">
-              <span className="flex items-center gap-1 font-semibold">
-                <ShieldAlert className="h-3 w-3" />
-                OpenSanctions / Теневой флот
-              </span>
-              <span className="font-mono font-bold tabular-nums">{sanctionedVesselsCount} судов</span>
-            </div>
+        <div className="ht-accordion" data-open={panelOpen ? "true" : "false"}>
+          <div className="ht-accordion-inner">
+            <div className="pro-scroll max-h-[58vh] space-y-2.5 overflow-y-auto p-2.5 pb-4 text-[11px]">
+              {/* Sanctioned vessels badge */}
+              <div className="flex items-center justify-between rounded-[4px] border border-red-500/30 bg-red-500/10 px-2 py-1 text-[10px] text-red-500">
+                <span className="flex items-center gap-1.5 font-semibold">
+                  <span className="relative flex size-2 items-center justify-center">
+                    {sanctionedVesselsCount > 0 ? (
+                      <span className="ht-bmap-pulse-ring absolute inset-0 rounded-full bg-red-500/60" />
+                    ) : null}
+                    <span className="relative size-1.5 rounded-full bg-red-500" />
+                  </span>
+                  <ShieldAlert className="h-3 w-3" />
+                  OpenSanctions / Теневой флот
+                </span>
+                <span className="font-mono font-bold tabular-nums">{sanctionedVesselsCount} судов</span>
+              </div>
 
             {/* Layer checkboxes */}
             <div className="grid grid-cols-2 gap-1.5">
@@ -676,7 +683,11 @@ export function BmapChunk8Overlay({
                       onClick={() => {
                         setSelectedCountry(null);
                         setSelectedPortWatch(cp);
-                        mapRef.current?.flyTo({ center: [cp.lon, cp.lat], zoom: 4.5, duration: 700 });
+                        const reduced =
+                          typeof document !== "undefined" &&
+                          (document.documentElement.classList.contains("reduced-motion") ||
+                            document.documentElement.getAttribute("data-reduced-motion") === "true");
+                        mapRef.current?.flyTo({ center: [cp.lon, cp.lat], zoom: 4.5, duration: reduced ? 0 : 700 });
                       }}
                       className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] transition-colors ${
                         selectedPortWatch?.id === cp.id
@@ -695,8 +706,9 @@ export function BmapChunk8Overlay({
                 ))}
               </div>
             )}
+            </div>
           </div>
-        )}
+        </div>
       </div>
 
       {/* Unified Right-Side SplitViewInspector: IMF PortWatch OR Country Dossier */}

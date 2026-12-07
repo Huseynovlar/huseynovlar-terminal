@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowUpRight, X } from "lucide-react";
 
+import { isReducedMotionEnabled } from "@/lib/motion";
 import { AssetIcon } from "./AssetIcon";
 
 export interface SplitViewInspectorProps {
@@ -56,6 +57,29 @@ export function SplitViewInspector({
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
 
+  const [mounted, setMounted] = React.useState(open);
+  const [exiting, setExiting] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setExiting(false);
+      return;
+    }
+    if (!mounted) return;
+    if (isReducedMotionEnabled()) {
+      setMounted(false);
+      setExiting(false);
+      return;
+    }
+    setExiting(true);
+    const t = window.setTimeout(() => {
+      setMounted(false);
+      setExiting(false);
+    }, 130);
+    return () => window.clearTimeout(t);
+  }, [open, mounted]);
+
   React.useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -70,17 +94,19 @@ export function SplitViewInspector({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const cleanAsset = assetSymbol?.trim().toUpperCase() || "";
   const showAssetFooterBtn = Boolean(cleanAsset && !hideAssetButton);
+  const contentKey = `${typeof title === "string" ? title : ""}|${typeof subtitle === "string" ? subtitle : ""}|${cleanAsset}`;
 
   return (
     <aside
       aria-label={typeof title === "string" ? title : "Инспектор деталей"}
       style={width ? { width } : undefined}
       className={cn(
-        "ht-inspector-enter flex h-full min-h-0 w-full min-w-0 max-w-full shrink-0 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] lg:w-[400px]",
+        exiting ? "ht-inspector-exit" : "ht-inspector-enter",
+        "flex h-full min-h-0 w-full min-w-0 max-w-full shrink-0 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] lg:w-[400px]",
         className,
       )}
     >
@@ -132,7 +158,12 @@ export function SplitViewInspector({
       </div>
 
       {/* Scrollable Body */}
-      <div className={cn("pro-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3", bodyClassName)}>{children}</div>
+      <div
+        key={contentKey}
+        className={cn("ht-inspector-content-swap pro-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3", bodyClassName)}
+      >
+        {children}
+      </div>
 
       {/* Footer / Asset Terminal CTA */}
       {(footer || showAssetFooterBtn) && (

@@ -53,6 +53,7 @@ export function TwoFactorChallenge({
   const resolvedUsername = username || cachedUser?.email || cachedUser?.username || "";
   const [code, setCode] = React.useState("");
   const [localError, setLocalError] = React.useState<string | null>(null);
+  const [shakeKey, setShakeKey] = React.useState(0);
   const [biometricPending, setBiometricPending] = React.useState(false);
   const [biometricEnrolled, setBiometricEnrolled] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
@@ -61,6 +62,12 @@ export function TwoFactorChallenge({
   const isDesktop = isTauriDesktop() && allowBiometric && biometricEnrolled;
   const displayError = error ?? localError;
   const busy = loading || biometricPending;
+
+  React.useEffect(() => {
+    if (displayError) {
+      setShakeKey((k) => k + 1);
+    }
+  }, [displayError]);
 
   React.useEffect(() => {
     if (open) {
@@ -217,7 +224,9 @@ export function TwoFactorChallenge({
               type="button"
               disabled={busy}
               onClick={() => void handleBiometric()}
-              className="ht-pressable flex h-9 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-50"
+              className={`ht-pressable flex h-9 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-50 ${
+                biometricPending ? "ht-touchid-scanning border-[var(--accent-blue)]" : ""
+              }`}
             >
               <Fingerprint className="size-4 text-[var(--accent-blue)]" />
               <span>Touch ID / Windows Hello</span>
@@ -230,24 +239,29 @@ export function TwoFactorChallenge({
           </div>
         ) : null}
 
-        <input
-          ref={inputRef}
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          name="otp"
-          autoComplete="one-time-code"
-          maxLength={6}
-          disabled={busy}
-          value={code}
-          onChange={(e) => handleCodeChange(e.target.value)}
-          placeholder="000000"
-          aria-label="6-значный код 2FA"
-          className="h-11 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 text-center font-mono text-[20px] font-semibold tracking-[0.45em] text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--accent-blue)] disabled:opacity-50"
-        />
+        <div key={shakeKey} className={shakeKey > 0 && displayError ? "ht-shake" : undefined}>
+          <input
+            ref={inputRef}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            name="otp"
+            autoComplete="one-time-code"
+            maxLength={6}
+            disabled={busy}
+            value={code}
+            onChange={(e) => handleCodeChange(e.target.value)}
+            placeholder="000000"
+            aria-label="6-значный код 2FA"
+            className="h-11 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 text-center font-mono text-[20px] font-semibold tracking-[0.45em] text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--accent-blue)] disabled:opacity-50"
+          />
+        </div>
 
         {displayError ? (
-          <div className="flex items-center gap-2 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-2.5 py-2 text-[11px] text-[var(--bear)]">
+          <div
+            key={`err-${shakeKey}`}
+            className="ht-shake flex items-center gap-2 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-2.5 py-2 text-[11px] text-[var(--bear)]"
+          >
             <ShieldAlert className="size-3.5 shrink-0" />
             <span>{displayError}</span>
           </div>

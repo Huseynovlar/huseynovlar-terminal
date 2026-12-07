@@ -71,6 +71,7 @@ export function ThemeBootScript() {
         root.setAttribute("data-theme", resolvedMode);
         if (readLocal("ht_reduced_motion") === "1") {
           root.setAttribute("data-reduced-motion", "true");
+          root.classList.add("reduced-motion");
         }
         root.style.colorScheme = resolvedMode;
         root.style.setProperty("--app-font-mono", '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace');

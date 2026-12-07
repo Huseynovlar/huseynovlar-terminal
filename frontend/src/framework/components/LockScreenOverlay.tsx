@@ -14,6 +14,7 @@ import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { formatTerminalClock, useUtcClock } from "@/framework/use-utc-clock";
 import { prepareRequestOptions, serializeCredential } from "@/framework/webauthn";
+import { isReducedMotionEnabled } from "@/lib/motion";
 import {
   biometricGetDeviceId,
   biometricSignChallenge,
@@ -55,6 +56,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const [needTotp, setNeedTotp] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [biometricError, setBiometricError] = useState<string | null>(null);
+  const [shakeKey, setShakeKey] = useState(0);
+  const [unlocking, setUnlocking] = useState(false);
   const [loading, setLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [hasDesktopBio, setHasDesktopBio] = useState(false);
@@ -63,9 +66,23 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
 
   const inDesktop = isTauriDesktop();
 
+  const finishUnlockWithFade = useCallback(() => {
+    if (isReducedMotionEnabled()) {
+      setUnlocking(false);
+      setScreenLocked(false);
+      return;
+    }
+    setUnlocking(true);
+    window.setTimeout(() => {
+      setScreenLocked(false);
+      setUnlocking(false);
+    }, 160);
+  }, [setScreenLocked]);
+
   useEffect(() => {
     if (!screenLocked) {
       autoPromptedRef.current = false;
+      setUnlocking(false);
       return;
     }
     if (!inDesktop) return;
@@ -176,7 +193,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       logLockEvent("unlocked", totpCode ? "2FA TOTP" : "Password");
       setPassword("");
       setTotpCode("");
-      setScreenLocked(false);
+      finishUnlockWithFade();
       soundEngine.play("authSuccess");
       void triggerHaptic("alignment");
       notify.success(t.auth.unlockedSuccess);
@@ -187,6 +204,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       }
       logLockEvent("failed", totpCode ? "2FA TOTP" : "Password", msg);
       setPasswordError(msg);
+      setShakeKey((k) => k + 1);
       soundEngine.play("authError");
       notify.error(t.common.errorTitle, msg);
     } finally {
@@ -222,7 +240,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
         });
         await completeDesktopUnlock(res.access_token);
         logLockEvent("unlocked", "Touch ID");
-        setScreenLocked(false);
+        finishUnlockWithFade();
         soundEngine.play("authSuccess");
         void triggerHaptic("alignment");
         notify.success(t.auth.unlockedSuccess);
@@ -241,7 +259,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       const res = await authApi.webauthnLoginVerify(challenge_key, serializeCredential(cred));
       await completeDesktopUnlock(res.access_token);
       logLockEvent("unlocked", "Passkey");
-      setScreenLocked(false);
+      finishUnlockWithFade();
       soundEngine.play("authSuccess");
       notify.success(t.auth.unlockedSuccess);
     } catch (err) {
@@ -285,8 +303,12 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const showBiometricButton = inDesktop ? hasDesktopBio : typeof window !== "undefined" && Boolean(window.PublicKeyCredential);
 
   return (
-    <div className="fixed inset-0 z-[9990] flex h-dvh w-full items-center justify-center bg-[var(--bg-canvas)] p-4 text-[var(--text-primary)]">
-      <div className="w-full max-w-[400px] space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6">
+    <div
+      className={`fixed inset-0 z-[9990] flex h-dvh w-full items-center justify-center bg-[var(--bg-canvas)] p-4 text-[var(--text-primary)] ${
+        unlocking ? "ht-lock-exit" : ""
+      }`}
+    >
+      <div className="ht-auth-card-enter w-full max-w-[400px] space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6">
         <div className="flex flex-col items-center space-y-2 text-center">
           <AppLogo className="size-12" />
           <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)]">
@@ -319,7 +341,9 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
           <div className="space-y-2">
             <AsyncButton
               type="button"
-              className="w-full gap-2 rounded-[4px] bg-[var(--accent-blue)] text-white hover:opacity-90"
+              className={`w-full gap-2 rounded-[4px] bg-[var(--accent-blue)] text-white hover:opacity-90 ${
+                passkeyLoading ? "ht-touchid-scanning" : ""
+              }`}
               loading={passkeyLoading}
               loadingText={t.auth.passkeyLoading}
               onClick={() => void handleBiometricUnlock()}
@@ -372,7 +396,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
           </div>
 
           {needTotp ? (
-            <div className="space-y-1.5">
+            <div className="ht-auth-step-enter space-y-1.5">
               <Label htmlFor="lock-totp">{t.auth.totpCode}</Label>
               <Input
                 id="lock-totp"
@@ -392,7 +416,10 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
           ) : null}
 
           {passwordError ? (
-            <div className="flex items-center gap-2 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 py-2 text-xs text-[var(--bear)]">
+            <div
+              key={shakeKey}
+              className="ht-shake flex items-center gap-2 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 py-2 text-xs text-[var(--bear)]"
+            >
               <ShieldAlert className="size-4 shrink-0" />
               <span>{passwordError}</span>
             </div>

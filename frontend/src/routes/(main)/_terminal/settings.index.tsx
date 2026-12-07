@@ -232,8 +232,13 @@ function SettingsHubPage() {
           } catch {
             // ignore
           }
-          if (p.reduced_motion) document.documentElement.setAttribute("data-reduced-motion", "true");
-          else document.documentElement.removeAttribute("data-reduced-motion");
+          if (p.reduced_motion) {
+            document.documentElement.setAttribute("data-reduced-motion", "true");
+            document.documentElement.classList.add("reduced-motion");
+          } else {
+            document.documentElement.removeAttribute("data-reduced-motion");
+            document.documentElement.classList.remove("reduced-motion");
+          }
         }
         if (typeof p.haptics_enabled === "boolean") {
           setHapticsEnabledState(p.haptics_enabled);
@@ -363,8 +368,10 @@ function SettingsHubPage() {
     }
     if (next) {
       document.documentElement.setAttribute("data-reduced-motion", "true");
+      document.documentElement.classList.add("reduced-motion");
     } else {
       document.documentElement.removeAttribute("data-reduced-motion");
+      document.documentElement.classList.remove("reduced-motion");
     }
     persistPref({ reduced_motion: next });
   };

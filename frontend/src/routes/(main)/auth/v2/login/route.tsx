@@ -60,6 +60,7 @@ function LoginV2() {
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [needTotp, setNeedTotp] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [shakeKey, setShakeKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [desktopBioEnrolled, setDesktopBioEnrolled] = useState(false);
@@ -171,6 +172,7 @@ function LoginV2() {
       }
       soundEngine.play("authError");
       setError(msg);
+      setShakeKey((k) => k + 1);
       notify.error(t.common.errorTitle, msg);
     } finally {
       setLoading(false);
@@ -224,6 +226,7 @@ function LoginV2() {
       const msg = err instanceof Error ? err.message : t.common.errorTitle;
       soundEngine.play("authError");
       setError(msg);
+      setShakeKey((k) => k + 1);
       notify.error(t.common.errorTitle, msg);
     } finally {
       setPasskeyLoading(false);
@@ -237,7 +240,7 @@ function LoginV2() {
 
   return (
     <>
-      <div className="relative mx-auto flex w-full max-w-[400px] flex-col justify-center space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6">
+      <div className="ht-auth-card-enter relative mx-auto flex w-full max-w-[400px] flex-col justify-center space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6">
         <Button
           type="button"
           variant="outline"
@@ -269,7 +272,7 @@ function LoginV2() {
               <AsyncButton
                 type="button"
                 variant="outline"
-                className="w-full gap-2 rounded-[4px]"
+                className={`w-full gap-2 rounded-[4px] ${passkeyLoading ? "ht-touchid-scanning border-[var(--accent-blue)]" : ""}`}
                 onClick={() => void handleBiometricOrPasskeyLogin()}
                 loading={passkeyLoading}
                 loadingText={t.auth.passkeyLoading}
@@ -344,7 +347,7 @@ function LoginV2() {
                 </div>
               </>
             ) : (
-              <div className="space-y-2 rounded-[4px] border border-[var(--accent-blue)]/40 bg-[var(--bg-canvas)] p-3">
+              <div className="ht-auth-step-enter space-y-2 rounded-[4px] border border-[var(--accent-blue)]/40 bg-[var(--bg-canvas)] p-3">
                 {/* Visually hidden semantic username field for Apple Passwords / Safari 2FA AutoFill */}
                 <input
                   type="email"
@@ -378,7 +381,10 @@ function LoginV2() {
             )}
 
             {error ? (
-              <div className="flex items-center gap-2 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-3 py-2 text-xs text-[var(--bear)]">
+              <div
+                key={shakeKey}
+                className="ht-shake flex items-center gap-2 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-3 py-2 text-xs text-[var(--bear)]"
+              >
                 <ShieldAlert className="size-4 shrink-0" />
                 <span>{error}</span>
               </div>

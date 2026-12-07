@@ -358,7 +358,7 @@ export function AiInspectorDrawer() {
       style={{ width: open ? `${panelWidth}px` : "0px" }}
       className={`relative flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-panel)] text-[var(--text-primary)] ${
         open ? "border-l border-[var(--border-subtle)]" : "border-l-0"
-      } ${resizing ? "" : "transition-[width] duration-150 ease-out"}`}
+      } ${resizing ? "" : "transition-[width] duration-[190ms] ease-[var(--ease-pro)]"}`}
     >
       {/* Left Resizable Split Pane Handle (double-click resets width) */}
       {open ? (

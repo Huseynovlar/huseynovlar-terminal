@@ -1,3 +1,4 @@
+import * as React from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 
 import { cn } from "cn";
@@ -137,30 +138,56 @@ export function NavMain({ items }: NavMainProps) {
     return item.subItems.some((sub) => sub.url === bestUrl);
   };
 
+  const [collapsedGroups, setCollapsedGroups] = React.useState<Record<string, boolean>>({});
+  const toggleGroup = (id: string) =>
+    setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+
   return (
     <>
-      {items.map((group) => (
-        <SidebarGroup key={group.id}>
-          {group.label && (
-            <SidebarGroupLabel className="group-data-[collapsible=icon]:pointer-events-none">
-              {group.label}
-            </SidebarGroupLabel>
-          )}
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {group.items.map((item) => (
-                <NavItem
-                  key={item.id}
-                  item={item}
-                  isItemActive={isItemActive}
-                  isSubItemActive={isSubItemActive}
-                  isSubmenuOpen={isSubmenuOpen}
+      {items.map((group) => {
+        const groupKey = String(group.id);
+        const isGroupOpen = !collapsedGroups[groupKey];
+        return (
+          <SidebarGroup key={group.id}>
+            {group.label && (
+              <SidebarGroupLabel
+                render={
+                  <button
+                    type="button"
+                    data-no-press="true"
+                    onClick={() => toggleGroup(groupKey)}
+                    aria-expanded={isGroupOpen}
+                    className="group/grp flex w-full items-center justify-between text-left transition-colors duration-[150ms] ease-[var(--ease-pro)] hover:text-[var(--text-primary)] group-data-[collapsible=icon]:pointer-events-none"
+                  />
+                }
+              >
+                <span className="truncate">{group.label}</span>
+                <ChevronRight
+                  data-open={isGroupOpen ? "true" : "false"}
+                  className="ht-chevron-right size-3 shrink-0 opacity-50 group-hover/grp:opacity-90 group-data-[collapsible=icon]:hidden"
                 />
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      ))}
+              </SidebarGroupLabel>
+            )}
+            <div className="ht-accordion" data-open={isGroupOpen ? "true" : "false"}>
+              <div className="ht-accordion-inner">
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {group.items.map((item) => (
+                      <NavItem
+                        key={item.id}
+                        item={item}
+                        isItemActive={isItemActive}
+                        isSubItemActive={isSubItemActive}
+                        isSubmenuOpen={isSubmenuOpen}
+                      />
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </div>
+            </div>
+          </SidebarGroup>
+        );
+      })}
     </>
   );
 }

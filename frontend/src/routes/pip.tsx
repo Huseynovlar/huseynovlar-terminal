@@ -258,7 +258,7 @@ function PipMiniWindowPage() {
 
   if (screenLocked) {
     return (
-      <div className="flex h-dvh w-full items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[var(--text-primary)] select-none">
+      <div className="ht-window-reveal flex h-dvh w-full items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[var(--text-primary)] select-none">
         <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--text-secondary)]">
           <Lock className="size-3.5 text-[var(--accent-blue)]" />
           <span>Терминал заблокирован</span>
@@ -271,7 +271,7 @@ function PipMiniWindowPage() {
   const chgPositive = data.changePct >= 0;
 
   return (
-    <div className="flex h-dvh w-full flex-col justify-between overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] select-none">
+    <div className="ht-window-reveal flex h-dvh w-full flex-col justify-between overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] select-none">
       <div
         data-tauri-drag-region
         className="flex h-8 shrink-0 cursor-grab items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5"
