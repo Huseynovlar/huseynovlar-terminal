@@ -405,10 +405,14 @@ class MT5FeedManager:
         self._ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
         self._active_ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
         self._background_ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
+        self._history_rpc_latency_samples_ms: deque[float] = deque(maxlen=2_000)
+        self._replay_ingest_latency_samples_ms: deque[float] = deque(maxlen=2_000)
         self._backend_dispatch_samples_ms: deque[float] = deque(maxlen=10_000)
+        self._client_render_latency_samples_ms: deque[float] = deque(maxlen=4_000)
         self._source_age_samples_ms: deque[float] = deque(maxlen=10_000)
         self._msg_timestamps_mono: deque[float] = deque(maxlen=2000)
         self._subscribed_active: dict[str, dict[str, Any]] = {}  # canon_or_id -> {provider_id, symbol, instrument_id}
+        self._last_feeder_metrics: dict[str, Any] = {}
 
     def reset_for_tests(self) -> None:
         self._ws = None
@@ -423,6 +427,7 @@ class MT5FeedManager:
         self._dom_modes_by_symbol.clear()
         self._subscribed_dom.clear()
         self._subscribed_active.clear()
+        self._last_feeder_metrics.clear()
         self._reconnect_count = 0
         self._ever_connected = False
         self._protocol_version = 1
@@ -448,9 +453,20 @@ class MT5FeedManager:
         self._ingest_latency_samples_ms.clear()
         self._active_ingest_latency_samples_ms.clear()
         self._background_ingest_latency_samples_ms.clear()
+        self._history_rpc_latency_samples_ms.clear()
+        self._replay_ingest_latency_samples_ms.clear()
         self._backend_dispatch_samples_ms.clear()
+        self._client_render_latency_samples_ms.clear()
         self._source_age_samples_ms.clear()
         self._msg_timestamps_mono.clear()
+
+    def record_history_rpc_latency(self, duration_ms: float) -> None:
+        if math.isfinite(duration_ms) and 0.0 <= duration_ms <= 600_000.0:
+            self._history_rpc_latency_samples_ms.append(float(duration_ms))
+
+    def record_client_render_latency(self, duration_ms: float) -> None:
+        if math.isfinite(duration_ms) and 0.0 <= duration_ms <= 60_000.0:
+            self._client_render_latency_samples_ms.append(float(duration_ms))
 
     def is_connected(self) -> bool:
         return self._ws is not None
@@ -518,7 +534,10 @@ class MT5FeedManager:
         ingest_pct = _compute_percentiles(list(self._ingest_latency_samples_ms))
         active_ingest_pct = _compute_percentiles(list(self._active_ingest_latency_samples_ms))
         bg_ingest_pct = _compute_percentiles(list(self._background_ingest_latency_samples_ms))
+        history_rpc_pct = _compute_percentiles(list(self._history_rpc_latency_samples_ms))
+        replay_ingest_pct = _compute_percentiles(list(self._replay_ingest_latency_samples_ms))
         dispatch_pct = _compute_percentiles(list(self._backend_dispatch_samples_ms))
+        client_render_pct = _compute_percentiles(list(self._client_render_latency_samples_ms))
         source_age_pct = _compute_percentiles(list(self._source_age_samples_ms))
 
         return {
@@ -552,7 +571,11 @@ class MT5FeedManager:
             "latency_samples": ingest_pct["samples"],
             "active_ingest_latency": active_ingest_pct,
             "background_ingest_latency": bg_ingest_pct,
+            "history_rpc_latency": history_rpc_pct,
+            "replay_ingest_latency": replay_ingest_pct,
             "backend_dispatch_latency": dispatch_pct,
+            "client_render_latency": client_render_pct,
+            "feeder_metrics": dict(self._last_feeder_metrics),
             "source_age_p50_ms": source_age_pct["p50_ms"],
             "source_age_p95_ms": source_age_pct["p95_ms"],
             "source_age_p99_ms": source_age_pct["p99_ms"],
@@ -568,6 +591,77 @@ class MT5FeedManager:
             "connected_at": self._connected_at,
             "reconnect_count": self._reconnect_count,
         }
+
+    def render_prometheus_metrics(self, settings: Settings | None = None) -> str:
+        """Export Active Hot Lane, per-lane latency, and IPC tier metrics in Prometheus exposition format."""
+        st = self.get_status(settings)
+        lines: list[str] = [
+            "# HELP huseynovlar_market_feeder_connected 1 if MT5 feeder WebSocket is connected",
+            "# TYPE huseynovlar_market_feeder_connected gauge",
+            f"huseynovlar_market_feeder_connected {1 if st['connected'] else 0}",
+            "# HELP huseynovlar_market_active_priority_count Number of active user-viewed priority instruments",
+            "# TYPE huseynovlar_market_active_priority_count gauge",
+            f"huseynovlar_market_active_priority_count {int(st['active_priority_count'])}",
+            "# HELP huseynovlar_market_msg_per_sec Measured MT5 ingest throughput in messages/sec",
+            "# TYPE huseynovlar_market_msg_per_sec gauge",
+            f"huseynovlar_market_msg_per_sec {float(st['msg_per_sec'])}",
+            "# HELP huseynovlar_market_queue_depth Feeder unacked journal queue depth",
+            "# TYPE huseynovlar_market_queue_depth gauge",
+            f"huseynovlar_market_queue_depth {int(st['queue_depth'])}",
+            "# HELP huseynovlar_market_duplicate_events_total Total duplicate events filtered",
+            "# TYPE huseynovlar_market_duplicate_events_total counter",
+            f"huseynovlar_market_duplicate_events_total {int(st['duplicate_events'])}",
+            "# HELP huseynovlar_market_gaps_reported_total Total sequence gaps reported",
+            "# TYPE huseynovlar_market_gaps_reported_total counter",
+            f"huseynovlar_market_gaps_reported_total {int(st['gaps_reported'])}",
+        ]
+
+        def _emit_quantiles(metric_name: str, summary: dict[str, Any], labels: str = "") -> None:
+            prefix = f"{labels}," if labels else ""
+            for q_label, key in (("0.5", "p50_ms"), ("0.95", "p95_ms"), ("0.99", "p99_ms"), ("0.999", "p99_9_ms")):
+                val = summary.get(key)
+                if val is not None:
+                    lines.append(f'{metric_name}{{{prefix}quantile="{q_label}"}} {float(val)}')
+            if summary.get("max_ms") is not None:
+                lines.append(f'{metric_name}_max{{{labels}}} {float(summary["max_ms"])}')
+
+        for lane_name, field_key in (
+            ("active", "active_ingest_latency"),
+            ("background", "background_ingest_latency"),
+            ("history", "history_rpc_latency"),
+            ("replay", "replay_ingest_latency"),
+        ):
+            _emit_quantiles("huseynovlar_market_lane_latency_ms", st[field_key], f'lane="{lane_name}"')
+
+        _emit_quantiles("huseynovlar_market_backend_dispatch_ms", st["backend_dispatch_latency"])
+        _emit_quantiles("huseynovlar_market_client_render_ms", st["client_render_latency"])
+
+        fm = st.get("feeder_metrics") or {}
+        counters = fm.get("counters") or {}
+        if "active_deadline_misses" in counters:
+            lines.append(
+                f"huseynovlar_market_active_deadline_misses_total {int(counters.get('active_deadline_misses') or 0)}"
+            )
+        hist = fm.get("histograms") or {}
+        for h_key, prom_name in (
+            ("active_poll_interval_ms", "huseynovlar_market_active_poll_interval_ms"),
+            ("active_capture_to_send_ms", "huseynovlar_market_active_capture_to_send_ms"),
+            ("background_capture_to_send_ms", "huseynovlar_market_background_capture_to_send_ms"),
+            ("ipc_queue_wait_ms", "huseynovlar_market_ipc_queue_wait_ms"),
+            ("ipc_call_ms", "huseynovlar_market_ipc_exec_ms"),
+        ):
+            if isinstance(hist.get(h_key), dict):
+                _emit_quantiles(prom_name, hist[h_key])
+
+        ipc_by_tier = fm.get("ipc_by_tier") or {}
+        for tier, tdata in ipc_by_tier.items():
+            if isinstance(tdata, dict):
+                if isinstance(tdata.get("queue_wait"), dict):
+                    _emit_quantiles("huseynovlar_market_ipc_tier_wait_ms", tdata["queue_wait"], f'tier="{tier}"')
+                if isinstance(tdata.get("exec"), dict):
+                    _emit_quantiles("huseynovlar_market_ipc_tier_exec_ms", tdata["exec"], f'tier="{tier}"')
+
+        return "\n".join(lines) + "\n"
 
     async def register(self, ws: WebSocket) -> None:
         async with self._lock:
@@ -947,15 +1041,18 @@ class MT5FeedManager:
                     ingest_delta = max(0.0, float(now_ms - int(cap_ms)))
                     if ingest_delta <= 600_000.0:
                         self._ingest_latency_samples_ms.append(ingest_delta)
-                        is_active_inst = (
-                            instrument_id in self._subscribed_active
-                            or canon in self._subscribed_active
-                            or canon in self._subscribed_dom
-                        )
-                        if is_active_inst:
-                            self._active_ingest_latency_samples_ms.append(ingest_delta)
+                        if is_replay_batch:
+                            self._replay_ingest_latency_samples_ms.append(ingest_delta)
                         else:
-                            self._background_ingest_latency_samples_ms.append(ingest_delta)
+                            is_active_inst = (
+                                instrument_id in self._subscribed_active
+                                or canon in self._subscribed_active
+                                or canon in self._subscribed_dom
+                            )
+                            if is_active_inst:
+                                self._active_ingest_latency_samples_ms.append(ingest_delta)
+                            else:
+                                self._background_ingest_latency_samples_ms.append(ingest_delta)
 
             if src_utc_int is not None and _MIN_VALID_EPOCH_MS <= src_utc_int <= (now_ms + _MAX_FUTURE_SKEW_MS):
                 age_ms = now_ms - src_utc_int
@@ -1210,6 +1307,9 @@ class MT5FeedManager:
             self._feeder_queue_depth = max(0, int(msg.get("queue_depth") or 0))
         with contextlib.suppress(TypeError, ValueError):
             self._feeder_queue_oldest_age_ms = max(0, int(msg.get("queue_oldest_age_ms") or 0))
+        raw_metrics = msg.get("metrics")
+        if isinstance(raw_metrics, dict):
+            self._last_feeder_metrics = raw_metrics
         return None
 
     def _handle_v2_gap(self, msg: dict[str, Any]) -> dict[str, Any] | None:

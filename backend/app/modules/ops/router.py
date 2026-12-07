@@ -2413,6 +2413,16 @@ async def get_market_data_keys(
             "fenced_epoch_rejects": int(mt5_st.get("fenced_epoch_rejects") or 0),
             "duplicate_events": int(mt5_st.get("duplicate_events") or 0),
             "gaps_reported": int(mt5_st.get("gaps_reported") or 0),
+            "diagnostic_state": mt5_st.get("diagnostic_state"),
+            "active_priority_count": int(mt5_st.get("active_priority_count") or 0),
+            "active_priority_symbols": list(mt5_st.get("active_priority_symbols") or []),
+            "active_ingest_latency": mt5_st.get("active_ingest_latency"),
+            "background_ingest_latency": mt5_st.get("background_ingest_latency"),
+            "history_rpc_latency": mt5_st.get("history_rpc_latency"),
+            "replay_ingest_latency": mt5_st.get("replay_ingest_latency"),
+            "backend_dispatch_latency": mt5_st.get("backend_dispatch_latency"),
+            "client_render_latency": mt5_st.get("client_render_latency"),
+            "feeder_metrics": mt5_st.get("feeder_metrics") or {},
             "rejected_frames": int(mt5_st.get("rejected_frames") or 0),
             "active_symbols_count": mt5_sym_count,
             "dom_mode": mt5_dom_mode,
@@ -3118,3 +3128,42 @@ def serve_tool_download(filename: str) -> PlainTextResponse:
 @router.get("/downloads/tools/{filename}")
 async def download_ops_tool(filename: str) -> PlainTextResponse:
     return serve_tool_download(filename)
+
+
+@router.get("/ops/market-data/telemetry")
+async def get_market_data_telemetry(
+    _user: Any = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Protected Ops JSON endpoint exposing Active Hot Lane, per-lane latencies, and IPC tier metrics."""
+    from app.modules.mt5_feed.router import mt5_feed_manager
+
+    return mt5_feed_manager.get_status(settings)
+
+
+@router.get("/ops/market-data/metrics")
+async def get_market_data_prometheus_metrics(
+    _user: Any = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> PlainTextResponse:
+    """Protected Prometheus exposition endpoint for Active Hot Lane, IPC tiers, and per-lane latency."""
+    from app.modules.mt5_feed.router import mt5_feed_manager
+
+    return PlainTextResponse(
+        content=mt5_feed_manager.render_prometheus_metrics(settings),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
+
+
+@router.post("/ops/market-data/client-telemetry")
+async def report_client_render_telemetry(
+    payload: dict[str, Any],
+    _user: Any = Depends(get_current_user),
+) -> dict[str, str]:
+    """Accept bounded client-side chart render latency samples (ms) for end-to-end telemetry."""
+    from app.modules.mt5_feed.router import mt5_feed_manager
+
+    raw_ms = payload.get("client_render_ms")
+    if isinstance(raw_ms, (int, float)):
+        mt5_feed_manager.record_client_render_latency(float(raw_ms))
+    return {"status": "ok"}

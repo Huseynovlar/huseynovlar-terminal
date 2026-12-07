@@ -38,7 +38,12 @@ dir_tree_hash() {
   [ -d "$d" ] || { echo "missing"; return 0; }
   (
     cd "$d"
-    find . -type f ! -path '*/__pycache__/*' ! -name '*.pyc' | LC_ALL=C sort | xargs -r sha256sum | sha256sum | awk '{print $1}'
+    find . -type f \
+      ! -path '*/__pycache__/*' \
+      ! -name '*.pyc' \
+      ! -name '.deployed_commit_sha' \
+      ! -name '.deployed_tree_sha256' \
+      | LC_ALL=C sort | xargs -r sha256sum | sha256sum | awk '{print $1}'
   )
 }
 
@@ -76,16 +81,27 @@ restart_feeder_only() {
 }
 
 verify_feeder_running() {
-  local attempt
-  for attempt in $(seq 1 15); do
+  local attempt feed_json status_endpoint
+  status_endpoint="${MT5_FEEDER_FEED_STATUS_URL:-${BACKEND_STATUS_URL%/healthz}/api/v1/mt5-feed/status}"
+  for attempt in $(seq 1 25); do
+    local proc_ok=1
     if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -Fxq "$FEEDER_CONTAINER"; then
-      if docker exec "$FEEDER_CONTAINER" supervisorctl status "$FEEDER_SUPERVISOR_PROG" 2>/dev/null | grep -q "RUNNING"; then
-        if curl -fsS --max-time 3 "$BACKEND_STATUS_URL" >/dev/null 2>&1; then
+      docker exec "$FEEDER_CONTAINER" supervisorctl status "$FEEDER_SUPERVISOR_PROG" 2>/dev/null | grep -q "RUNNING" || proc_ok=0
+    fi
+    if [ "$proc_ok" -eq 1 ]; then
+      # Verify real fresh quote flow (connected + catalog + fresh/last_message_at) when status endpoint is reachable
+      feed_json="$(curl -fsS --max-time 3 "$status_endpoint" 2>/dev/null || true)"
+      if [ -n "$feed_json" ]; then
+        if printf '%s' "$feed_json" | grep -q '"connected":true' && \
+           (printf '%s' "$feed_json" | grep -q '"fresh":true' || printf '%s' "$feed_json" | grep -Eq '"active_symbols_count":[1-9]'); then
+          return 0
+        fi
+      elif curl -fsS --max-time 3 "$BACKEND_STATUS_URL" >/dev/null 2>&1; then
+        # Fallback if status endpoint is auth-gated on :8000 and :8001 is not yet enabled
+        if [ "$attempt" -ge 5 ]; then
           return 0
         fi
       fi
-    elif curl -fsS --max-time 3 "$BACKEND_STATUS_URL" >/dev/null 2>&1; then
-      return 0
     fi
     sleep 1
   done

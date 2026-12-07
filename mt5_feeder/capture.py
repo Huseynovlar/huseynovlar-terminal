@@ -523,7 +523,7 @@ class AdaptiveSymbolScheduler:
         cold_interval_ms: float = 1200.0,
         idle_interval_ms: float = 3000.0,
         max_poll_age_ms: float = 4000.0,
-        max_batch_per_cycle: int = 24,
+        max_batch_per_cycle: int = 12,
     ) -> None:
         self._hot_s = max(0.005, hot_interval_ms / 1000.0)
         self._warm_s = max(0.01, warm_interval_ms / 1000.0)
@@ -1140,5 +1140,5 @@ class MT5IpcOwner:
                 self._execute_job(job)
                 continue
 
-            self._wake.wait(timeout=0.005)
+            self._wake.wait(timeout=0.020)
             self._wake.clear()

@@ -359,6 +359,17 @@ def test_standalone_market_ingest_service_and_readiness(monkeypatch: pytest.Monk
             assert rz.json()["status"] == "ready"
             st = tc.get("/api/v1/mt5-feed/status")
             assert st.status_code == 200
-            assert "diagnostic_state" in st.json()
+            body = st.json()
+            assert "diagnostic_state" in body
+            assert "active_priority_symbols" in body
+            assert "active_priority_count" in body
+            assert "history_rpc_latency" in body
+            assert "replay_ingest_latency" in body
+            assert "client_render_latency" in body
+
+            prom = tc.get("/metrics")
+            assert prom.status_code == 200
+            assert "huseynovlar_market_active_priority_count" in prom.text
+            assert "huseynovlar_market_feeder_connected" in prom.text
     finally:
         get_settings.cache_clear()

@@ -111,7 +111,27 @@ def main() -> int:
         help="Comma-separated Docker container names for CPU/RAM sampling",
     )
     parser.add_argument("--compare", nargs=2, metavar=("BEFORE_JSON", "AFTER_JSON"), help="Compare two JSON reports")
+    parser.add_argument(
+        "--shadow-compare",
+        nargs=2,
+        metavar=("PYTHON_JSONL", "NATIVE_JSONL"),
+        help="Compare Python Feeder vs Native MQL5 Shadow Mode tick JSONL logs",
+    )
     args = parser.parse_args()
+
+    if args.shadow_compare:
+        repo_root = str(Path(__file__).resolve().parents[2])
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from mt5_feeder.native.shadow_harness import compare_shadow_streams
+
+        py_text = Path(args.shadow_compare[0]).read_text(encoding="utf-8")
+        nat_text = Path(args.shadow_compare[1]).read_text(encoding="utf-8")
+        py_rows = [json.loads(ln) for ln in py_text.splitlines() if ln.strip()]
+        nat_rows = [json.loads(ln) for ln in nat_text.splitlines() if ln.strip()]
+        res = compare_shadow_streams(py_rows, nat_rows)
+        print(json.dumps(res, indent=2))
+        return 0
 
     if args.compare:
         return _compare_reports(Path(args.compare[0]), Path(args.compare[1]))

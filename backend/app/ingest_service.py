@@ -98,6 +98,15 @@ def create_ingest_app() -> FastAPI:
     async def ingest_status() -> dict[str, object]:
         return mt5_feed_manager.get_status()
 
+    @app.get("/metrics", tags=["system"])
+    async def prometheus_metrics():
+        from fastapi.responses import PlainTextResponse
+
+        return PlainTextResponse(
+            content=mt5_feed_manager.render_prometheus_metrics(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
     return app
 
 

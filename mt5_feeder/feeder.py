@@ -28,6 +28,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from .bars import AuthoritativeBarTracker, sanitize_copy_rates_v2
@@ -238,6 +239,11 @@ class FeederConfig:
             max_spool_mb = max(1, min(1024, int(os.getenv("MT5_FEEDER_JOURNAL_MAX_SPOOL_MB", "64").strip())))
         except ValueError:
             max_spool_mb = 64
+        spool_env = os.getenv("MT5_FEEDER_JOURNAL_SPOOL_PATH", "").strip()
+        if not spool_env:
+            data_dir = os.getenv("MT5_FEEDER_DATA_DIR", "").strip()
+            base_spool_dir = Path(data_dir) if data_dir else (Path.home() / ".mt5_feeder_spool")
+            spool_env = str(base_spool_dir / "journal.jsonl")
         return cls(
             ws_url=ws_url,
             api_key=api_key,
@@ -255,7 +261,7 @@ class FeederConfig:
             feed_id=os.getenv("MT5_FEEDER_FEED_ID", "main-exness").strip() or "main-exness",
             account_type=os.getenv("MT5_ACCOUNT_TYPE", "standard").strip() or "standard",
             implementation_version=os.getenv("MT5_FEEDER_VERSION", "v2-dev").strip() or "v2-dev",
-            journal_spool_path=os.getenv("MT5_FEEDER_JOURNAL_SPOOL_PATH", "").strip(),
+            journal_spool_path=spool_env,
             batch_max_events=batch_max,
             history_deadline_sec=hist_deadline,
             bar_ipc_budget_per_cycle=bar_ipc_budget,
@@ -2447,19 +2453,18 @@ class MT5MarketFeeder:
                                     last_cp = now_m
                                 self.maybe_emit_shadow_report(now_mono=now_m)
 
-                                # Deadline-driven sleep: never add fixed sleep after an overdue deadline,
-                                # and never busy-loop when nothing is due.
+                                # Cooperative deadline-driven sleep:
+                                # - With active instruments: honor next_active_due with a 4ms cooperative floor so
+                                #   Wine/MT5 IPC never enters a 0ms busy-loop (prevents 150k ctx/s & p99 spikes).
+                                # - Without active instruments: always enforce at least 5ms pacing between cycles.
                                 next_active_due = self.active_scheduler.time_until_next_due(now_mono=now_m)
                                 elapsed = now_m - cycle_start
                                 bg_rem = max(0.0, poll_interval_sec - elapsed)
                                 if next_active_due is not None:
-                                    sleep_for = min(bg_rem, next_active_due) if bg_rem > 0 else next_active_due
+                                    sleep_for = max(0.004, min(poll_interval_sec, next_active_due))
                                 else:
-                                    sleep_for = bg_rem
-                                if sleep_for <= 0.0:
-                                    await asyncio.sleep(0)
-                                else:
-                                    await asyncio.sleep(max(0.001, sleep_for))
+                                    sleep_for = max(0.005, bg_rem)
+                                await asyncio.sleep(sleep_for)
 
                         reader_task = asyncio.create_task(_reader())
                         streamer_task = asyncio.create_task(_streamer())
@@ -2480,8 +2485,25 @@ class MT5MarketFeeder:
                     self.journal.save_checkpoints()
                     jittered = backoff * (0.8 + 0.4 * random.random())
                     logger.warning("mt5_feeder: connection error (%s); reconnecting in %.2fs", exc, jittered)
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(self._stop_event.wait(), timeout=jittered)
+                    # Continue capturing live MT5 ticks into OrderedJournal + persistent disk spool while offline
+                    offline_deadline = time.monotonic() + jittered
+
+                    async def _offline_noop_send(_payload: dict[str, Any]) -> None:
+                        return None
+
+                    while not self._stop_event.is_set():
+                        rem = offline_deadline - time.monotonic()
+                        if rem <= 0:
+                            break
+                        if self.config.is_v2_active:
+                            with contextlib.suppress(Exception):
+                                await self.poll_once(_offline_noop_send)
+                        with contextlib.suppress(TimeoutError):
+                            await asyncio.wait_for(
+                                self._stop_event.wait(),
+                                timeout=min(rem, max(0.05, poll_interval_sec)),
+                            )
+                    self.journal.save_checkpoints()
                     backoff = min(self.config.reconnect_max_sec, backoff * 2.0)
         finally:
             self.journal.close()
