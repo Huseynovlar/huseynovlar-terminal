@@ -633,6 +633,15 @@ export function KLineChartPro({
   const [showMt5Zones, setShowMt5Zones] = useState<boolean>(mode === "portfolio");
   const [showDealMarkers, setShowDealMarkers] = useState<boolean>(mode === "portfolio");
   const [showOpenPositions, setShowOpenPositions] = useState<boolean>(mode === "portfolio");
+  const prevChartModeRef = useRef(mode);
+  useEffect(() => {
+    if (prevChartModeRef.current !== "portfolio" && mode === "portfolio") {
+      setShowMt5Zones(true);
+      setShowDealMarkers(true);
+      setShowOpenPositions(true);
+    }
+    prevChartModeRef.current = mode;
+  }, [mode]);
   const [staleZonesInfo, setStaleZonesInfo] = useState<{ hiddenLabels: string[]; refPrice: number } | null>(null);
   const [bundleDeals, setBundleDeals] = useState<NonNullable<ChartBundleResponse["deals"]>>([]);
   const [openPositions, setOpenPositions] = useState<ChartOpenPosition[]>([]);
@@ -702,8 +711,9 @@ export function KLineChartPro({
     }
   }, [isDark]);
 
-  // Part 3: Candle Countdown (MM:SS / HH:MM:SS to bar close), paused while tab is hidden
-  const [countdownText, setCountdownText] = useState<string>("--:--");
+  // Part 3: Candle Countdown (MM:SS / HH:MM:SS to bar close), paused while tab is hidden (zero React re-renders)
+  const countdownHeaderRef = useRef<HTMLSpanElement | null>(null);
+  const countdownPillRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const tfSecMap: Record<string, number> = {
       M1: 60,
@@ -724,7 +734,9 @@ export function KLineChartPro({
       const mins = Math.floor((rem % 3600) / 60);
       const secs = rem % 60;
       const pad = (n: number) => String(n).padStart(2, "0");
-      setCountdownText(hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`);
+      const text = hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+      if (countdownHeaderRef.current) countdownHeaderRef.current.textContent = text;
+      if (countdownPillRef.current) countdownPillRef.current.textContent = text;
     };
     updateCountdown();
     const id = window.setInterval(updateCountdown, 1000);
@@ -2283,7 +2295,7 @@ export function KLineChartPro({
             title={`До закрытия свечи ${timeframe}`}
           >
             <Clock className="size-3.5 text-[var(--text-muted)]" />
-            {countdownText}
+            <span ref={countdownHeaderRef}>--:--</span>
           </span>
           <button
             type="button"
@@ -2602,8 +2614,11 @@ export function KLineChartPro({
           ) : null}
 
           {/* Floating Candle Countdown pill beside price axis */}
-          <div className="pointer-events-none absolute right-2 bottom-7 z-20 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums">
-            {countdownText}
+          <div
+            ref={countdownPillRef}
+            className="pointer-events-none absolute right-2 bottom-7 z-20 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums"
+          >
+            --:--
           </div>
 
           {/* Clean institutional chart loading skeleton (grid + smooth shimmer wave + price/time axes) */}

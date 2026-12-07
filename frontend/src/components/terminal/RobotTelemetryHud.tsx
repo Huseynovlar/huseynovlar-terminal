@@ -1,3 +1,5 @@
+import { memo, useEffect, useState } from "react";
+
 import {
   extractTelemetryNum,
   formatCleanTimeframe,
@@ -29,7 +31,14 @@ export interface PortfolioRobotRow {
   is_active: boolean;
 }
 
-export function RobotHud({ r, now }: { r: PortfolioRobotRow; now: number }) {
+export const RobotHud = memo(function RobotHud({ r, now }: { r: PortfolioRobotRow; now?: number }) {
+  const [localNow, setLocalNow] = useState(() => now ?? Date.now());
+  useEffect(() => {
+    if (now !== undefined) return;
+    const id = window.setInterval(() => setLocalNow(Date.now()), 5000);
+    return () => window.clearInterval(id);
+  }, [now]);
+  const effNow = now ?? localNow;
   const raw = (r.live_state_json || {}) as Record<string, unknown>;
   const tel = telemetryFields(raw);
   const num = (key: string) => extractTelemetryNum(raw, key);
@@ -37,7 +46,7 @@ export function RobotHud({ r, now }: { r: PortfolioRobotRow; now: number }) {
     tel[key] == null || String(tel[key]).trim() === "" ? fallback : String(tel[key]);
   const money = (raw.money_display ?? {}) as Record<string, string | null>;
   const zones = (raw.zones ?? {}) as Record<string, number | null>;
-  const age = telemetryAge(raw, now);
+  const age = telemetryAge(raw, effNow);
   const stale = isStaleEaAge(age);
   const state = str("state", str("regime", r.live_status ?? "—"));
   const stRu = state.includes("OFF_SESSION")
@@ -228,4 +237,4 @@ export function RobotHud({ r, now }: { r: PortfolioRobotRow; now: number }) {
       </section>
     </div>
   );
-}
+});
