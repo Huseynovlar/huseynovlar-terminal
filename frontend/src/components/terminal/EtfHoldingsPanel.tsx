@@ -146,7 +146,7 @@ export function EtfHoldingsPanel({ symbol }: { symbol: string }) {
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
                 <div
-                  className="h-full bg-[var(--accent-blue)]"
+                  className="ht-bar-fill h-full bg-[var(--accent-blue)]"
                   style={{ width: `${Math.min(100, Math.max(2, s.weight))}%` }}
                 />
               </div>

@@ -136,7 +136,7 @@ export function DesktopUpdateBanner() {
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
                 <div
-                  className="h-full bg-[var(--accent-blue)] transition-[width] duration-200"
+                  className="ht-bar-fill h-full bg-[var(--accent-blue)] transition-[width] duration-200"
                   style={{ width: `${progress}%` }}
                 />
               </div>

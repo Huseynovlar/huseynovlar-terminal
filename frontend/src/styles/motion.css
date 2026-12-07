@@ -157,6 +157,28 @@ html.ht-theme-transition *::after {
   animation: ht-chart-reveal 220ms var(--ease-pro) both;
 }
 
+/* Smooth Apple-style progress bars, weights, Long/Short & telemetry meters */
+@keyframes ht-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.ht-bar-fill {
+  transform-origin: left center;
+  animation: ht-bar-grow 420ms var(--ease-pro) both;
+  transition:
+    width 420ms var(--ease-pro),
+    background-color 240ms var(--ease-pro);
+}
+
+.ht-sparkline-enter {
+  animation: ht-chart-reveal 260ms var(--ease-pro) both;
+}
+
 /* Subtle Apple stagger for grids/lists when mounted */
 .ht-stagger > *:nth-child(1) { animation-delay: 0ms; }
 .ht-stagger > *:nth-child(2) { animation-delay: 28ms; }

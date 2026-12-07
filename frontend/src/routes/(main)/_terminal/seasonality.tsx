@@ -1023,7 +1023,7 @@ function ProQuantHubPage() {
                       </div>
                       <div className="h-1.5 w-full rounded-[2px] bg-[var(--bg-canvas)]">
                         <div
-                          className="h-full rounded-[2px]"
+                          className="ht-bar-fill h-full rounded-[2px]"
                           style={{ width: `${Math.min(100, Math.max(0, strVal))}%`, backgroundColor: strVal >= 50 ? "#10B981" : "#F43F5E" }}
                         />
                       </div>

@@ -889,7 +889,7 @@ function DiversificationPage() {
                         </span>
                       </div>
                       <div className="h-1.5 w-full rounded-[2px] bg-[var(--bg-canvas)]">
-                        <div className="h-full rounded-[2px] bg-[var(--accent-blue)]" style={{ width: `${Math.min(100, r.weight_pct)}%` }} />
+                        <div className="ht-bar-fill h-full rounded-[2px] bg-[var(--accent-blue)]" style={{ width: `${Math.min(100, r.weight_pct)}%` }} />
                       </div>
                     </div>
                   ))}

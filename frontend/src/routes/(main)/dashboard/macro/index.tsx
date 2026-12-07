@@ -702,7 +702,7 @@ function MacroYieldPage() {
                                   <span className="w-16 text-[var(--text-muted)]">Пред.</span>
                                   <div className="h-2 flex-1 rounded-[2px] bg-[var(--bg-elevated)]">
                                     <div
-                                      className="h-full rounded-[2px] bg-[var(--text-muted)]"
+                                      className="ht-bar-fill h-full rounded-[2px] bg-[var(--text-muted)]"
                                       style={{ width: `${Math.min(100, Math.max(4, (Math.abs(prevNum) / maxRef) * 100))}%` }}
                                     />
                                   </div>
@@ -712,7 +712,7 @@ function MacroYieldPage() {
                                   <span className="w-16 text-[var(--text-primary)]">Факт</span>
                                   <div className="h-2 flex-1 rounded-[2px] bg-[var(--bg-elevated)]">
                                     <div
-                                      className="h-full rounded-[2px]"
+                                      className="ht-bar-fill h-full rounded-[2px]"
                                       style={{
                                         width: `${Math.min(100, Math.max(4, (Math.abs(latestNum) / maxRef) * 100))}%`,
                                         backgroundColor: isCool ? "var(--bull)" : "var(--accent-amber)",

@@ -28,6 +28,7 @@ import { MapSkeleton, TerminalSkeleton } from "@/components/core";
 import { BmapChunk8Overlay } from "@/components/institutional/BmapChunk8Overlay";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
+import { isReducedMotionEnabled } from "@/lib/motion";
 import { useBmapStream } from "@/framework/use-bmap-stream";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
 import { type LiveNewsItem, stripHtmlSafe, useNewsStream } from "@/framework/use-news-stream";
@@ -450,7 +451,7 @@ function GlobalBmapPage() {
           setInspectorTab("details");
           setSidebarOpen(true);
           window.setTimeout(() => {
-            mapRef.current?.flyTo({ center: [matchedStorm.lon, matchedStorm.lat], zoom: 5.2, duration: 950 });
+            mapRef.current?.flyTo({ center: [matchedStorm.lon, matchedStorm.lat], zoom: 5.2, duration: isReducedMotionEnabled() ? 0 : 950 });
           }, 250);
           return;
         }
@@ -470,7 +471,7 @@ function GlobalBmapPage() {
         setInspectorTab("details");
         setSidebarOpen(true);
         window.setTimeout(() => {
-          mapRef.current?.flyTo({ center: [matchedCp.lon, matchedCp.lat], zoom: matchedCp.zoom || 6, duration: 950 });
+          mapRef.current?.flyTo({ center: [matchedCp.lon, matchedCp.lat], zoom: matchedCp.zoom || 6, duration: isReducedMotionEnabled() ? 0 : 950 });
         }, 250);
       }
     } else {
@@ -1035,7 +1036,7 @@ function GlobalBmapPage() {
           setSelectedStorm(st);
           setInspectorTab("details");
           setSidebarOpen(true);
-          map.flyTo({ center: [st.lon, st.lat], zoom: 5.2, duration: 900 });
+          map.flyTo({ center: [st.lon, st.lat], zoom: 5.2, duration: isReducedMotionEnabled() ? 0 : 900 });
         };
         markersRef.current.push(new maplibregl.Marker({ element: el }).setLngLat([st.lon, st.lat]).addTo(map));
       }
@@ -1143,12 +1144,12 @@ function GlobalBmapPage() {
 
   function flyToWorld() {
     setActiveChokepoint("all");
-    mapRef.current?.flyTo({ center: [24, 24], zoom: 1.9, duration: 900 });
+    mapRef.current?.flyTo({ center: [24, 24], zoom: 1.9, duration: isReducedMotionEnabled() ? 0 : 900 });
   }
 
   function flyToChokepoint(cp: Chokepoint) {
     setActiveChokepoint(cp.id);
-    mapRef.current?.flyTo({ center: [cp.lon, cp.lat], zoom: cp.zoom, duration: 950 });
+    mapRef.current?.flyTo({ center: [cp.lon, cp.lat], zoom: cp.zoom, duration: isReducedMotionEnabled() ? 0 : 950 });
   }
 
   // Live market quotes for selected vessel or selected aircraft
@@ -1455,7 +1456,7 @@ function GlobalBmapPage() {
                           setSelectedGdelt(null);
                           setSelectedVessel(v);
                           setInspectorTab("details");
-                          mapRef.current?.flyTo({ center: [v.lon, v.lat], zoom: 8.2, duration: 700 });
+                          mapRef.current?.flyTo({ center: [v.lon, v.lat], zoom: 8.2, duration: isReducedMotionEnabled() ? 0 : 700 });
                         }}
                         className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
                           selectedVessel?.mmsi === v.mmsi ? "bg-[var(--accent-blue)]/10" : ""
@@ -1517,7 +1518,7 @@ function GlobalBmapPage() {
                           setSelectedAircraft(a);
                           setShowAircraft(true);
                           setInspectorTab("details");
-                          mapRef.current?.flyTo({ center: [a.lon, a.lat], zoom: 6.5, duration: 700 });
+                          mapRef.current?.flyTo({ center: [a.lon, a.lat], zoom: 6.5, duration: isReducedMotionEnabled() ? 0 : 700 });
                         }}
                         className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
                           selectedAircraft?.icao24 === a.icao24 ? "bg-[var(--accent-blue)]/10" : ""

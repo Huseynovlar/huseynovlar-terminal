@@ -49,7 +49,25 @@ echartsCore.use([
   CanvasRenderer,
 ]);
 
-export const init = echartsCore.init;
+import { getEChartsAnimationOption, isReducedMotionEnabled } from "@/lib/motion";
+
+export const init: typeof echartsCore.init = (...args) => {
+  const chart = echartsCore.init(...args);
+  const rawSetOption = chart.setOption.bind(chart);
+  chart.setOption = ((option: Parameters<typeof rawSetOption>[0], ...rest: unknown[]) => {
+    if (option && typeof option === "object" && !Array.isArray(option)) {
+      const reduced = isReducedMotionEnabled();
+      const anim = getEChartsAnimationOption({ initialMs: 480, updateMs: 300 });
+      const merged = reduced
+        ? { ...option, animation: false, animationDuration: 0, animationDurationUpdate: 0 }
+        : { ...anim, ...option };
+      return (rawSetOption as (...a: unknown[]) => void)(merged, ...rest);
+    }
+    return (rawSetOption as (...a: unknown[]) => void)(option, ...rest);
+  }) as typeof chart.setOption;
+  return chart;
+};
+
 export const connect = echartsCore.connect;
 export const disconnect = echartsCore.disconnect;
 export const getInstanceByDom = echartsCore.getInstanceByDom;

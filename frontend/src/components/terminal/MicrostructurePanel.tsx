@@ -702,10 +702,10 @@ export function MicrostructurePanel({
                   return (
                     <div
                       key={`a-${row.price}`}
-                      className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5"
+                      className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
                     >
                       <div
-                        className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bear-bg)] opacity-70"
+                        className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bear-bg)] opacity-70 transition-[width] duration-[80ms] ease-out"
                         style={{ width: `${pct}%` }}
                       />
                       <span className="relative z-10 text-left text-[var(--bear)]">{formatPrice(row.price)}</span>
@@ -744,10 +744,10 @@ export function MicrostructurePanel({
                   return (
                     <div
                       key={`b-${row.price}`}
-                      className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5"
+                      className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
                     >
                       <div
-                        className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bull-bg)] opacity-70"
+                        className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bull-bg)] opacity-70 transition-[width] duration-[80ms] ease-out"
                         style={{ width: `${pct}%` }}
                       />
                       <span className="relative z-10 text-left text-[var(--bull)]">{formatPrice(row.price)}</span>

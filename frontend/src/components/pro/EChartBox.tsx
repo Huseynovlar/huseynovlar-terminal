@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import * as echarts from "@/lib/echarts";
-import { isReducedMotionEnabled } from "@/lib/motion";
+import { getEChartsAnimationOption, isReducedMotionEnabled } from "@/lib/motion";
 
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
@@ -99,11 +99,7 @@ export function EChartBox({ option, height = 280, className = "", notMerge = fal
       chart.setOption(
         {
           backgroundColor: "transparent",
-          animation: !reduced,
-          animationDuration: reduced ? 0 : 420,
-          animationEasing: "cubicOut",
-          animationDurationUpdate: reduced ? 0 : 280,
-          animationEasingUpdate: "cubicOut",
+          ...getEChartsAnimationOption({ initialMs: 480, updateMs: 300 }),
           textStyle: {
             fontFamily: "IBM Plex Mono, IBM Plex Sans, monospace",
             color: textColor,

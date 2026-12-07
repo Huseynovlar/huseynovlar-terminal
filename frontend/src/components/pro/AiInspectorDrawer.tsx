@@ -427,7 +427,7 @@ export function AiInspectorDrawer() {
 
           {tab === "chat" ? (
             <>
-              <div className="pro-scroll flex-1 space-y-2.5 overflow-y-auto p-3 text-xs leading-relaxed select-text">
+              <div key="ai-chat" className="ht-tab-panel-enter pro-scroll flex-1 space-y-2.5 overflow-y-auto p-3 text-xs leading-relaxed select-text">
                 {/* Structured AI Price Forecast Block (AssetTerminalView) */}
                 {forecast ? (
                   <div className="space-y-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2.5">

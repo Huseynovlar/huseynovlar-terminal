@@ -103,7 +103,7 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
               </div>
               <div className="mt-1 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
                 <div
-                  className="h-full rounded-[2px]"
+                  className="ht-bar-fill h-full rounded-[2px]"
                   style={{
                     width: `${Math.min(100, Math.max(2, m.yes_prob_pct))}%`,
                     backgroundColor: barColor,
@@ -217,7 +217,7 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
                     <div
-                      className="h-full rounded-[2px] bg-[var(--bull)]"
+                      className="ht-bar-fill h-full rounded-[2px] bg-[var(--bull)]"
                       style={{ width: `${Math.min(100, Math.max(2, selected.yes_prob_pct))}%` }}
                     />
                   </div>

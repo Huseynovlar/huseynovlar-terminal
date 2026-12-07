@@ -3040,11 +3040,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         </div>
                         <div className="flex h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
                           <div
-                            className="h-full bg-[var(--bull)]"
+                            className="ht-bar-fill h-full bg-[var(--bull)]"
                             style={{ width: `${Math.min(100, Math.max(0, derivativesData.metrics.long_account_pct))}%` }}
                           />
                           <div
-                            className="h-full bg-[var(--bear)]"
+                            className="ht-bar-fill h-full bg-[var(--bear)]"
                             style={{ width: `${Math.min(100, Math.max(0, 100 - derivativesData.metrics.long_account_pct))}%` }}
                           />
                         </div>
@@ -3219,11 +3219,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                                 </div>
                                 <div className="flex h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
                                   <div
-                                    className="h-full bg-[var(--bull)]"
+                                    className="ht-bar-fill h-full bg-[var(--bull)]"
                                     style={{ width: `${longPct}%` }}
                                   />
                                   <div
-                                    className="h-full bg-[var(--bear)]"
+                                    className="ht-bar-fill h-full bg-[var(--bear)]"
                                     style={{ width: `${shortPct}%` }}
                                   />
                                 </div>

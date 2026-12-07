@@ -339,7 +339,7 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
                       </div>
                       <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-panel)]">
                         <div
-                          className="h-full bg-[var(--accent-blue)]"
+                          className="ht-bar-fill h-full bg-[var(--accent-blue)]"
                           style={{ width: `${Math.min(100, sec.weight_pct)}%` }}
                         />
                       </div>

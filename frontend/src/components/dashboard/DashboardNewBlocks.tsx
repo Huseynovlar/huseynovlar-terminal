@@ -348,13 +348,13 @@ export function OpenRiskGuardWidget({
         <div className="flex items-center justify-between px-2.5 py-1.5">
           <span className="font-sans text-[var(--text-muted)]">Плавающий PnL</span>
           <span style={{ color: floatingPnlUsd >= 0 ? "var(--bull)" : "var(--bear)" }}>
-            {formatSignedUsd(floatingPnlUsd, 2, privacyMode)}
+            <AnimatedNumber value={floatingPnlUsd} format={(v) => formatSignedUsd(v, 2, privacyMode)} />
           </span>
         </div>
         <div className="flex items-center justify-between px-2.5 py-1.5">
           <span className="font-sans text-[var(--text-muted)]">Текущий риск</span>
           <span className="text-[var(--text-primary)]">
-            {formatUsd(estRiskSlUsd, 2, privacyMode)} ({riskPct.toFixed(2)}%)
+            <AnimatedNumber value={estRiskSlUsd} format={(v) => formatUsd(v, 2, privacyMode)} /> ({riskPct.toFixed(2)}%)
           </span>
         </div>
         <div className="flex items-center justify-between px-2.5 py-1.5">

@@ -1651,7 +1651,7 @@ function AccountsAndBrokersPage() {
                 }}
                 className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)]"
               >
-                {copiedKey ? <Check className="size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
+                {copiedKey ? <Check className="ht-copy-morph size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
                 {copiedKey ? "Скопировано" : "Копировать ключ"}
               </button>
               <button

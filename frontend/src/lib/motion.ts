@@ -66,3 +66,21 @@ export function useAnimatedPresence(
 
   return { mounted, exiting };
 }
+
+/**
+ * Unified Apple-style Apache ECharts animation option (`cubicOut`, 0ms in reduced-motion).
+ * Spread into any direct `chart.setOption({ ...getEChartsAnimationOption(), ... })` call.
+ */
+export function getEChartsAnimationOption(opts?: { initialMs?: number; updateMs?: number }) {
+  const reduced = isReducedMotionEnabled();
+  const initialMs = opts?.initialMs ?? 480;
+  const updateMs = opts?.updateMs ?? 300;
+  return {
+    animation: !reduced,
+    animationDuration: reduced ? 0 : initialMs,
+    animationEasing: "cubicOut" as const,
+    animationDurationUpdate: reduced ? 0 : updateMs,
+    animationEasingUpdate: "cubicOut" as const,
+  };
+}
+

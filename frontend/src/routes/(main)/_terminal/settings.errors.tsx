@@ -150,7 +150,7 @@ function SettingsErrorsPage() {
                 }}
                 className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
               >
-                {isCopied ? <Check className="size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
+                {isCopied ? <Check className="ht-copy-morph size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
                 <span>{isCopied ? "Скопировано" : "Копировать полную ошибку"}</span>
               </button>
             </div>

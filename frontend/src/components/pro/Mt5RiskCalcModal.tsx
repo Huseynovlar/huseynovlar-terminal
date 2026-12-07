@@ -381,7 +381,7 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
                     className="h-7 gap-1 px-2 text-[11px]"
                     onClick={() => void copyLot(row.key, row.lot)}
                   >
-                    {copiedKey === row.key ? <Check className="size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
+                    {copiedKey === row.key ? <Check className="ht-copy-morph size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
                     <span>Копировать</span>
                   </Button>
                 </div>

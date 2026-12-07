@@ -16,7 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 
-import { AssetIcon, LivePriceCell, TerminalSkeleton } from "@/components/core";
+import { AnimatedNumber, AssetIcon, LivePriceCell, TerminalSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 import type { LiveRowQuote } from "@/framework/use-market-list-stream";
 import { formatAccountWithBroker } from "@/lib/account-label";
@@ -606,7 +606,7 @@ export function FearGreedGaugeWidget({ customTitle }: { customTitle?: string }) 
 
       <div className="flex items-baseline justify-between">
         <span className="font-mono text-[26px] font-bold tabular-nums" style={{ color }}>
-          {val}
+          <AnimatedNumber value={val} format={(v) => String(Math.round(v))} durationMs={480} />
         </span>
         <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-primary)]">
           {data?.classification || "—"}
@@ -614,10 +614,15 @@ export function FearGreedGaugeWidget({ customTitle }: { customTitle?: string }) 
       </div>
 
       <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
-        <div className="h-full transition-all" style={{ width: `${Math.min(100, Math.max(0, val))}%`, backgroundColor: color }} />
+        <div
+          className="ht-bar-fill h-full"
+          style={{ width: `${Math.min(100, Math.max(0, val))}%`, backgroundColor: color }}
+        />
       </div>
 
-      <MiniSparkline data={data?.trend7d ?? []} positive={val >= 50} />
+      <div className="ht-sparkline-enter">
+        <MiniSparkline data={data?.trend7d ?? []} positive={val >= 50} />
+      </div>
     </Link>
   );
 }

@@ -54,7 +54,7 @@ export function RootError({ error, reset }: ErrorComponentProps) {
             onClick={() => void handleCopy()}
             className="ht-pressable inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
           >
-            {copied ? <Check className="size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
+            {copied ? <Check className="ht-copy-morph size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
             <span>{copied ? "Скопировано" : "Копировать полную ошибку"}</span>
           </button>
         </div>
