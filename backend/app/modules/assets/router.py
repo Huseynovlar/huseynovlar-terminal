@@ -1115,8 +1115,8 @@ async def sync_market_tickers(
                             )
                             existing.add(sym)
                             added += 1
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning("sync_market_tickers: Binance sync failed: %s", exc)
 
         # 2. Alpaca US Equities & ETFs (if API key configured in /opt/huseynovlar-terminal/.env)
         if settings.alpaca_api_key and settings.alpaca_api_secret:
@@ -1151,8 +1151,8 @@ async def sync_market_tickers(
                             )
                             existing.add(sym)
                             added += 1
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("sync_market_tickers: Alpaca sync failed: %s", exc)
 
     await db.commit()
     total = int((await db.execute(select(func.count(MarketTicker.symbol)))).scalar_one() or 0)

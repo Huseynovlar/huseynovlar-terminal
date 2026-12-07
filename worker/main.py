@@ -15,6 +15,7 @@ import logging
 import random
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, select
@@ -142,11 +143,34 @@ async def send_telegram_webhook(
         return False
 
 
+_ALERTS_YAML_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def _load_alerts_config_cached(settings: Settings) -> dict[str, Any]:
+    """Load alerts.default.yaml with mtime-based in-memory caching to avoid disk I/O every 15s."""
+    filename = "alerts.default.yaml"
+    try:
+        cfg_path = Path(settings.config_dir) / filename
+        mtime = cfg_path.stat().st_mtime if cfg_path.exists() else 0.0
+    except OSError:
+        mtime = 0.0
+    cached = _ALERTS_YAML_CACHE.get(filename)
+    if cached is not None and cached[0] == mtime:
+        return cached[1]
+    data = settings.load_yaml_config(filename)
+    _ALERTS_YAML_CACHE[filename] = (mtime, data)
+    return data
+
+
 def _can_fire(cooldown_state: dict[str, float], key: str, cooldown_sec: int, now_ts: float) -> bool:
     last = cooldown_state.get(key)
     if last is not None and (now_ts - last) < cooldown_sec:
         return False
     cooldown_state[key] = now_ts
+    if len(cooldown_state) > 512:
+        cutoff = now_ts - 86_400.0
+        for old_k in [k for k, ts in cooldown_state.items() if ts < cutoff]:
+            cooldown_state.pop(old_k, None)
     return True
 
 
@@ -209,7 +233,7 @@ async def evaluate_alert_rules(
     now_utc: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Evaluate `config/alerts.default.yaml` rules against live accounts, robots, treasury & calendar."""
-    cfg = settings.load_yaml_config("alerts.default.yaml")
+    cfg = _load_alerts_config_cached(settings)
     rules = {str(r["code"]): r for r in cfg.get("rules", []) if r.get("enabled", True)}
     if not rules:
         return []
@@ -499,6 +523,19 @@ async def evaluate_alert_rules(
                 symbol=r.symbol,
             )
 
+    # Prune stale offline_state entries older than 7 days to prevent unbounded JSON growth
+    stale_cutoff = now_epoch - 7 * 86_400.0
+    stale_keys = [
+        k
+        for k, v in offline_state.items()
+        if isinstance(v, dict)
+        and v.get("status") == "ONLINE"
+        and float(v.get("last_notified_at") or 0.0) < stale_cutoff
+    ]
+    for sk in stale_keys:
+        offline_state.pop(sk, None)
+        offline_state_dirty = True
+
     if offline_state_dirty:
         await _save_offline_alert_state(db, offline_state)
 
@@ -520,22 +557,31 @@ async def evaluate_alert_rules(
             .all()
         )
         for ev in upcoming:
+            ev_utc = ev.event_time.astimezone(UTC) if ev.event_time.tzinfo else ev.event_time.replace(tzinfo=UTC)
             await _emit(
                 "high_impact_news_soon",
                 ev.id,
                 f"High-Impact Event Soon: {ev.currency} — {ev.title}",
-                f"Scheduled at {ev.event_time.strftime('%H:%M UTC')} (Forecast: {ev.forecast or 'N/A'}).",
+                f"Scheduled at {ev_utc.strftime('%H:%M UTC')} (Forecast: {ev.forecast or 'N/A'}).",
                 "info",
                 event_type="calendar_alert",
             )
 
-    # 7. Vault profit target reached (SQL aggregation instead of full-table Python scan)
+    # 7. Vault profit target reached (strictly LIVE non-archived active accounts only)
     if "vault_profit_target" in rules:
         target_usd = float(rules["vault_profit_target"].get("threshold_usd", 500.0))
         realized = float(
             (
                 await db.execute(
-                    select(func.coalesce(func.sum(Deal.net_profit_usd), 0.0)).where(Deal.entry_type.in_([1, 2]))
+                    select(func.coalesce(func.sum(Deal.net_profit_usd), 0.0))
+                    .join(TradingAccount, TradingAccount.id == Deal.account_id)
+                    .where(
+                        TradingAccount.is_demo.is_(False),
+                        TradingAccount.is_archived.is_(False),
+                        TradingAccount.is_active.is_(True),
+                        Deal.entry_type.in_([1, 2, 3]),
+                        Deal.deal_type.in_([0, 1]),
+                    )
                 )
             ).scalar_one()
             or 0.0
@@ -544,7 +590,12 @@ async def evaluate_alert_rules(
             float(
                 (
                     await db.execute(
-                        select(func.coalesce(func.sum(BalanceOperation.amount_usd), 0.0)).where(
+                        select(func.coalesce(func.sum(BalanceOperation.amount_usd), 0.0))
+                        .join(TradingAccount, TradingAccount.id == BalanceOperation.account_id)
+                        .where(
+                            TradingAccount.is_demo.is_(False),
+                            TradingAccount.is_archived.is_(False),
+                            TradingAccount.is_active.is_(True),
                             BalanceOperation.op_kind == "EXNESS_VAULT",
                             BalanceOperation.amount_usd < 0,
                         )
@@ -557,7 +608,12 @@ async def evaluate_alert_rules(
             float(
                 (
                     await db.execute(
-                        select(func.coalesce(func.sum(BalanceOperation.amount_usd), 0.0)).where(
+                        select(func.coalesce(func.sum(BalanceOperation.amount_usd), 0.0))
+                        .join(TradingAccount, TradingAccount.id == BalanceOperation.account_id)
+                        .where(
+                            TradingAccount.is_demo.is_(False),
+                            TradingAccount.is_archived.is_(False),
+                            TradingAccount.is_active.is_(True),
                             BalanceOperation.op_kind == "WITHDRAWAL",
                             BalanceOperation.amount_usd < 0,
                         )
@@ -688,11 +744,11 @@ async def run_worker_loop() -> None:
                 if _dispatch_job("tickers", _job_tickers):
                     next_tickers = now_mono + _jitter(3600.0)
 
-            try:
+            async def _job_alerts() -> None:
                 async with session_factory() as db:
                     await evaluate_alert_rules(db, settings, cooldown_state)
-            except Exception as exc:  # noqa: BLE001 - worker loop must survive any failure
-                logger.warning("Alert evaluation error: %s", exc)
+
+            _dispatch_job("alerts", _job_alerts)
 
             await asyncio.sleep(15.0 + random.uniform(-1.0, 1.0))
     finally:
