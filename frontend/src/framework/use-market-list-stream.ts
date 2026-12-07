@@ -24,12 +24,20 @@ export interface LiveRowQuote {
  * - Flushes batched quote/DOM updates on every `requestAnimationFrame` (60fps, zero 160ms delay).
  * - Hydrates 24h rolling windows on mount & reconnect resync with `AbortController`.
  */
-export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRowQuote> {
+export function useMarketListStream(
+  rawSymbols: string[],
+  opts?: { throttleMs?: number },
+): Record<string, LiveRowQuote> {
+  const throttleMs = opts?.throttleMs ?? 120;
+  const throttleMsRef = useRef(throttleMs);
+  throttleMsRef.current = throttleMs;
   const [quotes, setQuotes] = useState<Record<string, LiveRowQuote>>({});
   const unsubMapRef = useRef<Map<string, () => void>>(new Map());
   const pendingTicksRef = useRef<Map<string, Record<string, unknown>>>(new Map());
   const pendingBooksRef = useRef<Map<string, { mid: number; spreadBps: number; src: string }>>(new Map());
   const rafRef = useRef<number | null>(null);
+  const flushTimerRef = useRef<number | null>(null);
+  const lastFlushAtRef = useRef<number>(0);
   const aliveRef = useRef(true);
 
   const symbolsKey = useMemo(() => {
@@ -189,8 +197,25 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
   }, []);
 
   const scheduleFlush = useCallback(() => {
-    if (rafRef.current !== null || typeof window === "undefined") return;
-    rafRef.current = window.requestAnimationFrame(flushPending);
+    if (rafRef.current !== null || flushTimerRef.current !== null || typeof window === "undefined") return;
+    const minMs = throttleMsRef.current;
+    const now = performance.now();
+    const elapsed = now - lastFlushAtRef.current;
+    if (minMs <= 16 || elapsed >= minMs) {
+      rafRef.current = window.requestAnimationFrame(() => {
+        lastFlushAtRef.current = performance.now();
+        flushPending();
+      });
+    } else {
+      flushTimerRef.current = window.setTimeout(() => {
+        flushTimerRef.current = null;
+        if (!aliveRef.current || rafRef.current !== null) return;
+        rafRef.current = window.requestAnimationFrame(() => {
+          lastFlushAtRef.current = performance.now();
+          flushPending();
+        });
+      }, Math.max(16, minMs - elapsed));
+    }
   }, [flushPending]);
 
   const handleFrame = useCallback(
@@ -239,6 +264,10 @@ export function useMarketListStream(rawSymbols: string[]): Record<string, LiveRo
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      if (flushTimerRef.current !== null && typeof window !== "undefined") {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
       if (rafRef.current !== null && typeof window !== "undefined") {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = null;

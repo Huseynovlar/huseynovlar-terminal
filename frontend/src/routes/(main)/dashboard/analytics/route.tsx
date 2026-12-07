@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Bot, Download, FileSpreadsheet, X } from "lucide-react";
@@ -274,10 +274,23 @@ function AnalyticsLabPage() {
   }, [loadAnalytics]);
 
   // Zero REST polling — silent refresh on /ws/account trade_event / snapshot
+  const liveRefreshTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (liveRefreshTimerRef.current !== null) {
+        window.clearTimeout(liveRefreshTimerRef.current);
+      }
+    };
+  }, []);
+
   useLiveEvents(
     ["trade_event", "snapshot"],
     useCallback(() => {
-      void loadAnalytics(true);
+      if (liveRefreshTimerRef.current !== null) return;
+      liveRefreshTimerRef.current = window.setTimeout(() => {
+        liveRefreshTimerRef.current = null;
+        void loadAnalytics(true);
+      }, 450);
     }, [loadAnalytics]),
   );
 

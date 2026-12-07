@@ -190,7 +190,7 @@ function RobotsAndBridgesPage() {
     const id = window.setInterval(() => {
       if (document.visibilityState === "hidden") return;
       setNowSec(Math.floor(Date.now() / 1000));
-    }, 1000);
+    }, 5000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") setNowSec(Math.floor(Date.now() / 1000));
     };

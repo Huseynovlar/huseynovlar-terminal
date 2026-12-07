@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -215,11 +215,23 @@ function JournalPage() {
     return () => window.clearTimeout(id);
   }, [loadTrades]);
 
-  // Zero REST polling — silent live refresh strictly on /ws/account trade_event
+  // Zero REST polling — debounced silent live refresh strictly on /ws/account trade_event
+  const liveRefreshTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (liveRefreshTimerRef.current !== null) {
+        window.clearTimeout(liveRefreshTimerRef.current);
+      }
+    };
+  }, []);
   useLiveEvents(
     ["trade_event"],
     useCallback(() => {
-      void loadTrades(true);
+      if (liveRefreshTimerRef.current !== null) return;
+      liveRefreshTimerRef.current = window.setTimeout(() => {
+        liveRefreshTimerRef.current = null;
+        void loadTrades(true);
+      }, 450);
     }, [loadTrades]),
   );
 

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Clock, ExternalLink } from "lucide-react";
@@ -211,7 +211,7 @@ function CalendarsHubPage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -405,7 +405,7 @@ function CalendarsHubPage() {
             <Clock className="size-3.5" />
             <span>
               До {nextHighEvent.currency} {nextHighEvent.title.slice(0, 22)}:{" "}
-              {fmtCountdown(new Date(nextHighEvent.event_time).getTime() - nowMs)}
+              <LiveEventCountdown targetMs={new Date(nextHighEvent.event_time).getTime()} />
             </span>
           </div>
         ) : null
@@ -1036,3 +1036,18 @@ function CalendarsHubPage() {
     </TerminalPageShell>
   );
 }
+
+const LiveEventCountdown = memo(function LiveEventCountdown({ targetMs }: { targetMs: number }) {
+  const spanRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    const update = () => {
+      if (spanRef.current) {
+        spanRef.current.textContent = fmtCountdown(targetMs - Date.now());
+      }
+    };
+    update();
+    const id = window.setInterval(update, 1000);
+    return () => window.clearInterval(id);
+  }, [targetMs]);
+  return <span ref={spanRef}>{fmtCountdown(targetMs - Date.now())}</span>;
+});

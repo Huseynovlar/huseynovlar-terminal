@@ -223,7 +223,7 @@ function TreemapPage() {
     return list.slice(0, 45);
   }, [data]);
 
-  const liveQuotes = useMarketListStream(visibleSymbols);
+  const liveQuotes = useMarketListStream(visibleSymbols, { throttleMs: 500 });
 
   return (
     <TerminalPageShell

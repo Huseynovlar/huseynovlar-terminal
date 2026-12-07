@@ -300,7 +300,7 @@ function MultiChartCockpitPage() {
     () => (replayActive ? [] : Array.from(new Set(cells.map((c) => c.symbol)))),
     [cells, replayActive],
   );
-  const liveQuotes = useMarketListStream(uniqueSymbols);
+  const liveQuotes = useMarketListStream(uniqueSymbols, { throttleMs: 16 });
 
   const activeCell = useMemo(
     () => cells.find((c) => c.id === activeCellId) ?? cells[0],

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 
 import * as echarts from "@/lib/echarts";
 import { getEChartsAnimationOption, isReducedMotionEnabled } from "@/lib/motion";
@@ -18,7 +18,7 @@ interface EChartBoxProps {
  * - Uses partial `setOption` merges by default (never disposes/re-inits on live updates).
  * - Pauses visual updates/resizes while tab is hidden and resyncs immediately on visibility restore.
  */
-export function EChartBox({ option, height = 280, className = "", notMerge = false }: EChartBoxProps) {
+export const EChartBox = memo(function EChartBox({ option, height = 280, className = "", notMerge = false }: EChartBoxProps) {
   const ref = useRef<HTMLDivElement>(null);
   const instRef = useRef<echarts.ECharts | null>(null);
   const prevThemeRef = useRef<boolean | null>(null);
@@ -153,4 +153,4 @@ export function EChartBox({ option, height = 280, className = "", notMerge = fal
   }, [option, isDark, notMerge]);
 
   return <div ref={ref} style={{ height }} className={`w-full ${className}`} />;
-}
+});

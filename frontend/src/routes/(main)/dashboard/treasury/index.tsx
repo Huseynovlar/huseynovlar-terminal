@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Plus, Search, Trash2 } from "lucide-react";
@@ -167,10 +167,22 @@ function TreasuryListPage() {
   }, [loadReport]);
 
   // Zero REST polling — silent updates on /ws/account
+  const liveRefreshTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (liveRefreshTimerRef.current !== null) {
+        window.clearTimeout(liveRefreshTimerRef.current);
+      }
+    };
+  }, []);
   useLiveEvents(
     ["treasury_update", "trade_event"],
     useCallback(() => {
-      void loadReport(true);
+      if (liveRefreshTimerRef.current !== null) return;
+      liveRefreshTimerRef.current = window.setTimeout(() => {
+        liveRefreshTimerRef.current = null;
+        void loadReport(true);
+      }, 450);
     }, [loadReport]),
   );
 
