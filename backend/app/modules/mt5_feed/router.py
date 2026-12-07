@@ -1162,12 +1162,13 @@ class MT5FeedManager:
 
             if cap_ms is not None:
                 with contextlib.suppress(TypeError, ValueError):
-                    ingest_delta = max(0.0, float(now_ms - int(cap_ms)))
-                    if ingest_delta <= 600_000.0:
-                        self._ingest_latency_samples_ms.append(ingest_delta)
+                    # Preserve signed latency honestly (NEVER clamp negative clock skew to 0!)
+                    ingest_delta = float(now_ms - int(cap_ms))
+                    if -60_000.0 <= ingest_delta <= 600_000.0:
                         if is_replay_batch:
                             self._replay_ingest_latency_samples_ms.append(ingest_delta)
                         else:
+                            self._ingest_latency_samples_ms.append(ingest_delta)
                             is_active_inst = (
                                 instrument_id in self._subscribed_active
                                 or canon in self._subscribed_active
@@ -1180,9 +1181,10 @@ class MT5FeedManager:
 
             if src_utc_int is not None and _MIN_VALID_EPOCH_MS <= src_utc_int <= (now_ms + _MAX_FUTURE_SKEW_MS):
                 age_ms = now_ms - src_utc_int
-                self._latency_ms = age_ms if 0 <= age_ms <= 600_000 else None
-                if 0 <= age_ms <= 600_000:
-                    self._source_age_samples_ms.append(float(age_ms))
+                if not is_replay_batch:
+                    self._latency_ms = age_ms if -60_000 <= age_ms <= 600_000 else None
+                    if -60_000 <= age_ms <= 600_000:
+                        self._source_age_samples_ms.append(float(age_ms))
 
             flags_int: int | None = None
             if ev.get("flags") is not None:

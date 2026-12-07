@@ -457,11 +457,12 @@ def build_tick_batch(
     provider_id: str,
     broker_symbol: str,
     events: list[dict[str, Any]],
+    is_replay: bool = False,
 ) -> dict[str, Any]:
     if not events:
         raise ProtocolValidationError("tick_batch must contain at least one event")
     first_seq = int(events[0]["seq"])
-    msg = {
+    msg: dict[str, Any] = {
         "type": "tick_batch",
         "schema_version": SCHEMA_VERSION,
         "feed_id": feed_id,
@@ -472,6 +473,8 @@ def build_tick_batch(
         "first_seq": first_seq,
         "events": events,
     }
+    if is_replay:
+        msg["is_replay"] = True
     return validate_tick_batch(msg)
 
 

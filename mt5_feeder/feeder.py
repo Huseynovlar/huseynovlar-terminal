@@ -287,6 +287,8 @@ class FeederConfig:
 class MT5ReadOnlyAdapter:
     """Thin read-only wrapper around the MetaTrader5 Python library."""
 
+    supports_tick_change_precheck: bool = True
+
     def __init__(self, config: FeederConfig) -> None:
         self._config = config
         self._mt5: Any = None
@@ -1124,7 +1126,11 @@ class MT5MarketFeeder:
 
         # Forward dynamic active list to Native MQL5 adapter if connected
         frozen = frozenset(active_ids)
-        if self.native_bridge is not None and self.native_bridge.handshake_ready and frozen != self._last_native_active_sync:
+        if (
+            self.native_bridge is not None
+            and self.native_bridge.handshake_ready
+            and frozen != self._last_native_active_sync
+        ):
             self._last_native_active_sync = frozen
             broker_syms = sorted(
                 rec.broker_symbol for rec in records if rec.instrument_id in active_ids
@@ -1743,9 +1749,11 @@ class MT5MarketFeeder:
         instrument_ids: list[str] | None = None,
         max_batches: int = 256,
         now_mono: float | None = None,
+        force_replay: bool = False,
     ) -> int:
         """Flush unacked journal ticks in bounded batches with retry cooldown and zero ACK advancement on error."""
         mono = now_mono if now_mono is not None else time.monotonic()
+        now_utc_ms = int(time.time() * 1000)
         retry_sec = max(0.0, float(self.config.unacked_retry_sec))
         targets = instrument_ids if instrument_ids is not None else self.journal.instruments_with_unacked()
         sent = 0
@@ -1761,6 +1769,10 @@ class MT5MarketFeeder:
             if prev_inflight is not None and prev_inflight[0] >= top_seq and (mono - prev_inflight[1]) < retry_sec:
                 continue
 
+            oldest_cap = unacked[0].get("capture_time_utc_ms")
+            is_aged_spool = isinstance(oldest_cap, int) and (now_utc_ms - oldest_cap) > 5_000
+            batch_is_replay = bool(force_replay or (prev_inflight is not None) or is_aged_spool)
+
             rec = self.catalog.entries.get(inst_id)
             broker_sym = rec.broker_symbol if rec is not None else inst_id.rsplit(":", 1)[-1]
             batch_msg = build_tick_batch(
@@ -1770,6 +1782,7 @@ class MT5MarketFeeder:
                 provider_id=PROVIDER_ID,
                 broker_symbol=broker_sym,
                 events=unacked,
+                is_replay=batch_is_replay,
             )
             send_t0 = time.monotonic()
             await send_fn(batch_msg)
@@ -1778,7 +1791,11 @@ class MT5MarketFeeder:
                 self.shadow_reporter.record_python_frame(batch_msg)
             elif self.shadow_comparator is not None:
                 self.shadow_comparator.record_python_frame(batch_msg)
-            self.metrics.capture_to_send_ms.observe((time.monotonic() - send_t0) * 1000.0)
+            if batch_is_replay:
+                self.metrics.inc("replay_batches_sent")
+                self.metrics.inc("replay_events_sent", len(unacked))
+            else:
+                self.metrics.capture_to_send_ms.observe((time.monotonic() - send_t0) * 1000.0)
             self.metrics.inc("events_delivered", len(unacked))
             sent += 1
         return sent
@@ -1944,11 +1961,11 @@ class MT5MarketFeeder:
         if missed:
             self.metrics.inc("active_deadline_misses")
 
-        # Classify honest per-active-instrument status
+        # Classify honest per-active-instrument status (preserve signed quote_age without clamping!)
         ipc_st = self.ipc_owner.ipc_state if self.ipc_owner is not None else "CONNECTED"
         quote_age: float | None = None
         if latest_src_utc_ms is not None:
-            quote_age = max(0.0, float(cap_ms - latest_src_utc_ms))
+            quote_age = float(cap_ms - latest_src_utc_ms)
         if ipc_st == "IPC_DOWN":
             inst_status = "IPC_DOWN"
         elif ipc_st == "RECOVERING":
@@ -2020,6 +2037,7 @@ class MT5MarketFeeder:
             # Single Active Publisher invariant: when Native MQ5 is active, flush native control frames,
             # unacked journal ticks, and bounded authoritative CopyRates bars (NO Python tick/DOM polling!)
             if self.config.capture_mode == "native" and self.source_controller.active_source == "native":
+                self.metrics.inc("native_primary_python_poll_skipped")
                 sent += await self._flush_native_control_frames_v2(send_fn, max_frames=256)
                 sent += await self._flush_unacked_journal_v2(send_fn, max_batches=256, now_mono=mono)
                 sent += await self.poll_authoritative_bars_v2(send_fn, now_mono=mono)
@@ -2033,6 +2051,11 @@ class MT5MarketFeeder:
         copy_range_fn = getattr(self.adapter, "copy_ticks_range_raw", None)
         get_raw_fn = getattr(self.adapter, "get_tick_raw", None)
         get_dom_raw_fn = getattr(self.adapter, "get_dom_snapshot_raw", None)
+        use_bg_precheck = bool(
+            getattr(self.adapter, "supports_tick_change_precheck", False)
+            and callable(get_raw_fn)
+            and callable(copy_range_fn)
+        )
 
         records = list(self.catalog.entries.values())
         if not records and self.symbol_map:
@@ -2090,8 +2113,44 @@ class MT5MarketFeeder:
                     for rec in chunk
                 ]
 
-                def _fetch_chunk(batch_reqs: list[tuple[Any, datetime]] = reqs, end: datetime = end_dt) -> list[tuple[Any, Any]]:
-                    return [(r, copy_range_fn(r.broker_symbol, start_dt, end)) for r, start_dt in batch_reqs]
+                def _fetch_chunk(
+                    batch_reqs: list[tuple[Any, datetime]] = reqs,
+                    end: datetime = end_dt,
+                    precheck: bool = use_bg_precheck,
+                ) -> list[tuple[Any, Any]]:
+                    out: list[tuple[Any, Any]] = []
+                    for r, start_dt in batch_reqs:
+                        if precheck and self._last_tick_sig.get(r.instrument_id) is not None:
+                            probe = get_raw_fn(r.broker_symbol)
+                            if probe is not None:
+                                sig = (
+                                    probe.get("time_msc"),
+                                    probe.get("bid"),
+                                    probe.get("ask"),
+                                    probe.get("last_raw"),
+                                    probe.get("volume_integer"),
+                                    probe.get("volume_real"),
+                                    probe.get("flags"),
+                                )
+                                if self._last_tick_sig.get(r.instrument_id) == sig:
+                                    self.metrics.inc("bg_copyticks_skipped_unchanged")
+                                    out.append((r, []))
+                                    continue
+                                self._last_tick_sig[r.instrument_id] = sig
+                        rows = copy_range_fn(r.broker_symbol, start_dt, end)
+                        if precheck and rows:
+                            last_r = rows[-1]
+                            self._last_tick_sig[r.instrument_id] = (
+                                last_r.get("time_msc"),
+                                last_r.get("bid"),
+                                last_r.get("ask"),
+                                last_r.get("last_raw", last_r.get("last")),
+                                last_r.get("volume_integer"),
+                                last_r.get("volume_real"),
+                                last_r.get("flags"),
+                            )
+                        out.append((r, rows))
+                    return out
 
                 chunk_results = await self._run_ipc_live(_fetch_chunk)
                 cap_ms = int(time.time() * 1000)
