@@ -85,6 +85,50 @@ textarea {
   will-change: transform, opacity;
 }
 
+/* Automatic Apple-style staggered section choreography across all 26 pages */
+@keyframes ht-section-stagger-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(1) {
+  animation: ht-section-stagger-in 240ms var(--ease-pro) 0ms both;
+}
+.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(2) {
+  animation: ht-section-stagger-in 240ms var(--ease-pro) 35ms both;
+}
+.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(3) {
+  animation: ht-section-stagger-in 240ms var(--ease-pro) 70ms both;
+}
+.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(4) {
+  animation: ht-section-stagger-in 240ms var(--ease-pro) 105ms both;
+}
+.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(5) {
+  animation: ht-section-stagger-in 240ms var(--ease-pro) 140ms both;
+}
+.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(6) {
+  animation: ht-section-stagger-in 240ms var(--ease-pro) 175ms both;
+}
+
+/* Smooth Dark <-> Light theme crossfade (applied transiently for 280ms on toggle) */
+html.ht-theme-transition,
+html.ht-theme-transition *,
+html.ht-theme-transition *::before,
+html.ht-theme-transition *::after {
+  transition:
+    background-color 260ms var(--ease-pro),
+    color 240ms var(--ease-pro),
+    border-color 260ms var(--ease-pro),
+    fill 240ms var(--ease-pro),
+    stroke 240ms var(--ease-pro) !important;
+}
+
 @keyframes ht-tab-panel-in {
   from {
     opacity: 0;
@@ -98,6 +142,19 @@ textarea {
 
 .ht-tab-panel-enter {
   animation: ht-tab-panel-in 220ms var(--ease-pro) both;
+}
+
+@keyframes ht-chart-reveal {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ht-chart-reveal {
+  animation: ht-chart-reveal 220ms var(--ease-pro) both;
 }
 
 /* Subtle Apple stagger for grids/lists when mounted */

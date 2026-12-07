@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { Clock } from "lucide-react";
 
+import { AnimatedNumber } from "@/components/core";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { formatTerminalClock, useUtcClock } from "@/framework/use-utc-clock";
@@ -56,7 +57,7 @@ export function TerminalHeaderControls() {
           className="hidden items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums md:inline-flex"
           title="Баланс портфеля ($ USD)"
         >
-          {formatUsd(totalBalanceUsd, 2, privacyMode)}
+          <AnimatedNumber value={totalBalanceUsd} format={(v) => formatUsd(v, 2, privacyMode)} />
         </div>
       ) : null}
 
@@ -75,7 +76,7 @@ export function TerminalHeaderControls() {
         createPortal(
           <div
             style={{ top: popoverPos.top, right: popoverPos.right }}
-            className="pointer-events-none fixed z-[9999] w-60 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-2.5 font-sans text-[11px] text-[var(--text-primary)]"
+            className="ht-menu-enter pointer-events-none fixed z-[9999] w-60 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-2.5 font-sans text-[11px] text-[var(--text-primary)]"
           >
             <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
               <span>6 WSS-каналов</span>

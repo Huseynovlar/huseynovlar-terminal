@@ -362,7 +362,7 @@ function MyAssetsListPage() {
             <button
               type="button"
               onClick={() => setViewMode("table")}
-              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-75 ${
+              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 viewMode === "table"
                   ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -375,7 +375,7 @@ function MyAssetsListPage() {
             <button
               type="button"
               onClick={() => setViewMode("cards")}
-              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-75 ${
+              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 viewMode === "cards"
                   ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -389,7 +389,7 @@ function MyAssetsListPage() {
 
           <Link
             to="/dashboard/hubs/new"
-            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white transition-colors duration-75 hover:opacity-90"
+            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:opacity-90"
           >
             <Plus className="size-3.5" />
             {t.hubs.newBtn}
@@ -501,7 +501,7 @@ function MyAssetsListPage() {
                   key={f.id}
                   type="button"
                   onClick={() => setQuickFilter(f.id)}
-                  className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-75 ${
+                  className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                     quickFilter === f.id
                       ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
                       : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -777,7 +777,7 @@ function MyAssetsListPage() {
                         <button
                           type="button"
                           onClick={() => void navigate({ to: "/dashboard/hubs/$code", params: { code: hub.code } })}
-                          className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                          className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
                         >
                           График
                           <ArrowRight className="size-3" />
@@ -848,7 +848,7 @@ function MyAssetsListPage() {
               <div
                 key={hub.id}
                 onClick={() => void navigate({ to: "/dashboard/hubs/$code", params: { code: hub.code } })}
-                className="flex cursor-pointer flex-col justify-between gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors duration-75 hover:border-[var(--accent-blue)]"
+                className="flex cursor-pointer flex-col justify-between gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">

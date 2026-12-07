@@ -2052,7 +2052,7 @@ export function KLineChartPro({
               key={tf}
               type="button"
               onClick={() => setTimeframe(tf)}
-              className={`h-7 min-w-[34px] shrink-0 whitespace-nowrap rounded-[4px] px-2.5 font-mono text-[12px] font-semibold transition-colors duration-75 ${
+              className={`h-7 min-w-[34px] shrink-0 whitespace-nowrap rounded-[4px] px-2.5 font-mono text-[12px] font-semibold transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 timeframe === tf
                   ? "bg-[var(--accent-blue)] text-white"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -2074,7 +2074,7 @@ export function KLineChartPro({
               <button
                 type="button"
                 onClick={() => setIndicatorsMenuOpen((v) => !v)}
-                className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-75 hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
                 <SlidersHorizontal className="size-3.5 shrink-0" />
                 + Индикаторы{activeIndicators.length > 0 ? ` (${activeIndicators.length})` : ""}
@@ -2115,7 +2115,7 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowMt5Zones((v) => !v)}
-              className={`ml-1 inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-75 ${
+              className={`ml-1 inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 showMt5Zones
                   ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
                   : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -2141,7 +2141,7 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowOpenPositions((v) => !v)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-75 ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 showOpenPositions
                   ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
                   : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -2156,7 +2156,7 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowDealMarkers((v) => !v)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-75 ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 showDealMarkers
                   ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--bull)]"
                   : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -2170,7 +2170,7 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowGexLayer((v) => !v)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-75 ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 showGexLayer
                   ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
                   : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -2212,7 +2212,7 @@ export function KLineChartPro({
               <button
                 type="button"
                 onClick={() => setProviderMenuOpen((v) => !v)}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 font-mono text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-75 hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 font-mono text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 title="Переключить API-источник графика"
               >
                 <span className={`inline-block size-2 shrink-0 rounded-full ${dotColor}`} />
@@ -2468,7 +2468,11 @@ export function KLineChartPro({
                   label: "Сбросить масштаб",
                   onSelect: () => {
                     applyCandleYAxisAutoScale(chartRef.current);
-                    chartRef.current?.scrollToRealTime(120);
+                    const reduced =
+                      typeof document !== "undefined" &&
+                      (document.documentElement.classList.contains("reduced-motion") ||
+                        document.documentElement.getAttribute("data-reduced-motion") === "true");
+                    chartRef.current?.scrollToRealTime(reduced ? 0 : 240);
                   },
                 },
               ],
@@ -2476,7 +2480,12 @@ export function KLineChartPro({
             );
           }}
         >
-          <div ref={containerRef} className="h-full w-full" />
+          <div
+            ref={containerRef}
+            className={`h-full w-full transition-opacity duration-[220ms] ease-[var(--ease-pro)] ${
+              loadingBars ? "opacity-65" : "opacity-100"
+            }`}
+          />
 
           {/* On-chart stale robot levels notice (clearly marks historical EA zones without opening inspector) */}
           {mode === "portfolio" && showMt5Zones && mt5Zones?.isStale ? (
@@ -2581,7 +2590,7 @@ export function KLineChartPro({
                   typeof document !== "undefined" &&
                   (document.documentElement.classList.contains("reduced-motion") ||
                     document.documentElement.getAttribute("data-reduced-motion") === "true");
-                chartRef.current?.scrollToRealTime(reduced ? 0 : 160);
+                chartRef.current?.scrollToRealTime(reduced ? 0 : 260);
                 applyCandleYAxisAutoScale(chartRef.current);
                 scrolledAwayRef.current = false;
                 yAutoPausedRef.current = false;
@@ -2617,7 +2626,7 @@ function ToolButton({
       type="button"
       title={title}
       onClick={onClick}
-      className={`flex size-7 items-center justify-center rounded-[3px] transition-colors duration-75 ${
+      className={`flex size-7 items-center justify-center rounded-[3px] transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
         active
           ? "border border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
           : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"

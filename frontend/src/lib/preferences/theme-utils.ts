@@ -1,4 +1,8 @@
+import { isReducedMotionEnabled } from "@/lib/motion";
+
 import type { ResolvedThemeMode, ThemeMode } from "./theme";
+
+let themeTransitionTimer: number | null = null;
 
 function resolveThemeMode(mode: ThemeMode): ResolvedThemeMode {
   if (mode === "system") {
@@ -11,14 +15,24 @@ function resolveThemeMode(mode: ThemeMode): ResolvedThemeMode {
 export function applyThemeMode(mode: ThemeMode): ResolvedThemeMode {
   const resolved = resolveThemeMode(mode);
   const doc = document.documentElement;
+  const prevResolved = doc.getAttribute("data-theme");
+  const themeChanged = Boolean(prevResolved && prevResolved !== resolved);
+
+  if (themeChanged && !isReducedMotionEnabled()) {
+    if (themeTransitionTimer !== null) {
+      window.clearTimeout(themeTransitionTimer);
+    }
+    doc.classList.add("ht-theme-transition");
+    themeTransitionTimer = window.setTimeout(() => {
+      doc.classList.remove("ht-theme-transition");
+      themeTransitionTimer = null;
+    }, 280);
+  }
+
   doc.setAttribute("data-theme-mode", mode);
   doc.setAttribute("data-theme", resolved);
-  doc.classList.add("disable-transitions");
   doc.classList.toggle("dark", resolved === "dark");
   doc.style.colorScheme = resolved;
-  requestAnimationFrame(() => {
-    doc.classList.remove("disable-transitions");
-  });
   return resolved;
 }
 

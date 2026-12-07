@@ -671,7 +671,7 @@ function AccountsAndBrokersPage() {
               setPageTab("accounts");
               syncUrlParam("tab", "");
             }}
-            className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-100 ${
+            className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
               pageTab === "accounts"
                 ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
                 : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -685,7 +685,7 @@ function AccountsAndBrokersPage() {
               setPageTab("execution");
               syncUrlParam("tab", "execution");
             }}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-100 ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
               pageTab === "execution"
                 ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
                 : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -700,7 +700,7 @@ function AccountsAndBrokersPage() {
               setPageTab("stop_out");
               syncUrlParam("tab", "stop_out");
             }}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-100 ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
               pageTab === "stop_out"
                 ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
                 : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"

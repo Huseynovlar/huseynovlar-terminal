@@ -100,9 +100,9 @@ export function EChartBox({ option, height = 280, className = "", notMerge = fal
         {
           backgroundColor: "transparent",
           animation: !reduced,
-          animationDuration: reduced ? 0 : 320,
+          animationDuration: reduced ? 0 : 420,
           animationEasing: "cubicOut",
-          animationDurationUpdate: reduced ? 0 : 220,
+          animationDurationUpdate: reduced ? 0 : 280,
           animationEasingUpdate: "cubicOut",
           textStyle: {
             fontFamily: "IBM Plex Mono, IBM Plex Sans, monospace",

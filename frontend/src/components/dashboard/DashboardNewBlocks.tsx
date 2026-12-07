@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Activity, Clock, ShieldAlert, Wallet } from "lucide-react";
 
+import { AnimatedNumber } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { formatSignedUsd, formatUsd } from "@/lib/format-currency";
@@ -159,7 +160,7 @@ export function TotalNetWorthGuardWidget({
           <span className="font-mono text-[10px] text-[var(--text-muted)]">USD</span>
         </div>
         <div className="font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">
-          {formatUsd(totalNetWorth, 2, privacyMode)}
+          <AnimatedNumber value={totalNetWorth} format={(v) => formatUsd(v, 2, privacyMode)} />
         </div>
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
           <span>MT5: {formatUsd(mt5EquityUsd, 2, privacyMode)}</span>
@@ -177,7 +178,7 @@ export function TotalNetWorthGuardWidget({
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
           <div
-            className="h-full transition-all duration-150"
+            className="h-full transition-[width,background-color] duration-[280ms] ease-[var(--ease-pro)]"
             style={{
               width: `${ddRatio}%`,
               backgroundColor:
@@ -188,7 +189,7 @@ export function TotalNetWorthGuardWidget({
         <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
           <span className="text-[var(--text-muted)]">PnL сегодня (00:00 UTC)</span>
           <span style={{ color: todayPnlUsd >= 0 ? "var(--bull)" : "var(--bear)" }}>
-            {formatSignedUsd(todayPnlUsd, 2, privacyMode)}
+            <AnimatedNumber value={todayPnlUsd} format={(v) => formatSignedUsd(v, 2, privacyMode)} />
           </span>
         </div>
       </div>

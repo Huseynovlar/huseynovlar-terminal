@@ -665,7 +665,7 @@ export function MicrostructurePanel({
                 key={tab.id}
                 type="button"
                 onClick={() => setTopTab(tab.id)}
-                className={`flex h-full shrink-0 items-center whitespace-nowrap border-b-2 text-[11px] font-medium transition-colors duration-75 ${
+                className={`flex h-full shrink-0 items-center whitespace-nowrap border-b-2 text-[11px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                   topTab === tab.id
                     ? "border-[var(--accent-blue)] text-[var(--text-primary)]"
                     : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -849,7 +849,7 @@ export function MicrostructurePanel({
                   dirtyRef.current = true;
                   setTickWindow(w);
                 }}
-                className={`h-5 rounded-[2px] px-1.5 text-[10px] font-semibold transition-colors duration-75 ${
+                className={`h-5 rounded-[2px] px-1.5 text-[10px] font-semibold transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                   tickWindow === w
                     ? "border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--accent-blue)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"

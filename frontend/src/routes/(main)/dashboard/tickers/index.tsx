@@ -508,7 +508,7 @@ function MarketTickersPage() {
               <button
                 type="button"
                 onClick={() => void handleTogglePortfolio(tk)}
-                className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 text-[11px] transition-colors duration-75 ${
+                className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 text-[11px] transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                   inPortfolio
                     ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
                     : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)]"
@@ -534,7 +534,7 @@ function MarketTickersPage() {
         <button
           type="button"
           onClick={() => setManualOpen((v) => !v)}
-          className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+          className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
         >
           <Plus className="size-3.5" />
           Добавить тикер вручную
@@ -666,7 +666,7 @@ function MarketTickersPage() {
                   setAssetClass(c.id);
                   setPage(1);
                 }}
-                className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-75 ${
+                className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                   assetClass === c.id
                     ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
                     : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -692,7 +692,7 @@ function MarketTickersPage() {
               key={p.id}
               type="button"
               onClick={() => setPreset(preset === p.id ? "none" : p.id)}
-              className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-75 ${
+              className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 preset === p.id
                   ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]"
                   : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"

@@ -371,7 +371,7 @@ export function AssetOptionsPanel({
                 setRangeMode("atm10");
                 setPage(1);
               }}
-              className={`h-full px-2 text-[10.5px] font-medium transition-colors duration-100 ${
+              className={`h-full px-2 text-[10.5px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 rangeMode === "atm10"
                   ? "bg-[var(--accent-blue)] text-white"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -385,7 +385,7 @@ export function AssetOptionsPanel({
                 setRangeMode("all");
                 setPage(1);
               }}
-              className={`h-full border-l border-[var(--border-subtle)] px-2 text-[10.5px] font-medium transition-colors duration-100 ${
+              className={`h-full border-l border-[var(--border-subtle)] px-2 text-[10.5px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
                 rangeMode === "all"
                   ? "bg-[var(--accent-blue)] text-white"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -562,7 +562,7 @@ export function AssetOptionsPanel({
               return (
                 <tr
                   key={r.strike}
-                  className={`h-[28px] border-b border-[var(--border-subtle)]/60 transition-colors duration-75 hover:bg-[var(--bg-elevated)]/70 ${
+                  className={`h-[28px] border-b border-[var(--border-subtle)]/60 transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]/70 ${
                     isAtm ? "border-t-2 border-t-[var(--accent-blue)]/70" : ""
                   } ${isRowSelected ? "bg-[var(--bg-elevated)]" : ""}`}
                 >

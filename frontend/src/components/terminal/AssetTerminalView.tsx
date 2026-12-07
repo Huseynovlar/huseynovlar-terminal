@@ -1410,7 +1410,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             <button
               type="button"
               onClick={handleBackNavigation}
-              className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors duration-75 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               title="Назад (с сохранением фильтров)"
             >
               <ArrowLeft className="size-3.5" />
@@ -1426,7 +1426,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 <button
                   type="button"
                   onClick={() => setSwitcherOpen((v) => !v)}
-                  className="flex items-center gap-2 rounded-[4px] border border-transparent px-1.5 py-1 transition-colors duration-75 hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+                  className="flex items-center gap-2 rounded-[4px] border border-transparent px-1.5 py-1 transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
                   title="Быстрое переключение инструмента"
                 >
                   <AssetLogo symbol={displayCode} size={22} />
@@ -1608,7 +1608,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   "chat",
                 )
               }
-              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
               title="Структурированный AI Прогноз движения цены (/ws/ai)"
             >
               <TrendingUp className="size-3 shrink-0" />
@@ -1618,7 +1618,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               type="button"
               disabled={aiLoading}
               onClick={() => void handleAiBrief()}
-              className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] disabled:opacity-60"
+              className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] disabled:opacity-60"
             >
               {aiLoading ? "Анализ..." : "AI Обзор"}
             </button>
@@ -1628,7 +1628,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 <Link
                   to="/dashboard/hubs/$code"
                   params={{ code: displayCode }}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--bull)]/40 bg-[var(--bull)]/10 px-2.5 text-[11px] font-medium text-[var(--bull)] transition-colors duration-75 hover:bg-[var(--bull)]/20"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--bull)]/40 bg-[var(--bull)]/10 px-2.5 text-[11px] font-medium text-[var(--bull)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--bull)]/20"
                 >
                   <Star className="size-3 shrink-0 fill-current" />
                   В Моих активах
@@ -1638,7 +1638,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   type="button"
                   disabled={addingPortfolio}
                   onClick={() => void handleAddToPortfolio()}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white transition-colors duration-75 hover:bg-[var(--accent-blue)]/90 disabled:opacity-60"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--accent-blue)]/90 disabled:opacity-60"
                 >
                   <Star className="size-3 shrink-0" />
                   {addingPortfolio ? "Добавление…" : "Добавить в Мой портфель"}
@@ -1654,7 +1654,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   <button
                     type="button"
                     onClick={() => setMenuOpen((v) => !v)}
-                    className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors duration-75 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     title="Действия актива"
                   >
                     <MoreVertical className="size-3.5" />

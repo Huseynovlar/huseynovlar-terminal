@@ -1,3 +1,4 @@
+export { AnimatedNumber, type AnimatedNumberProps } from "./AnimatedNumber";
 export { AssetIcon, type AssetIconProps } from "./AssetIcon";
 export { ConfirmDialog, type CoreConfirmDialogProps } from "./ConfirmDialog";
 export {
