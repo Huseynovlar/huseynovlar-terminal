@@ -33,6 +33,19 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Ensure libsqlite3 is available for Python sqlite3 tests
+        run: |
+          if ! ldconfig -p 2>/dev/null | grep -q libsqlite3.so.0; then
+            if command -v apt-get >/dev/null 2>&1; then
+              if [ "$(id -u)" -eq 0 ]; then
+                apt-get update && apt-get install -y --no-install-recommends libsqlite3-0
+              else
+                sudo apt-get update && sudo apt-get install -y --no-install-recommends libsqlite3-0
+              fi
+              ldconfig || true
+            fi
+          fi
+
       - name: Backend lint & tests
         working-directory: backend
         run: |
