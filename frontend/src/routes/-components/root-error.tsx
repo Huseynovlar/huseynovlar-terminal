@@ -71,7 +71,7 @@ export function RootError({ error, reset }: ErrorComponentProps) {
             Журнал ошибок
           </Link>
           <Link
-            to="/dashboard"
+            to="/"
             replace
             className="ht-pressable inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
           >

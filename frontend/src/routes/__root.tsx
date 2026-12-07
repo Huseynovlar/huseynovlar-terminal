@@ -167,6 +167,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="ru"
+      translate="no"
       data-theme={theme_mode === "light" ? "light" : "dark"}
       data-theme-mode={theme_mode}
       data-theme-preset={theme_preset}

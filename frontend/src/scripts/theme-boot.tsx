@@ -15,6 +15,24 @@ export function ThemeBootScript() {
   const code = `
     (function () {
       try {
+        if (typeof Node === "function" && Node.prototype && !window.__htDomGuardInstalled) {
+          window.__htDomGuardInstalled = true;
+          var origRemoveChild = Node.prototype.removeChild;
+          Node.prototype.removeChild = function (child) {
+            if (child && child.parentNode !== this) {
+              return child;
+            }
+            return origRemoveChild.apply(this, arguments);
+          };
+          var origInsertBefore = Node.prototype.insertBefore;
+          Node.prototype.insertBefore = function (newNode, referenceNode) {
+            if (referenceNode && referenceNode.parentNode !== this) {
+              return this.appendChild(newNode);
+            }
+            return origInsertBefore.apply(this, arguments);
+          };
+        }
+
         var root = document.documentElement;
         var REGISTRY = ${registry};
         var FONTS = ${fonts};

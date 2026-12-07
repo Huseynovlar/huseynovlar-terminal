@@ -977,11 +977,19 @@ export function KLineChartPro({
       window.removeEventListener("keydown", onKeyDown);
       el.removeEventListener("pointerdown", onPointerDown);
       el.removeEventListener("dblclick", onDblClick);
-      chart.unsubscribeAction("onVisibleRangeChange", handleVisibleRangeChange);
+      try {
+        chart.unsubscribeAction("onVisibleRangeChange", handleVisibleRangeChange);
+      } catch {
+        // ignore chart already disposed
+      }
       ro.disconnect();
       liveCallbackRef.current = null;
       chartRef.current = null;
-      dispose(el);
+      try {
+        dispose(el);
+      } catch {
+        // ignore WebKit/React unmount race
+      }
     };
   }, []);
 

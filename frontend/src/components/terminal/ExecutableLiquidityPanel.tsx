@@ -174,7 +174,11 @@ export function ExecutableLiquidityPanel({ symbol }: { symbol: string }) {
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
-      chart.dispose();
+      try {
+        chart.dispose();
+      } catch {
+        // ignore unmount race
+      }
     };
   }, [data, isLight]);
 
