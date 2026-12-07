@@ -116,7 +116,8 @@ export function ContainerUiToggleButton({
       .catch((err) => {
         if (!active || controller.signal.aborted) return;
         const msg = err instanceof Error ? err.message : String(err);
-        if (msg.toLowerCase().includes("exec") || msg.includes("403") || msg.includes("503")) {
+        const low = msg.toLowerCase();
+        if (low.includes("does not allow exec") || low.includes("exec=0") || msg.includes("403")) {
           const denied: UiStatusResponse = {
             supported: false,
             ui_enabled: false,
@@ -158,13 +159,16 @@ export function ContainerUiToggleButton({
 
   if (!status?.supported) return null;
 
-  const isOn = Boolean(status.ui_enabled);
+  const serviceEntries = Object.entries(status.services || {});
+  const runningServices = serviceEntries.filter(([, st]) => st === "RUNNING" || st === "STARTING");
+  const isOn = runningServices.length > 0 || Boolean(status.ui_enabled);
 
   const handleToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (toggling) return;
     setToggling(true);
     const nextEnabled = !isOn;
+    const statusUrl = `/ops/containers/${encodeURIComponent(effNode)}/${encodeURIComponent(containerName)}/ui-status`;
     try {
       const res = await apiRequest<UiStatusResponse>(
         `/ops/containers/${encodeURIComponent(effNode)}/${encodeURIComponent(containerName)}/ui-toggle`,
@@ -175,21 +179,29 @@ export function ContainerUiToggleButton({
       );
       writeCachedStatus(cacheKey, res);
       setStatus(res);
+      const svcNames = Object.keys(res.services || {});
+      const svcSummary = svcNames.length > 0 ? svcNames.join(" / ") : "xfce / x11vnc / xrdp";
       if (res.ui_enabled) {
-        notify.success("GUI включён", `${containerName} · xfce / x11vnc / xrdp запущены`);
+        notify.success("GUI включён", `${containerName} · ${svcSummary} запущены`);
       } else {
-        notify.success("GUI отключён — MT5 продолжает работу в фоне", containerName);
+        notify.success("GUI отключён — MT5 продолжает работу в фоне", `${containerName} · ${svcSummary} остановлены`);
       }
     } catch (err) {
       notify.error("Ошибка управления GUI", err instanceof Error ? err.message : String(err));
+      // Re-probe factual Supervisor state so UI never drifts from actual container services
+      try {
+        const fresh = await apiRequest<UiStatusResponse>(statusUrl);
+        writeCachedStatus(cacheKey, fresh);
+        setStatus(fresh);
+      } catch {
+        // keep last known status
+      }
     } finally {
       setToggling(false);
     }
   };
 
-  const svcTooltip = Object.entries(status.services || {})
-    .map(([k, v]) => `${k}: ${v}`)
-    .join(" · ");
+  const svcTooltip = serviceEntries.map(([k, v]) => `${k}: ${v}`).join(" · ");
 
   return (
     <button

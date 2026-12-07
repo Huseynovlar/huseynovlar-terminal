@@ -274,10 +274,26 @@ async def test_container_ui_status_toggle_and_proxy_exec_denied(
         def json(self) -> Any:
             return self._json
 
-    # 1. Supported MT5 container: UI ON -> toggle OFF -> UI OFF + Audit Log
-    state = {"running": True}
+    # 1. Supported MT5 container with novnc: verify reverse stop order, idempotency, protected services & exec inspect
+    svc_state: dict[str, str] = {
+        "mt5": "RUNNING",
+        "xvfb": "RUNNING",
+        "wineserver": "RUNNING",
+        "market-feeder": "RUNNING",
+        "xfce": "RUNNING",
+        "x11vnc": "RUNNING",
+        "xrdp": "RUNNING",
+        "novnc": "RUNNING",
+    }
+    recorded_cmds: list[list[str]] = []
+    recorded_timeouts: list[float] = []
+    exec_counter = {"n": 0}
+    exec_exit_codes: dict[str, int] = {}
 
     class _FakeDockerClient:
+        def __init__(self, fail_svc: str | None = None) -> None:
+            self._fail_svc = fail_svc
+
         async def __aenter__(self) -> _FakeDockerClient:
             return self
 
@@ -286,33 +302,55 @@ async def test_container_ui_status_toggle_and_proxy_exec_denied(
 
         async def post(self, path: str, json: dict[str, Any] | None = None) -> _FakeResp:
             if path.endswith("/exec"):
-                cmd = (json or {}).get("Cmd") or []
-                if "stop" in cmd:
-                    state["running"] = False
-                elif "start" in cmd:
-                    state["running"] = True
-                return _FakeResp(201, {"Id": "exec-123"})
-            if path == "/exec/exec-123/start":
-                st = "RUNNING pid 42, uptime 0:10:00" if state["running"] else "STOPPED Dec 06 12:00 PM"
-                raw = (
-                    _docker_mux_frame(f"xfce {st}\n")
-                    + _docker_mux_frame(f"x11vnc {st}\n")
-                    + _docker_mux_frame(f"xrdp {st}\n")
-                )
-                return _FakeResp(200, content=raw)
+                cmd = list((json or {}).get("Cmd") or [])
+                recorded_cmds.append(cmd)
+                exec_counter["n"] += 1
+                eid = f"exec-{exec_counter['n']}"
+                if len(cmd) >= 3 and cmd[0] == "supervisorctl" and cmd[1] in ("start", "stop"):
+                    target_svc = cmd[2]
+                    if self._fail_svc and target_svc == self._fail_svc:
+                        exec_exit_codes[eid] = 7
+                    else:
+                        exec_exit_codes[eid] = 0
+                        svc_state[target_svc] = "RUNNING" if cmd[1] == "start" else "STOPPED"
+                else:
+                    exec_exit_codes[eid] = 0 if all(v == "RUNNING" for v in svc_state.values()) else 3
+                return _FakeResp(201, {"Id": eid})
+            if path.startswith("/exec/") and path.endswith("/start"):
+                eid = path.split("/")[2]
+                if exec_exit_codes.get(eid) == 7:
+                    return _FakeResp(200, content=_docker_mux_frame("xrdp: ERROR (spawn error)\n"))
+                lines = []
+                for name, st in svc_state.items():
+                    detail = "pid 42, uptime 0:10:00" if st == "RUNNING" else "Dec 06 12:00 PM"
+                    lines.append(_docker_mux_frame(f"{name:<15} {st}   {detail}\n"))
+                return _FakeResp(200, content=b"".join(lines))
             return _FakeResp(404)
+
+        async def get(self, path: str) -> _FakeResp:
+            if path.startswith("/exec/") and path.endswith("/json"):
+                eid = path.split("/")[2]
+                return _FakeResp(200, {"Running": False, "ExitCode": exec_exit_codes.get(eid, 0)})
+            return _FakeResp(404)
+
+    def _make_client(_node: Any, *, timeout_sec: float = 10.0) -> _FakeDockerClient:
+        recorded_timeouts.append(timeout_sec)
+        return _FakeDockerClient()
 
     with (
         patch.object(ops_router, "_authorize_container", new=AsyncMock(return_value=(True, None, "mt5-xau"))),
-        patch.object(ops_router, "_build_docker_client", return_value=_FakeDockerClient()),
+        patch.object(ops_router, "_build_docker_client", side_effect=_make_client),
     ):
         r_st = await client.get("/api/v1/ops/containers/main/mt5-xau/ui-status", headers=admin_headers)
         assert r_st.status_code == 200
         body = r_st.json()
         assert body["supported"] is True
         assert body["ui_enabled"] is True
-        assert body["services"]["xfce"] == "RUNNING"
+        assert list(body["services"].keys()) == ["xfce", "x11vnc", "xrdp", "novnc"]
 
+        # Toggle OFF -> must stop sequentially in reverse order: novnc -> xrdp -> x11vnc -> xfce
+        recorded_cmds.clear()
+        recorded_timeouts.clear()
         r_tog = await client.post(
             "/api/v1/ops/containers/main/mt5-xau/ui-toggle",
             json={"enabled": False},
@@ -323,6 +361,59 @@ async def test_container_ui_status_toggle_and_proxy_exec_denied(
         assert t_body["supported"] is True
         assert t_body["ui_enabled"] is False
         assert t_body["services"]["xrdp"] == "STOPPED"
+        assert all(t == 60.0 for t in recorded_timeouts)
+        stop_cmds = [c for c in recorded_cmds if len(c) >= 3 and c[1] == "stop"]
+        assert stop_cmds == [
+            ["supervisorctl", "stop", "novnc"],
+            ["supervisorctl", "stop", "xrdp"],
+            ["supervisorctl", "stop", "x11vnc"],
+            ["supervisorctl", "stop", "xfce"],
+        ]
+        # Protected services untouched
+        for prot in ("mt5", "xvfb", "wineserver", "market-feeder"):
+            assert svc_state[prot] == "RUNNING"
+
+        # Toggle OFF again -> idempotent (zero stop commands executed)
+        recorded_cmds.clear()
+        r_idem = await client.post(
+            "/api/v1/ops/containers/main/mt5-xau/ui-toggle",
+            json={"enabled": False},
+            headers=admin_headers,
+        )
+        assert r_idem.status_code == 200
+        assert [c for c in recorded_cmds if len(c) >= 3 and c[1] == "stop"] == []
+
+        # Toggle ON without novnc -> must start sequentially xfce -> x11vnc -> xrdp
+        svc_state.pop("novnc")
+        recorded_cmds.clear()
+        r_on = await client.post(
+            "/api/v1/ops/containers/main/mt5-xau/ui-toggle",
+            json={"enabled": True},
+            headers=admin_headers,
+        )
+        assert r_on.status_code == 200
+        assert r_on.json()["ui_enabled"] is True
+        start_cmds = [c for c in recorded_cmds if len(c) >= 3 and c[1] == "start"]
+        assert start_cmds == [
+            ["supervisorctl", "start", "xfce"],
+            ["supervisorctl", "start", "x11vnc"],
+            ["supervisorctl", "start", "xrdp"],
+        ]
+
+    # Non-zero exec ExitCode -> HTTP 502 with Supervisor error (NOT false "Docker proxy error")
+    svc_state["xrdp"] = "STOPPED"
+    with (
+        patch.object(ops_router, "_authorize_container", new=AsyncMock(return_value=(True, None, "mt5-xau"))),
+        patch.object(ops_router, "_build_docker_client", return_value=_FakeDockerClient(fail_svc="xrdp")),
+    ):
+        r_fail = await client.post(
+            "/api/v1/ops/containers/main/mt5-xau/ui-toggle",
+            json={"enabled": True},
+            headers=admin_headers,
+        )
+        assert r_fail.status_code == 502
+        assert "exit=7" in r_fail.json()["detail"]
+        assert "Docker proxy error" not in r_fail.json()["detail"]
 
     assert db_mod._session_factory is not None
     async with db_mod._session_factory() as db_session:

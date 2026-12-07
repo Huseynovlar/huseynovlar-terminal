@@ -1289,7 +1289,13 @@ async def get_container_logs(
         ) from exc
 
 
-_UI_SERVICES = ("xfce", "x11vnc", "xrdp")
+_UI_SERVICES = ("xfce", "x11vnc", "xrdp", "novnc")
+_UI_STOP_ORDER = ("novnc", "xrdp", "x11vnc", "xfce")
+_UI_PROTECTED_SERVICES = frozenset({"mt5", "xvfb", "wineserver", "market-feeder"})
+_UI_RUNNING_STATES = frozenset({"RUNNING", "STARTING"})
+_UI_STOPPED_STATES = frozenset({"STOPPED", "EXITED", "FATAL", "UNKNOWN"})
+_UI_STATUS_TIMEOUT_SEC = 15.0
+_UI_TOGGLE_TIMEOUT_SEC = 60.0
 
 
 class ContainerUiToggleRequest(BaseModel):
@@ -1297,7 +1303,7 @@ class ContainerUiToggleRequest(BaseModel):
 
 
 def _parse_supervisorctl_ui_status(output: str) -> tuple[bool, bool, dict[str, str]]:
-    """Parse `supervisorctl status xfce x11vnc xrdp` output into (supported, ui_enabled, services)."""
+    """Parse `supervisorctl status` output into (supported, ui_enabled, services) for GUI services only."""
     low = (output or "").lower()
     if any(
         marker in low
@@ -1312,7 +1318,7 @@ def _parse_supervisorctl_ui_status(output: str) -> tuple[bool, bool, dict[str, s
     ):
         return False, False, {}
 
-    services: dict[str, str] = {}
+    raw_services: dict[str, str] = {}
     for line in (output or "").splitlines():
         stripped = line.strip()
         if not stripped:
@@ -1320,17 +1326,18 @@ def _parse_supervisorctl_ui_status(output: str) -> tuple[bool, bool, dict[str, s
         parts = stripped.split()
         if len(parts) < 2:
             continue
-        svc = parts[0].rstrip(":").lower()
-        if svc not in _UI_SERVICES:
+        svc = parts[0].rstrip(":").split(":")[-1].lower()
+        if svc not in _UI_SERVICES or svc in _UI_PROTECTED_SERVICES:
             continue
         state_token = parts[1].upper()
         if state_token == "ERROR" or "no such process" in stripped.lower():
             continue
-        services[svc] = state_token
+        raw_services[svc] = state_token
 
-    if not services:
+    if not raw_services:
         return False, False, {}
-    ui_enabled = any(st == "RUNNING" for st in services.values())
+    services = {svc: raw_services[svc] for svc in _UI_SERVICES if svc in raw_services}
+    ui_enabled = any(st in _UI_RUNNING_STATES for st in services.values())
     return True, ui_enabled, services
 
 
@@ -1356,8 +1363,10 @@ async def _docker_exec_command(
     node: DockerNodeConfig,
     container_name: str,
     cmd: list[str],
-) -> tuple[int, str]:
-    """Execute a command inside a container via Docker Engine Exec API (/containers/{id}/exec + /exec/{id}/start)."""
+    *,
+    timeout_sec: float | None = None,
+) -> tuple[int, int | None, str]:
+    """Execute a command inside a container via Docker Engine Exec API and inspect its actual ExitCode."""
     clean_name = (container_name or "").lstrip("/").strip()
     if not _SAFE_CONTAINER_NAME_RE.match(clean_name):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid container identifier")
@@ -1367,8 +1376,8 @@ async def _docker_exec_command(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Exec is forbidden on infrastructure containers",
         )
-    timeout_sec = 10.0 if node.is_remote else 8.0
-    async with _build_docker_client(node, timeout_sec=timeout_sec) as http:
+    eff_timeout = timeout_sec if timeout_sec is not None else (15.0 if node.is_remote else 10.0)
+    async with _build_docker_client(node, timeout_sec=eff_timeout) as http:
         create_resp = await http.post(
             f"/containers/{clean_name}/exec",
             json={
@@ -1384,7 +1393,7 @@ async def _docker_exec_command(
                 detail="Docker proxy does not allow exec",
             )
         if create_resp.status_code in (404, 409):
-            return create_resp.status_code, ""
+            return create_resp.status_code, None, ""
         if create_resp.status_code not in (200, 201):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
@@ -1392,7 +1401,7 @@ async def _docker_exec_command(
             )
         exec_id = str((create_resp.json() or {}).get("Id") or "").strip()
         if not exec_id:
-            return 404, ""
+            return 404, None, ""
 
         start_resp = await http.post(
             f"/exec/{exec_id}/start",
@@ -1404,8 +1413,31 @@ async def _docker_exec_command(
                 detail="Docker proxy does not allow exec",
             )
         if start_resp.status_code not in (200, 204):
-            return start_resp.status_code, ""
-        return 200, _demux_docker_logs(start_resp.content)
+            return start_resp.status_code, None, ""
+        output = _demux_docker_logs(start_resp.content)
+
+        # Inspect actual Docker Exec ExitCode via GET /exec/{id}/json (requires EXEC=1)
+        exit_code: int | None = None
+        if hasattr(http, "get"):
+            for _ in range(4):
+                insp_resp = await http.get(f"/exec/{exec_id}/json")
+                if insp_resp.status_code == 403:
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="Docker proxy does not allow exec",
+                    )
+                if insp_resp.status_code != 200:
+                    break
+                insp_data = insp_resp.json() or {}
+                if insp_data.get("Running") is True:
+                    await asyncio.sleep(0.15)
+                    continue
+                raw_ec = insp_data.get("ExitCode")
+                if isinstance(raw_ec, int):
+                    exit_code = raw_ec
+                break
+
+        return 200, exit_code, output
 
 
 @router.get("/containers/{node}/{container_id}/ui-status")
@@ -1416,18 +1448,19 @@ async def get_container_ui_status(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Inspect GUI services (xfce, x11vnc, xrdp) inside an MT5/RDP container via supervisorctl."""
+    """Inspect actual GUI services (xfce, x11vnc, xrdp, novnc) inside an MT5/RDP container via supervisorctl status."""
     node_cfg = _resolve_docker_node(settings, node)
     allowed, _, resolved_name = await _authorize_container(container_id, db, settings, node=node_cfg)
     if not allowed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Container not allowlisted")
     try:
-        code, output = await _docker_exec_command(
+        http_code, _exit_code, output = await _docker_exec_command(
             node_cfg,
             resolved_name,
-            ["supervisorctl", "status", *_UI_SERVICES],
+            ["supervisorctl", "status"],
+            timeout_sec=_UI_STATUS_TIMEOUT_SEC,
         )
-        if code != 200:
+        if http_code != 200:
             return {
                 "supported": False,
                 "ui_enabled": False,
@@ -1475,20 +1508,26 @@ async def toggle_container_ui(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Start or stop GUI services (xfce, x11vnc, xrdp) in an MT5 container without stopping MT5/xvfb."""
+    """Sequentially and idempotently start (xfce->x11vnc->xrdp->novnc) or stop (reverse) GUI services
+    without touching mt5, xvfb, wineserver, or market-feeder."""
     node_cfg = _resolve_docker_node(settings, node)
     allowed, _, resolved_name = await _authorize_container(container_id, db, settings, node=node_cfg)
     if not allowed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Container not allowlisted")
 
-    cmd = (
-        ["supervisorctl", "start", "xfce", "x11vnc", "xrdp"]
-        if body.enabled
-        else ["supervisorctl", "stop", "xrdp", "x11vnc", "xfce"]
-    )
+    executed_steps: list[str] = []
+    skipped_steps: list[str] = []
+    step_errors: list[str] = []
+
     try:
-        code, _ = await _docker_exec_command(node_cfg, resolved_name, cmd)
-        if code != 200:
+        # 1. Discover which GUI services actually exist in this container via `supervisorctl status`
+        probe_http, _probe_ec, probe_out = await _docker_exec_command(
+            node_cfg,
+            resolved_name,
+            ["supervisorctl", "status"],
+            timeout_sec=_UI_TOGGLE_TIMEOUT_SEC,
+        )
+        if probe_http != 200:
             return {
                 "supported": False,
                 "ui_enabled": False,
@@ -1496,20 +1535,77 @@ async def toggle_container_ui(
                 "node_id": node_cfg.id,
                 "container": resolved_name,
             }
-        st_code, st_out = await _docker_exec_command(
+        supported, _cur_enabled, existing_services = _parse_supervisorctl_ui_status(probe_out)
+        if not supported:
+            return {
+                "supported": False,
+                "ui_enabled": False,
+                "services": {},
+                "node_id": node_cfg.id,
+                "container": resolved_name,
+            }
+
+        # 2. Execute start/stop sequentially ONLY for existing GUI services (idempotent)
+        target_order = _UI_SERVICES if body.enabled else _UI_STOP_ORDER
+        action_verb = "start" if body.enabled else "stop"
+
+        for svc in target_order:
+            if svc in _UI_PROTECTED_SERVICES or svc not in existing_services:
+                continue
+            cur_state = existing_services[svc]
+            if body.enabled and cur_state in _UI_RUNNING_STATES:
+                skipped_steps.append(f"{svc}:already_{cur_state.lower()}")
+                continue
+            if not body.enabled and cur_state in _UI_STOPPED_STATES:
+                skipped_steps.append(f"{svc}:already_{cur_state.lower()}")
+                continue
+
+            step_http, step_ec, step_out = await _docker_exec_command(
+                node_cfg,
+                resolved_name,
+                ["supervisorctl", action_verb, svc],
+                timeout_sec=_UI_TOGGLE_TIMEOUT_SEC,
+            )
+            low_out = (step_out or "").lower()
+            idempotent_ok = (
+                (body.enabled and "already_started" in low_out)
+                or (not body.enabled and "not_running" in low_out)
+            )
+            if step_http != 200:
+                step_errors.append(f"{svc}: HTTP {step_http}")
+            elif step_ec not in (0, None) and not idempotent_ok:
+                detail_snip = " ".join((step_out or "").split())[:160]
+                step_errors.append(f"{svc}: exit={step_ec}" + (f" ({detail_snip})" if detail_snip else ""))
+            else:
+                executed_steps.append(f"{action_verb}:{svc}")
+
+        # 3. Re-read factual Supervisor status after sequential operations
+        st_http, _st_ec, st_out = await _docker_exec_command(
             node_cfg,
             resolved_name,
-            ["supervisorctl", "status", *_UI_SERVICES],
+            ["supervisorctl", "status"],
+            timeout_sec=_UI_TOGGLE_TIMEOUT_SEC,
         )
         supported, ui_enabled, services = (
-            _parse_supervisorctl_ui_status(st_out) if st_code == 200 else (False, False, {})
+            _parse_supervisorctl_ui_status(st_out) if st_http == 200 else (False, False, {})
         )
     except HTTPException:
         raise
-    except Exception as exc:
+    except httpx.TimeoutException as exc:
+        verb = "start" if body.enabled else "stop"
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=f"GUI {verb} timed out after {int(_UI_TOGGLE_TIMEOUT_SEC)}s on '{resolved_name}'",
+        ) from exc
+    except httpx.ConnectError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Docker proxy error on '{node_cfg.name}': {exc}",
+            detail=f"Docker proxy unreachable on '{node_cfg.name}': {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"GUI toggle failed on '{resolved_name}': {exc}",
         ) from exc
 
     await record_audit(
@@ -1525,9 +1621,20 @@ async def toggle_container_ui(
             "enabled": body.enabled,
             "ui_enabled": ui_enabled,
             "services": services,
+            "executed": executed_steps,
+            "skipped": skipped_steps,
+            "errors": step_errors,
         },
     )
     await db.commit()
+
+    if step_errors:
+        verb = "start" if body.enabled else "stop"
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Supervisor GUI {verb} failed on '{resolved_name}': {'; '.join(step_errors)}",
+        )
+
     return {
         "supported": supported,
         "ui_enabled": ui_enabled,
