@@ -1163,10 +1163,12 @@ async def _process_mt5_ticks(symbol: str, ticks: list[TickItem]) -> int:
 @router.post("/ticks")
 async def ingest_ticks(
     body: TicksPayload,
-    _: TradingAccount = Depends(verify_account_api_key),
+    account: TradingAccount = Depends(verify_account_api_key),
 ) -> dict[str, Any]:
     """Ingest sub-second / 1-second millisecond CopyTicks batches from ExnessPanelBridge.mq5."""
     recorded = await _process_mt5_ticks(body.symbol, body.ticks)
+    if body.position_pnl:
+        await ws_hub.broadcast("position_tick", _position_tick_event(body, account))
     return {"status": "ok", "recorded": recorded}
 
 

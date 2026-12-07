@@ -1704,6 +1704,7 @@ export function KLineChartPro({
     }
 
     if (lines.length > 0) {
+      lastBadgeLinesRef.current = lines;
       if (priceBadgeOverlayIdRef.current) {
         const updated = chart.overrideOverlay({
           id: priceBadgeOverlayIdRef.current,
@@ -1729,10 +1730,22 @@ export function KLineChartPro({
         priceBadgeOverlayIdRef.current = typeof id === "string" ? id : null;
       }
     } else if (priceBadgeOverlayIdRef.current) {
+      lastBadgeLinesRef.current = [];
       chart.removeOverlay({ id: priceBadgeOverlayIdRef.current });
       priceBadgeOverlayIdRef.current = null;
+    } else {
+      lastBadgeLinesRef.current = [];
     }
   }, [mode, openPositions, showOpenPositions, symbol, mt5Zones, showMt5Zones, isDark]);
+
+  // Keep lightweight refs for in-place 60 FPS Entry PnL badge updates (zero React re-renders, zero overlay teardown)
+  const lastBadgeLinesRef = useRef<PriceBadge[]>([]);
+  const openPositionsLiveRef = useRef<ChartOpenPosition[]>(openPositions);
+  openPositionsLiveRef.current = openPositions;
+  const isDarkLiveRef = useRef<boolean>(isDark);
+  isDarkLiveRef.current = isDark;
+  const symbolLiveRef = useRef<string>(symbol);
+  symbolLiveRef.current = symbol;
 
   // 60 FPS rAF coalescer for KLineChart v10 canvas redraws:
   // Every incoming tick updates `trackedBarRef` synchronously (100% lossless high/low/volume),
@@ -1785,6 +1798,45 @@ export function KLineChartPro({
         if (!barToDraw) return;
 
         liveCallbackRef.current?.(barToDraw);
+
+        // In-place live Entry PnL badge update when open positions exist on this symbol
+        const chart = chartRef.current;
+        const badgeId = priceBadgeOverlayIdRef.current;
+        const baseLines = lastBadgeLinesRef.current;
+        const activePositions = openPositionsLiveRef.current;
+        if (chart && badgeId && baseLines.length > 0 && activePositions.length > 0 && barToDraw.close > 0) {
+          const canonSym = canonicalMarketSymbol(symbolLiveRef.current);
+          const dark = isDarkLiveRef.current;
+          let badgeChanged = false;
+          const nextLines = baseLines.map((line) => {
+            if (!line.dashed) return line;
+            const pos = activePositions.find(
+              (p) =>
+                canonicalMarketSymbol(p.symbol) === canonSym &&
+                Math.abs(p.open_price - line.value) < 1e-8 &&
+                line.label.startsWith(`${p.side.toUpperCase()} ${p.volume.toFixed(2)}L`),
+            );
+            if (!pos || !(pos.current_price > 0) || !(pos.open_price > 0)) return line;
+            const isBuy = pos.side.toUpperCase() === "BUY";
+            const baseDelta = isBuy ? pos.current_price - pos.open_price : pos.open_price - pos.current_price;
+            const liveDelta = isBuy ? barToDraw.close - pos.open_price : pos.open_price - barToDraw.close;
+            if (Math.abs(baseDelta) <= 1e-8 || Math.sign(baseDelta) !== Math.sign(pos.profit_usd || 1)) return line;
+            const perPointUsd = pos.profit_usd / baseDelta;
+            if (!Number.isFinite(perPointUsd) || Math.abs(perPointUsd) >= 1e6) return line;
+            const livePnlUsd = liveDelta * perPointUsd;
+            const normPnl = Math.abs(livePnlUsd) < 0.005 ? 0 : livePnlUsd;
+            const pnlStr = normPnl === 0 ? "$0.00" : `${normPnl > 0 ? "+" : "-"}$${Math.abs(normPnl).toFixed(2)}`;
+            const nextLabel = `${pos.side.toUpperCase()} ${pos.volume.toFixed(2)}L · ${pnlStr}`;
+            if (nextLabel === line.label) return line;
+            badgeChanged = true;
+            const pnlColor = normPnl > 0 ? "#10b981" : normPnl < 0 ? "#f43f5e" : dark ? "#e2e8f0" : "#0f172a";
+            return { ...line, label: nextLabel, textColor: pnlColor };
+          });
+          if (badgeChanged) {
+            lastBadgeLinesRef.current = nextLines;
+            chart.overrideOverlay({ id: badgeId, extendData: nextLines });
+          }
+        }
 
         // Smart Auto-Follow (X & Y) strictly when user is on the right edge (disabled when viewing history)
         if (!scrolledAwayRef.current) {

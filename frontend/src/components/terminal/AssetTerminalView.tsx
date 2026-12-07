@@ -883,10 +883,20 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     ],
     (evt) => {
       if (evt.type === "breaking_news" || evt.type === "calendar_alert") {
-        void loadData();
+        // Silent background news refresh — never call loadData() which flashes the entire terminal & chart
+        void apiRequest<NewsRow[]>(
+          `/intelligence/news/explore?symbol=${encodeURIComponent(canonSym)}`,
+        )
+          .then((rows) => {
+            if (!Array.isArray(rows)) return;
+            const sliced = rows.slice(0, 25);
+            setMarketNews(sliced);
+            setHub((prev) => (prev ? { ...prev, recent_news: sliced } : prev));
+          })
+          .catch(() => {});
         return;
       }
-      if (mode !== "portfolio") return;
+      if (effectiveMode !== "portfolio") return;
       const d = (evt.data ?? {}) as Record<string, unknown>;
 
     if (evt.type === "position_tick") {
@@ -895,10 +905,44 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         const row = p as { position_ticket: number; current_price: number; profit_usd: number };
         return [row.position_ticket, row] as const;
       }));
-      setHub((prev) => prev ? { ...prev, open_positions: prev.open_positions?.map((p) => {
-        const tick = p.account_id === accountId ? updates.get(p.position_ticket) : undefined;
-        return tick ? { ...p, current_price: tick.current_price, profit_usd: tick.profit_usd } : p;
-      }) } : prev);
+      if (updates.size === 0) return;
+      setHub((prev) => {
+        if (!prev) return prev;
+        let deltaPnlUsd = 0;
+        let changed = false;
+        const nextPositions = (prev.open_positions ?? []).map((p) => {
+          const tick = p.account_id === accountId ? updates.get(p.position_ticket) : undefined;
+          if (!tick) return p;
+          const prevPnl = Number(p.profit_usd ?? 0);
+          const nextPnl = Number(tick.profit_usd ?? prevPnl);
+          deltaPnlUsd += nextPnl - prevPnl;
+          if (p.current_price !== tick.current_price || prevPnl !== nextPnl) {
+            changed = true;
+          }
+          return { ...p, current_price: tick.current_price, profit_usd: nextPnl };
+        });
+        if (!changed) return prev;
+        const nextAccounts = prev.accounts.map((a) => {
+          if (a.id !== accountId) return a;
+          const nextFl = Number(((a.last_floating_pnl_usd ?? 0) + deltaPnlUsd).toFixed(2));
+          const nextEq = Number((a.last_balance_usd + nextFl).toFixed(2));
+          return { ...a, last_floating_pnl_usd: nextFl, last_equity_usd: nextEq };
+        });
+        const totalBal = Number(nextAccounts.reduce((s, a) => s + a.last_balance_usd, 0).toFixed(2));
+        const totalEq = Number(nextAccounts.reduce((s, a) => s + a.last_equity_usd, 0).toFixed(2));
+        const totalFl = Number(nextAccounts.reduce((s, a) => s + (a.last_floating_pnl_usd ?? 0), 0).toFixed(2));
+        return {
+          ...prev,
+          open_positions: nextPositions,
+          accounts: nextAccounts,
+          stats: {
+            ...prev.stats,
+            total_balance_usd: totalBal,
+            total_equity_usd: totalEq,
+            total_floating_pnl_usd: totalFl,
+          },
+        };
+      });
       return;
     }
 
@@ -995,6 +1039,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             stats: { ...prev.stats, robots_count: nextRobots.length },
           };
         }
+        const nowMs = Date.now();
         const nextRobots = prev.robots.map((r) => {
           const match =
             r.id === rId ||
@@ -1006,7 +1051,16 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             d.live_state_json && typeof d.live_state_json === "object"
               ? (d.live_state_json as Record<string, unknown>)
               : {};
-          if (telemetryAge(incomingState, Date.now()) >= telemetryAge(r.live_state_json, Date.now())) return r;
+          const incomingSeq = Number(d.seq ?? incomingState.seq ?? 0);
+          const existingSeq = Number(r.seq ?? 0);
+          const incomingAge = telemetryAge(incomingState, nowMs);
+          const existingAge = telemetryAge(r.live_state_json, nowMs);
+          // Reject ONLY strictly older snapshots (never drop fresher seq or same-second real-time updates)
+          const isStrictlyOlder =
+            incomingSeq > 0 && existingSeq > 0
+              ? incomingSeq < existingSeq
+              : Number.isFinite(existingAge) && incomingAge > existingAge + 0.5;
+          if (isStrictlyOlder) return r;
           return {
             ...r,
             program_name: String(d.program_name ?? r.program_name ?? ""),
@@ -1016,7 +1070,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             live_status: String(d.live_status ?? r.live_status ?? "RUNNING"),
             live_state_json: d.live_state_json && typeof d.live_state_json === "object"
               ? incomingState : (r.live_state_json ?? {}),
-            seq: Number(d.seq ?? incomingState.seq ?? r.seq ?? 0),
+            seq: Math.max(existingSeq, incomingSeq),
             updated_at_utc: String(
               d.updated_at_utc ?? incomingState.updated_at_utc ?? d.last_heartbeat_at ?? r.updated_at_utc ?? "",
             ),
@@ -1029,7 +1083,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       return;
     }
 
-    if (evt.type === "mt5_zones.update" && mode === "portfolio") {
+    if (evt.type === "mt5_zones.update" && effectiveMode === "portfolio") {
       const d = (evt.data ?? {}) as Record<string, unknown>;
       const evSym = canonicalMarketSymbol(String(d.symbol ?? ""));
       if (evSym === canonSym && Number(d.bar_time ?? 0) > 0) {
@@ -1083,10 +1137,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const openPositions = hub?.open_positions ?? [];
   const [heartbeatClock, setHeartbeatClock] = useState(Date.now());
   useEffect(() => {
-    if (mode !== "portfolio") return;
+    if (effectiveMode !== "portfolio") return;
     const interval = window.setInterval(() => setHeartbeatClock(Date.now()), 5000);
     return () => window.clearInterval(interval);
-  }, [mode]);
+  }, [effectiveMode]);
 
   const activeRobot = useMemo(() => {
     if (robots.length === 0) return null;
@@ -1098,8 +1152,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       .sort((a, b) => telemetryAge(a.live_state_json, heartbeatClock) - telemetryAge(b.live_state_json, heartbeatClock))[0] ?? null;
   }, [robots, selectedRobotId, selectedAccountId, heartbeatClock]);
 
+  const isActiveRobotStale = isStaleEaAge(telemetryAge(activeRobot?.live_state_json, heartbeatClock));
+
   const mt5Zones: Mt5ZoneLevels | null = useMemo(() => {
-    if (mode !== "portfolio" || !activeRobot) return null;
+    if (effectiveMode !== "portfolio" || !activeRobot) return null;
     const st = activeRobot.live_state_json;
     const telemetry = st?.telemetry && typeof st.telemetry === "object" ? (st.telemetry as Record<string, unknown>) : null;
     const zones = st?.zones ?? telemetry?.zones;
@@ -1121,8 +1177,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     const buyTrig = pick("buy_trig", "buy_trigger", "buyTrigger");
     const sellTrig = pick("sell_trig", "sell_trigger", "sellTrigger");
     if (!sellZone && !fair && !mean && !buyZone && !buyTrig && !sellTrig) return null;
-    const ageSec = telemetryAge(st, heartbeatClock);
-    const isStale = !Number.isFinite(ageSec) || ageSec > 120;
+    const isStale = isActiveRobotStale;
     const rawTs =
       (st?.updated_at_utc as string | undefined) ??
       (st?.updated_at as string | undefined) ??
@@ -1150,7 +1205,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       isStale,
       updatedAtUtc,
     };
-  }, [mode, activeRobot, heartbeatClock]);
+  }, [effectiveMode, activeRobot, isActiveRobotStale]);
 
   useAiPageContext(
     typeof window !== "undefined" ? window.location.pathname : `/markets/${canonSym}`,
@@ -1569,12 +1624,19 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             <div className="mx-1 hidden h-5 w-px shrink-0 bg-[var(--border-subtle)] xl:block" />
 
             {/* Mode-specific 1-line KPIs or 24h Market Stats */}
-            {mode === "portfolio" ? (
+            {effectiveMode === "portfolio" ? (
               <div className="hidden items-center gap-4 font-mono text-[11px] tabular-nums xl:flex">
                 <KpiInline
                   label="Эквити"
                   value={hub ? formatUsd(hub.stats.total_equity_usd, privacyMode) : "—"}
                 />
+                {hub && (hub.stats.open_positions_count > 0 || Math.abs(hub.stats.total_floating_pnl_usd ?? 0) >= 0.01) ? (
+                  <KpiInline
+                    label="Плав. PnL"
+                    value={formatSignedUsd(hub.stats.total_floating_pnl_usd ?? 0, privacyMode)}
+                    tone={(hub.stats.total_floating_pnl_usd ?? 0) >= 0 ? "bull" : "bear"}
+                  />
+                ) : null}
                 <KpiInline
                   label="PnL 24ч"
                   value={hub ? formatSignedUsd(hub.stats.pnl_24h_usd ?? 0, privacyMode) : "—"}
