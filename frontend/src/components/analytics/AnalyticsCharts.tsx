@@ -213,7 +213,7 @@ export function SyncedEquityDrawdownCharts({
     <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-          Кривая доходности и просадка (Synced · без ALLINT)
+          Кривая доходности и просадка · Внутренние переводы исключены
         </span>
         <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
           <button
@@ -610,9 +610,11 @@ export interface AttributionRow {
 export function RMultipleAndRollingCharts({
   rDist,
   rolling,
+  totalTrades = 0,
 }: {
   rDist?: RMultipleDist;
   rolling: RollingSharpeWinratePt[];
+  totalTrades?: number;
 }) {
   const rElRef = useRef<HTMLDivElement | null>(null);
   const sElRef = useRef<HTMLDivElement | null>(null);
@@ -768,6 +770,10 @@ export function RMultipleAndRollingCharts({
     );
   }, [rDist, rolling, isDark]);
 
+  const hasTrades = totalTrades > 0;
+  const rollingNeeded = 30;
+  const hasEnoughRolling = rolling.length > 0 && totalTrades >= rollingNeeded;
+
   return (
     <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
       <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
@@ -777,7 +783,9 @@ export function RMultipleAndRollingCharts({
           </span>
           {rDist && (
             <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
-              1R = ${rDist.unit_r_usd.toFixed(2)} · Avg: {rDist.avg_r >= 0 ? "+" : ""}{rDist.avg_r.toFixed(2)}R
+              {hasTrades
+                ? `1R = $${rDist.unit_r_usd.toFixed(2)} · Avg: ${rDist.avg_r > 0 ? "+" : ""}${rDist.avg_r.toFixed(2)}R`
+                : "0 сделок · Avg: —"}
             </span>
           )}
         </div>
@@ -789,8 +797,18 @@ export function RMultipleAndRollingCharts({
           <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
             Rolling Sharpe &amp; Winrate (окно 30 сделок)
           </span>
+          <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+            {hasEnoughRolling ? `${totalTrades} сделок` : `${totalTrades} / ${rollingNeeded} сделок`}
+          </span>
         </div>
-        <div ref={sElRef} className="h-[195px] w-full" />
+        <div className="relative h-[195px] w-full">
+          <div ref={sElRef} className="h-full w-full" />
+          {!hasEnoughRolling && rolling.length === 0 ? (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-panel)]/90 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+              Недостаточно сделок для скользящего окна ({totalTrades} / {rollingNeeded} сделок)
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );

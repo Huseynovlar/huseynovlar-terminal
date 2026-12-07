@@ -2,9 +2,51 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import * as echarts from "@/lib/echarts";
 
+import { type LanguageMode, useTerminalStore } from "@/framework/terminal-store";
 import type { LiveRowQuote } from "@/framework/use-market-list-stream";
 import { getChartPalette, getResolvedThemeMode } from "@/lib/chart-theme";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
+
+const SECTOR_LABELS: Record<string, { ru: string; en: string; az: string }> = {
+  financials: { ru: "Финансы", en: "Financials", az: "Maliyyə" },
+  finance: { ru: "Финансы", en: "Financials", az: "Maliyyə" },
+  technology: { ru: "Технологии", en: "Technology", az: "Texnologiya" },
+  "information technology": { ru: "Технологии", en: "Technology", az: "Texnologiya" },
+  tech: { ru: "Технологии", en: "Technology", az: "Texnologiya" },
+  healthcare: { ru: "Здравоохранение", en: "Healthcare", az: "Səhiyyə" },
+  "health care": { ru: "Здравоохранение", en: "Healthcare", az: "Səhiyyə" },
+  energy: { ru: "Энергетика", en: "Energy", az: "Enerji" },
+  industrials: { ru: "Промышленность", en: "Industrials", az: "Sənaye" },
+  "consumer discretionary": { ru: "Потреб. цикличные", en: "Consumer Discretionary", az: "İstehlak (tsiklik)" },
+  "consumer cyclical": { ru: "Потреб. цикличные", en: "Consumer Cyclical", az: "İstehlak (tsiklik)" },
+  "consumer staples": { ru: "Потреб. товары", en: "Consumer Staples", az: "Əsas istehlak" },
+  "consumer defensive": { ru: "Потреб. товары", en: "Consumer Defensive", az: "Əsas istehlak" },
+  communication: { ru: "Коммуникации", en: "Communications", az: "Kommunikasiya" },
+  communications: { ru: "Коммуникации", en: "Communications", az: "Kommunikasiya" },
+  "communication services": { ru: "Коммуникации", en: "Communication Services", az: "Kommunikasiya" },
+  materials: { ru: "Материалы", en: "Materials", az: "Materiallar" },
+  "basic materials": { ru: "Материалы", en: "Materials", az: "Materiallar" },
+  utilities: { ru: "Коммунальные", en: "Utilities", az: "Kommunal" },
+  "real estate": { ru: "Недвижимость", en: "Real Estate", az: "Daşınmaz əmlak" },
+  semiconductors: { ru: "Полупроводники", en: "Semiconductors", az: "Yarımkeçiricilər" },
+  metals: { ru: "Металлы", en: "Metals", az: "Metallar" },
+  "precious metals": { ru: "Драгметаллы", en: "Precious Metals", az: "Qiymətli metallar" },
+  agriculture: { ru: "Агро", en: "Agriculture", az: "Kənd təsərrüfatı" },
+  majors: { ru: "Мажоры", en: "Majors", az: "Əsas cütlüklər" },
+  crosses: { ru: "Кроссы", en: "Crosses", az: "Kross cütlüklər" },
+  indices: { ru: "Индексы", en: "Indices", az: "İndekslər" },
+  commodities: { ru: "Сырьё", en: "Commodities", az: "Əmtəə" },
+  crypto: { ru: "Крипто", en: "Crypto", az: "Kripto" },
+  other: { ru: "Прочее", en: "Other", az: "Digər" },
+};
+
+function localizeSectorName(raw: string, lang: LanguageMode): string {
+  const clean = String(raw || "").trim();
+  if (!clean) return "";
+  const entry = SECTOR_LABELS[clean.toLowerCase()];
+  if (!entry) return clean;
+  return entry[lang] || entry.en;
+}
 
 export interface TreemapItem {
   ticker: string;
@@ -71,6 +113,7 @@ export function EChartsTreemap({
   const onSelectRef = useRef(onSelectSymbol);
   onSelectRef.current = onSelectSymbol;
   const isLight = useIsLightTheme();
+  const language = useTerminalStore((s) => s.language);
 
   // Build ECharts hierarchical treemap data
   const treeData = useMemo(() => {
@@ -78,46 +121,51 @@ export function EChartsTreemap({
     const tileBorder = isLight ? "#FFFFFF" : "#0B0E14";
     const neutralTextColor = pal.textPrimary;
 
-    return sectors.map((sec) => ({
-      name: sec.sector,
-      itemStyle: {
-        color: isLight ? "#F1F5F9" : "#11161F",
-        borderColor: isLight ? "#CBD5E1" : "#1E2634",
-      },
-      children: sec.items.map((item) => {
-        const canon = item.canonical_symbol || item.ticker.replace("-USD", "USD").replace("=X", "").replace("=F", "");
-        const lq = liveQuotes[canon] || liveQuotes[item.ticker];
-        const price = lq?.price ?? item.price;
-        const pct =
-          lq && typeof lq.changePct === "number" && Number.isFinite(lq.changePct)
-            ? lq.changePct
-            : item.change_pct;
-        const vol = lq?.volume24h ?? item.volume;
-        const bg = getDiscreteTileColor(pct, isLight);
-        const isNeutral = Math.abs(pct) < 0.35;
+    return sectors.map((sec) => {
+      const sectorLabel = localizeSectorName(sec.sector, language);
+      return {
+        name: sectorLabel,
+        isSectorNode: true,
+        itemStyle: {
+          color: isLight ? "#F1F5F9" : "#11161F",
+          borderColor: isLight ? "#CBD5E1" : "#1E2634",
+        },
+        children: sec.items.map((item) => {
+          const canon = item.canonical_symbol || item.ticker.replace("-USD", "USD").replace("=X", "").replace("=F", "");
+          const lq = liveQuotes[canon] || liveQuotes[item.ticker];
+          const price = lq?.price ?? item.price;
+          const rawPct =
+            lq && typeof lq.changePct === "number" && Number.isFinite(lq.changePct)
+              ? lq.changePct
+              : item.change_pct;
+          const pct = Math.abs(rawPct) < 0.005 ? 0 : rawPct;
+          const vol = lq?.volume24h ?? item.volume;
+          const bg = getDiscreteTileColor(pct, isLight);
+          const isNeutral = Math.abs(pct) < 0.35;
 
-        return {
-          name: item.ticker.replace("-USD", "").replace("=X", "").replace("=F", ""),
-          value: Math.max(1, Number(item.weight || 10)),
-          canonicalSymbol: canon,
-          fullName: item.name,
-          sectorName: sec.sector,
-          price,
-          changePct: pct,
-          volume: vol,
-          marketCap: item.market_cap,
-          itemStyle: {
-            color: bg,
-            borderColor: tileBorder,
-            borderWidth: 1,
-          },
-          label: {
-            color: isNeutral ? neutralTextColor : "#FFFFFF",
-          },
-        };
-      }),
-    }));
-  }, [sectors, liveQuotes, isLight]);
+          return {
+            name: item.ticker.replace("-USD", "").replace("=X", "").replace("=F", ""),
+            value: Math.max(1, Number(item.weight || 10)),
+            canonicalSymbol: canon,
+            fullName: item.name,
+            sectorName: sectorLabel,
+            price,
+            changePct: pct,
+            volume: vol,
+            marketCap: item.market_cap,
+            itemStyle: {
+              color: bg,
+              borderColor: tileBorder,
+              borderWidth: 1,
+            },
+            label: {
+              color: isNeutral ? neutralTextColor : "#FFFFFF",
+            },
+          };
+        }),
+      };
+    });
+  }, [sectors, liveQuotes, isLight, language]);
 
   // Initialize ECharts instance once + resize observer
   useEffect(() => {
@@ -230,9 +278,17 @@ export function EChartsTreemap({
               position: "inside",
               fontFamily: pal.fontMono,
               formatter: (params: unknown) => {
-                const p = params as { name?: string; data?: { changePct?: number } };
-                const pct = Number(p.data?.changePct ?? 0);
-                return `{sym|${p.name ?? ""}}\n{pct|${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%}`;
+                const p = params as {
+                  name?: string;
+                  data?: { canonicalSymbol?: string; isSectorNode?: boolean; changePct?: number };
+                };
+                if (p.data?.isSectorNode || !p.data?.canonicalSymbol) {
+                  return String(p.name ?? "");
+                }
+                const rawPct = Number(p.data?.changePct ?? 0);
+                const pct = Math.abs(rawPct) < 0.005 ? 0 : rawPct;
+                const sign = pct > 0 ? "+" : "";
+                return `{sym|${p.name ?? ""}}\n{pct|${sign}${pct.toFixed(2)}%}`;
               },
               rich: {
                 sym: {
@@ -251,13 +307,14 @@ export function EChartsTreemap({
             },
             upperLabel: {
               show: true,
-              height: 20,
+              height: 22,
               color: pal.textPrimary,
               backgroundColor: sectorHeaderBg,
               fontFamily: pal.fontSans,
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 700,
               padding: [2, 6],
+              formatter: (params: unknown) => String((params as { name?: string })?.name ?? ""),
             },
             itemStyle: {
               borderColor: canvasGap,
@@ -282,9 +339,14 @@ export function EChartsTreemap({
                 },
                 upperLabel: {
                   show: true,
-                  height: 20,
+                  height: 22,
                   color: pal.textPrimary,
                   backgroundColor: sectorHeaderBg,
+                  fontFamily: pal.fontSans,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: [2, 6],
+                  formatter: (params: unknown) => String((params as { name?: string })?.name ?? ""),
                 },
               },
             ],

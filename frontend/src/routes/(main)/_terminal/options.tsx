@@ -659,10 +659,10 @@ function OptionsVolatilityPage() {
                   <tr className="border-b border-[var(--border-subtle)]">
                     <th
                       colSpan={7}
-                      title="CALL-опционы — право купить актив по цене страйка до экспирации (ставка на рост цены)"
+                      title="CALL-опционы — право купить актив по цене страйка до экспирации"
                       className="cursor-help border-r border-[var(--border-subtle)] py-1 text-center font-semibold text-[var(--bull)]"
                     >
-                      <span className="underline decoration-dotted underline-offset-2">CALLS (Рост)</span>
+                      <span className="underline decoration-dotted underline-offset-2">Коллы (CALL)</span>
                     </th>
                     <th
                       title="STRIKE (Страйк) — фиксированная цена исполнения опционного контракта"
@@ -672,10 +672,10 @@ function OptionsVolatilityPage() {
                     </th>
                     <th
                       colSpan={7}
-                      title="PUT-опционы — право продать актив по цене страйка до экспирации (ставка на падение / хедж)"
+                      title="PUT-опционы — право продать актив по цене страйка до экспирации"
                       className="cursor-help py-1 text-center font-semibold text-[var(--bear)]"
                     >
-                      <span className="underline decoration-dotted underline-offset-2">PUTS (Падение)</span>
+                      <span className="underline decoration-dotted underline-offset-2">Путы (PUT)</span>
                     </th>
                   </tr>
                   <tr className="border-b border-[var(--border-subtle)] font-mono">
@@ -757,64 +757,98 @@ function OptionsVolatilityPage() {
                   </tr>
                 </thead>
                 <tbody className="font-mono tabular-nums">
-                  {(chain?.rows || []).map((row) => {
+                  {(() => {
+                    const rows = chain?.rows || [];
                     const spot = chain?.spot || 0;
-                    const callItm = row.strike < spot;
-                    const putItm = row.strike > spot;
-                    const c = row.call;
-                    const p = row.put;
-                    const callSel = selectedContract?.contract_symbol === c?.contract_symbol && !!c;
-                    const putSel = selectedContract?.contract_symbol === p?.contract_symbol && !!p;
-                    return (
-                      <tr key={row.strike} className="h-[29px] border-b border-[var(--border-subtle)]/60">
-                        {/* CALL SIDE */}
-                        <td
-                          onClick={() => c && setSelectedContract(c)}
-                          className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""} ${callSel ? "ring-1 ring-inset ring-[var(--accent-blue)]" : ""}`}
+                    let atmStrike: number | null = null;
+                    if (spot > 0 && rows.length > 0) {
+                      let bestDiff = Infinity;
+                      for (const r of rows) {
+                        const d = Math.abs(r.strike - spot);
+                        if (d < bestDiff) {
+                          bestDiff = d;
+                          atmStrike = r.strike;
+                        }
+                      }
+                    }
+                    return rows.map((row) => {
+                      const callItm = row.strike < spot;
+                      const putItm = row.strike > spot;
+                      const isAtm = atmStrike !== null && row.strike === atmStrike;
+                      const c = row.call;
+                      const p = row.put;
+                      const callSel = selectedContract?.contract_symbol === c?.contract_symbol && !!c;
+                      const putSel = selectedContract?.contract_symbol === p?.contract_symbol && !!p;
+                      return (
+                        <tr
+                          key={row.strike}
+                          className={`h-[29px] border-b ${
+                            isAtm
+                              ? "border-y border-[var(--accent-amber)]/75 bg-[var(--accent-amber)]/[0.06]"
+                              : "border-[var(--border-subtle)]/60"
+                          }`}
                         >
-                          {c ? fmtNum(c.open_interest, 0) : "—"}
-                        </td>
-                        <td
-                          onClick={() => c && setSelectedContract(c)}
-                          className={`cursor-pointer px-2 text-right text-[var(--text-muted)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
-                        >
-                          {c ? fmtNum(c.volume, 0) : "—"}
-                        </td>
-                        <td
-                          onClick={() => c && setSelectedContract(c)}
-                          className={`cursor-pointer px-2 text-right text-[var(--bull)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
-                        >
-                          {c ? fmtNum(c.delta, 2) : "—"}
-                        </td>
-                        <td
-                          onClick={() => c && setSelectedContract(c)}
-                          className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
-                        >
-                          {c ? `${fmtNum(c.iv, 1)}%` : "—"}
-                        </td>
-                        <td
-                          onClick={() => c && setSelectedContract(c)}
-                          className={`cursor-pointer px-2 text-right ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
-                        >
-                          {c ? fmtUsd(c.bid) : "—"}
-                        </td>
-                        <td
-                          onClick={() => c && setSelectedContract(c)}
-                          className={`cursor-pointer px-2 text-right ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
-                        >
-                          {c ? fmtUsd(c.ask) : "—"}
-                        </td>
-                        <td
-                          onClick={() => c && setSelectedContract(c)}
-                          className={`cursor-pointer border-r border-[var(--border-subtle)] px-2 text-right font-semibold text-[var(--text-primary)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
-                        >
-                          {c ? fmtUsd(c.mark) : "—"}
-                        </td>
+                          {/* CALL SIDE */}
+                          <td
+                            onClick={() => c && setSelectedContract(c)}
+                            className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""} ${callSel ? "ring-1 ring-inset ring-[var(--accent-blue)]" : ""}`}
+                          >
+                            {c ? fmtNum(c.open_interest, 0) : "—"}
+                          </td>
+                          <td
+                            onClick={() => c && setSelectedContract(c)}
+                            className={`cursor-pointer px-2 text-right text-[var(--text-muted)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                          >
+                            {c ? fmtNum(c.volume, 0) : "—"}
+                          </td>
+                          <td
+                            onClick={() => c && setSelectedContract(c)}
+                            className={`cursor-pointer px-2 text-right text-[var(--bull)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                          >
+                            {c ? fmtNum(c.delta, 2) : "—"}
+                          </td>
+                          <td
+                            onClick={() => c && setSelectedContract(c)}
+                            className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                          >
+                            {c ? `${fmtNum(c.iv, 1)}%` : "—"}
+                          </td>
+                          <td
+                            onClick={() => c && setSelectedContract(c)}
+                            className={`cursor-pointer px-2 text-right ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                          >
+                            {c ? fmtUsd(c.bid) : "—"}
+                          </td>
+                          <td
+                            onClick={() => c && setSelectedContract(c)}
+                            className={`cursor-pointer px-2 text-right ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                          >
+                            {c ? fmtUsd(c.ask) : "—"}
+                          </td>
+                          <td
+                            onClick={() => c && setSelectedContract(c)}
+                            className={`cursor-pointer border-r border-[var(--border-subtle)] px-2 text-right font-semibold text-[var(--text-primary)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                          >
+                            {c ? fmtUsd(c.mark) : "—"}
+                          </td>
 
-                        {/* STRIKE */}
-                        <td className="border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-center font-semibold text-[var(--text-primary)]">
-                          {fmtNum(row.strike, row.strike >= 1000 ? 0 : 2)}
-                        </td>
+                          {/* STRIKE */}
+                          <td
+                            className={`border-r border-[var(--border-subtle)] px-2.5 text-center font-semibold ${
+                              isAtm
+                                ? "bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
+                                : "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                            }`}
+                          >
+                            <span className="inline-flex items-center justify-center gap-1 tabular-nums">
+                              <span>{fmtNum(row.strike, row.strike >= 1000 ? 0 : 2)}</span>
+                              {isAtm ? (
+                                <span className="rounded-[2px] border border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/20 px-1 text-[9px] font-bold tracking-wider text-[var(--accent-amber)]">
+                                  ATM
+                                </span>
+                              ) : null}
+                            </span>
+                          </td>
 
                         {/* PUT SIDE */}
                         <td
@@ -861,7 +895,8 @@ function OptionsVolatilityPage() {
                         </td>
                       </tr>
                     );
-                  })}
+                  });
+                  })()}
                 </tbody>
               </table>
             </div>

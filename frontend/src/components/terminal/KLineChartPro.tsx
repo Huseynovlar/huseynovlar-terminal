@@ -212,6 +212,8 @@ export interface Mt5ZoneLevels {
   buyTrig?: number | null;
   sellTrig?: number | null;
   label?: string;
+  isStale?: boolean;
+  updatedAtUtc?: string | null;
 }
 
 export interface Mt5ZonePoint {
@@ -1578,6 +1580,47 @@ export function KLineChartPro({
     const liveRefPrice = latestTick?.price || latestTick?.bid || lastBarRef.current?.close || null;
     const canonSym = canonicalMarketSymbol(symbol);
 
+    // 1. Robot zones drawn FIRST (underneath) so open position lines (Entry / SL / TP) always take visual priority.
+    //    When telemetry is stale (STALE EA), dim lines & badges to ~0.45 opacity so historical levels never compete with live positions.
+    const hiddenStale: string[] = [];
+    if (showMt5Zones && mt5Zones) {
+      const stale = Boolean(mt5Zones.isStale);
+      const zoneEntries = [
+        ["SELL", mt5Zones.sellZone, "#f43f5e", "rgba(45, 18, 25, 0.85)", "#fda4af", "#9f1239", "rgba(255, 241, 242, 0.88)", []],
+        ["FAIR", mt5Zones.fair, "#eab308", "rgba(43, 34, 13, 0.85)", "#fde047", "#854d0e", "rgba(254, 252, 232, 0.88)", []],
+        ["MEAN", mt5Zones.mean, "#94a3b8", "rgba(30, 38, 51, 0.85)", "#e2e8f0", "#334155", "rgba(241, 245, 249, 0.88)", [4, 4]],
+        ["BUY", mt5Zones.buyZone, "#10b981", "rgba(15, 41, 34, 0.85)", "#6ee7b7", "#065f46", "rgba(236, 253, 245, 0.88)", []],
+        ["B-TRIG", mt5Zones.buyTrig, "#f59e0b", "rgba(46, 31, 13, 0.85)", "#fcd34d", "#92400e", "rgba(255, 251, 235, 0.88)", [6, 4]],
+        ["S-TRIG", mt5Zones.sellTrig, "#f59e0b", "rgba(46, 31, 13, 0.85)", "#fcd34d", "#92400e", "rgba(255, 251, 235, 0.88)", [6, 4]],
+      ] as const;
+
+      for (const [label, value, color, darkBg, darkText, lightText, lightZoneBg, dash] of zoneEntries) {
+        if (!value || value <= 0) continue;
+        const prec = getSymbolPricePrecision(symbol, value);
+        // Transparent ±5% Anti-Squash Guard: prevent out-of-range stale EA prices from squashing Y-axis
+        if (liveRefPrice && liveRefPrice > 0 && Math.abs(value - liveRefPrice) / liveRefPrice > 0.05) {
+          hiddenStale.push(`${label} ${value.toFixed(prec)}`);
+          continue;
+        }
+        const strokeColor = isDark ? color : lightText;
+        const staleLineHex = `${strokeColor}73`; // ~0.45 opacity
+        const staleTextHex = isDark ? `${darkText}80` : `${lightText}80`;
+        const staleBg = isDark ? "rgba(17, 22, 31, 0.48)" : "rgba(241, 245, 249, 0.65)";
+        lines.push({
+          value,
+          label: stale ? `${label} (уст.) ${value.toFixed(prec)}` : `${label} ${value.toFixed(prec)}`,
+          color: stale ? staleLineHex : strokeColor,
+          borderColor: stale ? staleLineHex : strokeColor,
+          lineColor: stale ? staleLineHex : `${strokeColor}${label === "MEAN" ? "A6" : "BF"}`,
+          textColor: stale ? staleTextHex : isDark ? darkText : lightText,
+          background: stale ? staleBg : isDark ? darkBg : lightZoneBg,
+          dashed: stale || dash.length > 0,
+          dash: stale ? [3, 5] : [...dash],
+        });
+      }
+    }
+
+    // 2. Real open positions (Entry / SL / TP) drawn LAST so they ALWAYS overlay robot zones with top priority.
     if (showOpenPositions) {
       for (const p of openPositions) {
         if (canonicalMarketSymbol(p.symbol) !== canonSym) continue;
@@ -1602,10 +1645,10 @@ export function KLineChartPro({
             }
           }
         }
-        const pnlSign = livePnlUsd >= 0 ? "+" : "-";
-        const pnlStr = `${pnlSign}$${Math.abs(livePnlUsd).toFixed(2)}`;
-        const entryLineColor = isBuy ? "#3b82f6" : "#ef4444";
-        const pnlColor = livePnlUsd > 0.004 ? "#10b981" : livePnlUsd < -0.004 ? "#f43f5e" : isDark ? "#e2e8f0" : "#0f172a";
+        const normPnl = Math.abs(livePnlUsd) < 0.005 ? 0 : livePnlUsd;
+        const pnlStr = normPnl === 0 ? "$0.00" : `${normPnl > 0 ? "+" : "-"}$${Math.abs(normPnl).toFixed(2)}`;
+        const entryLineColor = isBuy ? "#2563eb" : "#ef4444";
+        const pnlColor = normPnl > 0 ? "#10b981" : normPnl < 0 ? "#f43f5e" : isDark ? "#e2e8f0" : "#0f172a";
         lines.push({
           value: p.open_price,
           label: `${p.side.toUpperCase()} ${p.volume.toFixed(2)}L · ${pnlStr}`,
@@ -1613,7 +1656,7 @@ export function KLineChartPro({
           borderColor: entryLineColor,
           lineColor: entryLineColor,
           textColor: pnlColor,
-          background: isDark ? "rgba(17, 22, 31, 0.94)" : lightBg,
+          background: isDark ? "rgba(17, 22, 31, 0.96)" : lightBg,
           dashed: true,
           dash: [4, 4],
         });
@@ -1625,7 +1668,7 @@ export function KLineChartPro({
             borderColor: "#ef4444",
             lineColor: "#ef4444",
             textColor: isDark ? "#fda4af" : "#be123c",
-            background: isDark ? "rgba(45, 18, 25, 0.92)" : "#fff1f2",
+            background: isDark ? "rgba(45, 18, 25, 0.94)" : "#fff1f2",
             dashed: true,
             dash: [4, 3],
           });
@@ -1638,45 +1681,11 @@ export function KLineChartPro({
             borderColor: "#10b981",
             lineColor: "#10b981",
             textColor: isDark ? "#6ee7b7" : "#047857",
-            background: isDark ? "rgba(15, 41, 34, 0.92)" : "#ecfdf5",
+            background: isDark ? "rgba(15, 41, 34, 0.94)" : "#ecfdf5",
             dashed: true,
             dash: [4, 3],
           });
         }
-      }
-    }
-
-    const hiddenStale: string[] = [];
-    if (showMt5Zones && mt5Zones) {
-      const zoneEntries = [
-        ["SELL", mt5Zones.sellZone, "#f43f5e", "rgba(45, 18, 25, 0.85)", "#fda4af", "#9f1239", "rgba(255, 241, 242, 0.88)", []],
-        ["FAIR", mt5Zones.fair, "#eab308", "rgba(43, 34, 13, 0.85)", "#fde047", "#854d0e", "rgba(254, 252, 232, 0.88)", []],
-        ["MEAN", mt5Zones.mean, "#94a3b8", "rgba(30, 38, 51, 0.85)", "#e2e8f0", "#334155", "rgba(241, 245, 249, 0.88)", [4, 4]],
-        ["BUY", mt5Zones.buyZone, "#10b981", "rgba(15, 41, 34, 0.85)", "#6ee7b7", "#065f46", "rgba(236, 253, 245, 0.88)", []],
-        ["B-TRIG", mt5Zones.buyTrig, "#f59e0b", "rgba(46, 31, 13, 0.85)", "#fcd34d", "#92400e", "rgba(255, 251, 235, 0.88)", [6, 4]],
-        ["S-TRIG", mt5Zones.sellTrig, "#f59e0b", "rgba(46, 31, 13, 0.85)", "#fcd34d", "#92400e", "rgba(255, 251, 235, 0.88)", [6, 4]],
-      ] as const;
-
-      for (const [label, value, color, darkBg, darkText, lightText, lightZoneBg, dash] of zoneEntries) {
-        if (!value || value <= 0) continue;
-        const prec = getSymbolPricePrecision(symbol, value);
-        // Transparent ±5% Anti-Squash Guard: prevent out-of-range stale EA prices from squashing Y-axis
-        if (liveRefPrice && liveRefPrice > 0 && Math.abs(value - liveRefPrice) / liveRefPrice > 0.05) {
-          hiddenStale.push(`${label} ${value.toFixed(prec)}`);
-          continue;
-        }
-        const strokeColor = isDark ? color : lightText;
-        lines.push({
-          value,
-          label: `${label} ${value.toFixed(prec)}`,
-          color: strokeColor,
-          borderColor: strokeColor,
-          lineColor: `${strokeColor}${label === "MEAN" ? "A6" : "BF"}`,
-          textColor: isDark ? darkText : lightText,
-          background: isDark ? darkBg : lightZoneBg,
-          dashed: dash.length > 0,
-          dash: [...dash],
-        });
       }
     }
 
@@ -2035,17 +2044,17 @@ export function KLineChartPro({
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-[var(--bg-canvas)]">
-      {/* CHART BAR (36px) */}
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2">
+      {/* CHART BAR (40px) */}
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {TIMEFRAMES.map((tf) => (
             <button
               key={tf}
               type="button"
               onClick={() => setTimeframe(tf)}
-              className={`h-6 shrink-0 whitespace-nowrap rounded-[3px] px-2 font-mono text-[11px] font-medium transition-colors duration-75 ${
+              className={`h-7 min-w-[34px] shrink-0 whitespace-nowrap rounded-[4px] px-2.5 font-mono text-[12px] font-semibold transition-colors duration-75 ${
                 timeframe === tf
-                  ? "bg-[var(--bg-elevated)] text-[var(--accent-blue)] border border-[var(--border-strong)]"
+                  ? "bg-[var(--accent-blue)] text-white"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -2065,9 +2074,9 @@ export function KLineChartPro({
               <button
                 type="button"
                 onClick={() => setIndicatorsMenuOpen((v) => !v)}
-                className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] px-2 text-[11px] text-[var(--text-secondary)] transition-colors duration-75 hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-75 hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                <SlidersHorizontal className="size-3 shrink-0" />
+                <SlidersHorizontal className="size-3.5 shrink-0" />
                 + Индикаторы{activeIndicators.length > 0 ? ` (${activeIndicators.length})` : ""}
               </button>
             }
@@ -2106,24 +2115,25 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowMt5Zones((v) => !v)}
-              className={`ml-1 inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 font-mono text-[10px] transition-colors duration-75 ${
+              className={`ml-1 inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors duration-75 ${
                 showMt5Zones
                   ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-secondary)]"
               }`}
               title="Зоны EA (SELL ZONE / FAIR / MEAN / BUY ZONE / BUY TRIG / SELL TRIG)"
             >
-              <Layers className="size-3 shrink-0" />
+              <Layers className="size-3.5 shrink-0" />
               Зоны EA
             </button>
           ) : null}
 
           {mode === "portfolio" && showMt5Zones && staleZonesInfo ? (
             <span
-              className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/10 px-2 font-mono text-[10px] font-medium text-[var(--accent-amber)]"
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 font-mono text-[11px] text-[var(--accent-amber)]"
               title={`Пришли уровни: ${staleZonesInfo.hiddenLabels.join(", ")} · Текущая цена: ${staleZonesInfo.refPrice.toFixed(getSymbolPricePrecision(symbol, staleZonesInfo.refPrice))} (> ±5%)`}
             >
-              Зоны EA скрыты (устаревшие цены)
+              <span className="size-1.5 rounded-full bg-[var(--accent-amber)]" />
+              Зоны EA скрыты (вне ±5%)
             </span>
           ) : null}
 
@@ -2131,10 +2141,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowOpenPositions((v) => !v)}
-              className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 font-mono text-[10px] transition-colors duration-75 ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors duration-75 ${
                 showOpenPositions
-                  ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                  ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-secondary)]"
               }`}
               title="Показать / скрыть открытые позиции (Entry / SL / TP) на графике"
             >
@@ -2146,10 +2156,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowDealMarkers((v) => !v)}
-              className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 font-mono text-[10px] transition-colors duration-75 ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors duration-75 ${
                 showDealMarkers
                   ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--bull)]"
-                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-secondary)]"
               }`}
               title="Показать / скрыть историю сделок на графике"
             >
@@ -2160,10 +2170,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowGexLayer((v) => !v)}
-              className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 font-mono text-[10px] transition-colors duration-75 ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors duration-75 ${
                 showGexLayer
                   ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-secondary)]"
               }`}
               title="Слой Deribit Crypto GEX (Zero-Gamma / Call Wall / Put Wall)"
             >
@@ -2172,22 +2182,22 @@ export function KLineChartPro({
           ) : null}
         </div>
 
-        {/* Right side: Candle Countdown + Snapshot + Single API Provider selector */}
-        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+        {/* Right side: Candle Countdown + Snapshot + Calm API Provider status/selector */}
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <span
-            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums"
+            className="inline-flex h-7 shrink-0 items-center gap-1 px-1 font-mono text-[12px] text-[var(--text-secondary)] tabular-nums"
             title={`До закрытия свечи ${timeframe}`}
           >
-            <Clock className="size-3 text-[var(--text-muted)]" />
+            <Clock className="size-3.5 text-[var(--text-muted)]" />
             {countdownText}
           </span>
           <button
             type="button"
             onClick={() => void captureSnapshot("copy")}
-            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 font-mono text-[10px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[12px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
             title={`Снимок графика PNG (${formatHotkeyLabel("Alt+S")})`}
           >
-            <Camera className="size-3" />
+            <Camera className="size-3.5" />
             <span className="hidden sm:inline">Snapshot</span>
           </button>
           {loadingBars ? (
@@ -2202,13 +2212,13 @@ export function KLineChartPro({
               <button
                 type="button"
                 onClick={() => setProviderMenuOpen((v) => !v)}
-                className="inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[10px] text-[var(--text-secondary)] transition-colors duration-75 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] px-2 font-mono text-[12px] text-[var(--text-secondary)] transition-colors duration-75 hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 title="Переключить API-источник графика"
               >
-                <span className={`inline-block size-1.5 shrink-0 rounded-full ${dotColor}`} />
+                <span className={`inline-block size-2 shrink-0 rounded-full ${dotColor}`} />
                 <span>{effectiveProviderLabel}</span>
                 {effectiveLatency !== null ? (
-                  <span className="text-[var(--text-muted)] tabular-nums">· {effectiveLatency}ms</span>
+                  <span className="text-[var(--text-muted)] tabular-nums">· {effectiveLatency} мс</span>
                 ) : null}
               </button>
             }
@@ -2467,6 +2477,16 @@ export function KLineChartPro({
           }}
         >
           <div ref={containerRef} className="h-full w-full" />
+
+          {/* On-chart stale robot levels notice (clearly marks historical EA zones without opening inspector) */}
+          {mode === "portfolio" && showMt5Zones && mt5Zones?.isStale ? (
+            <div className="pointer-events-none absolute top-2 left-3 z-20 inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent-amber)]/45 bg-[var(--bg-panel)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent-amber)] tabular-nums">
+              <span className="size-1.5 rounded-full bg-[var(--accent-amber)] opacity-75" />
+              <span>
+                Уровни робота · устарели{mt5Zones.updatedAtUtc ? ` · ${mt5Zones.updatedAtUtc}` : ""}
+              </span>
+            </div>
+          ) : null}
 
           {/* Crypto GEX HUD strip when active on BTC/ETH */}
           {showGexLayer && gexLevels ? (

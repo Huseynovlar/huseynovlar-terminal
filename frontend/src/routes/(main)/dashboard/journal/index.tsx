@@ -87,13 +87,13 @@ function readUrl(k: string, fallback = ""): string {
   return new URLSearchParams(window.location.search).get(k) ?? fallback;
 }
 
-function formatDuration(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return "<1m";
-  if (sec < 60) return `${sec}s`;
-  if (sec < 3600) return `${Math.floor(sec / 60)}m ${sec % 60}s`;
+function formatDuration(sec: number | null | undefined, hasTrades = true): string {
+  if (!hasTrades || sec == null || !Number.isFinite(sec) || sec < 0) return "—";
+  if (sec < 60) return sec === 0 ? "<1 мин" : `${Math.round(sec)}с`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}м ${Math.round(sec % 60)}с`;
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
-  return `${h}h ${m}m`;
+  return `${h}ч ${m}м`;
 }
 
 function JournalPage() {
@@ -279,7 +279,7 @@ function JournalPage() {
   return (
     <TerminalPageShell
       title="Журнал сделок"
-      subtitle="Склейка IN + OUT по position_id · строгий USD (USC ÷ 100) · без ALLINT и балансовых операций"
+      subtitle="Склейка IN + OUT по position_id · строгий USD (USC ÷ 100) · Внутренние переводы исключены"
       badge={sum ? `${sum.total_trades} сделок` : undefined}
       actions={
         <AsyncButton
@@ -407,51 +407,61 @@ function JournalPage() {
       </div>
 
       {/* Summary Strip for Current Filter (Server-computed) */}
-      {sum && (
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
-          <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] uppercase text-[var(--text-muted)]">Сделок</span>
-            <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
-              {sum.total_trades}
-            </span>
+      {sum && (() => {
+        const hasTrades = sum.total_trades > 0;
+        const netZero = Math.abs(sum.net_pnl_usd) < 0.005;
+        return (
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-muted)]">Сделок</span>
+              <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
+                {sum.total_trades}
+              </span>
+            </div>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-muted)]">Net PnL</span>
+              <span
+                className="text-[14px] font-semibold tabular-nums"
+                style={{
+                  color: !hasTrades || netZero ? "var(--text-primary)" : sum.net_pnl_usd > 0 ? "var(--bull)" : "var(--bear)",
+                }}
+              >
+                {!hasTrades || netZero ? mask(formatUsd(0)) : mask(formatSignedUsd(sum.net_pnl_usd))}
+              </span>
+            </div>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-muted)]">Winrate</span>
+              <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
+                {hasTrades ? `${sum.win_rate_pct.toFixed(1)}%` : "—"}
+              </span>
+            </div>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-muted)]">Profit Factor</span>
+              <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
+                {hasTrades ? sum.profit_factor.toFixed(2) : "—"}
+              </span>
+            </div>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-muted)]">Avg Win / Loss</span>
+              {hasTrades ? (
+                <span className="text-[12px] font-semibold tabular-nums">
+                  <span className="text-[var(--bull)]">+{formatUsd(sum.avg_win_usd)}</span>
+                  <span className="mx-1 text-[var(--text-muted)]">/</span>
+                  <span className="text-[var(--bear)]">-{formatUsd(Math.abs(sum.avg_loss_usd))}</span>
+                </span>
+              ) : (
+                <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">—</span>
+              )}
+            </div>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-muted)]">Ср. удержание</span>
+              <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
+                {formatDuration(sum.avg_duration_sec, hasTrades)}
+              </span>
+            </div>
           </div>
-          <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] uppercase text-[var(--text-muted)]">Net PnL</span>
-            <span
-              className="text-[14px] font-semibold tabular-nums"
-              style={{ color: sum.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
-            >
-              {mask(formatSignedUsd(sum.net_pnl_usd))}
-            </span>
-          </div>
-          <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] uppercase text-[var(--text-muted)]">Winrate</span>
-            <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
-              {sum.win_rate_pct.toFixed(1)}%
-            </span>
-          </div>
-          <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] uppercase text-[var(--text-muted)]">Profit Factor</span>
-            <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
-              {sum.profit_factor.toFixed(2)}
-            </span>
-          </div>
-          <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] uppercase text-[var(--text-muted)]">Avg Win / Loss</span>
-            <span className="text-[12px] font-semibold tabular-nums">
-              <span className="text-[var(--bull)]">+{formatUsd(sum.avg_win_usd)}</span>
-              <span className="mx-1 text-[var(--text-muted)]">/</span>
-              <span className="text-[var(--bear)]">-{formatUsd(sum.avg_loss_usd)}</span>
-            </span>
-          </div>
-          <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-            <span className="text-[10px] uppercase text-[var(--text-muted)]">Ср. удержание</span>
-            <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
-              {formatDuration(sum.avg_duration_sec)}
-            </span>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Main Split: Table + Right Trade Detail Drawer */}
       <div className={`grid grid-cols-1 gap-3 ${selected ? "xl:grid-cols-12 items-start" : ""}`}>

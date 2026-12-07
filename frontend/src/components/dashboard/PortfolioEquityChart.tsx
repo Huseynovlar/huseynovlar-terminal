@@ -293,7 +293,7 @@ export function PortfolioEquityChart({
               </span>
             </span>
             <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-              без ALLINT
+              Внутренние переводы исключены
             </span>
           </div>
         </div>

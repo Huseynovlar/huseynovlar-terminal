@@ -39,7 +39,7 @@ import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { formatAccountLabel } from "@/lib/account-label";
-import { formatSignedUsd } from "@/lib/format-currency";
+import { formatSignedUsd, formatUsd } from "@/lib/format-currency";
 
 export const Route = createFileRoute("/(main)/dashboard/analytics")({
   component: AnalyticsLabPage,
@@ -364,6 +364,8 @@ function AnalyticsLabPage() {
   return (
     <TerminalPageShell
       title="Аналитика и риски"
+      badge={m ? `${m.total_trades} сделок` : undefined}
+      showAiButton={false}
       actions={
         <div className="flex flex-wrap items-center gap-1.5">
           <EnvModeSwitcher
@@ -380,7 +382,7 @@ function AnalyticsLabPage() {
             className="h-7 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-semibold text-white hover:opacity-90"
           >
             <Bot className="mr-1.5 size-3.5" />
-            AI Сводка
+            Разобрать риск портфеля
           </AsyncButton>
           <AsyncButton
             size="sm"
@@ -594,49 +596,72 @@ function AnalyticsLabPage() {
           ) : data && m ? (
             <div className="space-y-2.5">
               {/* 2x4 Institutional Risk Metrics Grid (all monetary values with $) */}
-              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-4">
-                {[
-                  {
-                    label: "Net PnL ($)",
-                    value: mask(formatSignedUsd(m.net_pnl_usd)),
-                    color: m.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)",
-                  },
-                  { label: "Win Rate (%)", value: `${m.win_rate_pct.toFixed(1)}%` },
-                  { label: "Sharpe / Sortino", value: `${m.sharpe_ratio.toFixed(2)} / ${(m.sortino_ratio ?? 0).toFixed(2)}` },
-                  { label: "Profit Factor", value: m.profit_factor.toFixed(2) },
-                  {
-                    label: "Expectancy ($)",
-                    value: mask(formatSignedUsd(m.expectancy_usd)),
-                    color: m.expectancy_usd >= 0 ? "var(--bull)" : "var(--bear)",
-                  },
-                  {
-                    label: "Max Drawdown ($ / %)",
-                    value: `${mask(formatSignedUsd(-Math.abs(m.max_drawdown_usd)))} (${m.max_drawdown_pct.toFixed(1)}%)`,
-                    color: m.max_drawdown_pct > 0 ? "var(--bear)" : "var(--text-primary)",
-                  },
-                  { label: "Recovery / Calmar", value: `${m.recovery_factor.toFixed(2)} / ${(m.calmar_ratio ?? 0).toFixed(2)}` },
-                  {
-                    label: "Daily VaR 95% ($)",
-                    value: mask(formatSignedUsd(m.daily_var_95_usd ?? 0)),
-                    color: (m.daily_var_95_usd ?? 0) < 0 ? "var(--bear)" : "var(--text-primary)",
-                  },
-                ].map((cell) => (
-                  <div
-                    key={cell.label}
-                    className="flex h-[54px] flex-col justify-center bg-[var(--bg-panel)] px-3"
-                  >
-                    <span className="text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--text-muted)]">
-                      {cell.label}
-                    </span>
-                    <span
-                      className="font-mono text-[14px] font-semibold tabular-nums"
-                      style={{ color: cell.color ?? "var(--text-primary)" }}
-                    >
-                      {cell.value}
-                    </span>
+              {(() => {
+                const hasTrades = m.total_trades > 0;
+                const netZero = Math.abs(m.net_pnl_usd) < 0.005;
+                const expZero = Math.abs(m.expectancy_usd) < 0.005;
+                return (
+                  <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-4">
+                    {[
+                      {
+                        label: "Net PnL ($)",
+                        value: !hasTrades || netZero ? mask(formatUsd(0)) : mask(formatSignedUsd(m.net_pnl_usd)),
+                        sub: !hasTrades ? "0 сделок" : undefined,
+                        color: !hasTrades || netZero ? "var(--text-primary)" : m.net_pnl_usd > 0 ? "var(--bull)" : "var(--bear)",
+                      },
+                      { label: "Win Rate (%)", value: hasTrades ? `${m.win_rate_pct.toFixed(1)}%` : "—" },
+                      {
+                        label: "Sharpe / Sortino",
+                        value: hasTrades ? `${m.sharpe_ratio.toFixed(2)} / ${(m.sortino_ratio ?? 0).toFixed(2)}` : "—",
+                      },
+                      { label: "Profit Factor", value: hasTrades ? m.profit_factor.toFixed(2) : "—" },
+                      {
+                        label: "Expectancy ($)",
+                        value: !hasTrades ? "—" : expZero ? mask(formatUsd(0)) : mask(formatSignedUsd(m.expectancy_usd)),
+                        color: !hasTrades || expZero ? "var(--text-primary)" : m.expectancy_usd > 0 ? "var(--bull)" : "var(--bear)",
+                      },
+                      {
+                        label: "Max Drawdown ($ / %)",
+                        value: hasTrades
+                          ? `${mask(formatSignedUsd(-Math.abs(m.max_drawdown_usd)))} (${m.max_drawdown_pct.toFixed(1)}%)`
+                          : "—",
+                        color: hasTrades && m.max_drawdown_pct > 0 ? "var(--bear)" : "var(--text-primary)",
+                      },
+                      {
+                        label: "Recovery / Calmar",
+                        value: hasTrades ? `${m.recovery_factor.toFixed(2)} / ${(m.calmar_ratio ?? 0).toFixed(2)}` : "—",
+                      },
+                      {
+                        label: "Daily VaR 95% ($)",
+                        value: hasTrades ? mask(formatSignedUsd(m.daily_var_95_usd ?? 0)) : "—",
+                        color: hasTrades && (m.daily_var_95_usd ?? 0) < 0 ? "var(--bear)" : "var(--text-primary)",
+                      },
+                    ].map((cell) => (
+                      <div
+                        key={cell.label}
+                        className="flex h-[54px] flex-col justify-center bg-[var(--bg-panel)] px-3"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                            {cell.label}
+                          </span>
+                          {cell.sub ? (
+                            <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                              {cell.sub}
+                            </span>
+                          ) : null}
+                        </div>
+                        <span
+                          className="font-mono text-[14px] font-semibold tabular-nums"
+                          style={{ color: cell.color ?? "var(--text-primary)" }}
+                        >
+                          {cell.value}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                );
+              })()}
 
               {/* Synchronized Equity / TWR + Underwater Drawdown */}
               <SyncedEquityDrawdownCharts
@@ -648,6 +673,7 @@ function AnalyticsLabPage() {
               <RMultipleAndRollingCharts
                 rDist={data.r_multiple_dist}
                 rolling={data.rolling_sharpe_winrate ?? []}
+                totalTrades={m.total_trades}
               />
 
               {/* New Chunk 5 Chart: Profit Attribution by Brokers and Robots ($ + PF) */}

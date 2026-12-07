@@ -144,7 +144,7 @@ export function TreasuryCashflowChart({ series, addOperationTo = "/dashboard/tre
     <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-          Движение капитала по месяцам (USD · без ALLINT)
+          Движение капитала по месяцам (USD · Внутренние переводы исключены)
         </span>
         <span className="font-mono text-[10px] text-[var(--text-muted)]">
           DEAL_TYPE_BALANCE · &gt;0 Пополнение · &lt;0 Вывод
@@ -160,8 +160,8 @@ export function TreasuryCashflowChart({ series, addOperationTo = "/dashboard/tre
           <p className="max-w-lg text-[11px] text-[var(--text-muted)]">
             Агрегируются балансовые операции MT5 (<code className="font-mono">DEAL_TYPE_BALANCE</code>,{" "}
             <span className="text-[var(--bull)]">&gt;0</span> пополнение,{" "}
-            <span className="text-[var(--bear)]">&lt;0</span> вывод) с конвертацией USC → USD. Внутренние переводы{" "}
-            <code className="font-mono">ALLINT</code> исключаются автоматически.
+            <span className="text-[var(--bear)]">&lt;0</span> вывод) с конвертацией USC → USD. Внутренние переводы
+            исключаются автоматически.
           </p>
           {addOperationTo ? (
             <Link

@@ -137,12 +137,12 @@ interface OwnershipSummaryResponse {
 }
 
 const COT_CONTRACTS = [
-  { id: "GOLD", label: "Gold (XAUUSD)" },
-  { id: "USTEC", label: "Nasdaq 100" },
-  { id: "SP500", label: "S&P 500" },
-  { id: "WTI", label: "WTI Oil" },
-  { id: "EUR", label: "Euro FX" },
-  { id: "JPY", label: "Japanese Yen" },
+  { id: "GOLD", label: "Gold (XAUUSD · COMEX GC)", futuresMarket: "COMEX Gold Futures (GC)" },
+  { id: "USTEC", label: "Nasdaq 100 (CME NQ)", futuresMarket: "CME E-mini Nasdaq-100 (NQ)" },
+  { id: "SP500", label: "S&P 500 (CME ES)", futuresMarket: "CME E-mini S&P 500 (ES)" },
+  { id: "WTI", label: "WTI Oil (NYMEX CL)", futuresMarket: "NYMEX WTI Crude Oil (CL)" },
+  { id: "EUR", label: "Euro FX (CME 6E)", futuresMarket: "CME Euro FX Futures (6E)" },
+  { id: "JPY", label: "Japanese Yen (CME 6J)", futuresMarket: "CME Japanese Yen Futures (6J)" },
 ] as const;
 
 const PERIOD_OPTIONS = ["6M", "1Y", "3Y", "5Y"] as const;
@@ -776,7 +776,12 @@ function OwnershipInstitutionalPage() {
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5 text-[11px]">
                   <span className="font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                    {cot.cftc_name} (#{cot.cftc_code} · {cot.report_type.toUpperCase()}) · Managed Money Net vs OI
+                    {cot.cftc_name} (#{cot.cftc_code} · {cot.report_type.toUpperCase()})
+                    {(() => {
+                      const meta = COT_CONTRACTS.find((c) => c.id === contract);
+                      return meta ? ` · Базовый фьючерс: ${meta.futuresMarket}` : "";
+                    })()}{" "}
+                    · Managed Money Net vs OI (контракты)
                   </span>
                   <div className="flex items-center gap-3 font-mono tabular-nums">
                     <span className="text-[var(--text-muted)]">

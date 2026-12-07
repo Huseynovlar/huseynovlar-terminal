@@ -174,6 +174,7 @@ export function ChartCell({
   const lastZoneAlertRef = useRef<number>(0);
 
   const [loading, setLoading] = useState(true);
+  const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const [autoFollow, setAutoFollow] = useState(true);
   const [zones, setZones] = useState<Mt5ZonePoint | null>(null);
   const [syncCrossTs, setSyncCrossTs] = useState<number | null>(null);
@@ -244,6 +245,7 @@ export function ChartCell({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setHistoryStatus("loading");
     apiRequest<{
       bars?: RawBar[];
       source?: string;
@@ -266,6 +268,7 @@ export function ChartCell({
         fullBarsRef.current = bars;
         activeBarsRef.current = bars;
         lastBarRef.current = bars.length ? { ...bars[bars.length - 1] } : null;
+        setHistoryStatus(bars.length > 0 ? "ready" : "empty");
 
         const zSeries = res.mt5_zones_series || [];
         setZones(zSeries.length ? zSeries[zSeries.length - 1] : null);
@@ -279,14 +282,19 @@ export function ChartCell({
           });
           chart.setPeriod(tfToPeriod(cell.timeframe));
           chart.resetData();
-          if (autoFollow) {
+          if (autoFollow && bars.length > 0) {
             chart.scrollToRealTime(120);
           }
         }
         onReplayBarsReady?.(cell.id, bars);
       })
       .catch(() => {
-        // handled silently
+        if (!cancelled) {
+          fullBarsRef.current = [];
+          activeBarsRef.current = [];
+          lastBarRef.current = null;
+          setHistoryStatus("error");
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -745,8 +753,23 @@ export function ChartCell({
       >
         <div ref={containerRef} className="h-full w-full" />
         {loading && (
-          <div className="pointer-events-none absolute inset-0 z-10 bg-[var(--bg-panel)] p-1.5">
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col bg-[var(--bg-panel)] p-1.5">
             <ChartSkeleton height="100%" className="border-0" />
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)]">
+                Загружаем свечи…
+              </span>
+            </div>
+          </div>
+        )}
+        {!loading && (historyStatus === "empty" || historyStatus === "error") && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-[var(--bg-panel)] px-4 text-center">
+            <span className="font-mono text-[12px] font-semibold text-[var(--text-primary)]">
+              {historyStatus === "error" ? "Источник истории недоступен" : "Нет баров за период"}
+            </span>
+            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+              {cell.symbol} · {cell.timeframe}
+            </span>
           </div>
         )}
         {syncCrossTs && (

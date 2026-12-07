@@ -266,7 +266,7 @@ export function OwnershipChunk8Panels({
             {it.programs.map((p) => (
               <span
                 key={p}
-                className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/10 px-1.5 py-0.5 font-mono text-[10px] text-[var(--bear)]"
+                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
               >
                 {p}
               </span>
@@ -544,10 +544,10 @@ export function OwnershipChunk8Panels({
                     key={k}
                     type="button"
                     onClick={() => setSancKind(k)}
-                    className={`h-8 rounded-[4px] border px-2.5 text-[11px] font-medium ${
+                    className={`h-8 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
                       sancKind === k
-                        ? "border-[var(--bear)] bg-[var(--bear)]/15 font-semibold text-[var(--bear)]"
-                        : "border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] font-semibold text-[var(--text-primary)]"
+                        : "border-[var(--border-subtle)] bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {lbl}

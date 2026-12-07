@@ -496,9 +496,15 @@ function TreasuryListPage() {
                   Внешние пополнения ($)
                 </span>
                 <div className="flex items-baseline justify-between font-mono tabular-nums">
-                  <span className="text-[15px] font-semibold text-[var(--bull)]">
-                    +{mask(formatUsd(sum.total_deposited_usd))}
-                  </span>
+                  {Math.abs(sum.total_deposited_usd) < 0.005 ? (
+                    <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+                      {mask(formatUsd(0))}
+                    </span>
+                  ) : (
+                    <span className="text-[15px] font-semibold text-[var(--bull)]">
+                      +{mask(formatUsd(Math.abs(sum.total_deposited_usd)))}
+                    </span>
+                  )}
                   <span className="font-sans text-[10px] text-[var(--text-muted)]">
                     {sum.deposits_count} оп.
                   </span>
@@ -510,9 +516,15 @@ function TreasuryListPage() {
                   Внешние выводы ($)
                 </span>
                 <div className="flex items-baseline justify-between font-mono tabular-nums">
-                  <span className="text-[15px] font-semibold text-[var(--bear)]">
-                    -{mask(formatUsd(sum.total_withdrawn_usd))}
-                  </span>
+                  {Math.abs(sum.total_withdrawn_usd) < 0.005 ? (
+                    <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+                      {mask(formatUsd(0))}
+                    </span>
+                  ) : (
+                    <span className="text-[15px] font-semibold text-[var(--bear)]">
+                      -{mask(formatUsd(Math.abs(sum.total_withdrawn_usd)))}
+                    </span>
+                  )}
                   <span className="font-sans text-[10px] text-[var(--text-muted)]">
                     {sum.withdrawals_count} оп.
                   </span>
@@ -522,7 +534,7 @@ function TreasuryListPage() {
               <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-panel)] px-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                    Внутренние переводы (ALLINT)
+                    Внутренние переводы
                   </span>
                   <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 text-[9px] text-[var(--text-muted)]">
                     Исключены из PnL

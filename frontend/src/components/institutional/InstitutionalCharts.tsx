@@ -277,6 +277,10 @@ export function CotNetPositionChart({ series }: { series: CotPoint[] }) {
           top: 0,
           right: 10,
           textStyle: { color: textMuted, fontSize: 10, fontFamily: font },
+          data: [
+            { name: "Managed Money Net (контр.)", itemStyle: { color: bull } },
+            { name: "Open Interest (контр.)", itemStyle: { color: amber } },
+          ],
         },
         tooltip: {
           trigger: "axis",
@@ -284,8 +288,12 @@ export function CotNetPositionChart({ series }: { series: CotPoint[] }) {
           borderColor: isDark ? "#2A3446" : "#CBD5E1",
           borderWidth: 1,
           textStyle: { color: isDark ? "#E8EDF5" : "#0F172A", fontSize: 11, fontFamily: font },
+          valueFormatter: (val: unknown) =>
+            typeof val === "number" && Number.isFinite(val)
+              ? `${val.toLocaleString("en-US")} контр.`
+              : "—",
         },
-        grid: { left: 60, right: 60, top: 26, bottom: 24 },
+        grid: { left: 68, right: 68, top: 34, bottom: 24 },
         xAxis: {
           type: "category",
           data: series.map((s) => s.date),
@@ -296,12 +304,16 @@ export function CotNetPositionChart({ series }: { series: CotPoint[] }) {
         yAxis: [
           {
             type: "value",
+            name: "Net, контр.",
+            nameTextStyle: { color: textMuted, fontSize: 10, fontFamily: font },
             scale: true,
             splitLine: { lineStyle: { color: gridColor, type: "dashed" } },
             axisLabel: { color: textMuted, fontSize: 10, formatter: (v: number) => `${(v / 1000).toFixed(0)}k` },
           },
           {
             type: "value",
+            name: "OI, контр.",
+            nameTextStyle: { color: amber, fontSize: 10, fontFamily: font },
             scale: true,
             splitLine: { show: false },
             axisLabel: { color: textMuted, fontSize: 10, formatter: (v: number) => `${(v / 1000).toFixed(0)}k` },
@@ -309,16 +321,18 @@ export function CotNetPositionChart({ series }: { series: CotPoint[] }) {
         ],
         series: [
           {
-            name: "Managed Money Net",
+            name: "Managed Money Net (контр.)",
             type: "bar",
             yAxisIndex: 0,
+            color: bull,
+            itemStyle: { color: bull },
             data: series.map((s) => ({
               value: s.mm_net,
               itemStyle: { color: s.mm_net >= 0 ? bull : bear, borderRadius: [2, 2, 0, 0] },
             })),
           },
           {
-            name: "Open Interest",
+            name: "Open Interest (контр.)",
             type: "line",
             yAxisIndex: 1,
             showSymbol: false,

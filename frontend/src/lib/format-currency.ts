@@ -34,8 +34,10 @@ export function formatCurrency(value: number | null | undefined, options: Format
   if (value === null || value === undefined || !Number.isFinite(value)) return `${getCurrencySymbol(currency)}0.00`;
 
   const symbol = getCurrencySymbol(currency);
-  const abs = Math.abs(value);
-  const sign = value < 0 ? "-" : signed && value > 0 ? "+" : "";
+  const epsilon = 0.5 * 10 ** -decimals;
+  const normalized = Math.abs(value) < epsilon ? 0 : value;
+  const abs = Math.abs(normalized);
+  const sign = normalized < 0 ? "-" : signed && normalized > 0 ? "+" : "";
 
   if (compact) {
     if (abs >= 1_000_000_000) return `${sign}${symbol}${(abs / 1_000_000_000).toFixed(2)}B`;
@@ -93,13 +95,12 @@ export function accountAmountToUsd(
  */
 export function formatUscWithUsd(rawUsc: number | null | undefined, signed = false, privacyMasked = false): string {
   if (privacyMasked) return "¢•••• ($••••)";
-  if (rawUsc === null || rawUsc === undefined || !Number.isFinite(rawUsc)) return signed ? "+¢0 ($0.00)" : "¢0 ($0.00)";
-  const sign = rawUsc < 0 ? "-" : signed && rawUsc > 0 ? "+" : "";
-  const absRaw = Math.abs(rawUsc);
-  const centsStr = signed
-    ? absRaw.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })
-    : absRaw.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-  const usdVal = uscToUsd(rawUsc);
+  if (rawUsc === null || rawUsc === undefined || !Number.isFinite(rawUsc)) return "¢0 ($0.00)";
+  const normalized = Math.abs(rawUsc) < 0.005 ? 0 : rawUsc;
+  const sign = normalized < 0 ? "-" : signed && normalized > 0 ? "+" : "";
+  const absRaw = Math.abs(normalized);
+  const centsStr = absRaw.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const usdVal = uscToUsd(normalized);
   const usdStr = signed ? formatSignedUsd(usdVal, 2, false) : formatUsd(usdVal, 2, false);
   return `${sign}¢${centsStr} (${usdStr})`;
 }

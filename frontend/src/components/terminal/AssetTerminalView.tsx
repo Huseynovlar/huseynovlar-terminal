@@ -1079,6 +1079,24 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     const buyTrig = pick("buy_trig", "buy_trigger", "buyTrigger");
     const sellTrig = pick("sell_trig", "sell_trigger", "sellTrigger");
     if (!sellZone && !fair && !mean && !buyZone && !buyTrig && !sellTrig) return null;
+    const ageSec = telemetryAge(st, heartbeatClock);
+    const isStale = !Number.isFinite(ageSec) || ageSec > 120;
+    const rawTs =
+      (st?.updated_at_utc as string | undefined) ??
+      (st?.updated_at as string | undefined) ??
+      (telemetry?.updated_at as string | undefined) ??
+      activeRobot.updated_at_utc ??
+      activeRobot.last_heartbeat_at ??
+      null;
+    let updatedAtUtc: string | null = null;
+    if (rawTs) {
+      const ms = typeof rawTs === "number" ? (rawTs > 1e12 ? rawTs : rawTs * 1000) : Date.parse(String(rawTs));
+      if (Number.isFinite(ms)) {
+        const d = new Date(ms);
+        const pad = (n: number) => String(n).padStart(2, "0");
+        updatedAtUtc = `${pad(d.getUTCDate())}.${pad(d.getUTCMonth() + 1)} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+      }
+    }
     return {
       sellZone,
       fair,
@@ -1087,8 +1105,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       buyTrig,
       sellTrig,
       label: activeRobot.name,
+      isStale,
+      updatedAtUtc,
     };
-  }, [mode, activeRobot]);
+  }, [mode, activeRobot, heartbeatClock]);
 
   useAiPageContext(
     typeof window !== "undefined" ? window.location.pathname : `/markets/${canonSym}`,

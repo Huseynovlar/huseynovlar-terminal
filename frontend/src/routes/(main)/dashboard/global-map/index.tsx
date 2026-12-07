@@ -1230,12 +1230,12 @@ function GlobalBmapPage() {
           <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[10.5px]">
             <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
               <input type="checkbox" checked={showVessels} onChange={(e) => setShowVessels(e.target.checked)} />
-              <span>Суда AIS ({filteredVessels.length})</span>
+              <span>{bmapLoading && vessels.length === 0 ? "AIS загружается…" : `Суда AIS (${filteredVessels.length})`}</span>
             </label>
             <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
               <input type="checkbox" checked={showAircraft} onChange={(e) => setShowAircraft(e.target.checked)} />
               <Plane className="size-3 text-[var(--accent-blue)]" />
-              <span>Авиация (ADS-B · {filteredAircraft.length})</span>
+              <span>Авиация (ADS-B · {bmapLoading && aircraft.length === 0 ? "…" : filteredAircraft.length})</span>
             </label>
             <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
               <input type="checkbox" checked={showGdelt} onChange={(e) => setShowGdelt(e.target.checked)} />
@@ -1343,8 +1343,8 @@ function GlobalBmapPage() {
                 {(
                   [
                     { id: "alerts", label: `Алерты (${alerts.length})` },
-                    { id: "vessels", label: `Суда (${filteredVessels.length})` },
-                    { id: "aircraft", label: `Борта (${filteredAircraft.length})` },
+                    { id: "vessels", label: bmapLoading && vessels.length === 0 ? "Суда (…)" : `Суда (${filteredVessels.length})` },
+                    { id: "aircraft", label: bmapLoading && aircraft.length === 0 ? "Борта (…)" : `Борта (${filteredAircraft.length})` },
                     { id: "details", label: "Детали" },
                   ] as const
                 ).map((t) => (
@@ -1376,17 +1376,21 @@ function GlobalBmapPage() {
             <div className="grid shrink-0 grid-cols-3 gap-px border-b border-[var(--border-subtle)] bg-[var(--border-subtle)] text-center font-mono tabular-nums">
               <div className="bg-[var(--bg-panel)] p-2">
                 <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">Нефть / Газ</div>
-                <div className="text-[14px] font-semibold text-[var(--accent-amber)]">{zoneStats.tankers}</div>
+                <div className="text-[14px] font-semibold text-[var(--accent-amber)]">
+                  {bmapLoading && vessels.length === 0 ? "—" : zoneStats.tankers}
+                </div>
               </div>
               <div className="bg-[var(--bg-panel)] p-2">
                 <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">Ср. узлы</div>
                 <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                  {zoneStats.avgSpeed.toFixed(1)}
+                  {bmapLoading && vessels.length === 0 ? "—" : zoneStats.avgSpeed.toFixed(1)}
                 </div>
               </div>
               <div className="bg-[var(--bg-panel)] p-2">
                 <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">На якоре</div>
-                <div className="text-[14px] font-semibold text-[var(--text-secondary)]">{zoneStats.anchored}</div>
+                <div className="text-[14px] font-semibold text-[var(--text-secondary)]">
+                  {bmapLoading && vessels.length === 0 ? "—" : zoneStats.anchored}
+                </div>
               </div>
             </div>
 
@@ -1433,7 +1437,11 @@ function GlobalBmapPage() {
 
               {inspectorTab === "vessels" && (
                 <div className="divide-y divide-[var(--border-subtle)]">
-                  {filteredVessels.length === 0 ? (
+                  {bmapLoading && vessels.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-[11px] text-[var(--text-muted)]">
+                      AIS загружается…
+                    </div>
+                  ) : filteredVessels.length === 0 ? (
                     <div className="px-3 py-6 text-center text-[11px] text-[var(--text-muted)]">
                       Суда по фильтру не найдены
                     </div>

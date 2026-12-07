@@ -53,7 +53,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
   const [needTotp, setNeedTotp] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [biometricError, setBiometricError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [hasDesktopBio, setHasDesktopBio] = useState(false);
@@ -162,7 +163,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
 
   async function handlePasswordUnlock(e: FormEvent) {
     e.preventDefault();
-    setError(null);
+    setPasswordError(null);
+    setBiometricError(null);
     setLoading(true);
     try {
       const res = await authApi.login({
@@ -184,7 +186,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
         setNeedTotp(true);
       }
       logLockEvent("failed", totpCode ? "2FA TOTP" : "Password", msg);
-      setError(msg);
+      setPasswordError(msg);
       soundEngine.play("authError");
       notify.error(t.common.errorTitle, msg);
     } finally {
@@ -193,7 +195,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   }
 
   async function handleBiometricUnlock() {
-    setError(null);
+    setBiometricError(null);
+    setPasswordError(null);
     setPasskeyLoading(true);
     let attemptedMethod = inDesktop ? "Touch ID" : "Passkey";
     try {
@@ -228,7 +231,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
 
       // Web browser Passkey (WebAuthn)
       if (!window.PublicKeyCredential) {
-        setError("Passkey не поддерживается в этом браузере. Войдите по паролю.");
+        setBiometricError("Passkey не поддерживается в этом браузере. Введите пароль.");
         return;
       }
       const { challenge_key, options } = await authApi.webauthnLoginOptions(user.username || user.email);
@@ -242,11 +245,24 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
       soundEngine.play("authSuccess");
       notify.success(t.auth.unlockedSuccess);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : t.common.errorTitle;
-      logLockEvent("failed", attemptedMethod, msg);
-      setError(msg);
-      soundEngine.play("authError");
-      notify.error(t.common.errorTitle, msg);
+      const rawMsg = err instanceof Error ? err.message : t.common.errorTitle;
+      const lower = rawMsg.toLowerCase();
+      const isCancelled =
+        lower.includes("cancel") ||
+        lower.includes("отмен") ||
+        lower.includes("abort") ||
+        lower.includes("notallowed") ||
+        lower.includes("dismiss");
+      const friendlyMsg = isCancelled
+        ? inDesktop
+          ? "Touch ID отменён. Повторить или ввести пароль"
+          : "Passkey отменён. Повторить или ввести пароль"
+        : rawMsg;
+      logLockEvent("failed", attemptedMethod, rawMsg);
+      setBiometricError(friendlyMsg);
+      if (!isCancelled) {
+        soundEngine.play("authError");
+      }
     } finally {
       setPasskeyLoading(false);
     }
@@ -300,7 +316,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
         </div>
 
         {showBiometricButton ? (
-          <>
+          <div className="space-y-2">
             <AsyncButton
               type="button"
               className="w-full gap-2 rounded-[4px] bg-[var(--accent-blue)] text-white hover:opacity-90"
@@ -312,12 +328,19 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
               <span>{inDesktop ? "Разблокировать через Touch ID" : "Разблокировать через Passkey"}</span>
             </AsyncButton>
 
-            <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+            {biometricError ? (
+              <div className="flex items-center gap-2 rounded-[4px] border border-[var(--accent-amber)]/45 bg-[var(--accent-amber)]/10 px-2.5 py-1.5 text-[11.5px] text-[var(--text-primary)]">
+                <Fingerprint className="size-3.5 shrink-0 text-[var(--accent-amber)]" />
+                <span>{biometricError}</span>
+              </div>
+            ) : null}
+
+            <div className="flex items-center gap-2 pt-1 text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
               <div className="h-px flex-1 bg-[var(--border-subtle)]" />
               <span>или пароль</span>
               <div className="h-px flex-1 bg-[var(--border-subtle)]" />
             </div>
-          </>
+          </div>
         ) : null}
 
         <form onSubmit={(e) => void handlePasswordUnlock(e)} className="space-y-3">
@@ -339,7 +362,10 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
               name="password"
               type="password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (passwordError) setPasswordError(null);
+              }}
               autoComplete="current-password"
               required
             />
@@ -365,10 +391,10 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
             </div>
           ) : null}
 
-          {error ? (
+          {passwordError ? (
             <div className="flex items-center gap-2 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 py-2 text-xs text-[var(--bear)]">
               <ShieldAlert className="size-4 shrink-0" />
-              <span>{error}</span>
+              <span>{passwordError}</span>
             </div>
           ) : null}
 

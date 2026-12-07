@@ -493,13 +493,13 @@ export function AssetOptionsPanel({
             {/* Group Header Row */}
             <tr className="border-b border-[var(--border-subtle)]">
               <th colSpan={4} className="border-r border-[var(--border-subtle)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--bull)]">
-                CALLS (Колл)
+                Коллы (CALL)
               </th>
               <th className="border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--text-primary)]">
                 СТРАЙК
               </th>
               <th colSpan={4} className="px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--bear)]">
-                PUTS (Пут)
+                Путы (PUT)
               </th>
             </tr>
             {/* Column Header Row with Russian tooltips */}
