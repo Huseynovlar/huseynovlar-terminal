@@ -31,6 +31,7 @@ from app.db.models import (
     OpenPositionLive,
     PendingCommand,
     Robot,
+    RobotRejection,
     TradingAccount,
 )
 
@@ -1167,6 +1168,76 @@ async def ingest_ticks(
     """Ingest sub-second / 1-second millisecond CopyTicks batches from ExnessPanelBridge.mq5."""
     recorded = await _process_mt5_ticks(body.symbol, body.ticks)
     return {"status": "ok", "recorded": recorded}
+
+
+class RejectionEventIn(BaseModel):
+    magic_number: int = 0
+    symbol: str = Field(min_length=1, max_length=32)
+    timestamp_utc_ms: int = Field(gt=0)
+    side: str = Field(default="BUY")
+    entry_price: float = Field(default=0.0, ge=0.0)
+    reason_mask: list[str] | str = Field(default_factory=list)
+    features_json: dict[str, Any] = Field(default_factory=dict)
+    shadow_outcome_r: float | None = None
+    source: str = Field(default="ep_ipc", max_length=32)
+
+
+class RejectionsBatchPayload(BaseModel):
+    events: list[RejectionEventIn] = Field(default_factory=list, max_length=500)
+
+
+@router.post("/rejections")
+async def ingest_robot_rejections(
+    body: RejectionsBatchPayload,
+    account: TradingAccount = Depends(verify_account_api_key),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Idempotently ingest EA candidate rejection events from ep_ipc / MT5 bridge (read-only quant diagnostics)."""
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+    from app.modules.quant_lab.service import normalize_reason_mask
+
+    if not body.events:
+        return {"status": "ok", "inserted": 0}
+
+    dialect = db.bind.dialect.name if db.bind is not None else "postgresql"
+    inserted = 0
+    for ev in body.events[:500]:
+        reasons = normalize_reason_mask(ev.reason_mask)
+        if not reasons:
+            continue
+        side_norm = ev.side.strip().upper()
+        if side_norm not in ("BUY", "SELL"):
+            side_norm = "BUY"
+        sym = canonical_asset_code(ev.symbol) or ev.symbol.strip().upper()
+        values = {
+            "account_id": account.id,
+            "magic_number": int(ev.magic_number),
+            "symbol": sym,
+            "timestamp_utc_ms": int(ev.timestamp_utc_ms),
+            "side": side_norm,
+            "entry_price": float(ev.entry_price or 0.0),
+            "reason_mask": reasons,
+            "features_json": dict(ev.features_json or {}),
+            "shadow_outcome_r": ev.shadow_outcome_r,
+            "shadow_status": "EVALUATED_TICKS" if ev.shadow_outcome_r is not None else "PENDING",
+            "source": ev.source or "ep_ipc",
+        }
+        if dialect == "postgresql":
+            stmt = (
+                pg_insert(RobotRejection)
+                .values(**values)
+                .on_conflict_do_nothing(constraint="uq_robot_rejection_identity")
+            )
+        else:
+            stmt = sqlite_insert(RobotRejection).values(**values).prefix_or_ignore()
+        res = await db.execute(stmt)
+        if res.rowcount:
+            inserted += int(res.rowcount)
+
+    await db.commit()
+    return {"status": "ok", "inserted": inserted}
 
 
 async def _auth_mt5_ws_account(ws: WebSocket, db: AsyncSession) -> TradingAccount | None:

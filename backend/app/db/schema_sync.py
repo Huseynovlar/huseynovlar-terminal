@@ -173,6 +173,8 @@ INDEX_MIGRATIONS: list[tuple[str, str, str]] = [
     ("ix_market_bar_v2_inst_tf_rev", "market_bar_v2", "instrument_id, timeframe, revision DESC"),
     ("ix_news_items_published_at_desc", "news_items", "published_at DESC"),
     ("ix_economic_events_event_time_desc", "economic_events", "event_time DESC"),
+    ("ix_robot_rejections_acct_magic_ts_desc", "robot_rejections", "account_id, magic_number, timestamp_utc_ms DESC"),
+    ("ix_robot_rejections_sym_ts_desc", "robot_rejections", "symbol, timestamp_utc_ms DESC"),
 ]
 
 

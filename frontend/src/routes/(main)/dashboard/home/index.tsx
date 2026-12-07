@@ -437,16 +437,28 @@ function HomeCommandCenterPage() {
       ) : (
         <section className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-12">
           {layoutCtrl.widgets.map((w, idx, arr) => {
+            const isTallEquityPair =
+              w.widget_type === "equity_curve" &&
+              w.w === 8 &&
+              arr.some((other) => other.widget_type === "sessions_timeline" && other.w === 4) &&
+              arr.some((other) => other.widget_type === "accounts_pulse" && other.w === 4);
+
             const spanClass =
               w.w >= 12
                 ? "md:col-span-2 xl:col-span-12"
-                : w.w >= 8
-                  ? "md:col-span-2 xl:col-span-8"
-                  : w.w >= 6
-                    ? "md:col-span-2 xl:col-span-6"
-                    : w.w >= 4
-                      ? "xl:col-span-4"
-                      : "xl:col-span-3";
+                : w.w >= 9
+                  ? "md:col-span-2 xl:col-span-9"
+                  : w.w >= 8
+                    ? `md:col-span-2 xl:col-span-8${isTallEquityPair ? " xl:row-span-2" : ""}`
+                    : w.w >= 7
+                      ? "md:col-span-2 xl:col-span-7"
+                      : w.w >= 6
+                        ? "md:col-span-2 xl:col-span-6"
+                        : w.w >= 5
+                          ? "md:col-span-2 xl:col-span-5"
+                          : w.w >= 4
+                            ? "xl:col-span-4"
+                            : "xl:col-span-3";
 
             const renderBody = () => {
               switch (w.widget_type) {

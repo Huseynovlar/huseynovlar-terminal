@@ -2115,10 +2115,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowMt5Zones((v) => !v)}
-              className={`ml-1 inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors duration-75 ${
+              className={`ml-1 inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-75 ${
                 showMt5Zones
                   ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-secondary)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               }`}
               title="Зоны EA (SELL ZONE / FAIR / MEAN / BUY ZONE / BUY TRIG / SELL TRIG)"
             >
@@ -2129,7 +2129,7 @@ export function KLineChartPro({
 
           {mode === "portfolio" && showMt5Zones && staleZonesInfo ? (
             <span
-              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 font-mono text-[11px] text-[var(--accent-amber)]"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 font-mono text-[11px] text-[var(--accent-amber)]"
               title={`Пришли уровни: ${staleZonesInfo.hiddenLabels.join(", ")} · Текущая цена: ${staleZonesInfo.refPrice.toFixed(getSymbolPricePrecision(symbol, staleZonesInfo.refPrice))} (> ±5%)`}
             >
               <span className="size-1.5 rounded-full bg-[var(--accent-amber)]" />
@@ -2141,10 +2141,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowOpenPositions((v) => !v)}
-              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors duration-75 ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-75 ${
                 showOpenPositions
                   ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-secondary)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               }`}
               title="Показать / скрыть открытые позиции (Entry / SL / TP) на графике"
             >
@@ -2156,10 +2156,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowDealMarkers((v) => !v)}
-              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors duration-75 ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-75 ${
                 showDealMarkers
                   ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--bull)]"
-                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-secondary)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               }`}
               title="Показать / скрыть историю сделок на графике"
             >
@@ -2170,10 +2170,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowGexLayer((v) => !v)}
-              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors duration-75 ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-75 ${
                 showGexLayer
                   ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-secondary)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               }`}
               title="Слой Deribit Crypto GEX (Zero-Gamma / Call Wall / Put Wall)"
             >
@@ -2185,7 +2185,7 @@ export function KLineChartPro({
         {/* Right side: Candle Countdown + Snapshot + Calm API Provider status/selector */}
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <span
-            className="inline-flex h-7 shrink-0 items-center gap-1 px-1 font-mono text-[12px] text-[var(--text-secondary)] tabular-nums"
+            className="inline-flex h-8 shrink-0 items-center gap-1 px-1 font-mono text-[12px] text-[var(--text-secondary)] tabular-nums"
             title={`До закрытия свечи ${timeframe}`}
           >
             <Clock className="size-3.5 text-[var(--text-muted)]" />
@@ -2194,7 +2194,7 @@ export function KLineChartPro({
           <button
             type="button"
             onClick={() => void captureSnapshot("copy")}
-            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[12px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 font-mono text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
             title={`Снимок графика PNG (${formatHotkeyLabel("Alt+S")})`}
           >
             <Camera className="size-3.5" />
@@ -2212,7 +2212,7 @@ export function KLineChartPro({
               <button
                 type="button"
                 onClick={() => setProviderMenuOpen((v) => !v)}
-                className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] px-2 font-mono text-[12px] text-[var(--text-secondary)] transition-colors duration-75 hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 font-mono text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-75 hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 title="Переключить API-источник графика"
               >
                 <span className={`inline-block size-2 shrink-0 rounded-full ${dotColor}`} />

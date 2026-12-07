@@ -524,3 +524,52 @@ button,
   content-visibility: auto;
   contain-intrinsic-size: auto 40px;
 }
+
+/* Global Institutional Button & Tab Standard (v2.2-1 §5.1: 30-32px height, 4px radius, 12px font) */
+.ht-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ht-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.ht-btn-primary {
+  border-color: var(--accent-blue);
+  background-color: var(--accent-blue);
+  color: #ffffff;
+}
+
+.ht-btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+  color: #ffffff;
+}
+
+/* Upgrade legacy skinny bordered buttons & tabs (20-24px) across all pages to 30-32px standard */
+button[role="tab"],
+button.border.h-6:not(.w-6):not(.size-6),
+button.border.h-7:not(.w-7):not(.size-7),
+button.border.py-0\.5:not(.w-full),
+button.border.py-1:not(.w-full) {
+  min-height: 30px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+

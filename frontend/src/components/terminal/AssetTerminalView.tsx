@@ -7,6 +7,7 @@ import {
   OptionContractInspector,
 } from "@/components/terminal/AssetOptionsPanel";
 import { EtfHoldingsPanel } from "@/components/terminal/EtfHoldingsPanel";
+import { ExecutableLiquidityPanel } from "@/components/terminal/ExecutableLiquidityPanel";
 import { navigateBackWithState } from "@/hooks/usePersistedRouteFilters";
 import {
   ArrowLeft,
@@ -174,7 +175,17 @@ interface MarketTickerMeta {
   news_keywords?: string[];
 }
 
-type DockTab = "robots" | "positions" | "deals" | "news" | "calendar" | "derivatives" | "dividends" | "etf_holdings" | "options";
+type DockTab =
+  | "robots"
+  | "positions"
+  | "deals"
+  | "liquidity"
+  | "news"
+  | "calendar"
+  | "derivatives"
+  | "dividends"
+  | "etf_holdings"
+  | "options";
 
 const LS_RIGHT_W = "ht:asset-terminal:right-width";
 const LS_DOCK_H = "ht:asset-terminal:dock-height";
@@ -1362,6 +1373,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           { id: "robots", label: `Роботы (${robots.length})` },
           { id: "positions", label: `Открытые позиции (${openPositions.length})` },
           { id: "deals", label: `Сделки (${deals.length})` },
+          { id: "liquidity", label: "Ликвидность и сессии" },
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
@@ -1370,6 +1382,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           ...(isEtfAsset ? [{ id: "etf_holdings" as const, label: "Состав ETF (Holdings)" }] : []),
         ]
       : [
+          { id: "liquidity", label: "Ликвидность и сессии" },
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
           { id: "derivatives", label: "Деривативы / COT" },
@@ -1721,8 +1734,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       mainPane={
         <div className="flex h-full min-h-0 flex-col">
           {/* N×M Account Context Switcher + Live MTF Confluence Strip (M5 | M15 | H1 | H4 | D1) */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px]">
-            <div className="flex flex-wrap items-center gap-1">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[12px]">
+            <div className="flex flex-wrap items-center gap-1.5">
               {effectiveMode === "portfolio" && hub && hub.accounts.length > 0 ? (
                 <>
                   <button
@@ -1731,10 +1744,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       setSelectedAccountId("ALL");
                       setSelectedRobotId(null);
                     }}
-                    className={`h-6 rounded-[3px] px-2 font-mono text-[10px] font-semibold transition-colors ${
+                    className={`inline-flex h-8 items-center rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors ${
                       selectedAccountId === "ALL"
-                        ? "bg-[var(--accent-blue)] text-white"
-                        : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     Все счета ({hub.accounts.length})
@@ -1750,10 +1763,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           setSelectedAccountId(acc.id);
                           setSelectedRobotId(accRobot?.id ?? null);
                         }}
-                        className={`h-6 rounded-[3px] px-2 font-mono text-[10px] font-medium transition-colors ${
+                        className={`inline-flex h-8 items-center rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors ${
                           isAct
-                            ? "bg-[var(--accent-blue)] text-white"
-                            : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                         }`}
                       >
                         {acc.name && acc.name.trim() && acc.name.trim() !== acc.mt5_login
@@ -1766,14 +1779,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   <button
                     type="button"
                     onClick={() => setEpIpcOpen(true)}
-                    className="ml-1 h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[10px] text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                    className="ml-1 inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 font-mono text-[12px] font-medium text-[var(--accent-blue)] transition-colors hover:border-[var(--accent-blue)] hover:bg-[var(--bg-elevated)]"
                     title="Открыть полный инспектор телеметрии ep_ipc"
                   >
                     ep_ipc HUD
                   </button>
                 </>
               ) : (
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
                   MTF Confluence
                 </span>
               )}
@@ -3292,6 +3305,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   </div>
                 )}
               </div>
+            ) : dockTab === "liquidity" ? (
+              <ExecutableLiquidityPanel symbol={canonSym} />
             ) : dockTab === "dividends" ? (
               <div className="p-1">
                 <DividendDetailCard symbol={canonSym} compact />

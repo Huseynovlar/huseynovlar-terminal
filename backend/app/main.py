@@ -39,6 +39,7 @@ from app.modules.pro_analytics.router import router as pro_analytics_router
 from app.modules.pro_tools.router import calculators_presets_router
 from app.modules.pro_tools.router import router as pro_tools_router
 from app.modules.profile.router import router as profile_router
+from app.modules.quant_lab.router import router as quant_lab_router
 from app.modules.search.router import router as search_router
 from app.modules.stat_arb.router import router as stat_arb_router
 from app.modules.users.router import router as users_router
@@ -197,6 +198,7 @@ def create_app() -> FastAPI:
             ModuleSpec("pro-tools", pro_tools_router),
             ModuleSpec("calculators-presets", calculators_presets_router),
             ModuleSpec("pro-analytics", pro_analytics_router),
+            ModuleSpec("quant-lab", quant_lab_router),
             ModuleSpec("options", options_router),
             ModuleSpec("search", search_router),
             ModuleSpec("wiki", wiki_router),

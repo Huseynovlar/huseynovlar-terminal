@@ -23,6 +23,7 @@ import {
 
 import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
+import { StopOutStressPanel } from "@/components/analytics/StopOutStressPanel";
 import { TradeExecutionInspector, type RoundTripTrade } from "@/components/terminal/TradeExecutionInspector";
 import {
   ConfirmDialog,
@@ -179,9 +180,12 @@ function syncUrlParam(key: string, value: string): void {
 
 function AccountsAndBrokersPage() {
   const { openMenu, contextMenuNode } = useContextMenu();
-  const [pageTab, setPageTab] = useState<"accounts" | "execution">(() =>
-    readUrlParam("tab") === "execution" ? "execution" : "accounts",
-  );
+  const [pageTab, setPageTab] = useState<"accounts" | "execution" | "stop_out">(() => {
+    const t = readUrlParam("tab");
+    if (t === "execution") return "execution";
+    if (t === "stop_out") return "stop_out";
+    return "accounts";
+  });
   const [brokerFilter, setBrokerFilter] = useState(() => readUrlParam("broker"));
   const [search, setSearch] = useState(() => readUrlParam("q"));
 
@@ -658,19 +662,19 @@ function AccountsAndBrokersPage() {
         }
       />
 
-      {/* Page Tabs: Accounts vs Execution Quality */}
+      {/* Page Tabs: Accounts vs Execution Quality vs Stop Out Stress Test */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => {
               setPageTab("accounts");
               syncUrlParam("tab", "");
             }}
-            className={`h-7 rounded-[4px] px-3 text-xs font-medium transition-colors duration-100 ${
+            className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-100 ${
               pageTab === "accounts"
-                ? "bg-[var(--accent-blue)] text-white"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             }`}
           >
             Торговые счета ({accounts.length})
@@ -681,14 +685,28 @@ function AccountsAndBrokersPage() {
               setPageTab("execution");
               syncUrlParam("tab", "execution");
             }}
-            className={`inline-flex h-7 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition-colors duration-100 ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-100 ${
               pageTab === "execution"
-                ? "bg-[var(--accent-blue)] text-white"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Activity className="size-3.5" />
             Качество исполнения (Execution Quality)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPageTab("stop_out");
+              syncUrlParam("tab", "stop_out");
+            }}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-100 ${
+              pageTab === "stop_out"
+                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            Стресс-тест маржи / Stop Out
           </button>
         </div>
 
@@ -696,7 +714,7 @@ function AccountsAndBrokersPage() {
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-[175px]">
               <DropSelect
-                className="h-7 text-xs"
+                className="h-8 text-[12px]"
                 value={brokerFilter}
                 onValueChange={(val) => {
                   setBrokerFilter(val);
@@ -717,7 +735,7 @@ function AccountsAndBrokersPage() {
                 syncUrlParam("q", e.target.value);
               }}
               placeholder="Поиск по логину, серверу, имени..."
-              className="h-7 w-[220px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+              className="h-8 w-[220px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
             />
           </div>
         ) : null}
@@ -725,6 +743,8 @@ function AccountsAndBrokersPage() {
 
       {pageTab === "execution" ? (
         <ExecutionQualityPanel brokerId={brokerFilter} />
+      ) : pageTab === "stop_out" ? (
+        <StopOutStressPanel />
       ) : (
         <>
           {/* Summary KPI Strip */}

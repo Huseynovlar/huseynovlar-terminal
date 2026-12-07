@@ -9,7 +9,8 @@ import {
   X,
 } from "lucide-react";
 
-import { AssetIcon, DataTable, DropSelect } from "@/components/core";
+import { CompetingRisksPanel } from "@/components/analytics/CompetingRisksPanel";
+import { AssetIcon, DataTable, DropSelect, SegmentedTabs } from "@/components/core";
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import { type RoundTripTrade, TradeExecutionInspector } from "@/components/terminal/TradeExecutionInspector";
 import { AsyncButton } from "@/components/ui/async-button";
@@ -98,6 +99,9 @@ function formatDuration(sec: number | null | undefined, hasTrades = true): strin
 
 function JournalPage() {
   const privacyMode = useTerminalStore((s) => s.privacyMode);
+  const [journalTab, setJournalTab] = useState<"trades" | "competing_risks">(() =>
+    readUrl("tab") === "competing_risks" ? "competing_risks" : "trades",
+  );
 
   // Filters persisted in URL
   const [dateFilter, setDateFilter] = useState(() => {
@@ -294,15 +298,34 @@ function JournalPage() {
         </AsyncButton>
       }
     >
+      <div className="mb-1 flex items-center justify-between">
+        <SegmentedTabs
+          value={journalTab}
+          onChange={(v) => setJournalTab(v)}
+          items={[
+            { id: "trades", label: "Журнал сделок" },
+            { id: "competing_risks", label: "Вероятность SL/TP и Time-Stop" },
+          ]}
+          aria-label="Режим журнала сделок"
+        />
+      </div>
+
+      {journalTab === "competing_risks" ? (
+        <CompetingRisksPanel
+          accountId={accountId || undefined}
+          magicNumber={robotFilter !== "ALL" && robotFilter !== "MANUAL" ? Number(robotFilter) : undefined}
+        />
+      ) : (
+        <>
       {/* 1-Row Compact Filter Bar (40px) */}
       <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs">
-        <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px] tabular-nums">
+        <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[12px] tabular-nums">
           {(["TODAY", "7D", "30D", "90D", "YTD", "ALL"] as PeriodKey[]).map((p) => (
             <button
               key={p}
               type="button"
               onClick={() => setPeriod(p)}
-              className={`rounded-[3px] px-2 py-0.5 font-semibold transition-colors ${
+              className={`h-8 rounded-[4px] px-2.5 font-medium transition-colors ${
                 period === p
                   ? "bg-[var(--accent-blue)] text-white"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -760,6 +783,8 @@ function JournalPage() {
           </TradeExecutionInspector>
         ) : null}
       </div>
+        </>
+      )}
     </TerminalPageShell>
   );
 }

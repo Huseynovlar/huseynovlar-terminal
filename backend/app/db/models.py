@@ -996,6 +996,42 @@ class EtfFlowHistory(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+class RobotRejection(Base):
+    """Additive journal of EA candidates rejected by E1 filters (ER, VWAP, ATR%, RSI, Session, Risk Limit)."""
+
+    __tablename__ = "robot_rejections"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id",
+            "magic_number",
+            "symbol",
+            "timestamp_utc_ms",
+            "side",
+            name="uq_robot_rejection_identity",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    magic_number: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, index=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    timestamp_utc_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    side: Mapped[str] = mapped_column(String(8), nullable=False, default="BUY")  # BUY | SELL
+    entry_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    reason_mask: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    features_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    shadow_outcome_r: Mapped[float | None] = mapped_column(Float, nullable=True)
+    shadow_mfe_r: Mapped[float | None] = mapped_column(Float, nullable=True)
+    shadow_mae_r: Mapped[float | None] = mapped_column(Float, nullable=True)
+    shadow_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="PENDING"
+    )  # PENDING | EVALUATED_TICKS | AMBIGUOUS_OHLC | NO_DATA
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="ep_ipc")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
 Index("ix_audit_logs_action_created", AuditLog.action, AuditLog.created_at)
 Index("ix_market_bars_lookup", MarketBar.symbol, MarketBar.timeframe, MarketBar.bar_time)
 Index("ix_dashboard_layouts_user_active", UserDashboardLayout.user_id, UserDashboardLayout.is_active)
@@ -1011,3 +1047,11 @@ Index(
     EtfFlowHistory.trade_date,
     unique=True,
 )
+Index(
+    "ix_robot_rejections_acct_magic_ts",
+    RobotRejection.account_id,
+    RobotRejection.magic_number,
+    RobotRejection.timestamp_utc_ms,
+)
+Index("ix_robot_rejections_sym_ts", RobotRejection.symbol, RobotRejection.timestamp_utc_ms)
+

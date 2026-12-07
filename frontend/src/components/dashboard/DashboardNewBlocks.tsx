@@ -215,16 +215,32 @@ export function HotSignalsWidget({
   const [arbSignals, setArbSignals] = useState<HotSignalRow[]>([]);
 
   useEffect(() => {
-    apiRequest<{ pairs?: Array<{ pair: string; z_score?: number; sym_a?: string; sym_b?: string }> }>("/stat-arb/screener")
+    apiRequest<{
+      pairs?: Array<{
+        pair?: string;
+        pair_id?: string;
+        asset_a?: string;
+        asset_b?: string;
+        sym_a?: string;
+        sym_b?: string;
+        z_score?: number;
+      }>;
+    }>("/stat-arb/screener")
       .then((res) => {
         const rows = (res?.pairs ?? [])
           .filter((p) => Math.abs(Number(p.z_score ?? 0)) >= 2.0)
-          .slice(0, 2)
-          .map((p) => {
+          .slice(0, 3)
+          .map((p, idx) => {
             const z = Number(p.z_score ?? 0);
+            const a = p.asset_a || p.sym_a || "";
+            const b = p.asset_b || p.sym_b || "";
+            const resolvedLabel =
+              (p.pair && p.pair.trim()) ||
+              (a && b ? `${a} / ${b}` : "") ||
+              (p.pair_id ? p.pair_id.replace(":", " / ") : `Пара #${idx + 1}`);
             return {
-              id: `arb-${p.pair}`,
-              label: p.pair,
+              id: `arb-${p.pair_id || resolvedLabel}-${idx}`,
+              label: resolvedLabel,
               tag: "Z-Score",
               metric: `${z >= 0 ? "+" : ""}${z.toFixed(2)}σ`,
               positive: z < 0,

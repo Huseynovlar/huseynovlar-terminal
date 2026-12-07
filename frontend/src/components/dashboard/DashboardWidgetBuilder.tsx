@@ -670,10 +670,10 @@ export function DashboardEditToolbar({
                       key={p.id}
                       type="button"
                       onClick={() => onActivatePreset(p.id)}
-                      className={`h-7 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
+                      className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
                         p.id === activePresetId
                           ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       {displayName}
@@ -688,7 +688,7 @@ export function DashboardEditToolbar({
               <button
                 type="button"
                 onClick={() => setCatalogOpen(true)}
-                className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white"
               >
                 <Plus className="size-3.5" />
                 Добавить виджет
@@ -696,16 +696,16 @@ export function DashboardEditToolbar({
               <button
                 type="button"
                 onClick={() => setPresetModalOpen(true)}
-                className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
               >
                 + Новый пресет
               </button>
               <button
                 type="button"
                 onClick={onReset}
-                className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
-                <RotateCcw className="size-3" />
+                <RotateCcw className="size-3.5" />
                 Сбросить
               </button>
             </>
@@ -717,9 +717,9 @@ export function DashboardEditToolbar({
             <button
               type="button"
               onClick={onRestoreUndo}
-              className="ht-feed-enter inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-amber)]"
+              className="ht-feed-enter inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--accent-amber)]"
             >
-              <Undo2 className="size-3" />
+              <Undo2 className="size-3.5" />
               Отменить удаление (⌘Z)
             </button>
           ) : null}
@@ -729,14 +729,14 @@ export function DashboardEditToolbar({
               <button
                 type="button"
                 onClick={onCancel}
-                className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-secondary)]"
+                className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
                 Отмена
               </button>
               <button
                 type="button"
                 onClick={onSave}
-                className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bull)] bg-[var(--bull)] px-2.5 text-[11px] font-medium text-white"
+                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--bull)] bg-[var(--bull)] px-3 text-[12px] font-medium text-white"
               >
                 <Check className="size-3.5" />
                 Сохранить
@@ -746,7 +746,7 @@ export function DashboardEditToolbar({
             <button
               type="button"
               onClick={onEnterEdit}
-              className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <SlidersHorizontal className="size-3.5" />
               Настроить

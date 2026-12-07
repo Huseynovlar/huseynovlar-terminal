@@ -32,14 +32,17 @@ import {
   EnvModeSwitcher,
   KpiGridSkeleton,
   PageHeader,
+  SegmentedTabs,
   TableSkeleton,
   TerminalModal,
   TwoFactorChallenge,
   type TwoFactorResult,
   useContextMenu,
 } from "@/components/core";
+import { CompetingRisksPanel } from "@/components/analytics/CompetingRisksPanel";
 import { KillSwitchModal } from "@/components/robots/KillSwitchModal";
 import { MultiBacktestCombinerModal, RobotDriftTab } from "@/components/robots/RobotBacktestAndCombiner";
+import { RobotRejectionsTab } from "@/components/robots/RobotRejectionsTab";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
@@ -209,6 +212,13 @@ function RobotsAndBridgesPage() {
   const [detail, setDetail] = useState<RobotDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailTab, setDetailTab] = useState<"equity" | "drift">("equity");
+  const [pageTab, setPageTab] = useState<"robots" | "rejections" | "competing_risks">(() => {
+    if (typeof window === "undefined") return "robots";
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "rejections") return "rejections";
+    if (t === "competing_risks") return "competing_risks";
+    return "robots";
+  });
   const equityChartRef = useRef<HTMLDivElement | null>(null);
 
   // Create / Edit Robot or Bridge Modal
@@ -811,7 +821,7 @@ function RobotsAndBridgesPage() {
             <button
               type="button"
               onClick={() => openCreateModal({ robot_type: "EA" })}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-medium text-white hover:opacity-90 active:scale-[0.985]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white hover:opacity-90 active:scale-[0.985]"
             >
               <Plus className="size-3.5" />
               Добавить Робот / Мост
@@ -820,6 +830,28 @@ function RobotsAndBridgesPage() {
         }
       />
 
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+        <SegmentedTabs
+          value={pageTab}
+          onChange={(v) => {
+            setPageTab(v);
+            setParam("tab", v === "robots" ? "" : v);
+          }}
+          items={[
+            { id: "robots", label: `Роботы и Мосты (${robots.length})` },
+            { id: "rejections", label: "Фильтры и отказы" },
+            { id: "competing_risks", label: "Вероятность SL/TP" },
+          ]}
+          aria-label="Разделы торговых роботов"
+        />
+      </div>
+
+      {pageTab === "rejections" ? (
+        <RobotRejectionsTab accountId={accountFilter || undefined} />
+      ) : pageTab === "competing_risks" ? (
+        <CompetingRisksPanel accountId={accountFilter || undefined} />
+      ) : (
+        <>
       {/* Physically separated Emergency Kill Switch Zone */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--bear)]/35 border-l-2 border-l-[var(--bear)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11px]">
         <div className="flex items-center gap-2 text-[var(--text-secondary)]">
@@ -1528,6 +1560,8 @@ function RobotsAndBridgesPage() {
           ) : null}
         </div>
       ) : null}
+        </>
+      )}
 
       {/* Modal: Create / Edit Robot or Bridge (Explicit Type Switch) */}
       <TerminalModal

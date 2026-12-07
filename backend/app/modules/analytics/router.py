@@ -2520,22 +2520,29 @@ async def generate_analytics_ai_review(
 # Custom 12-Column Dashboard Widget Layouts (fix-chunk-1 §6.3)
 # ---------------------------------------------------------------------------
 
+CURRENT_DASHBOARD_GRID_VERSION = 2
+
 DEFAULT_DASHBOARD_WIDGETS: list[dict[str, Any]] = [
-    {"instance_id": "w_open_apis", "widget_type": "open_apis_strip", "x": 0, "y": 0, "w": 12, "h": 3, "config": {}},
-    {"instance_id": "w_kpi_strip", "widget_type": "kpi_strip", "x": 0, "y": 3, "w": 12, "h": 2, "config": {}},
+    # Row 1 (12/12): KPI Strip
+    {"instance_id": "w_kpi_strip", "widget_type": "kpi_strip", "x": 0, "y": 0, "w": 12, "h": 2, "config": {}},
+    # Row 2 (8 + 4 = 12/12): Equity curve (8/12) + stacked Sessions (4/12) & Accounts Pulse (4/12)
     {
         "instance_id": "w_equity",
         "widget_type": "equity_curve",
         "x": 0,
-        "y": 5,
+        "y": 2,
         "w": 8,
         "h": 7,
         "config": {"period": "30d"},
     },
-    {"instance_id": "w_sessions", "widget_type": "sessions_timeline", "x": 8, "y": 5, "w": 4, "h": 7, "config": {}},
-    {"instance_id": "w_macro_events", "widget_type": "macro_events", "x": 0, "y": 12, "w": 4, "h": 6, "config": {}},
-    {"instance_id": "w_accounts", "widget_type": "accounts_pulse", "x": 4, "y": 12, "w": 4, "h": 6, "config": {}},
-    {"instance_id": "w_news", "widget_type": "breaking_news", "x": 8, "y": 12, "w": 4, "h": 6, "config": {}},
+    {"instance_id": "w_sessions", "widget_type": "sessions_timeline", "x": 8, "y": 2, "w": 4, "h": 3, "config": {}},
+    {"instance_id": "w_accounts", "widget_type": "accounts_pulse", "x": 8, "y": 5, "w": 4, "h": 4, "config": {}},
+    # Row 3 (12/12): 5 Macro tiles (Macro Regime, FedWatch, Cleveland Fed, Cboe VIX, Straits & Storms)
+    {"instance_id": "w_open_apis", "widget_type": "open_apis_strip", "x": 0, "y": 9, "w": 12, "h": 3, "config": {}},
+    # Row 4 (5 + 7 = 12/12): Macro Events Top-3 (5/12) + Breaking News (7/12)
+    {"instance_id": "w_macro_events", "widget_type": "macro_events", "x": 0, "y": 12, "w": 5, "h": 6, "config": {}},
+    {"instance_id": "w_news", "widget_type": "breaking_news", "x": 5, "y": 12, "w": 7, "h": 6, "config": {}},
+    # Row 5 (6 + 6 = 12/12): Market Treemap (6/12) + Hot Signals (6/12)
     {
         "instance_id": "w_treemap",
         "widget_type": "market_treemap",
@@ -2546,9 +2553,6 @@ DEFAULT_DASHBOARD_WIDGETS: list[dict[str, Any]] = [
         "config": {"segment": "us"},
     },
     {"instance_id": "w_hot_signals", "widget_type": "hot_signals", "x": 6, "y": 18, "w": 6, "h": 6, "config": {}},
-    {"instance_id": "w_net_worth", "widget_type": "net_worth_dd", "x": 0, "y": 24, "w": 4, "h": 4, "config": {}},
-    {"instance_id": "w_open_risk", "widget_type": "open_risk_guard", "x": 4, "y": 24, "w": 4, "h": 4, "config": {}},
-    {"instance_id": "w_high_impact", "widget_type": "high_impact_timer", "x": 8, "y": 24, "w": 4, "h": 4, "config": {}},
 ]
 
 
@@ -2597,13 +2601,25 @@ async def list_dashboard_layouts(
             name="Основной",
             is_default=True,
             is_active=True,
-            grid_version=1,
+            grid_version=CURRENT_DASHBOARD_GRID_VERSION,
             layout_json=DEFAULT_DASHBOARD_WIDGETS,
         )
         db.add(default_row)
         await db.commit()
         await db.refresh(default_row)
         rows = [default_row]
+    else:
+        upgraded = False
+        for r in rows:
+            if r.is_default and (r.grid_version or 1) < CURRENT_DASHBOARD_GRID_VERSION:
+                r.layout_json = DEFAULT_DASHBOARD_WIDGETS
+                r.grid_version = CURRENT_DASHBOARD_GRID_VERSION
+                r.updated_at = datetime.now(UTC)
+                upgraded = True
+        if upgraded:
+            await db.commit()
+            for r in rows:
+                await db.refresh(r)
     return {"items": [_serialize_layout(r) for r in rows]}
 
 
@@ -2717,6 +2733,7 @@ async def reset_default_dashboard_layout(
         if r.is_default:
             default_row = r
             r.layout_json = DEFAULT_DASHBOARD_WIDGETS
+            r.grid_version = CURRENT_DASHBOARD_GRID_VERSION
             r.is_active = True
             r.updated_at = datetime.now(UTC)
         else:
@@ -2727,7 +2744,7 @@ async def reset_default_dashboard_layout(
             name="Основной",
             is_default=True,
             is_active=True,
-            grid_version=1,
+            grid_version=CURRENT_DASHBOARD_GRID_VERSION,
             layout_json=DEFAULT_DASHBOARD_WIDGETS,
         )
         db.add(default_row)

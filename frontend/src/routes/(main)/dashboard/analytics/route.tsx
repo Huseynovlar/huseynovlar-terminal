@@ -18,6 +18,7 @@ import {
   type WeekdayPnlPt,
 } from "@/components/analytics/AnalyticsCharts";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
+import { StopOutStressPanel } from "@/components/analytics/StopOutStressPanel";
 import {
   AssetIcon,
   ChartSkeleton,
@@ -149,9 +150,12 @@ function AnalyticsLabPage() {
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const storeEnv = useTerminalStore((s) => s.envMode);
 
-  const [activeTab, setActiveTab] = useState<"overview" | "execution">(() =>
-    readParam("tab") === "execution" ? "execution" : "overview",
-  );
+  const [activeTab, setActiveTab] = useState<"overview" | "execution" | "stop_out">(() => {
+    const t = readParam("tab");
+    if (t === "execution") return "execution";
+    if (t === "stop_out") return "stop_out";
+    return "overview";
+  });
   const [period, setPeriod] = useState<string>(() => {
     const p = readParam("period", "90D").toUpperCase();
     return PERIOD_TO_DAYS[p] ? p : "90D";
@@ -446,18 +450,18 @@ function AnalyticsLabPage() {
         </div>
       ) : null}
 
-      {/* Tabs: Analytics Overview vs Execution Quality */}
-      <div className="mb-2 flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
+      {/* Tabs: Analytics Overview vs Execution Quality vs Stop Out Stress Test */}
+      <div className="mb-2 flex flex-wrap items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
         <button
           type="button"
           onClick={() => {
             setActiveTab("overview");
             setUrlParam("tab", "");
           }}
-          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+          className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
             activeTab === "overview"
-              ? "bg-[var(--accent-blue)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
           }`}
         >
           Аналитика и риски
@@ -468,18 +472,34 @@ function AnalyticsLabPage() {
             setActiveTab("execution");
             setUrlParam("tab", "execution");
           }}
-          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+          className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
             activeTab === "execution"
-              ? "bg-[var(--accent-blue)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
           }`}
         >
           Качество исполнения (Execution Quality)
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("stop_out");
+            setUrlParam("tab", "stop_out");
+          }}
+          className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
+            activeTab === "stop_out"
+              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          Стресс-тест маржи / Stop Out
         </button>
       </div>
 
       {activeTab === "execution" ? (
         <ExecutionQualityPanel brokerId={brokerId} accountId={accountId} />
+      ) : activeTab === "stop_out" ? (
+        <StopOutStressPanel initialAccountId={accountId || undefined} />
       ) : (
         <>
           {/* Full Multi-Filter Bar (URL ?period=&broker=&account=&asset=&robot=&env=) */}

@@ -21,16 +21,15 @@ export interface SegmentedTabsProps<T extends string = string> {
 }
 
 const SIZE_CLASSES: Record<"xs" | "sm" | "md", string> = {
-  xs: "px-2 py-0.5 text-[10.5px]",
-  sm: "px-2.5 py-1 text-[11.5px]",
-  md: "px-3 py-1.5 text-[12px]",
+  xs: "h-[30px] px-2.5 text-[12px]",
+  sm: "h-8 px-3 text-[12px]",
+  md: "h-8 px-3.5 text-[13px]",
 };
 
 /**
- * Unified institutional SegmentedTabs control (bug-3 §2.2).
- * - Explicit container surface (`bg-[var(--bg-elevated)]` + `1px solid var(--border-subtle)` + `4px` radius).
- * - Unified active tab fill (`bg-[var(--bg-panel)]` + `border-[var(--border-strong)]` + crisp primary text).
- * - Zero orange/ad-hoc colors, zero missing backgrounds, 130ms GPU transition.
+ * Unified institutional SegmentedTabs control (v2.2-1 §5.1).
+ * - Solid 30-32px height (`h-8`), `px-3`, `12-13px` font-medium, `4px` radius, `1px solid var(--border-subtle)`.
+ * - Explicit container surface (`bg-[var(--bg-elevated)]`) and crisp hover/active in Dark & Light modes.
  */
 export function SegmentedTabs<T extends string = string>({
   items,
@@ -46,7 +45,7 @@ export function SegmentedTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex flex-wrap items-center gap-0.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5",
+        "inline-flex flex-wrap items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5",
         fullWidth && "flex w-full",
         className,
       )}
@@ -64,12 +63,12 @@ export function SegmentedTabs<T extends string = string>({
               if (!item.disabled && item.id !== value) onChange(item.id);
             }}
             className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-[3px] border font-medium transition-colors duration-150 select-none",
+              "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[4px] border font-medium transition-colors duration-150 select-none",
               SIZE_CLASSES[size],
               fullWidth && "flex-1",
               active
                 ? "border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]"
-                : "border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-panel)]/50 hover:text-[var(--text-primary)]",
+                : "border-transparent bg-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)]/60 hover:text-[var(--text-primary)]",
               item.disabled && "cursor-not-allowed opacity-45",
             )}
           >
