@@ -689,6 +689,31 @@ class MT5FeedManager:
                 if isinstance(tdata.get("exec"), dict):
                     _emit_quantiles("huseynovlar_market_ipc_tier_exec_ms", tdata["exec"], f'tier="{tier}"')
 
+        wh = st.get("ws_hub_metrics") or {}
+        if isinstance(wh, dict):
+            synced = int(wh.get("redis_remote_cache_synced") or 0)
+            lines.extend(
+                [
+                    f"huseynovlar_market_redis_connected {1 if wh.get('redis_connected') else 0}",
+                    f"huseynovlar_market_redis_publish_sent_total {int(wh.get('redis_publish_sent') or 0)}",
+                    f"huseynovlar_market_redis_publish_dropped_total {int(wh.get('redis_publish_dropped') or 0)}",
+                    f"huseynovlar_market_redis_publish_errors_total {int(wh.get('redis_publish_errors') or 0)}",
+                    f"huseynovlar_market_redis_publish_queue_depth {int(wh.get('redis_publish_queue_depth') or 0)}",
+                    f"huseynovlar_market_redis_remote_cache_synced_total {synced}",
+                ]
+            )
+        cp = st.get("control_plane") or {}
+        if isinstance(cp, dict):
+            dist_active = int(cp.get("distributed_active_count") or 0)
+            lines.extend(
+                [
+                    f"huseynovlar_market_control_plane_connected {1 if cp.get('connected') else 0}",
+                    f"huseynovlar_market_control_plane_distributed_active {dist_active}",
+                    f"huseynovlar_market_control_plane_distributed_dom {int(cp.get('distributed_dom_count') or 0)}",
+                    f"huseynovlar_market_control_plane_rpc_timeouts_total {int(cp.get('rpc_timeouts') or 0)}",
+                ]
+            )
+
         return "\n".join(lines) + "\n"
 
     def bind_control_plane(self) -> None:

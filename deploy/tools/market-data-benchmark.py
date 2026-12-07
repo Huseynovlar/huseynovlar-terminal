@@ -12,9 +12,13 @@ Measures live production Market Data Engine V2 telemetry on huseynovlar-main:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import math
+import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -33,14 +37,16 @@ def _fetch_json(url: str, token: str = "") -> dict[str, Any]:
         return data if isinstance(data, dict) else {}
 
 
-def _docker_stats(containers: list[str]) -> dict[str, dict[str, str]]:
+def _docker_stats_once(containers: list[str]) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
+    if not containers:
+        return out
     try:
         res = subprocess.run(
             ["docker", "stats", "--no-stream", "--format", "{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}", *containers],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=8,
             check=False,
         )
         if res.returncode != 0:
@@ -49,12 +55,90 @@ def _docker_stats(containers: list[str]) -> dict[str, dict[str, str]]:
             parts = line.split("\t")
             if len(parts) == 3:
                 out[parts[0].strip()] = {"cpu": parts[1].strip(), "mem": parts[2].strip()}
-    except Exception:
-        pass
+    except (OSError, subprocess.SubprocessError):
+        return out
     return out
 
 
-def _sample_once(api_url: str, token: str, containers: list[str]) -> dict[str, Any]:
+class _AsyncDockerStatsCollector:
+    """Non-blocking background `docker stats` collector so sampling cadence never stalls on Docker CLI."""
+
+    def __init__(self, containers: list[str], interval_sec: float = 5.0) -> None:
+        self._containers = list(containers)
+        self._interval = max(2.0, float(interval_sec))
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._latest: dict[str, dict[str, str]] = {}
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if not self._containers or self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._run, name="docker-stats-poller", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1.5)
+
+    def snapshot(self) -> dict[str, dict[str, str]]:
+        with self._lock:
+            return dict(self._latest)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            stats = _docker_stats_once(self._containers)
+            if stats:
+                with self._lock:
+                    self._latest = stats
+            self._stop.wait(self._interval)
+
+
+def _pct(values: list[float], q: float) -> float | None:
+    if not values:
+        return None
+    s = sorted(values)
+    idx = min(len(s) - 1, max(0, math.ceil(q * len(s)) - 1))
+    return round(s[idx], 3)
+
+
+def _summarize_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    def _extract(field: str, nested: str | None = None) -> list[float]:
+        out: list[float] = []
+        for s in samples:
+            fs = s.get("feed_status") or {}
+            if nested:
+                val = (fs.get(nested) or {}).get(field)
+            else:
+                val = fs.get(field)
+            if isinstance(val, (int, float)) and math.isfinite(float(val)):
+                out.append(float(val))
+        return out
+
+    def _dist(vals: list[float]) -> dict[str, float | int | None]:
+        return {
+            "count": len(vals),
+            "min": round(min(vals), 3) if vals else None,
+            "p50": _pct(vals, 0.50),
+            "p95": _pct(vals, 0.95),
+            "p99": _pct(vals, 0.99),
+            "max": round(max(vals), 3) if vals else None,
+        }
+
+    return {
+        "ingest_p50_ms": _dist(_extract("latency_p50_ms")),
+        "ingest_p95_ms": _dist(_extract("latency_p95_ms")),
+        "ingest_p99_ms": _dist(_extract("latency_p99_ms")),
+        "active_ingest_p95_ms": _dist(_extract("p95_ms", nested="active_ingest_latency")),
+        "background_ingest_p95_ms": _dist(_extract("p95_ms", nested="background_ingest_latency")),
+        "replay_ingest_p95_ms": _dist(_extract("p95_ms", nested="replay_ingest_latency")),
+        "msg_per_sec": _dist(_extract("msg_per_sec")),
+        "queue_depth": _dist(_extract("queue_depth")),
+    }
+
+
+def _sample_once(api_url: str, token: str, stats_collector: _AsyncDockerStatsCollector) -> dict[str, Any]:
     base = api_url.rstrip("/")
     status_url = f"{base}/api/v1/mt5-feed/status"
     try:
@@ -64,7 +148,7 @@ def _sample_once(api_url: str, token: str, containers: list[str]) -> dict[str, A
     return {
         "ts_utc": datetime.now(UTC).isoformat(),
         "feed_status": feed,
-        "containers": _docker_stats(containers),
+        "containers": stats_collector.snapshot(),
     }
 
 
@@ -74,41 +158,55 @@ def _compare_reports(before_path: Path, after_path: Path) -> int:
     bf = (before.get("last_sample") or {}).get("feed_status") or before.get("feed_status") or {}
     af = (after.get("last_sample") or {}).get("feed_status") or after.get("feed_status") or {}
 
-    keys = [
-        ("Diagnostic State", "diagnostic_state"),
-        ("Ingest p50 (ms)", "latency_p50_ms"),
-        ("Ingest p95 (ms)", "latency_p95_ms"),
-        ("Ingest p99 (ms)", "latency_p99_ms"),
-        ("Ingest p99.9 (ms)", "latency_p99_9_ms"),
-        ("Ingest max (ms)", "latency_max_ms"),
-        ("Source age p50 (ms)", "source_age_p50_ms"),
-        ("Source age p95 (ms)", "source_age_p95_ms"),
-        ("Source age p99 (ms)", "source_age_p99_ms"),
-        ("Msg/sec", "msg_per_sec"),
-        ("Queue depth", "queue_depth"),
-        ("Duplicate events", "duplicate_events"),
-        ("Gaps reported", "gaps_reported"),
-        ("Active priority count", "active_priority_count"),
+    def _get(doc: dict[str, Any], key: str, nested: str | None = None) -> Any:
+        if nested:
+            return (doc.get(nested) or {}).get(key)
+        return doc.get(key)
+
+    keys: list[tuple[str, str, str | None]] = [
+        ("Diagnostic State", "diagnostic_state", None),
+        ("Ingest p50 (ms)", "latency_p50_ms", None),
+        ("Ingest p95 (ms)", "latency_p95_ms", None),
+        ("Ingest p99 (ms)", "latency_p99_ms", None),
+        ("Ingest p99.9 (ms)", "latency_p99_9_ms", None),
+        ("Ingest max (ms)", "latency_max_ms", None),
+        ("Active lane p95 (ms)", "p95_ms", "active_ingest_latency"),
+        ("Background lane p95 (ms)", "p95_ms", "background_ingest_latency"),
+        ("Replay lane samples", "samples", "replay_ingest_latency"),
+        ("Source age p50 (ms)", "source_age_p50_ms", None),
+        ("Source age p95 (ms)", "source_age_p95_ms", None),
+        ("Source age p99 (ms)", "source_age_p99_ms", None),
+        ("Msg/sec", "msg_per_sec", None),
+        ("Queue depth", "queue_depth", None),
+        ("Duplicate events", "duplicate_events", None),
+        ("Gaps reported", "gaps_reported", None),
+        ("Active priority count", "active_priority_count", None),
+        ("Redis pub sent", "redis_publish_sent", "ws_hub_metrics"),
+        ("Redis pub dropped", "redis_publish_dropped", "ws_hub_metrics"),
     ]
-    print(f"{'Metric':<26} | {'Before':>14} | {'After':>14}")
-    print("-" * 60)
-    for label, k in keys:
-        print(f"{label:<26} | {str(bf.get(k)):>14} | {str(af.get(k)):>14}")
+    print(f"{'Metric':<28} | {'Before / A':>14} | {'After / B':>14}")
+    print("-" * 62)
+    for label, k, nested in keys:
+        print(f"{label:<28} | {_get(bf, k, nested)!s:>14} | {_get(af, k, nested)!s:>14}")
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Huseynovlar Market Data V2 Production Benchmark & Soak Tool")
-    parser.add_argument("--api-url", default="http://100.104.56.98:8000", help="Backend or market-ingest base URL")
+    parser.add_argument(
+        "--api-url",
+        default="http://100.104.56.98:8001",
+        help="Market Ingest (:8001, default) or Backend (:8000) base URL",
+    )
     parser.add_argument("--token", default="", help="Optional Bearer token")
     parser.add_argument("--duration", type=int, default=60, help="Benchmark/soak duration in seconds (86400 for 24h)")
     parser.add_argument("--interval", type=int, default=5, help="Sampling interval in seconds")
-    parser.add_argument("--out", default="", help="Output JSON report path")
+    parser.add_argument("--out", default="", help="Output JSON report path (saved cleanly even on Ctrl+C / SIGTERM)")
     parser.add_argument("--jsonl", default="", help="Optional JSONL stream path for 24h soak")
     parser.add_argument(
         "--containers",
         default="mt5-market-feeder,terminal-backend,terminal-market-ingest",
-        help="Comma-separated Docker container names for CPU/RAM sampling",
+        help="Comma-separated Docker container names for non-blocking CPU/RAM sampling",
     )
     parser.add_argument("--compare", nargs=2, metavar=("BEFORE_JSON", "AFTER_JSON"), help="Compare two JSON reports")
     parser.add_argument(
@@ -130,48 +228,68 @@ def main() -> int:
         py_rows = [json.loads(ln) for ln in py_text.splitlines() if ln.strip()]
         nat_rows = [json.loads(ln) for ln in nat_text.splitlines() if ln.strip()]
         res = compare_shadow_streams(py_rows, nat_rows)
-        print(json.dumps(res, indent=2))
+        print(json.dumps(res, indent=2, default=str))
         return 0
 
     if args.compare:
         return _compare_reports(Path(args.compare[0]), Path(args.compare[1]))
 
+    stop_requested = False
+
+    def _on_signal(signum: int, _frame: Any) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+        print(f"\nSignal {signum} received — flushing intermediate report cleanly...", file=sys.stderr)
+
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGTERM, _on_signal)
+
     containers = [c.strip() for c in args.containers.split(",") if c.strip()]
+    stats_collector = _AsyncDockerStatsCollector(containers, interval_sec=max(3.0, float(args.interval)))
+    stats_collector.start()
+
     samples: list[dict[str, Any]] = []
     started = time.monotonic()
     end_mono = started + max(1, args.duration)
 
-    import contextlib
-
-    with contextlib.ExitStack() as stack:
-        jsonl_fh = stack.enter_context(Path(args.jsonl).open("a", encoding="utf-8")) if args.jsonl else None
-        while True:
-            sample = _sample_once(args.api_url, args.token, containers)
-            samples.append(sample)
-            if jsonl_fh is not None:
-                jsonl_fh.write(json.dumps(sample) + "\n")
-                jsonl_fh.flush()
-            fs = sample["feed_status"]
-            print(
-                f"[{sample['ts_utc']}] state={fs.get('diagnostic_state')} "
-                f"p50={fs.get('latency_p50_ms')}ms p95={fs.get('latency_p95_ms')}ms "
-                f"p99={fs.get('latency_p99_ms')}ms rate={fs.get('msg_per_sec')}/s "
-                f"q={fs.get('queue_depth')} dup={fs.get('duplicate_events')} gaps={fs.get('gaps_reported')}"
-            )
-            if time.monotonic() >= end_mono:
-                break
-            time.sleep(max(1, args.interval))
-
-    report = {
-        "api_url": args.api_url,
-        "duration_sec": round(time.monotonic() - started, 2),
-        "sample_count": len(samples),
-        "first_sample": samples[0] if samples else None,
-        "last_sample": samples[-1] if samples else None,
-    }
-    if args.out:
-        Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
-        print(f"Saved report to {args.out}")
+    try:
+        with contextlib.ExitStack() as stack:
+            jsonl_fh = stack.enter_context(Path(args.jsonl).open("a", encoding="utf-8")) if args.jsonl else None
+            while not stop_requested:
+                sample = _sample_once(args.api_url, args.token, stats_collector)
+                samples.append(sample)
+                if jsonl_fh is not None:
+                    jsonl_fh.write(json.dumps(sample) + "\n")
+                    jsonl_fh.flush()
+                fs = sample["feed_status"]
+                wh = fs.get("ws_hub_metrics") or {}
+                print(
+                    f"[{sample['ts_utc']}] state={fs.get('diagnostic_state')} "
+                    f"p50={fs.get('latency_p50_ms')}ms p95={fs.get('latency_p95_ms')}ms "
+                    f"p99={fs.get('latency_p99_ms')}ms rate={fs.get('msg_per_sec')}/s "
+                    f"active={fs.get('active_priority_count')} q={fs.get('queue_depth')} "
+                    f"redis_sent={wh.get('redis_publish_sent')} redis_drop={wh.get('redis_publish_dropped')} "
+                    f"dup={fs.get('duplicate_events')} gaps={fs.get('gaps_reported')}"
+                )
+                if time.monotonic() >= end_mono or stop_requested:
+                    break
+                sleep_until = min(end_mono, time.monotonic() + max(1, args.interval))
+                while not stop_requested and time.monotonic() < sleep_until:
+                    time.sleep(min(0.25, max(0.0, sleep_until - time.monotonic())))
+    finally:
+        stats_collector.stop()
+        report = {
+            "api_url": args.api_url,
+            "interrupted": stop_requested,
+            "duration_sec": round(time.monotonic() - started, 2),
+            "sample_count": len(samples),
+            "summary": _summarize_samples(samples),
+            "first_sample": samples[0] if samples else None,
+            "last_sample": samples[-1] if samples else None,
+        }
+        if args.out:
+            Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
+            print(f"Saved report ({len(samples)} samples, interrupted={stop_requested}) to {args.out}")
     return 0
 
 

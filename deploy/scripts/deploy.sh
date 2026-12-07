@@ -184,24 +184,38 @@ verify_private_ingest() {
     sleep 1
   done
 
+  for attempt in $(seq 1 15); do
+    if curl -fsS --max-time 3 "http://${BIND_IP}:8001/healthz" >/dev/null 2>&1 && \
+       curl -fsS --max-time 3 "http://${BIND_IP}:8001/readyz" >/dev/null 2>&1; then
+      break
+    fi
+    if [ "$attempt" -eq 15 ]; then
+      echo "ERROR: http://${BIND_IP}:8001/healthz or /readyz failed after 15 attempts." >&2
+      return 1
+    fi
+    sleep 1
+  done
+
   if command -v ss >/dev/null 2>&1; then
-    local listeners
-    listeners="$(ss -H -ltn '( sport = :8000 )' 2>/dev/null || true)"
-    if printf '%s\n' "$listeners" | grep -Eq '(^|[[:space:]])(0\.0\.0\.0:8000|\*:8000|\[::\]:8000|:::8000)([[:space:]]|$)'; then
-      echo "ERROR: TCP 8000 is bound to a wildcard/public address: $listeners" >&2
-      return 1
-    fi
-    if ! printf '%s\n' "$listeners" | grep -Fq "${BIND_IP}:8000"; then
-      echo "ERROR: TCP 8000 is not listening on ${BIND_IP}:8000 (found: $listeners)" >&2
-      return 1
-    fi
+    local listeners port
+    for port in 8000 8001; do
+      listeners="$(ss -H -ltn "( sport = :${port} )" 2>/dev/null || true)"
+      if printf '%s\n' "$listeners" | grep -Eq "(^|[[:space:]])(0\\.0\\.0\\.0:${port}|\\*:${port}|\\[::\\]:${port}|:::${port})([[:space:]]|$)"; then
+        echo "ERROR: TCP ${port} is bound to a wildcard/public address: $listeners" >&2
+        return 1
+      fi
+      if ! printf '%s\n' "$listeners" | grep -Fq "${BIND_IP}:${port}"; then
+        echo "ERROR: TCP ${port} is not listening on ${BIND_IP}:${port} (found: $listeners)" >&2
+        return 1
+      fi
+    done
   fi
   return 0
 }
 
 rollback_deploy() {
   echo "Deploy of $TAG FAILED — initiating rollback" >&2
-  dc "$TAG" logs --tail 40 backend >&2 || true
+  dc "$TAG" logs --tail 40 backend market-ingest >&2 || true
   if [ -f "$TMP/prev-docker-compose.yml" ]; then
     cp "$TMP/prev-docker-compose.yml" "$BASE/docker-compose.yml"
   fi
@@ -220,7 +234,7 @@ if dc "$TAG" up -d --remove-orphans --wait --wait-timeout 150 && verify_private_
   echo "$TAG" > "$BASE/current_tag"
   echo "$INGEST_TAG" > "$MARKET_INGEST_TAG_FILE"
   [ -f "$TMP/market_ingest.sha256" ] && cp "$TMP/market_ingest.sha256" "$MARKET_INGEST_HASH_FILE"
-  echo "Deployed huseynovlar-terminal:$TAG (backend=http://${BIND_IP}:8000/healthz, market-ingest=$INGEST_TAG)"
+  echo "Deployed huseynovlar-terminal:$TAG (backend=http://${BIND_IP}:8000/healthz, ingest=http://${BIND_IP}:8001/readyz, market-ingest=$INGEST_TAG)"
 
   # -------------------------------------------------------------------------
   # 5. Post-success cleanup: disable & remove legacy temporary proxy files
@@ -244,7 +258,7 @@ if dc "$TAG" up -d --remove-orphans --wait --wait-timeout 150 && verify_private_
   # -------------------------------------------------------------------------
   if [ -d "$TMP/mt5_feeder" ] && [ -f "$TMP/deploy-feeder.sh" ]; then
     FEEDER_COMMIT="$(cat "$TMP/mt5_feeder.commit_sha" 2>/dev/null || echo "$TAG")"
-    MT5_FEEDER_STATUS_URL="http://${BIND_IP}:8000/healthz" \
+    MT5_FEEDER_STATUS_URL="http://${BIND_IP}:8001/healthz" \
       bash "$TMP/deploy-feeder.sh" "$TMP/mt5_feeder" "$TMP/mt5_feeder.sha256" "$FEEDER_COMMIT" || \
       echo "WARN: Staged mt5_feeder rollout skipped/failed (backend deploy succeeded)." >&2
   fi
