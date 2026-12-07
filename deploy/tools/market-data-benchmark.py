@@ -108,10 +108,7 @@ def _summarize_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
         out: list[float] = []
         for s in samples:
             fs = s.get("feed_status") or {}
-            if nested:
-                val = (fs.get(nested) or {}).get(field)
-            else:
-                val = fs.get(field)
+            val = (fs.get(nested) or {}).get(field) if nested else fs.get(field)
             if isinstance(val, (int, float)) and math.isfinite(float(val)):
                 out.append(float(val))
         return out
