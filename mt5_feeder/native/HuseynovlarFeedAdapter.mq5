@@ -2,65 +2,84 @@
 //| HuseynovlarFeedAdapter.mq5                                       |
 //| READ-ONLY · ZERO DLL IMPORTS · WINE-COMPATIBLE · PROTOCOL V2     |
 //|                                                                  |
-//| Native Multi-Symbol Market Data Capture Adapter for MT5          |
+//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.10)  |
 //| - Strictly READ-ONLY: zero order/position/account mutations.     |
 //| - Pure non-blocking RFC 6455 WebSocket client over native MQL5   |
 //|   sockets (SocketCreate/Connect/TlsHandshake/Send/Read/Close).   |
-//| - Single adapter across all 358+ broker symbols with dynamic     |
-//|   discovery, adaptive active/quiet round-robin fairness, and     |
-//|   100% Python V2 parity for instrument_id & catalog collisions.  |
-//| - Incremental CopyTicksRange with per-symbol cursors preserving  |
-//|   same-millisecond multiplicity, overlap verification, gap       |
-//|   detection/recovery, and periodic CSV checkpointing.            |
-//| - Bounded ring buffer with non-blocking partial-send drain in    |
-//|   OnTimer, ack/resume window tracking, backpressure & recovery.  |
-//| - Balanced MarketBookAdd/MarketBookRelease with OnBookEvent DOM  |
-//|   snapshots and zero fabricated sizes/prices/volumes.            |
-//| - Honest latency telemetry: p50/p95/p99/p99.9/max.               |
+//| - Transactional cursor advancement: Prepare -> RingPush ->       |
+//|   Commit (never advances committed cursor on failed enqueue).    |
+//| - Four-stage watermarks: captured / queued / transmitted / acked |
+//|   with exact acked-only checkpointing for crash safety.          |
+//| - Independent multi-chunk gap recovery cursor + per-instrument   |
+//|   gap state machine with coalescing, dedup, rate limiting, and   |
+//|   dedicated priority control lane (zero GAP storm).              |
+//| - Fair adaptive scheduler: independent rotating active cursor +  |
+//|   full-catalog fairness cursor + deadline anti-starvation.       |
+//| - Real backpressure with high/low watermarks & hysteresis.       |
+//| - Bounded CopyTicksRange chunks + zero hot-loop ArrayResize.     |
+//| - Interleaved transport drain (pre / mid / post capture) and     |
+//|   peek-before-pop in-flight frame safety across partial sends    |
+//|   and disconnects.                                               |
+//| - Separate latency telemetry for live capture, recovery,         |
+//|   transport, scan duration, timer jitter, and polling lag.       |
 //+------------------------------------------------------------------+
 #property copyright "Huseynovlar Terminal"
-#property version   "2.00"
+#property version   "2.10"
 #property strict
 
 //--- Input parameters (read-only capture & local IPC knobs; NEVER hardcode secrets)
-input string InpFeedId                = "main-exness";
-input string InpProviderId            = "mt5_exness";
-input string InpServerId              = "";           // Empty => AccountInfoString(ACCOUNT_SERVER) or "default"
-input string InpAccountType           = "standard";   // Matches Python V2 MT5_ACCOUNT_TYPE (standard/raw/pro/cent)
-input string InpStripSuffixes         = "m,c";        // Broker suffix stripping for canonical_symbol only
-input string InpBridgeHost            = "127.0.0.1";  // Loopback-only local Python V2 IPC bridge
-input int    InpBridgePort            = 18765;        // Local WebSocket IPC port
-input string InpBridgePath            = "/native-ipc";
-input bool   InpUseTLS                = false;        // false for loopback 127.0.0.1, true enables SocketTlsHandshake
-input string InpAuthHeaderName        = "X-Native-Bridge-Token";
-input string InpAuthToken             = "";           // Optional runtime input; prefer InpAuthTokenFile
-input string InpAuthTokenFile         = "huseynovlar_native_ipc.token"; // MQL5/Files/<file>
-input int    InpScanIntervalMs        = 15;           // Timer cadence (ms)
-input int    InpMaxTicksPerPull       = 512;          // Bounded per-symbol CopyTicksRange chunk
-input int    InpOverlapWindowMs       = 2;            // Overlap window (ms) for same-ms multiplicity check
-input int    InpRingCapacity          = 16384;        // Bounded outbound JSON frame ring capacity
-input int    InpDrainMaxFramesPerTick = 64;           // Max ring frames drained per OnTimer tick
-input int    InpDrainBudgetUs         = 4000;         // Max drain budget (us) per OnTimer tick
-input int    InpHeartbeatIntervalSec  = 5;            // Heartbeat emission cadence (sec)
-input int    InpCatalogRescanSec      = 30;           // Dynamic new-symbol discovery cadence (sec)
-input int    InpReconnectBaseMs       = 500;          // Initial exponential backoff (ms)
-input int    InpReconnectMaxMs        = 15000;        // Max exponential backoff (ms)
-input bool   InpEnableDom             = true;         // Enable OnBookEvent for subscribed DOM symbols
-input bool   InpEnableCheckpoint      = true;         // Persist per-symbol cursors to MQL5/Files
-input string InpCheckpointFile        = "huseynovlar_feed_checkpoint.csv";
-input int    InpCheckpointIntervalSec = 10;           // Checkpoint save cadence (sec)
-input bool   InpShadowMode            = false;        // Tag metadata for native_shadow runs
+input string InpFeedId                  = "main-exness";
+input string InpProviderId              = "mt5_exness";
+input string InpServerId                = "default";    // Production default: "default"
+input string InpAccountType             = "standard";   // Matches Python V2 MT5_ACCOUNT_TYPE
+input string InpStripSuffixes           = "m,c";        // Broker suffix stripping for canonical_symbol only
+input string InpBridgeHost              = "127.0.0.1";  // Loopback-only local Python V2 IPC bridge
+input int    InpBridgePort              = 18765;        // Local WebSocket IPC port
+input string InpBridgePath              = "/native-ipc";
+input bool   InpUseTLS                  = false;        // false for loopback 127.0.0.1, true enables SocketTlsHandshake
+input string InpAuthHeaderName          = "X-Native-Bridge-Token";
+input string InpAuthToken               = "";           // Optional runtime input; prefer InpAuthTokenFile
+input string InpAuthTokenFile           = "huseynovlar_native_ipc.token"; // MQL5/Files/<file>
+input int    InpScanIntervalMs          = 15;           // Timer cadence (ms)
+input int    InpMaxTicksPerPull         = 256;          // Bounded per-symbol CopyTicksRange chunk
+input int    InpOverlapWindowMs         = 2;            // Overlap window (ms) for same-ms multiplicity check
+input int    InpRingCapacity            = 16384;        // Bounded outbound JSON tick ring capacity
+input int    InpDrainMaxFramesPerTick   = 96;           // Max ring frames drained per OnTimer tick
+input int    InpDrainBudgetUs           = 5000;         // Max transport drain budget (us) per phase
+input int    InpCaptureBudgetUs         = 6000;         // Max capture time budget (us) per OnTimer tick
+input int    InpRecoveryBudgetUs        = 3000;         // Max recovery time budget (us) per OnTimer tick
+input int    InpBackpressureHighPct     = 75;           // Pause new live capture above high watermark (%)
+input int    InpBackpressureLowPct      = 40;           // Resume live capture below low watermark (%)
+input int    InpRecoveryCeilingPct      = 60;           // Allow gap recovery while ring <= ceiling (%)
+input int    InpHeartbeatIntervalSec    = 5;            // Heartbeat emission cadence (sec)
+input int    InpCatalogRescanSec        = 30;           // Dynamic new-symbol discovery cadence (sec)
+input int    InpReconnectBaseMs         = 500;          // Initial exponential backoff (ms)
+input int    InpReconnectMaxMs          = 15000;        // Max exponential backoff (ms)
+input bool   InpEnableDom               = true;         // Enable OnBookEvent for subscribed DOM symbols
+input bool   InpEnableCheckpoint        = true;         // Persist acked per-symbol cursors to MQL5/Files
+input string InpCheckpointFile          = "huseynovlar_feed_checkpoint.csv";
+input int    InpCheckpointIntervalSec   = 10;           // Checkpoint save cadence (sec)
+input bool   InpShadowMode              = false;        // Tag metadata for native_shadow runs
 
 //--- Constants
-#define MAX_SAME_MS_SIGS        64
-#define MAX_WS_FRAME_BYTES      4194304
-#define MAX_TX_CHUNK_BYTES      65536
-#define CTRL_RING_CAPACITY      128
-#define LATENCY_WINDOW_SIZE     1024
-#define MAX_SYMBOLS_PER_TICK    64
-#define MAX_ACTIVE_FAST_POLL    32
-#define MAX_GAP_RECOVER_PER_TICK 4
-#define WS_GUID                 "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+#define MAX_SAME_MS_SIGS          64
+#define UNACKED_BATCH_HIST        32
+#define MAX_WS_FRAME_BYTES        4194304
+#define MAX_TX_CHUNK_BYTES        65536
+#define CTRL_RING_CAPACITY        512
+#define LATENCY_WINDOW_SIZE       1024
+#define CAPTURE_SLICE_SYMBOLS     8
+#define MAX_ACTIVE_PER_TICK       24
+#define MAX_DEADLINE_PER_TICK     16
+#define MAX_CATALOG_PER_TICK      32
+#define MAX_GAP_RECOVER_PER_TICK  4
+#define MAX_PENDING_GAPS          64
+#define GAP_EMIT_COOLDOWN_MS      5000
+#define SYMBOL_MAX_POLL_AGE_MS    1000
+#define COPYTICKS_MAX_SPAN_MS     60000
+#define RECOVERY_CHUNK_SPAN_MS    60000
+#define ACTIVE_DEMOTE_MS          10000
+#define WS_GUID                   "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 //--- WebSocket connection state machine
 enum ENUM_WS_STATE
@@ -71,45 +90,87 @@ enum ENUM_WS_STATE
    WS_STATE_OPEN              = 3
 };
 
-//--- Per-symbol incremental cursor state
-struct SymbolCursor
+//--- Per-instrument gap state machine (eliminates GAP storm)
+enum ENUM_GAP_STATE
 {
-   string   broker_symbol;
-   string   canonical_symbol;
-   string   instrument_id;
-   string   asset_class;
-   string   chart_mode;
-   int      digits;
-   double   point;
-   double   tick_size;
-   double   contract_size;
-   bool     selected;
-
-   long     last_time_msc;
-   int      last_ms_count;
-   string   last_ms_sigs[MAX_SAME_MS_SIGS];
-   double   last_mid;
-   bool     has_last_mid;
-
-   ulong    local_seq;
-   ulong    acked_seq;
-   long     last_acked_time_msc;
-   ulong    dom_seq;
-
-   bool     dom_subscribed;
-   bool     is_active;
-   ulong    last_activity_ms;
-
-   bool     needs_gap_recovery;
-   long     gap_from_time_msc;
-   ulong    gap_from_seq;
-   string   gap_reason;
-
-   ulong    ticks_captured;
-   ulong    ambiguous_overlaps;
+   GAP_STATE_NONE             = 0,
+   GAP_STATE_OPEN_UNNOTIFIED  = 1,
+   GAP_STATE_NOTIFIED         = 2,
+   GAP_STATE_RECOVERING       = 3
 };
 
-//--- Bounded latency sample window (for honest p50/p95/p99/p99.9/max)
+//--- Per-symbol incremental cursor state with 4-stage watermarks & independent recovery cursor
+struct SymbolCursor
+{
+   string         broker_symbol;
+   string         canonical_symbol;
+   string         instrument_id;
+   string         asset_class;
+   string         chart_mode;
+   int            digits;
+   double         point;
+   double         tick_size;
+   double         contract_size;
+   bool           selected;
+
+   // Stage 1/2: Committed (queued into ring) watermark — advanced ONLY after RingPush succeeds
+   long           committed_time_msc;
+   long           live_scan_floor_msc;
+   int            committed_ms_count;
+   string         committed_ms_sigs[MAX_SAME_MS_SIGS];
+   double         committed_mid;
+   bool           has_committed_mid;
+   ulong          committed_seq;
+
+   // Stage 3: Transmitted watermark — advanced ONLY after full WebSocket frame send completes
+   ulong          transmitted_seq;
+   long           transmitted_time_msc;
+
+   // Stage 4: Acknowledged watermark — advanced ONLY on valid inbound ACK from bridge
+   ulong          acked_seq;
+   long           acked_time_msc;
+   int            acked_ms_count;
+   string         acked_ms_sigs[MAX_SAME_MS_SIGS];
+
+   // Bounded transmitted-batch history for exact ACK -> timestamp mapping
+   ulong          ub_seq[UNACKED_BATCH_HIST];
+   long           ub_time_msc[UNACKED_BATCH_HIST];
+   int            ub_ms_count[UNACKED_BATCH_HIST];
+   int            ub_head;
+   int            ub_count;
+
+   // DOM state
+   ulong          dom_seq;
+   bool           dom_subscribed;
+
+   // Fair adaptive scheduler state
+   bool           is_active;
+   ulong          last_activity_ms;
+   ulong          last_polled_ms;
+   ulong          last_cycle_id;
+
+   // Independent recovery cursor & gap state machine (CRITICAL-02 & CRITICAL-03)
+   bool           needs_gap_recovery;
+   ENUM_GAP_STATE gap_state;
+   long           rec_cursor_time_msc;
+   int            rec_cursor_ms_count;
+   string         rec_cursor_ms_sigs[MAX_SAME_MS_SIGS];
+   long           rec_target_time_msc;
+   ulong          rec_from_seq;
+   string         rec_reason;
+   long           gap_coalesced_from_ms;
+   long           gap_coalesced_to_ms;
+   ulong          gap_coalesced_from_seq;
+   ulong          gap_coalesced_to_seq;
+   ulong          gap_last_emitted_ms;
+   ulong          gap_coalesced_events;
+
+   // Per-symbol counters
+   ulong          ticks_captured;
+   ulong          ambiguous_overlaps;
+};
+
+//--- Bounded latency sample window (honest p50 / p95 / p99 / p99.9 / max)
 struct LatencyWindow
 {
    double   samples[LATENCY_WINDOW_SIZE];
@@ -121,14 +182,16 @@ struct LatencyWindow
    bool     has_vals;
 };
 
-//--- Control frame queue item (Pong / Close / Ping)
+//--- Priority control frame queue item (Pong / Close / hello / catalog / heartbeat / gap)
 struct CtrlFrame
 {
    uchar    opcode;
    uchar    payload[];
+   bool     is_gap;
+   int      gap_sym_idx;
 };
 
-//--- Telemetry counters
+//--- Telemetry counters (POD-only so ZeroMemory is 100% safe)
 struct CaptureMetrics
 {
    ulong    scans_total;
@@ -137,12 +200,35 @@ struct CaptureMetrics
    ulong    max_scan_duration_us;
    long     last_timer_jitter_us;
    long     max_abs_jitter_us;
+
+   // Separate attempted / enqueued / transmitted / acked / dropped counters
+   ulong    frames_attempted;
    ulong    frames_enqueued;
-   ulong    frames_sent;
+   ulong    frames_transmitted;
+   ulong    frames_acked;
    ulong    frames_dropped_overflow;
-   ulong    ticks_total;
+
+   ulong    ticks_attempted;
+   ulong    ticks_enqueued;
+   ulong    ticks_transmitted;
+   ulong    ticks_acked;
+   ulong    ticks_enqueue_rejected;
    ulong    recovered_ticks;
-   ulong    gaps_emitted;
+
+   // Separate GAP counters (no storm)
+   ulong    gaps_detected;
+   ulong    gaps_coalesced;
+   ulong    gaps_enqueued;
+   ulong    gaps_sent;
+   ulong    gaps_dropped;
+
+   // Scheduler & backpressure telemetry
+   ulong    max_polling_age_ms;
+   ulong    starvation_count;
+   ulong    backpressure_episodes;
+   ulong    backpressure_paused_cycles;
+   ulong    inflight_requeued_on_disconnect;
+
    ulong    copyticks_errors;
    ulong    dom_events_total;
    ulong    dom_add_count;
@@ -152,6 +238,7 @@ struct CaptureMetrics
    ulong    ws_pongs_sent;
    ulong    acks_received;
    ulong    resumes_received;
+
    ulong    rate_window_start_ms;
    ulong    rate_window_ticks;
    ulong    rate_window_frames;
@@ -161,63 +248,94 @@ struct CaptureMetrics
 
 //--- Globals: catalog & cursors
 SymbolCursor   g_cursors[];
-int            g_symbol_count      = 0;
-int            g_rr_index          = 0;
-int            g_catalog_revision  = 0;
-string         g_stream_epoch      = "";
-string         g_effective_server  = "default";
-string         g_effective_acct    = "standard";
-string         g_auth_token        = "";
+int            g_symbol_count        = 0;
+int            g_active_rr_index     = 0;
+int            g_catalog_rr_index    = 0;
+int            g_deadline_rr_index   = 0;
+int            g_recovery_rr_index   = 0;
+ulong          g_cycle_id            = 0;
+int            g_catalog_revision    = 0;
+string         g_stream_epoch        = "";
+string         g_effective_server    = "default";
+string         g_effective_acct      = "standard";
+string         g_auth_token          = "";
 string         g_strip_suffixes[];
-int            g_strip_suffix_cnt  = 0;
+int            g_strip_suffix_cnt    = 0;
 string         g_sub_failures[];
-int            g_sub_failure_cnt   = 0;
+int            g_sub_failure_cnt     = 0;
 
-//--- Globals: metrics & latency histograms
+//--- Globals: reusable scratch arrays (eliminates hot-loop ArrayResize)
+int            g_scratch_same_idx[];
+int            g_scratch_newer_idx[];
+int            g_scratch_accept_idx[];
+int            g_scratch_cap         = 0;
+
+//--- Globals: metrics & separate latency histograms
 CaptureMetrics g_metrics;
 LatencyWindow  g_lat_scan_us;
 LatencyWindow  g_lat_jitter_us;
 LatencyWindow  g_lat_transport_ms;
-ulong          g_latest_acked_seq  = 0;
+LatencyWindow  g_lat_live_capture_ms;
+LatencyWindow  g_lat_recovery_ms;
+LatencyWindow  g_lat_poll_lag_ms;
+ulong          g_latest_acked_seq    = 0;
+bool           g_backpressure_active = false;
+int            g_pending_gap_frames  = 0;
 
-//--- Globals: bounded outbound JSON ring buffer
+//--- Globals: bounded outbound JSON data ring buffer (ticks + DOM)
 string         g_ring_payload[];
 ulong          g_ring_enqueued_ms[];
 int            g_ring_sym_idx[];
 ulong          g_ring_last_seq[];
-int            g_ring_head         = 0;
-int            g_ring_tail         = 0;
-int            g_ring_size         = 0;
-int            g_ring_capacity     = 16384;
+long           g_ring_end_time_msc[];
+int            g_ring_end_ms_count[];
+int            g_ring_tick_count[];
+bool           g_ring_is_recovery[];
+int            g_ring_head           = 0;
+int            g_ring_tail           = 0;
+int            g_ring_size           = 0;
+int            g_ring_capacity       = 16384;
 
-//--- Globals: priority control frame queue (Pong / Close)
+//--- Globals: dedicated priority control lane (hello / catalog / heartbeat / gap / Pong / Close)
 CtrlFrame      g_ctrl_queue[CTRL_RING_CAPACITY];
-int            g_ctrl_head         = 0;
-int            g_ctrl_tail         = 0;
-int            g_ctrl_size         = 0;
+int            g_ctrl_head           = 0;
+int            g_ctrl_tail           = 0;
+int            g_ctrl_size           = 0;
+
+//--- Globals: in-flight frame state (peek-before-pop for HIGH-08)
+bool           g_inflight_active       = false;
+bool           g_inflight_is_ctrl      = false;
+bool           g_inflight_is_gap       = false;
+int            g_inflight_sym_idx      = -1;
+ulong          g_inflight_last_seq     = 0;
+long           g_inflight_end_time_msc = 0;
+int            g_inflight_end_ms_count = 0;
+int            g_inflight_tick_count   = 0;
+ulong          g_inflight_enqueued_ms  = 0;
+bool           g_inflight_is_recovery  = false;
 
 //--- Globals: non-blocking RFC 6455 WebSocket client state
-int            g_socket            = INVALID_HANDLE;
-ENUM_WS_STATE  g_ws_state          = WS_STATE_DISCONNECTED;
-string         g_ws_client_key     = "";
-string         g_ws_expected_accept= "";
+int            g_socket                = INVALID_HANDLE;
+ENUM_WS_STATE  g_ws_state              = WS_STATE_DISCONNECTED;
+string         g_ws_client_key         = "";
+string         g_ws_expected_accept    = "";
 uchar          g_tx_buf[];
-int            g_tx_len            = 0;
-int            g_tx_offset         = 0;
+int            g_tx_len                = 0;
+int            g_tx_offset             = 0;
 uchar          g_rx_buf[];
-int            g_rx_len            = 0;
+int            g_rx_len                = 0;
 uchar          g_rx_frag_buf[];
-int            g_rx_frag_len       = 0;
-uchar          g_rx_frag_opcode    = 0;
-bool           g_rx_in_frag        = false;
-ulong          g_reconnect_due_ms  = 0;
-int            g_reconnect_backoff = 500;
-ulong          g_handshake_start_ms= 0;
-ulong          g_last_ipc_ok_utc_ms= 0;
-ulong          g_last_hb_ms        = 0;
-ulong          g_last_rescan_ms    = 0;
-ulong          g_last_ckpt_ms      = 0;
-bool           g_hello_queued      = false;
+int            g_rx_frag_len           = 0;
+uchar          g_rx_frag_opcode        = 0;
+bool           g_rx_in_frag            = false;
+ulong          g_reconnect_due_ms      = 0;
+int            g_reconnect_backoff     = 500;
+ulong          g_handshake_start_ms    = 0;
+ulong          g_last_ipc_ok_utc_ms    = 0;
+ulong          g_last_hb_ms            = 0;
+ulong          g_last_rescan_ms        = 0;
+ulong          g_last_ckpt_ms          = 0;
+bool           g_hello_queued          = false;
 
 //+------------------------------------------------------------------+
 //| Utility: String trimming & UTF-8 conversion                       |
@@ -255,7 +373,6 @@ string Utf8Decode(const uchar &buf[], const int start, const int count)
 
 ulong NowUtcMs()
 {
-   // Combine UTC seconds with sub-second monotonic remainder for ms precision
    static ulong s_base_sec = 0;
    static ulong s_base_ms  = 0;
    ulong gmt_sec = (ulong)TimeGMT();
@@ -270,6 +387,17 @@ ulong NowUtcMs()
    if(delta > 999)
       delta = 999;
    return gmt_sec * 1000 + delta;
+}
+
+void EnsureScratchCapacity(const int needed)
+{
+   if(needed <= g_scratch_cap)
+      return;
+   int new_cap = MathMax(512, needed);
+   ArrayResize(g_scratch_same_idx, new_cap);
+   ArrayResize(g_scratch_newer_idx, new_cap);
+   ArrayResize(g_scratch_accept_idx, new_cap);
+   g_scratch_cap = new_cap;
 }
 
 //+------------------------------------------------------------------+
@@ -295,7 +423,7 @@ string MakeInstrumentId(const string provider_id,
 }
 
 //+------------------------------------------------------------------+
-//| Helper: Canonical alias lookup (parity with symbols.py)           |
+//| Helper: Canonical alias lookup (USD vs USDT vs USDC separated)    |
 //+------------------------------------------------------------------+
 string CanonicalAliasLookup(const string up)
 {
@@ -310,19 +438,21 @@ string CanonicalAliasLookup(const string up)
    if(up == "NGAS"  || up == "XNGUSD" || up == "NATGAS") return "NGAS";
    if(up == "XAUUSD"|| up == "GOLD"   || up == "XAU") return "XAUUSD";
    if(up == "XAGUSD"|| up == "SILVER" || up == "XAG") return "XAGUSD";
-   if(up == "BTCUSD"|| up == "BTCUSDT"|| up == "BTCUSDC" || up == "XBTUSD") return "BTCUSD";
-   if(up == "ETHUSD"|| up == "ETHUSDT"|| up == "ETHUSDC") return "ETHUSD";
-   if(up == "SOLUSD"|| up == "SOLUSDT"|| up == "SOLUSDC") return "SOLUSD";
-   if(up == "BNBUSD"|| up == "BNBUSDT") return "BNBUSD";
-   if(up == "XRPUSD"|| up == "XRPUSDT") return "XRPUSD";
-   if(up == "ADAUSD"|| up == "ADAUSDT") return "ADAUSD";
-   if(up == "DOGEUSD"|| up == "DOGEUSDT") return "DOGEUSD";
-   if(up == "LTCUSD"|| up == "LTCUSDT") return "LTCUSD";
-   if(up == "TONUSD"|| up == "TONUSDT") return "TONUSD";
-   if(up == "AVAXUSD"|| up == "AVAXUSDT") return "AVAXUSD";
-   if(up == "LINKUSD"|| up == "LINKUSDT") return "LINKUSD";
-   if(up == "DOTUSD"|| up == "DOTUSDT") return "DOTUSD";
-   if(up == "SUIUSD"|| up == "SUIUSDT") return "SUIUSD";
+   if(up == "BTCUSD"  || up == "XBTUSD")  return "BTCUSD";
+   if(up == "BTCUSDT" || up == "XBTUSDT") return "BTCUSDT";
+   if(up == "BTCUSDC" || up == "XBTUSDC") return "BTCUSDC";
+   if(up == "ETHUSD"  || up == "ETHUSDT" || up == "ETHUSDC") return up;
+   if(up == "SOLUSD"  || up == "SOLUSDT" || up == "SOLUSDC") return up;
+   if(up == "BNBUSD"  || up == "BNBUSDT" || up == "BNBUSDC") return up;
+   if(up == "XRPUSD"  || up == "XRPUSDT" || up == "XRPUSDC") return up;
+   if(up == "ADAUSD"  || up == "ADAUSDT" || up == "ADAUSDC") return up;
+   if(up == "DOGEUSD" || up == "DOGEUSDT"|| up == "DOGEUSDC") return up;
+   if(up == "LTCUSD"  || up == "LTCUSDT" || up == "LTCUSDC") return up;
+   if(up == "TONUSD"  || up == "TONUSDT" || up == "TONUSDC") return up;
+   if(up == "AVAXUSD" || up == "AVAXUSDT"|| up == "AVAXUSDC") return up;
+   if(up == "LINKUSD" || up == "LINKUSDT"|| up == "LINKUSDC") return up;
+   if(up == "DOTUSD"  || up == "DOTUSDT" || up == "DOTUSDC") return up;
+   if(up == "SUIUSD"  || up == "SUIUSDT" || up == "SUIUSDC") return up;
    return "";
 }
 
@@ -354,7 +484,6 @@ string NormalizeCanonicalSymbol(const string raw)
    int slen = StringLen(s);
    if(slen == 0) return "";
 
-   // Strip explicit trailing lowercase single-char broker suffix (e.g. USTECm, XAUUSDc)
    if(slen >= 5)
    {
       ushort last_ch = StringGetCharacter(s, slen - 1);
@@ -388,11 +517,9 @@ string NormalizeCanonicalSymbol(const string raw)
    string mapped = CanonicalAliasLookup(up);
    if(StringLen(mapped) > 0) return mapped;
 
-   // Strip trailing # signs
    while(StringLen(up) > 1 && StringGetCharacter(up, StringLen(up) - 1) == '#')
       up = StringSubstr(up, 0, StringLen(up) - 1);
 
-   // Strip dot/underscore short suffix (.M, .PRO, _I)
    int dot_pos = StringFind(up, ".");
    if(dot_pos > 0 && (StringLen(up) - dot_pos - 1) >= 1 && (StringLen(up) - dot_pos - 1) <= 4)
       up = StringSubstr(up, 0, dot_pos);
@@ -403,7 +530,6 @@ string NormalizeCanonicalSymbol(const string raw)
    mapped = CanonicalAliasLookup(up);
    if(StringLen(mapped) > 0) return mapped;
 
-   // Strip multi-letter suffixes
    string multi[6] = {"MICRO", "ZERO", "CENT", "PRO", "RAW", "ECN"};
    for(int i = 0; i < 6; i++)
    {
@@ -416,7 +542,6 @@ string NormalizeCanonicalSymbol(const string raw)
       }
    }
 
-   // Strip uppercase single-letter suffix ONLY for known bases (never chop PLATINUM/QUALCOMM)
    if(StringLen(up) >= 4)
    {
       ushort uch = StringGetCharacter(up, StringLen(up) - 1);
@@ -518,7 +643,7 @@ string LatencySummaryJson(const LatencyWindow &w)
 }
 
 //+------------------------------------------------------------------+
-//| JSON Formatting Helpers                                           |
+//| JSON Formatting & Parsing Helpers                                 |
 //+------------------------------------------------------------------+
 string JsonEscape(const string s)
 {
@@ -547,9 +672,6 @@ string JsonStringOrNull(const string s)
    return "\"" + JsonEscape(s) + "\"";
 }
 
-//+------------------------------------------------------------------+
-//| Minimal JSON Field Extraction for Control Messages (ack/resume)   |
-//+------------------------------------------------------------------+
 bool JsonExtractString(const string &json, const string key, string &out_val)
 {
    string pat = "\"" + key + "\"";
@@ -631,9 +753,6 @@ string LoadAuthToken()
    return TrimCopy(line);
 }
 
-//+------------------------------------------------------------------+
-//| Deterministic Stream Epoch & Symbol Lookup                        |
-//+------------------------------------------------------------------+
 string BuildStreamEpoch()
 {
    string tag = InpShadowMode ? "mql5-shadow" : "mql5-native";
@@ -676,34 +795,154 @@ int FindCursorByCanonicalOrRaw(const string target)
 }
 
 //+------------------------------------------------------------------+
-//| Ring Buffer (RingPush / RingPop / Backpressure / Gap Marking)     |
+//| Backpressure Hysteresis (HIGH-05: High / Low Watermarks)          |
 //+------------------------------------------------------------------+
-bool RingPush(const string &json_frame, const int sym_idx = -1, const ulong last_seq = 0)
+void UpdateBackpressureState()
 {
+   int high_pct = MathMax(30, MathMin(95, InpBackpressureHighPct));
+   int low_pct  = MathMax(10, MathMin(high_pct - 5, InpBackpressureLowPct));
+   int util_pct = (g_ring_capacity > 0) ? (int)(((long)g_ring_size * 100) / (long)g_ring_capacity) : 100;
+
+   if(!g_backpressure_active && util_pct >= high_pct)
+   {
+      g_backpressure_active = true;
+      g_metrics.backpressure_episodes++;
+   }
+   else if(g_backpressure_active && util_pct <= low_pct)
+   {
+      g_backpressure_active = false;
+   }
+}
+
+bool RingHasRecoveryCapacity()
+{
+   int ceil_pct = MathMax(20, MathMin(85, InpRecoveryCeilingPct));
+   int util_pct = (g_ring_capacity > 0) ? (int)(((long)g_ring_size * 100) / (long)g_ring_capacity) : 100;
+   return (util_pct < ceil_pct);
+}
+
+//+------------------------------------------------------------------+
+//| Per-Symbol Transmitted Batch History (Exact ACK Watermarks)       |
+//+------------------------------------------------------------------+
+void RecordTransmittedBatch(const int idx,
+                            const ulong end_seq,
+                            const long end_time_msc,
+                            const int end_ms_count)
+{
+   if(idx < 0 || idx >= g_symbol_count || end_seq == 0)
+      return;
+   if(end_seq > g_cursors[idx].transmitted_seq)
+   {
+      g_cursors[idx].transmitted_seq      = end_seq;
+      g_cursors[idx].transmitted_time_msc = end_time_msc;
+   }
+   int slot = (g_cursors[idx].ub_head + g_cursors[idx].ub_count) % UNACKED_BATCH_HIST;
+   if(g_cursors[idx].ub_count >= UNACKED_BATCH_HIST)
+   {
+      g_cursors[idx].ub_head = (g_cursors[idx].ub_head + 1) % UNACKED_BATCH_HIST;
+   }
+   else
+   {
+      g_cursors[idx].ub_count++;
+   }
+   g_cursors[idx].ub_seq[slot]      = end_seq;
+   g_cursors[idx].ub_time_msc[slot] = end_time_msc;
+   g_cursors[idx].ub_ms_count[slot] = end_ms_count;
+}
+
+void ApplyExactAckWatermark(const int idx, const ulong ack_seq)
+{
+   if(idx < 0 || idx >= g_symbol_count)
+      return;
+   if(ack_seq <= g_cursors[idx].acked_seq)
+      return;
+
+   g_metrics.ticks_acked += (ack_seq - g_cursors[idx].acked_seq);
+   g_cursors[idx].acked_seq = ack_seq;
+
+   // Advance acked_time_msc ONLY to the exact timestamp of the highest transmitted batch <= ack_seq
+   long matched_ms  = 0;
+   int  matched_cnt = 0;
+   int  consumed    = 0;
+   for(int k = 0; k < g_cursors[idx].ub_count; k++)
+   {
+      int slot = (g_cursors[idx].ub_head + k) % UNACKED_BATCH_HIST;
+      if(g_cursors[idx].ub_seq[slot] <= ack_seq)
+      {
+         matched_ms  = g_cursors[idx].ub_time_msc[slot];
+         matched_cnt = g_cursors[idx].ub_ms_count[slot];
+         consumed++;
+      }
+      else
+      {
+         break;
+      }
+   }
+   if(consumed > 0)
+   {
+      g_cursors[idx].ub_head  = (g_cursors[idx].ub_head + consumed) % UNACKED_BATCH_HIST;
+      g_cursors[idx].ub_count -= consumed;
+      if(matched_ms > 0)
+      {
+         g_cursors[idx].acked_time_msc = matched_ms;
+         g_cursors[idx].acked_ms_count = matched_cnt;
+      }
+   }
+   g_metrics.frames_acked++;
+}
+
+//+------------------------------------------------------------------+
+//| Ring Buffer (RingPush / RingPeek / RingPop) & Priority Control    |
+//+------------------------------------------------------------------+
+bool RingPush(const string &json_frame,
+              const int sym_idx = -1,
+              const ulong last_seq = 0,
+              const long end_time_msc = 0,
+              const int end_ms_count = 0,
+              const int tick_count = 0,
+              const bool is_recovery = false)
+{
+   g_metrics.frames_attempted++;
    if(g_ring_size >= g_ring_capacity)
    {
       g_metrics.frames_dropped_overflow++;
-      if(sym_idx >= 0 && sym_idx < g_symbol_count)
-      {
-         if(!g_cursors[sym_idx].needs_gap_recovery)
-         {
-            g_cursors[sym_idx].needs_gap_recovery = true;
-            g_cursors[sym_idx].gap_from_time_msc  = (g_cursors[sym_idx].last_acked_time_msc > 0)
-                                                    ? g_cursors[sym_idx].last_acked_time_msc
-                                                    : g_cursors[sym_idx].last_time_msc;
-            g_cursors[sym_idx].gap_from_seq       = g_cursors[sym_idx].acked_seq + 1;
-            g_cursors[sym_idx].gap_reason         = "ring_overflow";
-         }
-      }
+      g_backpressure_active = true;
       return false;
    }
-   g_ring_payload[g_ring_tail]     = json_frame;
-   g_ring_enqueued_ms[g_ring_tail] = NowUtcMs();
-   g_ring_sym_idx[g_ring_tail]     = sym_idx;
-   g_ring_last_seq[g_ring_tail]    = last_seq;
+   g_ring_payload[g_ring_tail]      = json_frame;
+   g_ring_enqueued_ms[g_ring_tail]  = NowUtcMs();
+   g_ring_sym_idx[g_ring_tail]      = sym_idx;
+   g_ring_last_seq[g_ring_tail]     = last_seq;
+   g_ring_end_time_msc[g_ring_tail] = end_time_msc;
+   g_ring_end_ms_count[g_ring_tail] = end_ms_count;
+   g_ring_tick_count[g_ring_tail]   = tick_count;
+   g_ring_is_recovery[g_ring_tail]  = is_recovery;
    g_ring_tail = (g_ring_tail + 1) % g_ring_capacity;
    g_ring_size++;
    g_metrics.frames_enqueued++;
+   UpdateBackpressureState();
+   return true;
+}
+
+bool RingPeek(string &out_frame,
+              ulong &out_enqueued_ms,
+              int &out_sym_idx,
+              ulong &out_last_seq,
+              long &out_end_time_msc,
+              int &out_end_ms_count,
+              int &out_tick_count,
+              bool &out_is_recovery)
+{
+   if(g_ring_size <= 0)
+      return false;
+   out_frame        = g_ring_payload[g_ring_head];
+   out_enqueued_ms  = g_ring_enqueued_ms[g_ring_head];
+   out_sym_idx      = g_ring_sym_idx[g_ring_head];
+   out_last_seq     = g_ring_last_seq[g_ring_head];
+   out_end_time_msc = g_ring_end_time_msc[g_ring_head];
+   out_end_ms_count = g_ring_end_ms_count[g_ring_head];
+   out_tick_count   = g_ring_tick_count[g_ring_head];
+   out_is_recovery  = g_ring_is_recovery[g_ring_head];
    return true;
 }
 
@@ -716,6 +955,7 @@ bool RingPop(string &out_frame, ulong &out_enqueued_ms)
    g_ring_payload[g_ring_head] = "";
    g_ring_head = (g_ring_head + 1) % g_ring_capacity;
    g_ring_size--;
+   UpdateBackpressureState();
    return true;
 }
 
@@ -728,30 +968,64 @@ ulong RingOldestAgeMs()
    return (now_ms > enq_ms) ? (now_ms - enq_ms) : 0;
 }
 
-bool CtrlEnqueue(const uchar opcode, const uchar &payload[])
+bool CtrlEnqueue(const uchar opcode,
+                 const uchar &payload[],
+                 const bool is_gap = false,
+                 const int gap_sym_idx = -1)
 {
-   if(g_ctrl_size >= CTRL_RING_CAPACITY)
+   // Reserve last 32 slots strictly for non-gap essential control messages (hello/catalog/Pong/Close/heartbeat)
+   int limit = is_gap ? (CTRL_RING_CAPACITY - 32) : CTRL_RING_CAPACITY;
+   if(g_ctrl_size >= limit)
+   {
+      if(is_gap)
+         g_metrics.gaps_dropped++;
       return false;
-   g_ctrl_queue[g_ctrl_tail].opcode = opcode;
+   }
+   if(is_gap && g_pending_gap_frames >= MAX_PENDING_GAPS)
+   {
+      g_metrics.gaps_dropped++;
+      return false;
+   }
+   g_ctrl_queue[g_ctrl_tail].opcode      = opcode;
+   g_ctrl_queue[g_ctrl_tail].is_gap      = is_gap;
+   g_ctrl_queue[g_ctrl_tail].gap_sym_idx = gap_sym_idx;
    int plen = ArraySize(payload);
    ArrayResize(g_ctrl_queue[g_ctrl_tail].payload, plen);
    if(plen > 0)
       ArrayCopy(g_ctrl_queue[g_ctrl_tail].payload, payload, 0, 0, plen);
    g_ctrl_tail = (g_ctrl_tail + 1) % CTRL_RING_CAPACITY;
    g_ctrl_size++;
+   if(is_gap)
+   {
+      g_pending_gap_frames++;
+      g_metrics.gaps_enqueued++;
+   }
    return true;
 }
 
-bool CtrlDequeue(uchar &out_opcode, uchar &out_payload[])
+bool CtrlPeek(uchar &out_opcode, uchar &out_payload[], bool &out_is_gap, int &out_gap_sym_idx)
 {
    if(g_ctrl_size <= 0)
       return false;
-   out_opcode = g_ctrl_queue[g_ctrl_head].opcode;
+   out_opcode      = g_ctrl_queue[g_ctrl_head].opcode;
+   out_is_gap      = g_ctrl_queue[g_ctrl_head].is_gap;
+   out_gap_sym_idx = g_ctrl_queue[g_ctrl_head].gap_sym_idx;
    int plen = ArraySize(g_ctrl_queue[g_ctrl_head].payload);
    ArrayResize(out_payload, plen);
    if(plen > 0)
       ArrayCopy(out_payload, g_ctrl_queue[g_ctrl_head].payload, 0, 0, plen);
+   return true;
+}
+
+bool CtrlPop()
+{
+   if(g_ctrl_size <= 0)
+      return false;
+   if(g_ctrl_queue[g_ctrl_head].is_gap && g_pending_gap_frames > 0)
+      g_pending_gap_frames--;
    ArrayResize(g_ctrl_queue[g_ctrl_head].payload, 0);
+   g_ctrl_queue[g_ctrl_head].is_gap      = false;
+   g_ctrl_queue[g_ctrl_head].gap_sym_idx = -1;
    g_ctrl_head = (g_ctrl_head + 1) % CTRL_RING_CAPACITY;
    g_ctrl_size--;
    return true;
@@ -799,10 +1073,7 @@ int WsBuildClientFrame(const uchar opcode, const uchar &payload[], uchar &out_fr
    int total_len = header_len + 4 + plen;
    ArrayResize(out_frame, total_len);
 
-   // FIN=1, RSV=0, opcode
    out_frame[0] = (uchar)(0x80 | (opcode & 0x0F));
-
-   // MASK=1 + payload length
    if(plen < 126)
    {
       out_frame[1] = (uchar)(0x80 | plen);
@@ -827,7 +1098,6 @@ int WsBuildClientFrame(const uchar opcode, const uchar &payload[], uchar &out_fr
       out_frame[9] = (uchar)(ulen & 0xFF);
    }
 
-   // Mandatory 4-byte client masking key (RFC 6455 Section 5.1)
    uchar mask[4];
    GenerateRandomBytes(mask, 4);
    out_frame[header_len + 0] = mask[0];
@@ -843,7 +1113,7 @@ int WsBuildClientFrame(const uchar opcode, const uchar &payload[], uchar &out_fr
 }
 
 //+------------------------------------------------------------------+
-//| Non-blocking Socket Lifecycle & Partial Send Cursor               |
+//| Non-blocking Socket Lifecycle & In-Flight Safe Partial Send       |
 //+------------------------------------------------------------------+
 void WsDisconnect(const bool schedule_backoff = true)
 {
@@ -852,16 +1122,32 @@ void WsDisconnect(const bool schedule_backoff = true)
       SocketClose(g_socket);
       g_socket = INVALID_HANDLE;
    }
+   // HIGH-08: If a data frame was in-flight during partial send, it is STILL at g_ring_head!
+   // Never pop it on disconnect; it will be cleanly resent after reconnect + handshake.
+   if(g_inflight_active && !g_inflight_is_ctrl)
+      g_metrics.inflight_requeued_on_disconnect++;
+
+   g_inflight_active       = false;
+   g_inflight_is_ctrl      = false;
+   g_inflight_is_gap       = false;
+   g_inflight_sym_idx      = -1;
+   g_inflight_last_seq     = 0;
+   g_inflight_end_time_msc = 0;
+   g_inflight_end_ms_count = 0;
+   g_inflight_tick_count   = 0;
+
    g_ws_state      = WS_STATE_DISCONNECTED;
    g_tx_len        = 0;
    g_tx_offset     = 0;
    g_rx_len        = 0;
    g_rx_frag_len   = 0;
    g_rx_in_frag    = false;
-   g_ctrl_head     = 0;
-   g_ctrl_tail     = 0;
-   g_ctrl_size     = 0;
-   g_hello_queued  = false;
+   // Clear stale socket-scoped control queue (hello/catalog/Pong will be re-enqueued on open)
+   g_ctrl_head          = 0;
+   g_ctrl_tail          = 0;
+   g_ctrl_size          = 0;
+   g_pending_gap_frames = 0;
+   g_hello_queued       = false;
 
    if(schedule_backoff)
    {
@@ -871,10 +1157,62 @@ void WsDisconnect(const bool schedule_backoff = true)
    }
 }
 
+void CompleteInflightFrame()
+{
+   if(!g_inflight_active)
+      return;
+
+   if(g_inflight_is_ctrl)
+   {
+      if(g_inflight_is_gap)
+         g_metrics.gaps_sent++;
+      CtrlPop();
+   }
+   else
+   {
+      string discarded = "";
+      ulong  enq_ms    = 0;
+      if(RingPop(discarded, enq_ms))
+      {
+         ulong now_ms = NowUtcMs();
+         if(now_ms >= enq_ms)
+            LatencyObserve(g_lat_transport_ms, (double)(now_ms - enq_ms));
+         g_metrics.frames_transmitted++;
+         g_metrics.ticks_transmitted += (ulong)MathMax(0, g_inflight_tick_count);
+         g_metrics.rate_window_frames++;
+         g_last_ipc_ok_utc_ms = now_ms;
+         if(g_inflight_sym_idx >= 0 && g_inflight_last_seq > 0)
+         {
+            RecordTransmittedBatch(
+               g_inflight_sym_idx,
+               g_inflight_last_seq,
+               g_inflight_end_time_msc,
+               g_inflight_end_ms_count
+            );
+         }
+      }
+   }
+
+   g_inflight_active       = false;
+   g_inflight_is_ctrl      = false;
+   g_inflight_is_gap       = false;
+   g_inflight_sym_idx      = -1;
+   g_inflight_last_seq     = 0;
+   g_inflight_end_time_msc = 0;
+   g_inflight_end_ms_count = 0;
+   g_inflight_tick_count   = 0;
+}
+
 bool WsFlushPartialTx()
 {
-   if(g_socket == INVALID_HANDLE || g_tx_offset >= g_tx_len)
+   if(g_socket == INVALID_HANDLE)
+      return false;
+   if(g_tx_offset >= g_tx_len)
+   {
+      if(g_inflight_active)
+         CompleteInflightFrame();
       return true;
+   }
    if(!SocketIsConnected(g_socket))
    {
       WsDisconnect(true);
@@ -898,14 +1236,15 @@ bool WsFlushPartialTx()
       {
          g_tx_len    = 0;
          g_tx_offset = 0;
+         if(g_inflight_active)
+            CompleteInflightFrame();
          return true;
       }
-      return false; // Partial send — will resume on next OnTimer tick without losing bytes
+      return false; // Partial send — frame stays peeked at queue head until 100% sent
    }
    if(sent < 0)
    {
       int err = GetLastError();
-      // Non-fatal EWOULDBLOCK / timeout stays open; fatal socket error disconnects cleanly
       if(err != 0 && err != 5273)
          WsDisconnect(true);
    }
@@ -927,7 +1266,6 @@ void WsBeginConnect()
       return;
    }
 
-   // Short bounded connect timeout for loopback IPC
    if(!SocketConnect(g_socket, InpBridgeHost, (uint)InpBridgePort, 250))
    {
       WsDisconnect(true);
@@ -943,7 +1281,6 @@ void WsBeginConnect()
       }
    }
 
-   // Build RFC 6455 HTTP Upgrade request
    uchar rnd[16];
    GenerateRandomBytes(rnd, 16);
    uchar empty_key[];
@@ -1040,7 +1377,6 @@ bool WsPollHandshakeRead()
       return false;
    }
 
-   // Shift any trailing WebSocket frame bytes that arrived right after HTTP headers
    int consumed = hdr_end + 4;
    int leftover = g_rx_len - consumed;
    if(leftover > 0)
@@ -1056,11 +1392,128 @@ bool WsPollHandshakeRead()
       g_rx_len = 0;
    }
 
-   g_ws_state          = WS_STATE_OPEN;
-   g_reconnect_backoff = InpReconnectBaseMs;
-   g_last_ipc_ok_utc_ms= NowUtcMs();
-   g_hello_queued      = false;
+   g_ws_state           = WS_STATE_OPEN;
+   g_reconnect_backoff  = InpReconnectBaseMs;
+   g_last_ipc_ok_utc_ms = NowUtcMs();
+   g_hello_queued       = false;
    return true;
+}
+
+//+------------------------------------------------------------------+
+//| Gap State Machine (CRITICAL-03: Coalesced, Deduplicated, Ctrl)    |
+//+------------------------------------------------------------------+
+void OpenOrCoalesceGap(const int idx,
+                       const string reason,
+                       const bool recoverable,
+                       const ulong from_seq,
+                       const ulong to_seq,
+                       const long from_ms,
+                       const long to_ms,
+                       const bool schedule_recovery)
+{
+   if(idx < 0 || idx >= g_symbol_count)
+      return;
+
+   g_metrics.gaps_detected++;
+
+   if(g_cursors[idx].gap_state == GAP_STATE_NONE)
+   {
+      g_cursors[idx].gap_state              = GAP_STATE_OPEN_UNNOTIFIED;
+      g_cursors[idx].gap_coalesced_from_ms  = from_ms;
+      g_cursors[idx].gap_coalesced_to_ms    = to_ms;
+      g_cursors[idx].gap_coalesced_from_seq = from_seq;
+      g_cursors[idx].gap_coalesced_to_seq   = to_seq;
+      g_cursors[idx].gap_coalesced_events   = 1;
+      g_cursors[idx].rec_reason             = reason;
+   }
+   else
+   {
+      // Coalesce overlapping/repeated gap intervals instead of spawning a GAP storm
+      g_metrics.gaps_coalesced++;
+      g_cursors[idx].gap_coalesced_events++;
+      if(from_ms > 0 && (g_cursors[idx].gap_coalesced_from_ms == 0 || from_ms < g_cursors[idx].gap_coalesced_from_ms))
+         g_cursors[idx].gap_coalesced_from_ms = from_ms;
+      if(to_ms > g_cursors[idx].gap_coalesced_to_ms)
+         g_cursors[idx].gap_coalesced_to_ms = to_ms;
+      if(from_seq > 0 && (g_cursors[idx].gap_coalesced_from_seq == 0 || from_seq < g_cursors[idx].gap_coalesced_from_seq))
+         g_cursors[idx].gap_coalesced_from_seq = from_seq;
+      if(to_seq > g_cursors[idx].gap_coalesced_to_seq)
+         g_cursors[idx].gap_coalesced_to_seq = to_seq;
+   }
+
+   if(schedule_recovery && !g_cursors[idx].needs_gap_recovery)
+   {
+      long base_ms  = (from_ms > 0) ? from_ms : ((g_cursors[idx].acked_time_msc > 0) ? g_cursors[idx].acked_time_msc : g_cursors[idx].committed_time_msc);
+      int  base_cnt = (base_ms == g_cursors[idx].acked_time_msc && g_cursors[idx].acked_time_msc > 0)
+                      ? g_cursors[idx].acked_ms_count
+                      : ((base_ms == g_cursors[idx].committed_time_msc) ? g_cursors[idx].committed_ms_count : 0);
+
+      g_cursors[idx].needs_gap_recovery   = true;
+      g_cursors[idx].rec_cursor_time_msc  = base_ms;
+      g_cursors[idx].rec_cursor_ms_count  = base_cnt;
+      for(int k = 0; k < MathMin(base_cnt, MAX_SAME_MS_SIGS); k++)
+      {
+         g_cursors[idx].rec_cursor_ms_sigs[k] = (base_ms == g_cursors[idx].committed_time_msc)
+                                                ? g_cursors[idx].committed_ms_sigs[k]
+                                                : g_cursors[idx].acked_ms_sigs[k];
+      }
+      g_cursors[idx].rec_target_time_msc  = to_ms;
+      g_cursors[idx].rec_from_seq         = from_seq;
+   }
+
+   // Rate-limited, deduplicated emission over the DEDICATED control lane (never tick ring!)
+   ulong now_ms = GetTickCount64();
+   bool may_emit = (g_cursors[idx].gap_state == GAP_STATE_OPEN_UNNOTIFIED) ||
+                   (now_ms - g_cursors[idx].gap_last_emitted_ms >= GAP_EMIT_COOLDOWN_MS);
+   if(may_emit && g_ws_state == WS_STATE_OPEN)
+   {
+      string fseq_s = (g_cursors[idx].gap_coalesced_from_seq > 0) ? StringFormat("%I64u", g_cursors[idx].gap_coalesced_from_seq) : "null";
+      string tseq_s = (g_cursors[idx].gap_coalesced_to_seq > 0)   ? StringFormat("%I64u", g_cursors[idx].gap_coalesced_to_seq)   : "null";
+      string fms_s  = (g_cursors[idx].gap_coalesced_from_ms > 0)  ? StringFormat("%I64d", g_cursors[idx].gap_coalesced_from_ms)  : "null";
+      string tms_s  = (g_cursors[idx].gap_coalesced_to_ms > 0)    ? StringFormat("%I64d", g_cursors[idx].gap_coalesced_to_ms)    : "null";
+
+      string gap_json = StringFormat(
+         "{\"type\":\"gap\",\"schema_version\":2,\"feed_id\":\"%s\","
+         "\"stream_epoch\":\"%s\",\"instrument_id\":\"%s\","
+         "\"from_seq\":%s,\"to_seq\":%s,"
+         "\"from_source_time_ms\":%s,\"to_source_time_ms\":%s,"
+         "\"reason\":\"%s\",\"recoverable\":%s,"
+         "\"evidence\":{\"broker_symbol\":\"%s\",\"coalesced_events\":%I64u}}",
+         JsonEscape(InpFeedId),
+         JsonEscape(g_stream_epoch),
+         JsonEscape(g_cursors[idx].instrument_id),
+         fseq_s, tseq_s, fms_s, tms_s,
+         JsonEscape(g_cursors[idx].rec_reason),
+         recoverable ? "true" : "false",
+         JsonEscape(g_cursors[idx].broker_symbol),
+         g_cursors[idx].gap_coalesced_events
+      );
+      uchar gap_bytes[];
+      Utf8Encode(gap_json, gap_bytes);
+      if(CtrlEnqueue(0x1, gap_bytes, true, idx))
+      {
+         g_cursors[idx].gap_state           = g_cursors[idx].needs_gap_recovery ? GAP_STATE_RECOVERING : GAP_STATE_NOTIFIED;
+         g_cursors[idx].gap_last_emitted_ms = now_ms;
+      }
+   }
+}
+
+void ClearGapState(const int idx)
+{
+   if(idx < 0 || idx >= g_symbol_count)
+      return;
+   g_cursors[idx].needs_gap_recovery     = false;
+   g_cursors[idx].gap_state              = GAP_STATE_NONE;
+   g_cursors[idx].rec_cursor_time_msc    = 0;
+   g_cursors[idx].rec_cursor_ms_count    = 0;
+   g_cursors[idx].rec_target_time_msc    = 0;
+   g_cursors[idx].rec_from_seq           = 0;
+   g_cursors[idx].rec_reason             = "";
+   g_cursors[idx].gap_coalesced_from_ms  = 0;
+   g_cursors[idx].gap_coalesced_to_ms    = 0;
+   g_cursors[idx].gap_coalesced_from_seq = 0;
+   g_cursors[idx].gap_coalesced_to_seq   = 0;
+   g_cursors[idx].gap_coalesced_events   = 0;
 }
 
 //+------------------------------------------------------------------+
@@ -1083,11 +1536,7 @@ void HandleControlMessage(const string &text)
          int idx = FindCursorByInstrumentId(inst_id);
          if(idx >= 0)
          {
-            if(ack_seq > g_cursors[idx].acked_seq)
-            {
-               g_cursors[idx].acked_seq = ack_seq;
-               g_cursors[idx].last_acked_time_msc = g_cursors[idx].last_time_msc;
-            }
+            ApplyExactAckWatermark(idx, ack_seq);
             if(ack_seq > g_latest_acked_seq)
                g_latest_acked_seq = ack_seq;
             g_metrics.acks_received++;
@@ -1099,7 +1548,6 @@ void HandleControlMessage(const string &text)
    if(msg_type == "resume")
    {
       g_metrics.resumes_received++;
-      // Parse cursors array entries: {"instrument_id":"...","after_seq":N}
       int pos = StringFind(text, "\"cursors\"");
       if(pos < 0) return;
       int cur_pos = pos;
@@ -1119,18 +1567,24 @@ void HandleControlMessage(const string &text)
             if(idx >= 0)
             {
                if(after_seq > g_cursors[idx].acked_seq)
-                  g_cursors[idx].acked_seq = after_seq;
-               if(after_seq > g_cursors[idx].local_seq)
-                  g_cursors[idx].local_seq = after_seq;
-               if(after_seq < g_cursors[idx].local_seq)
+                  ApplyExactAckWatermark(idx, after_seq);
+               if(after_seq > g_cursors[idx].committed_seq)
+                  g_cursors[idx].committed_seq = after_seq;
+               if(after_seq < g_cursors[idx].committed_seq)
                {
-                  // Receiver missed frames after after_seq -> mark for CopyTicksRange recovery
-                  g_cursors[idx].needs_gap_recovery = true;
-                  g_cursors[idx].gap_from_seq       = after_seq + 1;
-                  g_cursors[idx].gap_from_time_msc  = (g_cursors[idx].last_acked_time_msc > 0)
-                                                      ? g_cursors[idx].last_acked_time_msc
-                                                      : g_cursors[idx].last_time_msc;
-                  g_cursors[idx].gap_reason         = "resume_gap_recovery";
+                  long from_ms = (g_cursors[idx].acked_time_msc > 0)
+                                 ? g_cursors[idx].acked_time_msc
+                                 : g_cursors[idx].committed_time_msc;
+                  OpenOrCoalesceGap(
+                     idx,
+                     "resume_gap_recovery",
+                     true,
+                     after_seq + 1,
+                     g_cursors[idx].committed_seq,
+                     from_ms,
+                     g_cursors[idx].committed_time_msc,
+                     true
+                  );
                }
             }
          }
@@ -1186,7 +1640,6 @@ void WsPollReadFrames()
       return;
    }
 
-   // Bounded read per timer tick
    for(int reads = 0; reads < 8; reads++)
    {
       uint avail = SocketIsReadable(g_socket);
@@ -1215,7 +1668,6 @@ void WsPollReadFrames()
       g_rx_len += got;
    }
 
-   // Decode all complete RFC 6455 frames currently buffered
    int cursor = 0;
    while(g_rx_len - cursor >= 2)
    {
@@ -1252,7 +1704,7 @@ void WsPollReadFrames()
       if(masked) hdr += 4;
 
       if((ulong)(g_rx_len - cursor) < (ulong)hdr + plen)
-         break; // Incomplete frame — wait for more bytes on next timer tick
+         break;
 
       uchar payload[];
       int iplen = (int)plen;
@@ -1273,22 +1725,21 @@ void WsPollReadFrames()
 
       cursor += hdr + iplen;
 
-      // Control frames (Ping, Pong, Close) can appear between fragmented data frames
-      if(opcode == 0x9) // Ping -> immediate Pong with identical payload
+      if(opcode == 0x9) // Ping -> immediate Pong
       {
          g_metrics.ws_pings_received++;
-         if(CtrlEnqueue(0xA, payload))
+         if(CtrlEnqueue(0xA, payload, false, -1))
             g_metrics.ws_pongs_sent++;
          continue;
       }
-      if(opcode == 0xA) // Pong
+      if(opcode == 0xA)
       {
          g_last_ipc_ok_utc_ms = NowUtcMs();
          continue;
       }
-      if(opcode == 0x8) // Close -> echo Close and reconnect cleanly
+      if(opcode == 0x8) // Close
       {
-         uchar close_body[2] = {0x03, 0xE8}; // 1000 Normal Closure
+         uchar close_body[2] = {0x03, 0xE8};
          uchar close_frame[];
          int flen = WsBuildClientFrame(0x8, close_body, close_frame);
          if(SocketIsWritable(g_socket))
@@ -1297,7 +1748,6 @@ void WsPollReadFrames()
          return;
       }
 
-      // Data frames (Text 0x1, Binary 0x2, Continuation 0x0)
       if(opcode == 0x1 || opcode == 0x2)
       {
          if(fin)
@@ -1341,7 +1791,6 @@ void WsPollReadFrames()
       }
    }
 
-   // Compact unread tail in g_rx_buf
    if(cursor > 0)
    {
       int rem = g_rx_len - cursor;
@@ -1369,50 +1818,48 @@ void EnqueueHelloAndCatalog()
       "{\"type\":\"hello\",\"schema_version\":2,\"feed_id\":\"%s\","
       "\"stream_epoch\":\"%s\","
       "\"capabilities\":[\"tick_batch\",\"catalog_snapshot\",\"dom_snapshot\",\"heartbeat\",\"ack\",\"resume\",\"gap\"],"
-      "\"catalog_revision\":%d,\"implementation_version\":\"mql5-native-2.0.0\"}",
+      "\"catalog_revision\":%d,\"implementation_version\":\"mql5-native-2.1.0\"}",
       JsonEscape(InpFeedId),
       JsonEscape(g_stream_epoch),
       g_catalog_revision
    );
    uchar hello_bytes[];
    Utf8Encode(hello, hello_bytes);
-   CtrlEnqueue(0x1, hello_bytes);
+   CtrlEnqueue(0x1, hello_bytes, false, -1);
 
-   EnqueueCatalogSnapshot(false, "");
+   EnqueueCatalogSnapshot("");
    g_hello_queued = true;
 }
 
-void EnqueueCatalogSnapshot(const bool to_ring, const string discovered_json)
+void EnqueueCatalogSnapshot(const string discovered_json)
 {
    string entries_json = "";
    for(int i = 0; i < g_symbol_count; i++)
    {
-      SymbolCursor c = g_cursors[i];
       string entry = StringFormat(
          "{\"instrument_id\":\"%s\",\"provider_id\":\"%s\",\"broker_symbol\":\"%s\","
          "\"canonical_symbol\":\"%s\",\"server_id\":\"%s\",\"account_type\":\"%s\","
          "\"asset_class\":%s,\"digits\":%d,\"point\":%s,\"tick_size\":%s,"
          "\"contract_size\":%s,\"chart_mode\":%s,\"depth_available\":null,"
          "\"session_timezone\":null,\"subscription_delayed\":false,\"selected\":%s}",
-         JsonEscape(c.instrument_id),
+         JsonEscape(g_cursors[i].instrument_id),
          JsonEscape(InpProviderId),
-         JsonEscape(c.broker_symbol),
-         JsonEscape(c.canonical_symbol),
+         JsonEscape(g_cursors[i].broker_symbol),
+         JsonEscape(g_cursors[i].canonical_symbol),
          JsonEscape(g_effective_server),
          JsonEscape(g_effective_acct),
-         JsonStringOrNull(c.asset_class),
-         c.digits,
-         JsonDoubleOrNull(c.point, 10, true),
-         JsonDoubleOrNull(c.tick_size, 10, true),
-         JsonDoubleOrNull(c.contract_size, 6, true),
-         JsonStringOrNull(c.chart_mode),
-         c.selected ? "true" : "false"
+         JsonStringOrNull(g_cursors[i].asset_class),
+         g_cursors[i].digits,
+         JsonDoubleOrNull(g_cursors[i].point, 10, true),
+         JsonDoubleOrNull(g_cursors[i].tick_size, 10, true),
+         JsonDoubleOrNull(g_cursors[i].contract_size, 6, true),
+         JsonStringOrNull(g_cursors[i].chart_mode),
+         g_cursors[i].selected ? "true" : "false"
       );
       if(i > 0) entries_json += ",";
       entries_json += entry;
    }
 
-   // Detect canonical alias collisions without dropping any raw symbol
    string collisions_json = "";
    int col_count = 0;
    bool visited[];
@@ -1479,24 +1926,20 @@ void EnqueueCatalogSnapshot(const bool to_ring, const string discovered_json)
       discovered_json
    );
 
-   if(to_ring)
-   {
-      RingPush(snap, -1, 0);
-   }
-   else
-   {
-      uchar snap_bytes[];
-      Utf8Encode(snap, snap_bytes);
-      CtrlEnqueue(0x1, snap_bytes);
-   }
+   // Always send catalog snapshots over the dedicated priority control lane
+   uchar snap_bytes[];
+   Utf8Encode(snap, snap_bytes);
+   CtrlEnqueue(0x1, snap_bytes, false, -1);
 }
 
 //+------------------------------------------------------------------+
-//| Bounded Ring & Control Drain in OnTimer (Non-blocking)            |
+//| Bounded Transport Drain (Peek-Before-Pop In-Flight Safe, HIGH-08) |
 //+------------------------------------------------------------------+
-void DrainTransportBounded()
+void DrainTransportBounded(const int budget_us_override = -1, const int max_frames_override = -1)
 {
    ulong drain_start_us = GetMicrosecondCount();
+   int budget_us  = (budget_us_override > 0) ? budget_us_override : InpDrainBudgetUs;
+   int max_frames = (max_frames_override > 0) ? max_frames_override : InpDrainMaxFramesPerTick;
 
    if(g_ws_state == WS_STATE_DISCONNECTED)
    {
@@ -1525,63 +1968,80 @@ void DrainTransportBounded()
       return;
 
    int frames_drained = 0;
-   while(frames_drained < InpDrainMaxFramesPerTick)
+   while(frames_drained < max_frames)
    {
-      if((long)(GetMicrosecondCount() - drain_start_us) >= (long)InpDrainBudgetUs)
+      if((long)(GetMicrosecondCount() - drain_start_us) >= (long)budget_us)
          break;
 
-      // 1. Finish any in-flight partial frame first (never interleave!)
-      if(g_tx_offset < g_tx_len)
+      // 1. Finish any in-flight partial frame first (never pop until 100% sent!)
+      if(g_inflight_active || g_tx_offset < g_tx_len)
       {
          if(!WsFlushPartialTx())
-            break; // Socket backpressured; resume next timer tick
+            break;
+         frames_drained++;
+         continue;
       }
 
       if(g_ws_state != WS_STATE_OPEN)
          break;
 
-      // 2. Drain priority control frames (Pong / hello / catalog_snapshot)
+      // 2. Peek priority control lane (hello / catalog / Pong / heartbeat / dedup gap)
       if(g_ctrl_size > 0)
       {
          uchar op = 0;
          uchar payload[];
-         if(CtrlDequeue(op, payload))
+         bool  is_gap = false;
+         int   gap_sym = -1;
+         if(CtrlPeek(op, payload, is_gap, gap_sym))
          {
-            g_tx_len    = WsBuildClientFrame(op, payload, g_tx_buf);
-            g_tx_offset = 0;
-            frames_drained++;
+            g_tx_len           = WsBuildClientFrame(op, payload, g_tx_buf);
+            g_tx_offset        = 0;
+            g_inflight_active  = true;
+            g_inflight_is_ctrl = true;
+            g_inflight_is_gap  = is_gap;
+            g_inflight_sym_idx = gap_sym;
             if(!WsFlushPartialTx())
                break;
+            frames_drained++;
             continue;
          }
       }
 
-      // 3. Drain bounded data frames from ring buffer
+      // 3. Peek bounded data ring (ticks + DOM) — pop ONLY on full socket send!
       if(g_ring_size > 0)
       {
-         string frame_json = "";
-         ulong enq_ms = 0;
-         if(RingPop(frame_json, enq_ms))
+         string frame_json  = "";
+         ulong  enq_ms      = 0;
+         int    sym_idx     = -1;
+         ulong  last_seq    = 0;
+         long   end_ms      = 0;
+         int    end_cnt     = 0;
+         int    tick_cnt    = 0;
+         bool   is_rec      = false;
+         if(RingPeek(frame_json, enq_ms, sym_idx, last_seq, end_ms, end_cnt, tick_cnt, is_rec))
          {
-            ulong now_ms = NowUtcMs();
-            if(now_ms >= enq_ms)
-               LatencyObserve(g_lat_transport_ms, (double)(now_ms - enq_ms));
-
             uchar payload[];
             Utf8Encode(frame_json, payload);
-            g_tx_len    = WsBuildClientFrame(0x1, payload, g_tx_buf);
-            g_tx_offset = 0;
-            frames_drained++;
-            g_metrics.frames_sent++;
-            g_metrics.rate_window_frames++;
-            g_last_ipc_ok_utc_ms = now_ms;
+            g_tx_len                = WsBuildClientFrame(0x1, payload, g_tx_buf);
+            g_tx_offset             = 0;
+            g_inflight_active       = true;
+            g_inflight_is_ctrl      = false;
+            g_inflight_is_gap       = false;
+            g_inflight_sym_idx      = sym_idx;
+            g_inflight_last_seq     = last_seq;
+            g_inflight_end_time_msc = end_ms;
+            g_inflight_end_ms_count = end_cnt;
+            g_inflight_tick_count   = tick_cnt;
+            g_inflight_enqueued_ms  = enq_ms;
+            g_inflight_is_recovery  = is_rec;
             if(!WsFlushPartialTx())
                break;
+            frames_drained++;
             continue;
          }
       }
 
-      break; // Nothing left to send
+      break;
    }
 }
 
@@ -1617,53 +2077,65 @@ bool AddSymbolToCatalog(const string sym)
       g_sub_failures[g_sub_failure_cnt++] = sym;
    }
 
-   SymbolCursor cur;
-   cur.broker_symbol       = sym;
-   cur.canonical_symbol    = NormalizeCanonicalSymbol(sym);
-   if(StringLen(cur.canonical_symbol) == 0)
+   int idx = g_symbol_count;
+   ArrayResize(g_cursors, g_symbol_count + 1);
+   g_symbol_count++;
+
+   g_cursors[idx].broker_symbol       = sym;
+   g_cursors[idx].canonical_symbol    = NormalizeCanonicalSymbol(sym);
+   if(StringLen(g_cursors[idx].canonical_symbol) == 0)
    {
-      cur.canonical_symbol = sym;
-      StringToUpper(cur.canonical_symbol);
+      g_cursors[idx].canonical_symbol = sym;
+      StringToUpper(g_cursors[idx].canonical_symbol);
    }
-   cur.instrument_id       = MakeInstrumentId(InpProviderId, g_effective_server, g_effective_acct, sym);
-   cur.asset_class         = InferAssetClassFromPath(SymbolInfoString(sym, SYMBOL_PATH));
-   long cmode              = SymbolInfoInteger(sym, SYMBOL_CHART_MODE);
-   cur.chart_mode          = (cmode == SYMBOL_CHART_MODE_LAST) ? "LAST" : "BID";
-   cur.digits              = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-   cur.point               = SymbolInfoDouble(sym, SYMBOL_POINT);
-   cur.tick_size           = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
-   cur.contract_size       = SymbolInfoDouble(sym, SYMBOL_TRADE_CONTRACT_SIZE);
-   cur.selected            = sel_ok;
+   g_cursors[idx].instrument_id       = MakeInstrumentId(InpProviderId, g_effective_server, g_effective_acct, sym);
+   g_cursors[idx].asset_class         = InferAssetClassFromPath(SymbolInfoString(sym, SYMBOL_PATH));
+   long cmode                         = SymbolInfoInteger(sym, SYMBOL_CHART_MODE);
+   g_cursors[idx].chart_mode          = (cmode == SYMBOL_CHART_MODE_LAST) ? "LAST" : "BID";
+   g_cursors[idx].digits              = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   g_cursors[idx].point               = SymbolInfoDouble(sym, SYMBOL_POINT);
+   g_cursors[idx].tick_size           = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
+   g_cursors[idx].contract_size       = SymbolInfoDouble(sym, SYMBOL_TRADE_CONTRACT_SIZE);
+   g_cursors[idx].selected            = sel_ok;
 
-   cur.last_time_msc       = 0;
-   cur.last_ms_count       = 0;
-   cur.last_mid            = 0.0;
-   cur.has_last_mid        = false;
-   cur.local_seq           = 0;
-   cur.acked_seq           = 0;
-   cur.last_acked_time_msc = 0;
-   cur.dom_seq             = 0;
-   cur.dom_subscribed      = false;
-   cur.is_active           = false;
-   cur.last_activity_ms    = 0;
-   cur.needs_gap_recovery  = false;
-   cur.gap_from_time_msc   = 0;
-   cur.gap_from_seq        = 0;
-   cur.gap_reason          = "";
-   cur.ticks_captured      = 0;
-   cur.ambiguous_overlaps  = 0;
+   g_cursors[idx].committed_time_msc  = 0;
+   g_cursors[idx].live_scan_floor_msc = 0;
+   g_cursors[idx].committed_ms_count  = 0;
+   g_cursors[idx].committed_mid       = 0.0;
+   g_cursors[idx].has_committed_mid   = false;
+   g_cursors[idx].committed_seq       = 0;
 
-   // Seed initial cursor from latest broker tick without fabricating timestamps
+   g_cursors[idx].transmitted_seq      = 0;
+   g_cursors[idx].transmitted_time_msc = 0;
+
+   g_cursors[idx].acked_seq           = 0;
+   g_cursors[idx].acked_time_msc      = 0;
+   g_cursors[idx].acked_ms_count      = 0;
+   g_cursors[idx].ub_head             = 0;
+   g_cursors[idx].ub_count            = 0;
+
+   g_cursors[idx].dom_seq             = 0;
+   g_cursors[idx].dom_subscribed      = false;
+
+   g_cursors[idx].is_active           = false;
+   g_cursors[idx].last_activity_ms    = 0;
+   g_cursors[idx].last_polled_ms      = GetTickCount64();
+   g_cursors[idx].last_cycle_id       = 0;
+
+   ClearGapState(idx);
+   g_cursors[idx].ticks_captured      = 0;
+   g_cursors[idx].ambiguous_overlaps  = 0;
+
    MqlTick latest;
    if(SymbolInfoTick(sym, latest) && latest.time_msc > 0)
    {
-      cur.last_time_msc = latest.time_msc;
-      cur.last_ms_count = 1;
-      cur.last_ms_sigs[0] = BuildTickSig(latest, cur.digits);
+      g_cursors[idx].committed_time_msc  = latest.time_msc;
+      g_cursors[idx].committed_ms_count  = 1;
+      g_cursors[idx].committed_ms_sigs[0]= BuildTickSig(latest, g_cursors[idx].digits);
+      g_cursors[idx].acked_time_msc      = latest.time_msc;
+      g_cursors[idx].acked_ms_count      = 1;
+      g_cursors[idx].acked_ms_sigs[0]    = g_cursors[idx].committed_ms_sigs[0];
    }
-
-   ArrayResize(g_cursors, g_symbol_count + 1);
-   g_cursors[g_symbol_count++] = cur;
    return true;
 }
 
@@ -1716,12 +2188,12 @@ void RescanCatalogForNewSymbols()
    if(disc_cnt > 0)
    {
       g_catalog_revision++;
-      EnqueueCatalogSnapshot(true, disc_json);
+      EnqueueCatalogSnapshot(disc_json);
    }
 }
 
 //+------------------------------------------------------------------+
-//| Checkpointing (Persist & Restore Per-Symbol Cursors)              |
+//| Crash-Safe Checkpointing (Persists ACKED Watermarks Only)         |
 //+------------------------------------------------------------------+
 void SaveCheckpoint()
 {
@@ -1730,16 +2202,16 @@ void SaveCheckpoint()
    int fh = FileOpen(InpCheckpointFile, FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(fh == INVALID_HANDLE)
       return;
-   FileWriteString(fh, "broker_symbol,instrument_id,last_time_msc,last_ms_count,local_seq,acked_seq\n");
+   FileWriteString(fh, "broker_symbol,instrument_id,acked_time_msc,acked_ms_count,acked_seq\n");
    for(int i = 0; i < g_symbol_count; i++)
    {
+      // CRITICAL-01: NEVER persist unacknowledged committed_time_msc as confirmed checkpoint!
       string line = StringFormat(
-         "%s,%s,%I64d,%d,%I64u,%I64u\n",
+         "%s,%s,%I64d,%d,%I64u\n",
          g_cursors[i].broker_symbol,
          g_cursors[i].instrument_id,
-         g_cursors[i].last_time_msc,
-         g_cursors[i].last_ms_count,
-         g_cursors[i].local_seq,
+         g_cursors[i].acked_time_msc,
+         g_cursors[i].acked_ms_count,
          g_cursors[i].acked_seq
       );
       FileWriteString(fh, line);
@@ -1761,25 +2233,29 @@ void LoadCheckpoint()
       if(StringLen(line) == 0) continue;
       if(first) { first = false; continue; }
       string parts[];
-      if(StringSplit(line, ',', parts) < 6) continue;
+      int ncols = StringSplit(line, ',', parts);
+      if(ncols < 5) continue;
       int idx = FindCursorByInstrumentId(parts[1]);
       if(idx < 0) idx = FindCursorByBrokerSymbol(parts[0]);
       if(idx < 0) continue;
 
-      long ck_ms = (long)StringToInteger(parts[2]);
-      int  ck_cnt = (int)StringToInteger(parts[3]);
-      ulong ck_seq = (ulong)StringToInteger(parts[4]);
-      ulong ck_ack = (ulong)StringToInteger(parts[5]);
-      if(ck_ms > g_cursors[idx].last_time_msc)
+      long  ck_ms  = (long)StringToInteger(parts[2]);
+      int   ck_cnt = (int)StringToInteger(parts[3]);
+      ulong ck_ack = (ncols >= 6) ? (ulong)StringToInteger(parts[5]) : (ulong)StringToInteger(parts[4]);
+
+      if(ck_ms > 0 && ck_ms > g_cursors[idx].acked_time_msc)
       {
-         g_cursors[idx].last_time_msc       = ck_ms;
-         g_cursors[idx].last_ms_count       = MathMax(0, MathMin(MAX_SAME_MS_SIGS, ck_cnt));
-         g_cursors[idx].last_acked_time_msc = ck_ms;
+         g_cursors[idx].acked_time_msc     = ck_ms;
+         g_cursors[idx].acked_ms_count     = MathMax(0, MathMin(MAX_SAME_MS_SIGS, ck_cnt));
+         g_cursors[idx].committed_time_msc = ck_ms;
+         g_cursors[idx].committed_ms_count = g_cursors[idx].acked_ms_count;
       }
-      if(ck_seq > g_cursors[idx].local_seq)
-         g_cursors[idx].local_seq = ck_seq;
       if(ck_ack > g_cursors[idx].acked_seq)
-         g_cursors[idx].acked_seq = ck_ack;
+      {
+         g_cursors[idx].acked_seq       = ck_ack;
+         g_cursors[idx].committed_seq   = MathMax(g_cursors[idx].committed_seq, ck_ack);
+         g_cursors[idx].transmitted_seq = MathMax(g_cursors[idx].transmitted_seq, ck_ack);
+      }
    }
    FileClose(fh);
 }
@@ -1846,41 +2322,6 @@ string BuildTickSig(const MqlTick &t, const int digits)
    );
 }
 
-void EmitGapFrame(const int idx,
-                  const string reason,
-                  const bool recoverable,
-                  const ulong from_seq,
-                  const ulong to_seq,
-                  const long from_ms,
-                  const long to_ms,
-                  const string detail)
-{
-   SymbolCursor c = g_cursors[idx];
-   string fseq_s = (from_seq > 0) ? StringFormat("%I64u", from_seq) : "null";
-   string tseq_s = (to_seq > 0)   ? StringFormat("%I64u", to_seq)   : "null";
-   string fms_s  = (from_ms > 0)  ? StringFormat("%I64d", from_ms)  : "null";
-   string tms_s  = (to_ms > 0)    ? StringFormat("%I64d", to_ms)    : "null";
-
-   string gap = StringFormat(
-      "{\"type\":\"gap\",\"schema_version\":2,\"feed_id\":\"%s\","
-      "\"stream_epoch\":\"%s\",\"instrument_id\":\"%s\","
-      "\"from_seq\":%s,\"to_seq\":%s,"
-      "\"from_source_time_ms\":%s,\"to_source_time_ms\":%s,"
-      "\"reason\":\"%s\",\"recoverable\":%s,"
-      "\"evidence\":{\"broker_symbol\":\"%s\",\"detail\":\"%s\"}}",
-      JsonEscape(InpFeedId),
-      JsonEscape(g_stream_epoch),
-      JsonEscape(c.instrument_id),
-      fseq_s, tseq_s, fms_s, tms_s,
-      JsonEscape(reason),
-      recoverable ? "true" : "false",
-      JsonEscape(c.broker_symbol),
-      JsonEscape(detail)
-   );
-   RingPush(gap, -1, 0);
-   g_metrics.gaps_emitted++;
-}
-
 string FormatTickEventV2(const MqlTick &tk,
                          const ulong seq,
                          const ulong cap_utc_ms,
@@ -1888,9 +2329,9 @@ string FormatTickEventV2(const MqlTick &tk,
                          double &prev_mid,
                          bool &has_prev_mid)
 {
-   bool bid_valid = MathIsValidNumber(tk.bid);
-   bool ask_valid = MathIsValidNumber(tk.ask);
-   bool last_valid = MathIsValidNumber(tk.last);
+   bool bid_valid   = MathIsValidNumber(tk.bid);
+   bool ask_valid   = MathIsValidNumber(tk.ask);
+   bool last_valid  = MathIsValidNumber(tk.last);
    bool vreal_valid = MathIsValidNumber(tk.volume_real);
 
    string qflags = "";
@@ -1947,8 +2388,8 @@ string FormatTickEventV2(const MqlTick &tk,
       qflags += "\"last_unavailable\"";
    }
 
-   string mid_s = "null";
-   string spr_s = "null";
+   string mid_s  = "null";
+   string spr_s  = "null";
    string qdir_s = "null";
    if(two_sided)
    {
@@ -1966,7 +2407,6 @@ string FormatTickEventV2(const MqlTick &tk,
       has_prev_mid = true;
    }
 
-   // Confirmed trade aggressor side ONLY from broker flags (never inferred from mid)
    bool has_buy  = ((tk.flags & TICK_FLAG_BUY) != 0);
    bool has_sell = ((tk.flags & TICK_FLAG_SELL) != 0);
    string tside_s = "null";
@@ -2018,83 +2458,118 @@ string FormatTickEventV2(const MqlTick &tk,
 }
 
 //+------------------------------------------------------------------+
-//| Incremental CopyTicksRange Capture with Same-ms Multiplicity      |
+//| Transactional Bounded CopyTicksRange (CRITICAL-01, 02 & HIGH-06)  |
+//| Prepare -> RingPush -> Commit (zero cursor advance on failure!)   |
 //+------------------------------------------------------------------+
-int PollSymbolIncremental(const int idx, const bool is_recovery = false)
+int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_reached_end)
 {
-   SymbolCursor cur = g_cursors[idx];
-   long from_msc = 0;
-   if(is_recovery && cur.gap_from_time_msc > 0)
-      from_msc = (cur.gap_from_time_msc > InpOverlapWindowMs) ? (cur.gap_from_time_msc - InpOverlapWindowMs) : 0;
-   else
-      from_msc = (cur.last_time_msc > InpOverlapWindowMs) ? (cur.last_time_msc - InpOverlapWindowMs) : 0;
+   out_reached_end = false;
+   if(idx < 0 || idx >= g_symbol_count)
+      return 0;
 
-   long to_msc = (long)NowUtcMs() + 60000;
+   // Live polling must NEVER race with active gap recovery for the same symbol
+   if(!is_recovery && g_cursors[idx].needs_gap_recovery)
+      return 0;
+
+   long   base_time_msc = is_recovery ? g_cursors[idx].rec_cursor_time_msc : g_cursors[idx].committed_time_msc;
+   int    base_ms_count = is_recovery ? g_cursors[idx].rec_cursor_ms_count : g_cursors[idx].committed_ms_count;
+   int    digits        = g_cursors[idx].digits;
+   ulong  now_utc_ms    = NowUtcMs();
+
+   // Quiet / closed market O(1) fast-path: if market has been idle > 60s and latest tick did not move, skip CopyTicks
+   if(!is_recovery && base_time_msc > 0 && (long)now_utc_ms - base_time_msc > COPYTICKS_MAX_SPAN_MS)
+   {
+      MqlTick latest_chk;
+      if(SymbolInfoTick(g_cursors[idx].broker_symbol, latest_chk) && latest_chk.time_msc > 0 &&
+         latest_chk.time_msc <= base_time_msc)
+         return 0;
+   }
+
+   long scan_anchor = (!is_recovery && g_cursors[idx].live_scan_floor_msc > base_time_msc)
+                      ? g_cursors[idx].live_scan_floor_msc
+                      : base_time_msc;
+   long from_msc = (scan_anchor > InpOverlapWindowMs) ? (scan_anchor - InpOverlapWindowMs) : 0;
+   if(from_msc == 0 && now_utc_ms > 5000)
+      from_msc = (long)(now_utc_ms - 5000);
+
+   // HIGH-06: Strictly bounded CopyTicksRange span per call (never unbounded history load!)
+   long max_span   = is_recovery ? RECOVERY_CHUNK_SPAN_MS : COPYTICKS_MAX_SPAN_MS;
+   long target_end = (is_recovery && g_cursors[idx].rec_target_time_msc > 0)
+                     ? g_cursors[idx].rec_target_time_msc
+                     : ((long)now_utc_ms + 2000);
+   long to_msc     = MathMin(from_msc + max_span, target_end);
+   if(to_msc <= from_msc)
+      to_msc = from_msc + 1000;
 
    MqlTick ticks[];
    ResetLastError();
-   int copied = CopyTicksRange(cur.broker_symbol, ticks, COPY_TICKS_ALL, from_msc, to_msc);
+   int copied = CopyTicksRange(g_cursors[idx].broker_symbol, ticks, COPY_TICKS_ALL, from_msc, to_msc);
    if(copied < 0)
    {
       g_metrics.copyticks_errors++;
       return 0;
    }
    if(copied == 0)
+   {
+      if(is_recovery && to_msc >= target_end)
+         out_reached_end = true;
+      else if(is_recovery)
+         g_cursors[idx].rec_cursor_time_msc = to_msc;
+      else if(to_msc < (long)now_utc_ms - 2000)
+         g_cursors[idx].live_scan_floor_msc = to_msc;
       return 0;
+   }
 
-   // Partition into same-ms and strictly newer ticks while checking overlap prefix
-   int same_ms_indices[];
+   EnsureScratchCapacity(copied);
+
    int same_ms_cnt = 0;
-   int newer_indices[];
-   int newer_cnt = 0;
-
+   int newer_cnt   = 0;
    for(int i = 0; i < copied; i++)
    {
       long t_msc = ticks[i].time_msc;
-      if(cur.last_time_msc > 0 && t_msc < cur.last_time_msc)
+      if(base_time_msc > 0 && t_msc < base_time_msc)
          continue;
-      if(cur.last_time_msc > 0 && t_msc == cur.last_time_msc)
-      {
-         ArrayResize(same_ms_indices, same_ms_cnt + 1);
-         same_ms_indices[same_ms_cnt++] = i;
-      }
+      if(base_time_msc > 0 && t_msc == base_time_msc)
+         g_scratch_same_idx[same_ms_cnt++] = i;
       else
-      {
-         ArrayResize(newer_indices, newer_cnt + 1);
-         newer_indices[newer_cnt++] = i;
-      }
+         g_scratch_newer_idx[newer_cnt++] = i;
    }
 
-   // Verify ordered prefix at last_time_msc WITH multiplicity
-   int accepted_indices[];
    int accepted_cnt = 0;
-
-   if(cur.last_time_msc > 0 && cur.last_ms_count > 0)
+   if(base_time_msc > 0 && base_ms_count > 0)
    {
       if(same_ms_cnt >= MAX_SAME_MS_SIGS)
       {
-         cur.ambiguous_overlaps++;
-         EmitGapFrame(idx, "same_ms_saturation", false, 0, 0, cur.last_time_msc,
-                      (newer_cnt > 0) ? ticks[newer_indices[0]].time_msc : cur.last_time_msc,
-                      "same_ms_records_exceeded_buffer");
+         g_cursors[idx].ambiguous_overlaps++;
+         OpenOrCoalesceGap(
+            idx, "same_ms_saturation", false, 0, 0,
+            base_time_msc,
+            (newer_cnt > 0) ? ticks[g_scratch_newer_idx[0]].time_msc : base_time_msc,
+            false
+         );
       }
 
       if(same_ms_cnt == 0 && newer_cnt > 0)
       {
-         cur.ambiguous_overlaps++;
-         EmitGapFrame(idx, "ambiguous_overlap", true, 0, 0, cur.last_time_msc,
-                      ticks[newer_indices[0]].time_msc,
-                      "overlap_boundary_missing_from_fetched_window");
+         g_cursors[idx].ambiguous_overlaps++;
+         OpenOrCoalesceGap(
+            idx, "ambiguous_overlap", true, 0, 0,
+            base_time_msc, ticks[g_scratch_newer_idx[0]].time_msc,
+            false
+         );
       }
       else if(same_ms_cnt > 0)
       {
-         int check_len = MathMin(cur.last_ms_count, MAX_SAME_MS_SIGS);
+         int check_len = MathMin(base_ms_count, MAX_SAME_MS_SIGS);
          bool prefix_ok = (same_ms_cnt >= check_len);
          if(prefix_ok)
          {
             for(int k = 0; k < check_len; k++)
             {
-               if(BuildTickSig(ticks[same_ms_indices[k]], cur.digits) != cur.last_ms_sigs[k])
+               string expected_sig = is_recovery
+                                     ? g_cursors[idx].rec_cursor_ms_sigs[k]
+                                     : g_cursors[idx].committed_ms_sigs[k];
+               if(StringLen(expected_sig) > 0 && BuildTickSig(ticks[g_scratch_same_idx[k]], digits) != expected_sig)
                {
                   prefix_ok = false;
                   break;
@@ -2104,79 +2579,82 @@ int PollSymbolIncremental(const int idx, const bool is_recovery = false)
          if(prefix_ok)
          {
             for(int k = check_len; k < same_ms_cnt; k++)
-            {
-               ArrayResize(accepted_indices, accepted_cnt + 1);
-               accepted_indices[accepted_cnt++] = same_ms_indices[k];
-            }
+               g_scratch_accept_idx[accepted_cnt++] = g_scratch_same_idx[k];
          }
          else
          {
-            cur.ambiguous_overlaps++;
-            EmitGapFrame(idx, "ambiguous_overlap", true, 0, 0, cur.last_time_msc,
-                         (newer_cnt > 0) ? ticks[newer_indices[0]].time_msc : cur.last_time_msc,
-                         "prefix_mismatch_at_overlap_millisecond");
+            g_cursors[idx].ambiguous_overlaps++;
+            OpenOrCoalesceGap(
+               idx, "ambiguous_overlap", true, 0, 0,
+               base_time_msc,
+               (newer_cnt > 0) ? ticks[g_scratch_newer_idx[0]].time_msc : base_time_msc,
+               false
+            );
          }
       }
    }
    else
    {
       for(int k = 0; k < same_ms_cnt; k++)
-      {
-         ArrayResize(accepted_indices, accepted_cnt + 1);
-         accepted_indices[accepted_cnt++] = same_ms_indices[k];
-      }
+         g_scratch_accept_idx[accepted_cnt++] = g_scratch_same_idx[k];
    }
 
-   // Append strictly newer ticks up to InpMaxTicksPerPull
    int max_pull = MathMax(1, MathMin(512, InpMaxTicksPerPull));
+   int newer_taken = 0;
    for(int k = 0; k < newer_cnt && accepted_cnt < max_pull; k++)
    {
-      ArrayResize(accepted_indices, accepted_cnt + 1);
-      accepted_indices[accepted_cnt++] = newer_indices[k];
+      g_scratch_accept_idx[accepted_cnt++] = g_scratch_newer_idx[k];
+      newer_taken++;
    }
 
+   bool more_in_window = (newer_taken < newer_cnt);
    if(accepted_cnt == 0)
    {
-      g_cursors[idx] = cur;
+      if(is_recovery && to_msc >= target_end)
+         out_reached_end = true;
+      else if(is_recovery)
+         g_cursors[idx].rec_cursor_time_msc = to_msc;
+      else if(to_msc < (long)now_utc_ms - 2000)
+         g_cursors[idx].live_scan_floor_msc = to_msc;
       return 0;
    }
 
-   ulong cap_utc_ms = NowUtcMs();
-   ulong first_seq  = cur.local_seq + 1;
-   string events_json = "";
+   // --- STAGE 1: PREPARE (do NOT mutate committed cursor or local_seq yet!) ---
+   ulong  cap_utc_ms      = NowUtcMs();
+   ulong  staged_seq      = g_cursors[idx].committed_seq;
+   ulong  first_seq       = staged_seq + 1;
+   long   staged_time_msc = base_time_msc;
+   int    staged_ms_count = base_ms_count;
+   string staged_sigs[MAX_SAME_MS_SIGS];
+   for(int k = 0; k < MathMin(base_ms_count, MAX_SAME_MS_SIGS); k++)
+      staged_sigs[k] = is_recovery ? g_cursors[idx].rec_cursor_ms_sigs[k] : g_cursors[idx].committed_ms_sigs[k];
+   double staged_mid     = g_cursors[idx].committed_mid;
+   bool   staged_has_mid = g_cursors[idx].has_committed_mid;
 
+   string events_json = "";
    for(int i = 0; i < accepted_cnt; i++)
    {
-      MqlTick tk = ticks[accepted_indices[i]];
-      cur.local_seq++;
-      cur.ticks_captured++;
-      g_metrics.ticks_total++;
-      g_metrics.rate_window_ticks++;
-      if(is_recovery)
-         g_metrics.recovered_ticks++;
-
-      string item = FormatTickEventV2(tk, cur.local_seq, cap_utc_ms, cur.digits, cur.last_mid, cur.has_last_mid);
+      MqlTick tk = ticks[g_scratch_accept_idx[i]];
+      staged_seq++;
+      string item = FormatTickEventV2(tk, staged_seq, cap_utc_ms, digits, staged_mid, staged_has_mid);
       if(i > 0) events_json += ",";
       events_json += item;
 
-      // Advance cursor timestamp & same-ms ordered signatures
-      if(tk.time_msc > cur.last_time_msc)
+      if(tk.time_msc > staged_time_msc)
       {
-         cur.last_time_msc   = tk.time_msc;
-         cur.last_ms_count   = 1;
-         cur.last_ms_sigs[0] = BuildTickSig(tk, cur.digits);
+         staged_time_msc = tk.time_msc;
+         staged_ms_count = 1;
+         staged_sigs[0]  = BuildTickSig(tk, digits);
       }
-      else if(tk.time_msc == cur.last_time_msc)
+      else if(tk.time_msc == staged_time_msc)
       {
-         if(cur.last_ms_count < MAX_SAME_MS_SIGS)
-            cur.last_ms_sigs[cur.last_ms_count] = BuildTickSig(tk, cur.digits);
-         cur.last_ms_count++;
+         if(staged_ms_count < MAX_SAME_MS_SIGS)
+            staged_sigs[staged_ms_count] = BuildTickSig(tk, digits);
+         staged_ms_count++;
       }
    }
 
-   cur.is_active        = true;
-   cur.last_activity_ms = cap_utc_ms;
-   g_cursors[idx]       = cur;
+   g_metrics.ticks_attempted += (ulong)accepted_cnt;
 
    string batch = StringFormat(
       "{\"type\":\"tick_batch\",\"schema_version\":2,\"feed_id\":\"%s\","
@@ -2184,46 +2662,197 @@ int PollSymbolIncremental(const int idx, const bool is_recovery = false)
       "\"broker_symbol\":\"%s\",\"first_seq\":%I64u,\"events\":[%s]}",
       JsonEscape(InpFeedId),
       JsonEscape(g_stream_epoch),
-      JsonEscape(cur.instrument_id),
+      JsonEscape(g_cursors[idx].instrument_id),
       JsonEscape(InpProviderId),
-      JsonEscape(cur.broker_symbol),
+      JsonEscape(g_cursors[idx].broker_symbol),
       first_seq,
       events_json
    );
-   RingPush(batch, idx, cur.local_seq);
+
+   // --- STAGE 2: ENQUEUE ---
+   if(!RingPush(batch, idx, staged_seq, staged_time_msc, staged_ms_count, accepted_cnt, is_recovery))
+   {
+      // CRITICAL-01: Enqueue FAILED -> DO NOT advance committed cursor or committed_seq!
+      g_metrics.ticks_enqueue_rejected += (ulong)accepted_cnt;
+      return 0;
+   }
+
+   // --- STAGE 3: COMMIT (only reached after RingPush succeeded!) ---
+   g_cursors[idx].committed_seq     = staged_seq;
+   g_cursors[idx].committed_mid     = staged_mid;
+   g_cursors[idx].has_committed_mid = staged_has_mid;
+   g_cursors[idx].ticks_captured   += (ulong)accepted_cnt;
+   g_cursors[idx].is_active         = true;
+   g_cursors[idx].last_activity_ms  = cap_utc_ms;
+
+   if(is_recovery)
+   {
+      g_cursors[idx].rec_cursor_time_msc = staged_time_msc;
+      g_cursors[idx].rec_cursor_ms_count = staged_ms_count;
+      for(int k = 0; k < MathMin(staged_ms_count, MAX_SAME_MS_SIGS); k++)
+         g_cursors[idx].rec_cursor_ms_sigs[k] = staged_sigs[k];
+      g_metrics.recovered_ticks += (ulong)accepted_cnt;
+      if(!more_in_window && to_msc >= target_end)
+         out_reached_end = true;
+   }
+   else
+   {
+      g_cursors[idx].committed_time_msc = staged_time_msc;
+      g_cursors[idx].committed_ms_count = staged_ms_count;
+      for(int k = 0; k < MathMin(staged_ms_count, MAX_SAME_MS_SIGS); k++)
+         g_cursors[idx].committed_ms_sigs[k] = staged_sigs[k];
+   }
+
+   g_metrics.ticks_enqueued    += (ulong)accepted_cnt;
+   g_metrics.rate_window_ticks += (ulong)accepted_cnt;
+
+   // Separate latency metrics for live capture vs historical recovery
+   if(staged_time_msc > 0)
+   {
+      double lag_ms = (double)((long)cap_utc_ms - staged_time_msc);
+      if(is_recovery)
+         LatencyObserve(g_lat_recovery_ms, lag_ms);
+      else
+         LatencyObserve(g_lat_live_capture_ms, lag_ms);
+   }
+
    return accepted_cnt;
 }
 
 //+------------------------------------------------------------------+
-//| Gap Recovery After Ring Overflow / Resume                         |
+//| Multi-Chunk Gap Recovery (CRITICAL-02: Never clears prematurely)  |
 //+------------------------------------------------------------------+
-void RecoverGapsBounded()
+void RunRecoveryBounded()
 {
-   if(g_ws_state != WS_STATE_OPEN)
+   if(g_ws_state != WS_STATE_OPEN || g_symbol_count <= 0)
       return;
-   // Wait until ring buffer pressure eases below 75%
-   if(g_ring_size * 4 >= g_ring_capacity * 3)
+   if(!RingHasRecoveryCapacity())
       return;
 
-   int recovered_syms = 0;
-   for(int i = 0; i < g_symbol_count && recovered_syms < MAX_GAP_RECOVER_PER_TICK; i++)
+   ulong start_us = GetMicrosecondCount();
+   int processed  = 0;
+
+   for(int step = 0; step < g_symbol_count && processed < MAX_GAP_RECOVER_PER_TICK; step++)
    {
-      if(!g_cursors[i].needs_gap_recovery)
+      if((long)(GetMicrosecondCount() - start_us) >= (long)InpRecoveryBudgetUs)
+         break;
+      if(!RingHasRecoveryCapacity())
+         break;
+
+      int idx = (g_recovery_rr_index + step) % g_symbol_count;
+      if(!g_cursors[idx].needs_gap_recovery)
          continue;
 
-      long g_from_ms = g_cursors[i].gap_from_time_msc;
-      ulong g_from_seq = g_cursors[i].gap_from_seq;
-      string g_reason = (StringLen(g_cursors[i].gap_reason) > 0) ? g_cursors[i].gap_reason : "ring_overflow";
+      bool reached_end = false;
+      PollSymbolTransactional(idx, true, reached_end);
+      processed++;
 
-      EmitGapFrame(i, g_reason, true, g_from_seq, g_cursors[i].local_seq,
-                   g_from_ms, g_cursors[i].last_time_msc, "post_backpressure_recovery");
-      PollSymbolIncremental(i, true);
+      if(reached_end)
+      {
+         // Sync committed cursor cleanly after full range recovery succeeds
+         if(g_cursors[idx].rec_cursor_time_msc >= g_cursors[idx].committed_time_msc)
+         {
+            g_cursors[idx].committed_time_msc = g_cursors[idx].rec_cursor_time_msc;
+            g_cursors[idx].committed_ms_count = g_cursors[idx].rec_cursor_ms_count;
+            for(int k = 0; k < MathMin(g_cursors[idx].rec_cursor_ms_count, MAX_SAME_MS_SIGS); k++)
+               g_cursors[idx].committed_ms_sigs[k] = g_cursors[idx].rec_cursor_ms_sigs[k];
+         }
+         ClearGapState(idx);
+      }
+      g_recovery_rr_index = (idx + 1) % g_symbol_count;
+   }
+}
 
-      g_cursors[i].needs_gap_recovery = false;
-      g_cursors[i].gap_from_time_msc  = 0;
-      g_cursors[i].gap_from_seq       = 0;
-      g_cursors[i].gap_reason         = "";
-      recovered_syms++;
+//+------------------------------------------------------------------+
+//| Fair Adaptive Capture Scheduler (HIGH-04: Zero Starvation)        |
+//+------------------------------------------------------------------+
+void PollSingleScheduledSymbol(const int idx, const ulong now_tick_ms, const ulong now_utc_ms)
+{
+   if(g_cursors[idx].last_cycle_id == g_cycle_id)
+      return;
+   g_cursors[idx].last_cycle_id = g_cycle_id;
+
+   ulong age_ms = (now_tick_ms >= g_cursors[idx].last_polled_ms) ? (now_tick_ms - g_cursors[idx].last_polled_ms) : 0;
+   LatencyObserve(g_lat_poll_lag_ms, (double)age_ms);
+   if(age_ms > g_metrics.max_polling_age_ms)
+      g_metrics.max_polling_age_ms = age_ms;
+   if(age_ms > (ulong)(SYMBOL_MAX_POLL_AGE_MS * 2))
+      g_metrics.starvation_count++;
+   g_cursors[idx].last_polled_ms = now_tick_ms;
+
+   bool dummy_end = false;
+   int got = PollSymbolTransactional(idx, false, dummy_end);
+   if(got == 0 && g_cursors[idx].is_active && now_utc_ms > g_cursors[idx].last_activity_ms + ACTIVE_DEMOTE_MS)
+      g_cursors[idx].is_active = false;
+}
+
+void RunFairCaptureInterleaved(const ulong now_tick_ms, const ulong now_utc_ms)
+{
+   if(g_symbol_count <= 0)
+      return;
+
+   UpdateBackpressureState();
+   if(g_backpressure_active)
+   {
+      g_metrics.backpressure_paused_cycles++;
+      return;
+   }
+
+   ulong cap_start_us   = GetMicrosecondCount();
+   int   slice_polled   = 0;
+
+   // Phase A: Deadline anti-starvation rescue (guaranteed service interval for all 358+ symbols)
+   int deadline_done = 0;
+   for(int step = 0; step < g_symbol_count && deadline_done < MAX_DEADLINE_PER_TICK; step++)
+   {
+      if(g_backpressure_active || (long)(GetMicrosecondCount() - cap_start_us) >= (long)InpCaptureBudgetUs)
+         break;
+      int idx = (g_deadline_rr_index + step) % g_symbol_count;
+      if(g_cursors[idx].last_cycle_id == g_cycle_id || g_cursors[idx].needs_gap_recovery)
+         continue;
+      ulong age = (now_tick_ms >= g_cursors[idx].last_polled_ms) ? (now_tick_ms - g_cursors[idx].last_polled_ms) : 0;
+      if(age >= SYMBOL_MAX_POLL_AGE_MS)
+      {
+         PollSingleScheduledSymbol(idx, now_tick_ms, now_utc_ms);
+         deadline_done++;
+         slice_polled++;
+         g_deadline_rr_index = (idx + 1) % g_symbol_count;
+         if(slice_polled % CAPTURE_SLICE_SYMBOLS == 0)
+            DrainTransportBounded(InpDrainBudgetUs / 2, InpDrainMaxFramesPerTick / 2);
+      }
+   }
+
+   // Phase B: Independent rotating active cursor (never restarts at 0 -> zero tail active starvation)
+   int active_done = 0;
+   for(int step = 0; step < g_symbol_count && active_done < MAX_ACTIVE_PER_TICK; step++)
+   {
+      if(g_backpressure_active || (long)(GetMicrosecondCount() - cap_start_us) >= (long)InpCaptureBudgetUs)
+         break;
+      int idx = (g_active_rr_index + step) % g_symbol_count;
+      g_active_rr_index = (idx + 1) % g_symbol_count;
+      if(!g_cursors[idx].is_active || g_cursors[idx].last_cycle_id == g_cycle_id || g_cursors[idx].needs_gap_recovery)
+         continue;
+      PollSingleScheduledSymbol(idx, now_tick_ms, now_utc_ms);
+      active_done++;
+      slice_polled++;
+      if(slice_polled % CAPTURE_SLICE_SYMBOLS == 0)
+         DrainTransportBounded(InpDrainBudgetUs / 2, InpDrainMaxFramesPerTick / 2);
+   }
+
+   // Phase C: Independent full-catalog fairness cursor (visits every symbol without exception)
+   int cat_slice = MathMin(g_symbol_count, MAX_CATALOG_PER_TICK);
+   for(int step = 0; step < cat_slice; step++)
+   {
+      if(g_backpressure_active || (long)(GetMicrosecondCount() - cap_start_us) >= (long)InpCaptureBudgetUs)
+         break;
+      int idx = g_catalog_rr_index;
+      g_catalog_rr_index = (g_catalog_rr_index + 1) % g_symbol_count;
+      if(g_cursors[idx].last_cycle_id == g_cycle_id || g_cursors[idx].needs_gap_recovery)
+         continue;
+      PollSingleScheduledSymbol(idx, now_tick_ms, now_utc_ms);
+      slice_polled++;
+      if(slice_polled % CAPTURE_SLICE_SYMBOLS == 0)
+         DrainTransportBounded(InpDrainBudgetUs / 2, InpDrainMaxFramesPerTick / 2);
    }
 }
 
@@ -2257,7 +2886,6 @@ void OnBookEvent(const string &symbol)
       if(!MathIsValidNumber(book[i].price) || book[i].price <= 0.0)
          continue;
 
-      // Honest size: never fabricate 1.0 or substitute tick volume
       string size_s = "null";
       if(MathIsValidNumber(book[i].volume_real) && book[i].volume_real > 0.0)
          size_s = DoubleToString(book[i].volume_real, 6);
@@ -2266,7 +2894,6 @@ void OnBookEvent(const string &symbol)
       else
          any_size_missing = true;
 
-      // Protocol V2 VALID_BOOK_TYPES
       string btype = "unknown";
       bool is_bid = false;
       bool is_ask = false;
@@ -2311,7 +2938,7 @@ void OnBookEvent(const string &symbol)
       qflags += "\"size_unavailable\"";
    }
 
-   g_cursors[idx].dom_seq++;
+   ulong next_dom_seq = g_cursors[idx].dom_seq + 1;
    string snap = StringFormat(
       "{\"type\":\"dom_snapshot\",\"schema_version\":2,\"feed_id\":\"%s\","
       "\"stream_epoch\":\"%s\",\"instrument_id\":\"%s\",\"provider_id\":\"%s\","
@@ -2324,18 +2951,19 @@ void OnBookEvent(const string &symbol)
       JsonEscape(g_cursors[idx].instrument_id),
       JsonEscape(InpProviderId),
       JsonEscape(symbol),
-      g_cursors[idx].dom_seq,
+      next_dom_seq,
       NowUtcMs(),
       depth_mode,
       bids_json,
       asks_json,
       qflags
    );
-   RingPush(snap, -1, 0);
+   if(RingPush(snap, -1, 0, 0, 0, 0, false))
+      g_cursors[idx].dom_seq = next_dom_seq;
 }
 
 //+------------------------------------------------------------------+
-//| Periodic Heartbeat with Full Telemetry & Percentiles              |
+//| Periodic Heartbeat (Sent via Control Lane with Full Telemetry)    |
 //+------------------------------------------------------------------+
 void MaybeEmitHeartbeat(const ulong now_tick_ms)
 {
@@ -2356,12 +2984,12 @@ void MaybeEmitHeartbeat(const ulong now_tick_ms)
       g_metrics.rate_window_frames   = 0;
    }
 
-   double ring_util = (g_ring_capacity > 0) ? ((double)g_ring_size / (double)g_ring_capacity) : 0.0;
+   double ring_util  = (g_ring_capacity > 0) ? ((double)g_ring_size / (double)g_ring_capacity) : 0.0;
    string last_ipc_s = (g_last_ipc_ok_utc_ms > 0) ? StringFormat("%I64u", g_last_ipc_ok_utc_ms) : "null";
 
    string hb = StringFormat(
       "{\"type\":\"heartbeat\",\"schema_version\":2,\"feed_id\":\"%s\","
-      "\"stream_epoch\":\"%s\",\"capture_state\":\"RUNNING\",\"ipc_state\":\"CONNECTED\","
+      "\"stream_epoch\":\"%s\",\"capture_state\":\"%s\",\"ipc_state\":\"CONNECTED\","
       "\"catalog_count\":%d,\"last_successful_ipc_utc_ms\":%s,"
       "\"queue_depth\":%d,\"queue_oldest_age_ms\":%I64u,\"latest_acked_seq\":%I64u,"
       "\"metrics\":{"
@@ -2372,20 +3000,42 @@ void MaybeEmitHeartbeat(const ulong now_tick_ms)
       "\"queue_depth\":%d,"
       "\"ring_capacity\":%d,"
       "\"ring_utilization\":%.4f,"
+      "\"ctrl_queue_depth\":%d,"
+      "\"backpressure_active\":%s,"
+      "\"backpressure_episodes\":%I64u,"
+      "\"frames_attempted\":%I64u,"
+      "\"frames_enqueued\":%I64u,"
+      "\"frames_transmitted\":%I64u,"
+      "\"frames_acked\":%I64u,"
       "\"dropped_frames\":%I64u,"
+      "\"ticks_attempted\":%I64u,"
+      "\"ticks_enqueued\":%I64u,"
+      "\"ticks_transmitted\":%I64u,"
+      "\"ticks_enqueue_rejected\":%I64u,"
       "\"recovered_ticks\":%I64u,"
-      "\"gaps_emitted\":%I64u,"
+      "\"gaps_detected\":%I64u,"
+      "\"gaps_coalesced\":%I64u,"
+      "\"gaps_enqueued\":%I64u,"
+      "\"gaps_sent\":%I64u,"
+      "\"gaps_dropped\":%I64u,"
+      "\"max_polling_age_ms\":%I64u,"
+      "\"starvation_count\":%I64u,"
+      "\"inflight_requeued\":%I64u,"
       "\"copyticks_errors\":%I64u,"
       "\"ws_reconnects\":%I64u,"
       "\"acks_received\":%I64u,"
       "\"resumes_received\":%I64u,"
       "\"dom_events_total\":%I64u,"
+      "\"live_capture_latency_ms\":%s,"
+      "\"recovery_latency_ms\":%s,"
       "\"transport_latency_ms\":%s,"
+      "\"polling_lag_ms\":%s,"
       "\"scan_duration_us\":%s,"
       "\"timer_jitter_us\":%s"
       "}}",
       JsonEscape(InpFeedId),
       JsonEscape(g_stream_epoch),
+      g_backpressure_active ? "BACKPRESSURE" : "RUNNING",
       g_symbol_count,
       last_ipc_s,
       g_ring_size,
@@ -2397,19 +3047,44 @@ void MaybeEmitHeartbeat(const ulong now_tick_ms)
       g_ring_size,
       g_ring_capacity,
       ring_util,
+      g_ctrl_size,
+      g_backpressure_active ? "true" : "false",
+      g_metrics.backpressure_episodes,
+      g_metrics.frames_attempted,
+      g_metrics.frames_enqueued,
+      g_metrics.frames_transmitted,
+      g_metrics.frames_acked,
       g_metrics.frames_dropped_overflow,
+      g_metrics.ticks_attempted,
+      g_metrics.ticks_enqueued,
+      g_metrics.ticks_transmitted,
+      g_metrics.ticks_enqueue_rejected,
       g_metrics.recovered_ticks,
-      g_metrics.gaps_emitted,
+      g_metrics.gaps_detected,
+      g_metrics.gaps_coalesced,
+      g_metrics.gaps_enqueued,
+      g_metrics.gaps_sent,
+      g_metrics.gaps_dropped,
+      g_metrics.max_polling_age_ms,
+      g_metrics.starvation_count,
+      g_metrics.inflight_requeued_on_disconnect,
       g_metrics.copyticks_errors,
       g_metrics.ws_reconnects,
       g_metrics.acks_received,
       g_metrics.resumes_received,
       g_metrics.dom_events_total,
+      LatencySummaryJson(g_lat_live_capture_ms),
+      LatencySummaryJson(g_lat_recovery_ms),
       LatencySummaryJson(g_lat_transport_ms),
+      LatencySummaryJson(g_lat_poll_lag_ms),
       LatencySummaryJson(g_lat_scan_us),
       LatencySummaryJson(g_lat_jitter_us)
    );
-   RingPush(hb, -1, 0);
+
+   // Send heartbeat via dedicated priority control lane (never blocked by tick backlog!)
+   uchar hb_bytes[];
+   Utf8Encode(hb, hb_bytes);
+   CtrlEnqueue(0x1, hb_bytes, false, -1);
    g_last_hb_ms = now_tick_ms;
 }
 
@@ -2422,20 +3097,36 @@ int OnInit()
    LatencyReset(g_lat_scan_us);
    LatencyReset(g_lat_jitter_us);
    LatencyReset(g_lat_transport_ms);
+   LatencyReset(g_lat_live_capture_ms);
+   LatencyReset(g_lat_recovery_ms);
+   LatencyReset(g_lat_poll_lag_ms);
 
    g_ring_capacity = MathMax(256, InpRingCapacity);
    ArrayResize(g_ring_payload, g_ring_capacity);
    ArrayResize(g_ring_enqueued_ms, g_ring_capacity);
    ArrayResize(g_ring_sym_idx, g_ring_capacity);
    ArrayResize(g_ring_last_seq, g_ring_capacity);
-   g_ring_head = 0;
-   g_ring_tail = 0;
-   g_ring_size = 0;
+   ArrayResize(g_ring_end_time_msc, g_ring_capacity);
+   ArrayResize(g_ring_end_ms_count, g_ring_capacity);
+   ArrayResize(g_ring_tick_count, g_ring_capacity);
+   ArrayResize(g_ring_is_recovery, g_ring_capacity);
+   g_ring_head           = 0;
+   g_ring_tail           = 0;
+   g_ring_size           = 0;
+   g_backpressure_active = false;
+   g_pending_gap_frames  = 0;
+
+   g_ctrl_head           = 0;
+   g_ctrl_tail           = 0;
+   g_ctrl_size           = 0;
+   g_inflight_active     = false;
+
+   EnsureScratchCapacity(1024);
 
    MathSrand((uint)(GetMicrosecondCount() ^ (ulong)TimeLocal()));
    ParseStripSuffixes();
-   g_auth_token   = LoadAuthToken();
-   g_stream_epoch = BuildStreamEpoch();
+   g_auth_token        = LoadAuthToken();
+   g_stream_epoch      = BuildStreamEpoch();
    g_reconnect_backoff = MathMax(100, InpReconnectBaseMs);
    g_reconnect_due_ms  = 0;
 
@@ -2448,15 +3139,13 @@ int OnInit()
    InitCatalog();
    LoadCheckpoint();
 
-   // Initiate non-blocking local WebSocket IPC connection immediately
    WsBeginConnect();
-
    EventSetMillisecondTimer(MathMax(1, InpScanIntervalMs));
    return INIT_SUCCEEDED;
 }
 
 //+------------------------------------------------------------------+
-//| OnTimer — Adaptive Capture + Bounded Non-Blocking WS Drain        |
+//| OnTimer — Interleaved Transport / Recovery / Fair Capture (H-07)  |
 //+------------------------------------------------------------------+
 void OnTimer()
 {
@@ -2474,58 +3163,40 @@ void OnTimer()
    }
    g_metrics.last_scan_start_us = now_us;
    g_metrics.scans_total++;
+   g_cycle_id++;
 
    ulong now_tick_ms = GetTickCount64();
    ulong now_utc_ms  = NowUtcMs();
 
-   // 1. Adaptive polling: priority active symbols + fair round-robin over full 358+ catalog
-   if(g_symbol_count > 0)
-   {
-      int polled_active = 0;
-      for(int i = 0; i < g_symbol_count && polled_active < MAX_ACTIVE_FAST_POLL; i++)
-      {
-         if(g_cursors[i].is_active)
-         {
-            int got = PollSymbolIncremental(i, false);
-            polled_active++;
-            // Demote quiet symbols after 10s of inactivity so active budget stays focused
-            if(got == 0 && now_utc_ms > g_cursors[i].last_activity_ms + 10000)
-               g_cursors[i].is_active = false;
-         }
-      }
+   // 1. Transport PRE-drain (read ACKs/resumes/pings + drain backlog BEFORE capture)
+   DrainTransportBounded(InpDrainBudgetUs, InpDrainMaxFramesPerTick);
 
-      int rr_slice = MathMin(g_symbol_count, MAX_SYMBOLS_PER_TICK);
-      for(int i = 0; i < rr_slice; i++)
-      {
-         int idx = (g_rr_index + i) % g_symbol_count;
-         if(!g_cursors[idx].is_active)
-            PollSymbolIncremental(idx, false);
-      }
-      g_rr_index = (g_rr_index + rr_slice) % g_symbol_count;
-   }
+   // 2. Evaluate real backpressure hysteresis
+   UpdateBackpressureState();
 
-   // 2. Bounded gap recovery after backpressure/resume
-   RecoverGapsBounded();
+   // 3. Multi-chunk gap recovery (runs BEFORE live capture -> zero recovery deadlock)
+   RunRecoveryBounded();
 
-   // 3. Periodic catalog rescan (dynamic new symbol discovery)
+   // 4. Fair adaptive capture with interleaved mid-transport drain
+   RunFairCaptureInterleaved(now_tick_ms, now_utc_ms);
+
+   // 5. Maintenance: catalog rescan, control-lane heartbeat, acked-only checkpoint
    if(now_tick_ms - g_last_rescan_ms >= (ulong)MathMax(5, InpCatalogRescanSec) * 1000)
    {
       RescanCatalogForNewSymbols();
       g_last_rescan_ms = now_tick_ms;
    }
 
-   // 4. Periodic heartbeat with latency percentiles
    MaybeEmitHeartbeat(now_tick_ms);
 
-   // 5. Periodic cursor checkpointing
    if(InpEnableCheckpoint && now_tick_ms - g_last_ckpt_ms >= (ulong)MathMax(2, InpCheckpointIntervalSec) * 1000)
    {
       SaveCheckpoint();
       g_last_ckpt_ms = now_tick_ms;
    }
 
-   // 6. Non-blocking bounded WebSocket ring drain + partial send + inbound frame poll
-   DrainTransportBounded();
+   // 6. Transport POST-drain (immediately flush freshly captured frames)
+   DrainTransportBounded(InpDrainBudgetUs, InpDrainMaxFramesPerTick);
 
    ulong dur_us = GetMicrosecondCount() - now_us;
    g_metrics.last_scan_duration_us = dur_us;
@@ -2544,7 +3215,7 @@ void OnDeinit(const int reason)
 
    if(g_socket != INVALID_HANDLE && g_ws_state == WS_STATE_OPEN && SocketIsConnected(g_socket))
    {
-      uchar close_body[2] = {0x03, 0xE8}; // 1000 Normal Closure
+      uchar close_body[2] = {0x03, 0xE8};
       uchar close_frame[];
       int flen = WsBuildClientFrame(0x8, close_body, close_frame);
       if(SocketIsWritable(g_socket))
