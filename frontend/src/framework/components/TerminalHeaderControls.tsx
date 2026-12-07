@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Clock } from "lucide-react";
@@ -6,7 +6,7 @@ import { Clock } from "lucide-react";
 import { AnimatedNumber } from "@/components/core";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveSocket } from "@/framework/use-live-socket";
-import { formatTerminalClock, useUtcClock } from "@/framework/use-utc-clock";
+import { formatTerminalClock } from "@/framework/use-utc-clock";
 import { formatUsd } from "@/lib/format-currency";
 
 /**
@@ -143,10 +143,30 @@ export function TerminalHeaderControls() {
 /**
  * Smooth 1000ms read-only clock positioned next to the Profile avatar.
  */
-export function HeaderUtcClock() {
+export const HeaderUtcClock = memo(function HeaderUtcClock() {
   const timezone = useTerminalStore((s) => s.timezone);
-  const now = useUtcClock(1000);
-  const { time, label } = formatTerminalClock(now, timezone);
+  const timeRef = useRef<HTMLSpanElement | null>(null);
+  const labelRef = useRef<HTMLSpanElement | null>(null);
+  const initial = formatTerminalClock(new Date(), timezone);
+
+  useEffect(() => {
+    const update = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      const { time, label } = formatTerminalClock(new Date(), timezone);
+      if (timeRef.current) timeRef.current.textContent = time;
+      if (labelRef.current) labelRef.current.textContent = label;
+    };
+    update();
+    const id = window.setInterval(update, 1000);
+    const onVis = () => {
+      if (!document.hidden) update();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [timezone]);
 
   return (
     <div
@@ -154,8 +174,8 @@ export function HeaderUtcClock() {
       title={`Часовой пояс: ${timezone}`}
     >
       <Clock className="size-3 text-[var(--text-muted)]" />
-      <span>{time}</span>
-      <span className="text-[10px] text-[var(--text-muted)]">{label}</span>
+      <span ref={timeRef}>{initial.time}</span>
+      <span ref={labelRef} className="text-[10px] text-[var(--text-muted)]">{initial.label}</span>
     </div>
   );
-}
+});

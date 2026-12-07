@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type Chart, dispose, init, type KLineData } from "klinecharts";
 import { BellPlus, Layers, Lock, Maximize2, Minimize2, Unlock, X } from "lucide-react";
@@ -124,7 +124,7 @@ interface ChartCellProps {
   onClose: () => void;
 }
 
-export function ChartCell({
+export const ChartCell = memo(function ChartCell({
   cell,
   isActive,
   isMaximized,
@@ -785,4 +785,4 @@ export function ChartCell({
       </div>
     </div>
   );
-}
+});
