@@ -101,6 +101,17 @@ class ShadowParityReporter:
         self._first_py_ts_ms: int | None = None
         self._first_nat_ts_ms: int | None = None
         self._warmup_start_ms: int | None = None
+        self._native_ready_ts_ms: int | None = None
+
+        # Pre-warmup ignored counters & interval/cumulative post-warmup tracking (v2.12)
+        self.pre_warmup_ignored_python: int = 0
+        self.pre_warmup_ignored_native: int = 0
+        self._last_interval_end_by_sym: dict[str, int] = {}
+        self._cum_python_ticks: int = 0
+        self._cum_native_ticks: int = 0
+        self._cum_matched_ticks: int = 0
+        self._cum_missing_ticks: int = 0
+        self._cum_extra_ticks: int = 0
 
         # Per-symbol watermarks, eviction & late-arrival tracking (v2.11)
         self._py_sym_max_ts: dict[str, int] = {}
@@ -119,9 +130,19 @@ class ShadowParityReporter:
         self._native_last_seq: dict[tuple[str, str], int] = {}
         self._max_seq_keys = 4096
 
+    def mark_native_ready(self, ts_utc_ms: int | None = None) -> None:
+        """Mark the exact UTC ms when Native handshake + catalog completed so pre-handshake ticks are excluded."""
+        ready_ms = int(ts_utc_ms if ts_utc_ms is not None else time.time() * 1000)
+        self._native_ready_ts_ms = ready_ms
+        if self._warmup_start_ms is None or ready_ms > self._warmup_start_ms:
+            self._warmup_start_ms = ready_ms
+
     def _update_warmup_anchor(self) -> None:
         if self._warmup_start_ms is None and self._first_py_ts_ms is not None and self._first_nat_ts_ms is not None:
-            self._warmup_start_ms = max(self._first_py_ts_ms, self._first_nat_ts_ms)
+            anchor = max(self._first_py_ts_ms, self._first_nat_ts_ms)
+            if self._native_ready_ts_ms is not None:
+                anchor = max(anchor, self._native_ready_ts_ms)
+            self._warmup_start_ms = anchor
 
     def record_python_frame(self, frame: dict[str, Any]) -> None:
         ftype = str(frame.get("type") or "")
@@ -201,8 +222,9 @@ class ShadowParityReporter:
         rejected_frames: int = 0,
         native_heartbeat_metrics: dict[str, Any] | None = None,
         now_utc_ms: int | None = None,
+        advance_interval: bool = False,
     ) -> dict[str, Any]:
-        """Build a bounded, per-symbol closed-interval JSON-serializable Shadow Parity Report (v2.11)."""
+        """Build a bounded, per-symbol closed-interval JSON-serializable Shadow Parity Report (v2.12)."""
         ts_now = int(now_utc_ms if now_utc_ms is not None else time.time() * 1000)
 
         raw_full = self.comparator.build_report()
@@ -210,18 +232,28 @@ class ShadowParityReporter:
         py_all = list(self._python_ticks)
         nat_all = list(self._native_ticks)
 
-        warmup_cutoff_ms = (
-            (self._warmup_start_ms + self._warmup_ms) if self._warmup_start_ms is not None else None
-        )
+        warmup_anchor = self._warmup_start_ms
+        if self._native_ready_ts_ms is not None:
+            warmup_anchor = (
+                max(warmup_anchor, self._native_ready_ts_ms) if warmup_anchor is not None else self._native_ready_ts_ms
+            )
+        warmup_cutoff_ms = (warmup_anchor + self._warmup_ms) if warmup_anchor is not None else None
 
         if warmup_cutoff_ms is not None:
             py_post = [(ts, sym, f) for ts, sym, f in py_all if ts >= warmup_cutoff_ms]
             nat_post = [(ts, sym, f) for ts, sym, f in nat_all if ts >= warmup_cutoff_ms]
+            pre_warmup_py = len(py_all) - len(py_post)
+            pre_warmup_nat = len(nat_all) - len(nat_post)
         else:
             py_post = []
             nat_post = []
+            pre_warmup_py = len(py_all)
+            pre_warmup_nat = len(nat_all)
+        self.pre_warmup_ignored_python = max(self.pre_warmup_ignored_python, pre_warmup_py)
+        self.pre_warmup_ignored_native = max(self.pre_warmup_ignored_native, pre_warmup_nat)
 
-        # Per-symbol closed intervals: [max(py_min_s, nat_min_s), min(py_max_s, nat_max_s) - edge_guard_ms]
+        # Per-symbol closed intervals:
+        # [max(py_min_s, nat_min_s, prev_interval_end+1), min(py_max_s, nat_max_s) - edge_guard_ms]
         py_sym_bounds: dict[str, list[int]] = {}
         nat_sym_bounds: dict[str, list[int]] = {}
         for ts, sym, _ in py_post:
@@ -240,11 +272,16 @@ class ShadowParityReporter:
                 b[1] = max(b[1], ts)
 
         closed_windows: dict[str, tuple[int, int]] = {}
+        interval_windows: dict[str, tuple[int, int]] = {}
         for sym in set(py_sym_bounds.keys()) & set(nat_sym_bounds.keys()):
             w_s = max(py_sym_bounds[sym][0], nat_sym_bounds[sym][0])
             w_e = min(py_sym_bounds[sym][1], nat_sym_bounds[sym][1]) - self._edge_guard_ms
             if w_e >= w_s:
                 closed_windows[sym] = (w_s, w_e)
+                prev_end = self._last_interval_end_by_sym.get(sym)
+                iv_s = max(w_s, prev_end + 1) if prev_end is not None else w_s
+                if w_e >= iv_s:
+                    interval_windows[sym] = (iv_s, w_e)
 
         window_start_ms: int | None = None
         window_end_ms: int | None = None
@@ -257,12 +294,17 @@ class ShadowParityReporter:
             window_end_ms = max(w[1] for w in closed_windows.values())
             py_aligned: list[dict[str, Any]] = []
             nat_aligned: list[dict[str, Any]] = []
+            py_iv_aligned: list[dict[str, Any]] = []
+            nat_iv_aligned: list[dict[str, Any]] = []
             for ts, sym, f in py_post:
                 cw = closed_windows.get(sym)
                 if cw is None:
                     pending_python_ticks += 1
                 elif cw[0] <= ts <= cw[1]:
                     py_aligned.append(f)
+                    iv = interval_windows.get(sym)
+                    if iv is not None and iv[0] <= ts <= iv[1]:
+                        py_iv_aligned.append(f)
                 elif ts > cw[1]:
                     pending_python_ticks += 1
             for ts, sym, f in nat_post:
@@ -271,13 +313,30 @@ class ShadowParityReporter:
                     pending_native_ticks += 1
                 elif cw[0] <= ts <= cw[1]:
                     nat_aligned.append(f)
+                    iv = interval_windows.get(sym)
+                    if iv is not None and iv[0] <= ts <= iv[1]:
+                        nat_iv_aligned.append(f)
                 elif ts > cw[1]:
                     pending_native_ticks += 1
             rep = compare_shadow_streams(py_aligned, nat_aligned)
+            iv_rep = (
+                compare_shadow_streams(py_iv_aligned, nat_iv_aligned)
+                if interval_windows
+                else compare_shadow_streams([], [])
+            )
+            if advance_interval and interval_windows:
+                self._cum_python_ticks += iv_rep.python_total_events
+                self._cum_native_ticks += iv_rep.native_total_events
+                self._cum_matched_ticks += iv_rep.matched_events
+                self._cum_missing_ticks += iv_rep.missing_in_native
+                self._cum_extra_ticks += iv_rep.extra_in_native
+                for sym, (_iv_s, iv_e) in interval_windows.items():
+                    self._last_interval_end_by_sym[sym] = iv_e
         else:
             pending_python_ticks = len(py_post)
             pending_native_ticks = len(nat_post)
             rep = compare_shadow_streams([], [])
+            iv_rep = rep
 
         # Same-millisecond multiplicity parity across aligned symbols
         mult_mismatches = 0
@@ -321,12 +380,25 @@ class ShadowParityReporter:
                 if isinstance(v, (int, float, str, bool)) or v is None:
                     bounded_hb[str(k)] = v
 
+        def _parity_pct(matched: int, py_total: int) -> float | None:
+            if py_total <= 0:
+                return None
+            return round((matched / py_total) * 100.0, 4)
+
+        cum_py = self._cum_python_ticks if self._cum_python_ticks > 0 else rep.python_total_events
+        cum_nat = self._cum_native_ticks if self._cum_python_ticks > 0 else rep.native_total_events
+        cum_matched = self._cum_matched_ticks if self._cum_python_ticks > 0 else rep.matched_events
+        cum_missing = self._cum_missing_ticks if self._cum_python_ticks > 0 else rep.missing_in_native
+        cum_extra = self._cum_extra_ticks if self._cum_python_ticks > 0 else rep.extra_in_native
+
         return {
             "event": "shadow_parity_report",
             "ts_utc_ms": ts_now,
             "warmup_complete": warmup_complete,
             "warmup_sec": round(self._warmup_ms / 1000.0, 2),
             "edge_guard_ms": self._edge_guard_ms,
+            "pre_warmup_ignored_python": self.pre_warmup_ignored_python,
+            "pre_warmup_ignored_native": self.pre_warmup_ignored_native,
             "window_start_ms": window_start_ms,
             "window_end_ms": window_end_ms,
             "window_duration_ms": (
@@ -352,6 +424,22 @@ class ShadowParityReporter:
             "matched_ticks": rep.matched_events,
             "missing_ticks": rep.missing_in_native,
             "extra_ticks": rep.extra_in_native,
+            "interval_parity": {
+                "python_ticks": iv_rep.python_total_events,
+                "native_ticks": iv_rep.native_total_events,
+                "matched_ticks": iv_rep.matched_events,
+                "missing_ticks": iv_rep.missing_in_native,
+                "extra_ticks": iv_rep.extra_in_native,
+                "parity_pct": _parity_pct(iv_rep.matched_events, iv_rep.python_total_events),
+            },
+            "cumulative_post_warmup_parity": {
+                "python_ticks": cum_py,
+                "native_ticks": cum_nat,
+                "matched_ticks": cum_matched,
+                "missing_ticks": cum_missing,
+                "extra_ticks": cum_extra,
+                "parity_pct": _parity_pct(cum_matched, cum_py),
+            },
             "instrument_id_mismatches": rep.instrument_id_mismatches,
             "same_ms_multiplicity": {
                 "symbols_compared": len(rep.per_symbol),

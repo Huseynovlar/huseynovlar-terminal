@@ -52,10 +52,15 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     src = MQ5_PATH.read_text(encoding="utf-8")
 
     # Version & read-only / zero-DLL invariants
-    assert '#property version   "2.11"' in src
+    assert '#property version   "2.12"' in src
     assert "#property strict" in src
     assert "#import" not in src
     assert "OrderSend" not in src
+    # v2.12 fixes: monotonic NowUtcMs calibration, false-positive ambiguous_overlap guard, safe diagnostics
+    assert "s_tight_locked" in src
+    assert "bool base_in_window = (from_msc <= base_time_msc);" in src
+    assert "bool base_aged_out" in src
+    assert "token_loaded=%s" in src
 
     # Snapshot Round Robin (no quadratic skip bug mutating rr_index inside + step loop)
     assert "int rr_start  = g_recovery_rr_index % g_symbol_count;" in src

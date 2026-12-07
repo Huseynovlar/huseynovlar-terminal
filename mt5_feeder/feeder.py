@@ -806,6 +806,8 @@ class MT5MarketFeeder:
         """Handle a validated Protocol V2 frame received from HuseynovlarFeedAdapter.mq5 over 127.0.0.1."""
         if self.config.capture_mode == "native_shadow":
             if self.shadow_reporter is not None:
+                if frame.get("type") == "catalog_snapshot":
+                    self.shadow_reporter.mark_native_ready()
                 self.shadow_reporter.record_native_frame(frame)
             elif self.shadow_comparator is not None:
                 self.shadow_comparator.record_native_frame(frame)
@@ -882,6 +884,7 @@ class MT5MarketFeeder:
             rejected_frames=rejected,
             native_heartbeat_metrics=hb_metrics,
             now_utc_ms=now_utc_ms,
+            advance_interval=True,
         )
         logger.info("SHADOW_PARITY_REPORT %s", json.dumps(report, allow_nan=False, separators=(",", ":")))
         return report

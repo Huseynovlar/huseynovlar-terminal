@@ -233,6 +233,7 @@ export function useMarketStream({
   const onOrderbookRef = useRef(onOrderbook);
   const onLiquidationRef = useRef(onLiquidation);
   const selectedProviderRef = useRef(selectedProvider);
+  const lastVisualTickTsRef = useRef<number>(0);
   onTickRef.current = onTick;
   onAnalyticalTickRef.current = onAnalyticalTick;
   onBarUpdateRef.current = onBarUpdate;
@@ -241,6 +242,10 @@ export function useMarketStream({
   selectedProviderRef.current = selectedProvider;
 
   const hasAnalyticalConsumers = Boolean(onAnalyticalTick || onBarUpdate);
+
+  useEffect(() => {
+    lastVisualTickTsRef.current = 0;
+  }, [canonSym, selectedProvider]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !canonSym) return;
@@ -263,6 +268,13 @@ export function useMarketStream({
         if (frame.type === "tick") {
           const parsed = parseTickFrame(canonSym, frame);
           if (parsed) {
+            const ts = parsed.source_time_utc_ms ?? parsed.ts_ms;
+            if (ts > 0 && lastVisualTickTsRef.current > 0 && ts < lastVisualTickTsRef.current) {
+              return;
+            }
+            if (ts > lastVisualTickTsRef.current) {
+              lastVisualTickTsRef.current = ts;
+            }
             onTickRef.current?.(parsed);
           }
         } else if (frame.type === "orderbook") {
