@@ -174,12 +174,12 @@ class FeederConfig:
         except ValueError:
             hist_deadline = 4.0
         try:
-            bar_ipc_budget = max(1, min(16, int(os.getenv("MT5_FEEDER_BAR_IPC_BUDGET", "4").strip())))
+            bar_ipc_budget = max(1, min(16, int(os.getenv("MT5_FEEDER_BAR_IPC_BUDGET", "1").strip())))
         except ValueError:
-            bar_ipc_budget = 4
+            bar_ipc_budget = 1
         use_ipc_thread = _parse_bool_env(
             "MT5_FEEDER_IPC_OWNER_THREAD",
-            default=(v2_enabled or capture_mode in ("python_v2", "native", "native_shadow")),
+            default=True,
         )
         try:
             native_port = max(1, min(65535, int(os.getenv("MT5_NATIVE_IPC_PORT", "18765").strip())))
@@ -1396,7 +1396,20 @@ class MT5MarketFeeder:
 
         t0 = time.monotonic()
         sent = 0
-        for index, (canon, broker_sym) in enumerate(list(self.symbol_map.items())):
+        all_items = list(self.symbol_map.items())
+        if len(all_items) > 32:
+            pinned = [(c, b) for c, b in all_items if c in self._dom_symbols]
+            bg = [(c, b) for c, b in all_items if c not in self._dom_symbols]
+            if bg:
+                cursor = getattr(self, "_legacy_rr_cursor", 0) % len(bg)
+                bg_chunk = [bg[(cursor + i) % len(bg)] for i in range(min(16, len(bg)))]
+                self._legacy_rr_cursor = (cursor + len(bg_chunk)) % len(bg)
+            else:
+                bg_chunk = []
+            poll_items = pinned + bg_chunk
+        else:
+            poll_items = all_items
+        for index, (canon, broker_sym) in enumerate(poll_items):
             tick = await self._run_ipc_live(lambda b=broker_sym: self.adapter.get_tick(b))
             if tick is not None:
                 sig = (
@@ -1622,11 +1635,20 @@ class MT5MarketFeeder:
             records = list(self.catalog.entries.values())
 
         rec_by_id = {rec.instrument_id: rec for rec in records}
-        due_ids = self.scheduler.select_due([rec.instrument_id for rec in records], now_mono=mono)
+        pinned_ids = {
+            rec.instrument_id
+            for rec in records
+            if rec.broker_symbol in self._dom_broker_symbols or rec.canonical_symbol in self._dom_symbols
+        }
+        due_ids = self.scheduler.select_due(
+            [rec.instrument_id for rec in records],
+            now_mono=mono,
+            pinned_ids=pinned_ids or None,
+        )
         due_records = [rec_by_id[iid] for iid in due_ids if iid in rec_by_id]
 
-        # Batched single-threaded IPC capture (<=16 symbols per IPC hop; zero MT5 thread-safety assumptions)
-        ipc_chunk_size = 16
+        # Batched single-threaded IPC capture (<=4 symbols per IPC hop; yields event loop between hops)
+        ipc_chunk_size = 4
         for chunk_start in range(0, len(due_records), ipc_chunk_size):
             chunk = due_records[chunk_start : chunk_start + ipc_chunk_size]
             end_dt = datetime.now(UTC) + timedelta(seconds=1)
@@ -1948,14 +1970,36 @@ class MT5MarketFeeder:
                                 }
                             )
 
-                        async def _reader() -> None:
+                        rpc_tasks: set[asyncio.Task[Any]] = set()
+                        fast_cmds = frozenset({"ack", "subscribe_dom", "unsubscribe_dom", "ping", "pong"})
+
+                        async def _run_rpc_bg(cmd_data: dict[str, Any], send_cb: Any = _send) -> None:
+                            try:
+                                await self.handle_command(cmd_data, send_cb)
+                            except asyncio.CancelledError:
+                                raise
+                            except Exception as exc:  # noqa: BLE001
+                                logger.warning("mt5_feeder: background command error (%s)", exc)
+
+                        async def _reader(
+                            _fast_cmds: frozenset[str] = fast_cmds,
+                            _rpc_tasks: set[asyncio.Task[Any]] = rpc_tasks,
+                            _send_cb: Any = _send,
+                        ) -> None:
                             async for raw in ws:
                                 try:
                                     data = json.loads(raw)
                                 except json.JSONDecodeError:
                                     continue
-                                if isinstance(data, dict):
-                                    await self.handle_command(data, _send)
+                                if not isinstance(data, dict):
+                                    continue
+                                cmd_type = str(data.get("type") or "").strip().lower()
+                                if cmd_type in _fast_cmds:
+                                    await self.handle_command(data, _send_cb)
+                                else:
+                                    t = asyncio.create_task(_run_rpc_bg(data, _send_cb))
+                                    _rpc_tasks.add(t)
+                                    t.add_done_callback(_rpc_tasks.discard)
 
                         async def _streamer() -> None:
                             last_hb = time.monotonic()
@@ -1974,7 +2018,7 @@ class MT5MarketFeeder:
                             {reader_task, streamer_task},
                             return_when=asyncio.FIRST_COMPLETED,
                         )
-                        for task in pending:
+                        for task in (*pending, *list(rpc_tasks)):
                             task.cancel()
                             with contextlib.suppress(asyncio.CancelledError):
                                 await task

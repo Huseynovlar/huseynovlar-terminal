@@ -416,12 +416,12 @@ class AdaptiveSymbolScheduler:
     def __init__(
         self,
         *,
-        hot_interval_ms: float = 25.0,
-        warm_interval_ms: float = 90.0,
-        cold_interval_ms: float = 250.0,
-        idle_interval_ms: float = 600.0,
-        max_poll_age_ms: float = 750.0,
-        max_batch_per_cycle: int = 64,
+        hot_interval_ms: float = 15.0,
+        warm_interval_ms: float = 80.0,
+        cold_interval_ms: float = 1200.0,
+        idle_interval_ms: float = 3000.0,
+        max_poll_age_ms: float = 4000.0,
+        max_batch_per_cycle: int = 24,
     ) -> None:
         self._hot_s = max(0.005, hot_interval_ms / 1000.0)
         self._warm_s = max(0.01, warm_interval_ms / 1000.0)
@@ -441,8 +441,15 @@ class AdaptiveSymbolScheduler:
             self._state[inst_id] = st
         return st
 
-    def select_due(self, instrument_ids: list[str], *, now_mono: float | None = None, limit: int | None = None) -> list[str]:
-        """Select due instruments prioritizing anti-starvation deadline, then HOT -> WARM -> COLD/IDLE (snapshot RR)."""
+    def select_due(
+        self,
+        instrument_ids: list[str],
+        *,
+        now_mono: float | None = None,
+        limit: int | None = None,
+        pinned_ids: set[str] | None = None,
+    ) -> list[str]:
+        """Select due instruments prioritizing pinned active symbols, then anti-starvation, HOT -> WARM -> COLD/IDLE."""
         n = len(instrument_ids)
         if n == 0:
             return []
@@ -453,6 +460,7 @@ class AdaptiveSymbolScheduler:
             return list(instrument_ids)
 
         rr_start = self._rr_cursor % n
+        due_pinned: list[str] = []
         overdue_starving: list[str] = []
         due_hot: list[str] = []
         due_warm: list[str] = []
@@ -461,6 +469,9 @@ class AdaptiveSymbolScheduler:
         for step in range(n):
             inst_id = instrument_ids[(rr_start + step) % n]
             st = self._get(inst_id, now)
+            if pinned_ids and inst_id in pinned_ids:
+                due_pinned.append(inst_id)
+                continue
             age_s = max(0.0, now - st.last_polled_mono)
             if age_s >= self._max_age_s:
                 overdue_starving.append(inst_id)
@@ -472,7 +483,7 @@ class AdaptiveSymbolScheduler:
                 else:
                     due_other.append(inst_id)
 
-        selected = (overdue_starving + due_hot + due_warm + due_other)[:cap]
+        selected = (due_pinned + overdue_starving + due_hot + due_warm + due_other)[:cap]
         self._rr_cursor = (rr_start + max(1, len(selected))) % n
         return selected
 

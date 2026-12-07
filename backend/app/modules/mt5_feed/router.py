@@ -913,6 +913,8 @@ class MT5FeedManager:
             )
             if entry is not None:
                 entry["broker_symbol"] = broker_symbol
+                if ws_hub.has_market_subscriber(canon):
+                    await ws_hub.broadcast("tick", entry)
                 if cfg.market_replay_enabled:
                     await ws_hub.replay_store.append_event(
                         provider_id=provider_id,
@@ -923,8 +925,6 @@ class MT5FeedManager:
                         event_type="tick",
                         payload=entry,
                     )
-                if ws_hub.has_market_subscriber(canon):
-                    await ws_hub.broadcast("tick", entry)
 
         ack = {
             "type": "ack",
