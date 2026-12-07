@@ -129,19 +129,28 @@ function TreasuryListPage() {
   const [selectedOp, setSelectedOp] = useState<TreasuryOp | null>(null);
 
   useEffect(() => {
+    setEnv(storeEnv);
+  }, [storeEnv]);
+
+  useEffect(() => {
     apiRequest<Array<{ id: string; name: string }>>("/brokers")
       .then((rows) => setBrokers(Array.isArray(rows) ? rows : []))
-      .catch(() => {});
-    apiRequest<Array<{ id: string; name: string; display_label?: string }>>("/accounts")
-      .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
       .catch(() => {});
     apiRequest<{ summary?: { total_usd?: number } }>("/institutional/wallets")
       .then((res) => setOnchainUsd(Number(res?.summary?.total_usd ?? 0)))
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    apiRequest<Array<{ id: string; name: string; display_label?: string }>>(`/accounts?env=${encodeURIComponent(env)}`)
+      .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
+      .catch(() => {});
+  }, [env]);
+
+  const reportReqIdRef = useRef(0);
   const loadReport = useCallback(
     async (silent = false) => {
+      const reqId = ++reportReqIdRef.current;
       if (!silent) setLoading(true);
       try {
         const params = new URLSearchParams({
@@ -152,11 +161,13 @@ function TreasuryListPage() {
         if (brokerFilter) params.set("broker", brokerFilter);
         if (accountFilter) params.set("account_id", accountFilter);
         const res = await apiRequest<TreasuryReport>(`/analytics/treasury?${params.toString()}`);
+        if (reqId !== reportReqIdRef.current) return;
         setReport(res);
       } catch (err) {
+        if (reqId !== reportReqIdRef.current) return;
         if (!silent) notify.error("Ошибка загрузки казны", err instanceof Error ? err.message : String(err));
       } finally {
-        if (!silent) setLoading(false);
+        if (reqId === reportReqIdRef.current && !silent) setLoading(false);
       }
     },
     [env, brokerFilter, accountFilter, sortState.field, sortState.dir],
@@ -285,7 +296,7 @@ function TreasuryListPage() {
         sortField: "timestamp",
         render: (op) => (
           <span className="font-mono text-[var(--text-secondary)] tabular-nums">
-            {formatTerminalDateTime(op.timestamp, { timezone: "UTC" })}
+            {formatTerminalDateTime(op.timestamp)}
           </span>
         ),
         exportValue: (op) => op.timestamp,
@@ -700,7 +711,7 @@ function TreasuryListPage() {
                   <div className="flex justify-between gap-2">
                     <span className="font-sans text-[var(--text-muted)]">Дата (UTC)</span>
                     <span className="text-[var(--text-primary)]">
-                      {formatTerminalDateTime(selectedOp.timestamp, { timezone: "UTC" })}
+                      {formatTerminalDateTime(selectedOp.timestamp)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">

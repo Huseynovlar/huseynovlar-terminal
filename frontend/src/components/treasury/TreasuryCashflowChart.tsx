@@ -107,7 +107,7 @@ export function TreasuryCashflowChart({ series, addOperationTo = "/dashboard/tre
         axisLabel: {
           color: textMuted,
           fontSize: 10,
-          formatter: (v: number) => `$${v}`,
+          formatter: (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(v)}`,
         },
       },
       series: [

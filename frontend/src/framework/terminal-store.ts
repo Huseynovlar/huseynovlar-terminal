@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { apiRequest, getAccessToken } from "@/framework/api-client";
+import { apiRequest, getAccessToken, isProtectedRoutePath } from "@/framework/api-client";
 import { soundEngine } from "@/framework/sound-engine";
 
 export type CurrencyMode = "USD" | "USC";
@@ -148,7 +148,7 @@ let syncTimer: number | undefined;
 
 export function queueServerPreferenceSync(patch: Record<string, unknown>) {
   if (typeof window === "undefined") return;
-  if (!getAccessToken() && !window.location.pathname.startsWith("/dashboard")) return;
+  if (!getAccessToken() && !isProtectedRoutePath(window.location.pathname)) return;
 
   pendingPatch = { ...pendingPatch, ...patch };
   if (syncTimer !== undefined) {
@@ -297,6 +297,7 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
       toggleSound: () => {
         const next = !get().soundEnabled;
         set({ soundEnabled: next });
+        soundEngine.setMuted(!next);
         if (next) {
           soundEngine.confirmEnable(true);
         }
@@ -305,6 +306,7 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
 
       setSoundEnabled: (enabled) => {
         set({ soundEnabled: enabled });
+        soundEngine.setMuted(!enabled);
         if (enabled) {
           soundEngine.confirmEnable(true);
         }

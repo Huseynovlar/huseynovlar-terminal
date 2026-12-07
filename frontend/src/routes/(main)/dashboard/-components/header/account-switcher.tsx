@@ -26,7 +26,6 @@ import {
 import { notify } from "@/components/ui/toast";
 import { authApi } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
-import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useAuthImage } from "@/framework/use-auth-image";
 import { useLiveSocket } from "@/framework/use-live-socket";
@@ -75,7 +74,6 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
 
   function handleToggleSound() {
     toggleSound();
-    soundEngine.toggleMute();
   }
 
   return (

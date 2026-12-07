@@ -2013,13 +2013,13 @@ async def _vault_get(db: AsyncSession, key: str, settings: Settings) -> str:
     if not row or not row.value_enc:
         return ""
     try:
-        return decrypt_secret(row.value_enc, settings.fernet_key)
+        return decrypt_secret(row.value_enc, settings.vault_master_key)
     except Exception:  # noqa: BLE001
         return ""
 
 
 async def _vault_set(db: AsyncSession, key: str, value: str, settings: Settings) -> None:
-    enc = encrypt_secret(value.strip(), settings.fernet_key)
+    enc = encrypt_secret(value.strip(), settings.vault_master_key)
     row = await db.get(SecretVaultEntry, key)
     if row is None:
         db.add(SecretVaultEntry(key=key, value_enc=enc))

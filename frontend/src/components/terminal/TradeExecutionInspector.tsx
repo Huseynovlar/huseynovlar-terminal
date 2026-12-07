@@ -136,9 +136,9 @@ export function TradeExecutionInspector({
   const deltaColor = signedDelta >= 0 ? "var(--bull)" : "var(--bear)";
 
   const openLocal = formatLocalDateTime(trade.open_time_utc);
-  const openUtc = formatTerminalDateTime(trade.open_time_utc, { timezone: "UTC" });
+  const openUtc = formatTerminalDateTime(trade.open_time_utc);
   const closeLocal = formatLocalDateTime(trade.close_time_utc);
-  const closeUtc = formatTerminalDateTime(trade.close_time_utc, { timezone: "UTC" });
+  const closeUtc = formatTerminalDateTime(trade.close_time_utc);
 
   const commSwap = trade.commission_swap_usd ?? trade.commission_usd + trade.swap_usd;
   const uscNet = formatUscSub(trade.net_pnl_usd, trade.currency);

@@ -153,10 +153,12 @@ const ONCHAIN_PERIODS = ["24H", "7D", "30D", "90D", "1Y"] as const;
 
 function fmtCompact(usd: number): string {
   if (!Number.isFinite(usd) || usd <= 0) return "—";
-  if (usd >= 1e9) return `$${(usd / 1e9).toFixed(2)}B`;
-  if (usd >= 1e6) return `$${(usd / 1e6).toFixed(1)}M`;
-  if (usd >= 1e3) return `$${(usd / 1e3).toFixed(0)}K`;
-  return `$${usd.toFixed(0)}`;
+  const sign = usd < 0 ? "-" : "";
+  const abs = Math.abs(usd);
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(0)}K`;
+  return `${sign}$${abs.toFixed(0)}`;
 }
 
 function OnchainDerivativesPage() {

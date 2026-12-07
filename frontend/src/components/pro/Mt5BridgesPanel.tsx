@@ -98,8 +98,10 @@ export function Mt5BridgesPanel() {
     }
   };
 
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
   const handleDelete = async (b: BridgeRobotDto) => {
-    if (!window.confirm(`Удалить мост «${b.name}»?`)) return;
+    setConfirmDeleteId(null);
     try {
       await apiRequest(`/robots/${encodeURIComponent(b.id)}`, { method: "DELETE" });
       notify.success("Мост удалён", b.name);
@@ -266,14 +268,33 @@ export function Mt5BridgesPanel() {
                           <Pencil className="size-2.5" />
                           Редактировать
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(b)}
-                          className="inline-flex h-6 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[var(--text-muted)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
-                          title="Удалить мост"
-                        >
-                          <Trash2 className="size-3" />
-                        </button>
+                        {confirmDeleteId === b.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleDelete(b)}
+                              className="inline-flex h-6 items-center rounded-[3px] bg-[var(--bear)] px-2 text-[10px] font-semibold text-white hover:opacity-90"
+                            >
+                              Удалить?
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="inline-flex h-6 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[10px] text-[var(--text-secondary)]"
+                            >
+                              Отмена
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(b.id)}
+                            className="inline-flex h-6 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[var(--text-muted)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+                            title="Удалить мост"
+                          >
+                            <Trash2 className="size-3" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

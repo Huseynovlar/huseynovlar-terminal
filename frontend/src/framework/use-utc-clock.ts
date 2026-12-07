@@ -75,7 +75,11 @@ export function formatTerminalClock(
             ? "LDN"
             : timezone === "Asia/Tokyo"
               ? "TYO"
-              : "UTC";
+              : timezone === "Europe/Istanbul"
+                ? "TRT"
+                : timezone === "Asia/Dubai"
+                  ? "GST"
+                  : "UTC";
     return { time, label };
   } catch {
     return { time: date.toISOString().slice(11, 19), label: "UTC" };

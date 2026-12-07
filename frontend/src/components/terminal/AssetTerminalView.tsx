@@ -2686,10 +2686,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         render: (d) => (
                           <div className="font-mono text-[10.5px] leading-tight tabular-nums">
                             <div className="text-[var(--text-secondary)]">
-                              {formatTerminalDateTime(d.open_time_utc, { timezone: "UTC" })}
+                              {formatTerminalDateTime(d.open_time_utc)}
                             </div>
                             <div className="text-[var(--text-muted)]">
-                              → {formatTerminalDateTime(d.close_time_utc, { timezone: "UTC" })}
+                              → {formatTerminalDateTime(d.close_time_utc)}
                             </div>
                           </div>
                         ),

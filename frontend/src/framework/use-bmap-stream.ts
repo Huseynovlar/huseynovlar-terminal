@@ -32,6 +32,7 @@ export function useBmapStream(onDelta: (payload: BmapDeltaPayload) => void): { c
 
     const connect = () => {
       if (!alive) return;
+      if (!getAccessToken()) return;
       const socket = new WebSocket(buildBmapWsUrl());
       ws = socket;
 
@@ -74,10 +75,27 @@ export function useBmapStream(onDelta: (payload: BmapDeltaPayload) => void): { c
       };
     };
 
+    const forceReconnect = () => {
+      if (!alive) return;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        ws.close();
+      } else {
+        connect();
+      }
+    };
+
+    window.addEventListener("ht:ws-force-reconnect", forceReconnect);
+    window.addEventListener("ht:auth-ready", forceReconnect);
     connect();
 
     return () => {
       alive = false;
+      window.removeEventListener("ht:ws-force-reconnect", forceReconnect);
+      window.removeEventListener("ht:auth-ready", forceReconnect);
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (ws) {
         if (ws.readyState === WebSocket.OPEN) {

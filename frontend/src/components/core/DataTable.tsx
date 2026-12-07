@@ -657,10 +657,19 @@ function DataTableInner<T>({
     triggerDownload(`\uFEFF${[headers.join(","), ...lines].join("\n")}`, `${baseName}.csv`, "text/csv;charset=utf-8");
   };
 
+  const resizeCleanupRef = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    };
+  }, []);
+
   // Column drag-resize handler
   const startResize = (colId: string, minWidth: number, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    resizeCleanupRef.current?.();
     const th = (e.currentTarget as HTMLElement).parentElement;
     const startX = e.clientX;
     const startWidth = th?.getBoundingClientRect().width ?? prefs.widths[colId] ?? 120;
@@ -672,12 +681,16 @@ function DataTableInner<T>({
         widths: { ...prev.widths, [colId]: nextWidth },
       }));
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("mouseup", cleanup);
+      if (resizeCleanupRef.current === cleanup) {
+        resizeCleanupRef.current = null;
+      }
     };
+    resizeCleanupRef.current = cleanup;
     window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("mouseup", cleanup);
   };
 
   const resetColumnWidth = (colId: string) => {

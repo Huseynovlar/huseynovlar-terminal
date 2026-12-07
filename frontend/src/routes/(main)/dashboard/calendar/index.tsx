@@ -266,7 +266,7 @@ function CalendarsHubPage() {
             setSelectedEvent({
               id: found.id,
               title: found.title,
-              date: formatTerminalDateTime(found.event_time, { timezone: "UTC" }),
+              date: formatTerminalDateTime(found.event_time),
               currency: found.currency,
               impact: found.impact,
               actual: found.actual,
@@ -621,7 +621,7 @@ function CalendarsHubPage() {
                             setSelectedEvent({
                               id: ev.id,
                               title: ev.title,
-                              date: formatTerminalDateTime(ev.event_time, { timezone: "UTC" }),
+                              date: formatTerminalDateTime(ev.event_time),
                               currency: ev.currency,
                               impact: ev.impact,
                               actual: ev.actual,
@@ -639,7 +639,7 @@ function CalendarsHubPage() {
                           }`}
                         >
                           <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">
-                            {formatTerminalDateTime(ev.event_time, { timezone: "UTC" })}
+                            {formatTerminalDateTime(ev.event_time)}
                           </td>
                           <td className="px-2 font-mono font-semibold text-[var(--text-primary)]">{ev.currency}</td>
                           <td className="px-2">

@@ -91,10 +91,15 @@ export function isAuthNoRefreshPath(path: string): boolean {
   return AUTH_NO_REFRESH_PATHS.some((p) => cleanPath === p || cleanPath.endsWith(p));
 }
 
+export function isProtectedRoutePath(pathname: string): boolean {
+  const clean = (pathname || "/").trim() || "/";
+  return !clean.startsWith("/auth") && clean !== "/unauthorized";
+}
+
 function redirectToLoginIfProtected() {
   if (typeof window === "undefined") return;
-  const pathname = window.location.pathname || "";
-  if (pathname.startsWith("/dashboard") && !redirectingToLogin) {
+  const pathname = window.location.pathname || "/";
+  if (isProtectedRoutePath(pathname) && !redirectingToLogin) {
     redirectingToLogin = true;
     window.location.replace("/auth/v2/login");
   }
@@ -248,7 +253,7 @@ async function ensureWsRpcReady(path: string, init: RequestInit, timeoutMs = 450
   if (!isRpcEligibleRequest(path, init)) return false;
   if (activeRpcSocket && activeRpcSocket.readyState === WebSocket.OPEN) return true;
 
-  const onDashboard = (window.location.pathname || "").startsWith("/dashboard");
+  const onDashboard = isProtectedRoutePath(window.location.pathname || "/");
   const shouldWait =
     wsRpcConnecting ||
     (activeRpcSocket !== null && activeRpcSocket.readyState === WebSocket.CONNECTING) ||

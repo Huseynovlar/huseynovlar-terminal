@@ -126,8 +126,10 @@ function NewsWirePage() {
     return () => window.removeEventListener("ht:open-news-toast", onToastOpen);
   }, []);
 
+  const newsReqIdRef = useRef(0);
   const loadNews = useCallback(
     async (silent = false) => {
+      const reqId = ++newsReqIdRef.current;
       if (!silent) setLoading(true);
       try {
         const qs = new URLSearchParams();
@@ -142,12 +144,14 @@ function NewsWirePage() {
           typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("selection_id") : null;
         if (urlSelectionId && urlSelectionId.trim()) qs.set("selection_id", urlSelectionId.trim());
         const res = await apiRequestPaged<NewsArticle>(`/intelligence/news?${qs.toString()}`, pageNum, pageSize);
+        if (reqId !== newsReqIdRef.current) return;
         let nextItems = res.items;
         const urlSel =
           typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("selected") : null;
         if (urlSel && !nextItems.some((a) => a.id === urlSel)) {
           try {
             const single = await apiRequest<NewsArticle>(`/intelligence/news/${encodeURIComponent(urlSel)}`);
+            if (reqId !== newsReqIdRef.current) return;
             if (single && single.id) {
               nextItems = [single, ...nextItems];
             }
@@ -165,9 +169,10 @@ function NewsWirePage() {
           return null;
         });
       } catch (err) {
+        if (reqId !== newsReqIdRef.current) return;
         if (!silent) notify.error("Ошибка загрузки ленты", err instanceof Error ? err.message : String(err));
       } finally {
-        if (!silent) setLoading(false);
+        if (reqId === newsReqIdRef.current && !silent) setLoading(false);
       }
     },
     [category, highImpactOnly, portfolioOnly, searchQuery, sortField, sortDir, pageNum],
@@ -177,36 +182,49 @@ function NewsWirePage() {
     void loadNews(false);
   }, [loadNews]);
 
-  // Real-time /ws/news stream (explicitly unsubscribes on unmount, zero manual refresh button)
-  const handleLiveNewsItem = useCallback((live: LiveNewsItem) => {
-    const incoming: NewsArticle = {
-      id: live.id,
-      source: live.source,
-      category: live.category || "global",
-      title: stripHtmlSafe(live.title),
-      url: live.url || "",
-      source_url: live.source_url || live.url || "",
-      summary: stripHtmlSafe(live.summary || ""),
-      affected_assets: live.affected_assets,
-      sentiment: live.sentiment.toLowerCase(),
-      impact_score: live.impact_score,
-      is_breaking: live.is_breaking,
-      verification_count: 1,
-      verified_source_count: 1,
-      published_at: live.published_at,
-    };
+  // Real-time /ws/news stream (respects active category, impact & search filters)
+  const handleLiveNewsItem = useCallback(
+    (live: LiveNewsItem) => {
+      const cat = (live.category || "global").toLowerCase();
+      if (category && category !== "all" && cat !== category.toLowerCase()) return;
+      if (highImpactOnly && Number(live.impact_score ?? 0) < 7 && !live.is_breaking) return;
+      const cleanTitle = stripHtmlSafe(live.title);
+      const cleanSummary = stripHtmlSafe(live.summary || "");
+      const qTrim = searchQuery.trim().toLowerCase();
+      if (qTrim && !cleanTitle.toLowerCase().includes(qTrim) && !cleanSummary.toLowerCase().includes(qTrim)) {
+        return;
+      }
 
-    const scrolledDown = (wireListRef.current?.scrollTop ?? 0) > 40;
-    if (scrolledDown) {
-      setPendingItems((prev) => (prev.some((x) => x.id === incoming.id) ? prev : [incoming, ...prev].slice(0, 50)));
-    } else {
-      setArticles((prev) => {
-        if (prev.some((x) => x.id === incoming.id || x.title === incoming.title)) return prev;
-        return [incoming, ...prev].slice(0, 150);
-      });
-      setTotal((n) => n + 1);
-    }
-  }, []);
+      const incoming: NewsArticle = {
+        id: live.id,
+        source: live.source,
+        category: live.category || "global",
+        title: cleanTitle,
+        url: live.url || "",
+        source_url: live.source_url || live.url || "",
+        summary: cleanSummary,
+        affected_assets: live.affected_assets,
+        sentiment: live.sentiment.toLowerCase(),
+        impact_score: live.impact_score,
+        is_breaking: live.is_breaking,
+        verification_count: 1,
+        verified_source_count: 1,
+        published_at: live.published_at,
+      };
+
+      const scrolledDown = (wireListRef.current?.scrollTop ?? 0) > 40;
+      if (scrolledDown) {
+        setPendingItems((prev) => (prev.some((x) => x.id === incoming.id) ? prev : [incoming, ...prev].slice(0, 50)));
+      } else {
+        setArticles((prev) => {
+          if (prev.some((x) => x.id === incoming.id || x.title === incoming.title)) return prev;
+          return [incoming, ...prev].slice(0, 150);
+        });
+        setTotal((n) => n + 1);
+      }
+    },
+    [category, highImpactOnly, searchQuery],
+  );
 
   useNewsStream(handleLiveNewsItem);
 

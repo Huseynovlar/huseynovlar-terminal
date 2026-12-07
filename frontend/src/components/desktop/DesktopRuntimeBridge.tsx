@@ -247,10 +247,12 @@ export function DesktopRuntimeBridge({
       }>;
     };
     if (!nav.getBattery) return;
+    let unmounted = false;
     let cleanup: (() => void) | undefined;
     void nav
       .getBattery()
       .then((bat) => {
+        if (unmounted) return;
         const update = () => {
           const saver = !bat.charging && bat.level <= 0.4;
           document.documentElement.setAttribute("data-battery-saver", saver ? "true" : "false");
@@ -264,7 +266,10 @@ export function DesktopRuntimeBridge({
         };
       })
       .catch(() => {});
-    return () => cleanup?.();
+    return () => {
+      unmounted = true;
+      cleanup?.();
+    };
   }, []);
 
   // 6. Drag-and-Drop .csv / .set files directly into the terminal window (Section 6.6)

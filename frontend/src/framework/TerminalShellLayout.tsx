@@ -449,6 +449,9 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
         }
       } catch {
         clearAccessToken();
+        void import("@/services/tauriBridge")
+          .then(({ clearDesktopSession }) => clearDesktopSession())
+          .catch(() => {});
         if (!cancelled) {
           window.location.replace("/auth/v2/login");
         }

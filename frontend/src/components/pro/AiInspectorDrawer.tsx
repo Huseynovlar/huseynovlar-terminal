@@ -103,9 +103,18 @@ export function AiInspectorDrawer() {
   const effectiveSymbol = context?.symbol || activeReg?.symbol || "";
   const entityLabel = context?.entityLabel || activeReg?.entityLabel || effectiveSymbol || "";
 
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    };
+  }, []);
+
   const startResize = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>) => {
       e.preventDefault();
+      resizeCleanupRef.current?.();
       setResizing(true);
       const startX = e.clientX;
       const startW = panelWidth;
@@ -113,10 +122,13 @@ export function AiInspectorDrawer() {
         const nextW = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, startW + (startX - ev.clientX)));
         setPanelWidth(nextW);
       };
-      const onUp = () => {
+      const cleanup = () => {
         setResizing(false);
         window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
+        window.removeEventListener("mouseup", cleanup);
+        if (resizeCleanupRef.current === cleanup) {
+          resizeCleanupRef.current = null;
+        }
         setPanelWidth((cur) => {
           try {
             window.localStorage.setItem(WIDTH_STORAGE_KEY, String(cur));
@@ -126,8 +138,9 @@ export function AiInspectorDrawer() {
           return cur;
         });
       };
+      resizeCleanupRef.current = cleanup;
       window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
+      window.addEventListener("mouseup", cleanup);
     },
     [panelWidth],
   );

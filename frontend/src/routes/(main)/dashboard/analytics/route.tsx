@@ -195,6 +195,10 @@ function AnalyticsLabPage() {
   const [robotTradesLoading, setRobotTradesLoading] = useState(false);
 
   useEffect(() => {
+    setEnv(storeEnv);
+  }, [storeEnv]);
+
+  useEffect(() => {
     if (!inspectedRobot) {
       setRobotTrades([]);
       return;
@@ -202,6 +206,7 @@ function AnalyticsLabPage() {
     let active = true;
     setRobotTradesLoading(true);
     const params = new URLSearchParams({
+      env,
       period: period === "1Y" ? "ALL" : period,
       robot: inspectedRobot.magic_number === 0 ? "MANUAL" : String(inspectedRobot.magic_number),
       sort_by: "close_time_msc",
@@ -222,30 +227,39 @@ function AnalyticsLabPage() {
     return () => {
       active = false;
     };
-  }, [inspectedRobot, period, brokerId, accountId]);
+  }, [inspectedRobot, env, period, brokerId, accountId]);
 
   useEffect(() => {
     apiRequest<Array<{ id: string; name: string }>>("/brokers")
       .then((rows) => setBrokers(Array.isArray(rows) ? rows : []))
-      .catch(() => {});
-    apiRequest<Array<{ id: string; name: string; mt5_login: string; display_label?: string }>>("/accounts")
-      .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
-      .catch(() => {});
-    apiRequest<{ items?: Array<{ id: string; name: string; magic_number: number }> } | Array<{ id: string; name: string; magic_number: number }>>("/robots")
-      .then((res) => {
-        const list = Array.isArray(res) ? res : (res?.items ?? []);
-        setRobots(list);
-      })
       .catch(() => {});
     apiRequest<{ items?: Array<{ code: string }> }>("/assets?page=1&page_size=200")
       .then((res) => setAssetSymbols((res?.items ?? []).map((x) => x.code)))
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    const envQs = `?env=${encodeURIComponent(env)}`;
+    apiRequest<Array<{ id: string; name: string; mt5_login: string; display_label?: string }>>(`/accounts${envQs}`)
+      .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
+      .catch(() => {});
+    apiRequest<
+      | { items?: Array<{ id: string; name: string; magic_number: number }> }
+      | Array<{ id: string; name: string; magic_number: number }>
+    >(`/robots${envQs}`)
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (res?.items ?? []);
+        setRobots(list);
+      })
+      .catch(() => {});
+  }, [env]);
+
   const days = PERIOD_TO_DAYS[period] ?? "90";
+  const analyticsReqIdRef = useRef(0);
 
   const loadAnalytics = useCallback(
     async (silent = false) => {
+      const reqId = ++analyticsReqIdRef.current;
       if (!silent) setLoading(true);
       try {
         const qs = new URLSearchParams({ days, env });
@@ -255,12 +269,14 @@ function AnalyticsLabPage() {
         if (robotMagic !== "") qs.set("magic_number", robotMagic);
         if (side) qs.set("side", side);
         const res = await apiRequest<AnalyticsOverview>(`/analytics/overview?${qs.toString()}`);
+        if (reqId !== analyticsReqIdRef.current) return;
         setData(res);
       } catch (err) {
+        if (reqId !== analyticsReqIdRef.current) return;
         if (!silent)
           notify.error("Ошибка загрузки аналитики", err instanceof Error ? err.message : String(err));
       } finally {
-        if (!silent) setLoading(false);
+        if (reqId === analyticsReqIdRef.current && !silent) setLoading(false);
       }
     },
     [days, env, brokerId, accountId, symbol, robotMagic, side],
@@ -301,6 +317,7 @@ function AnalyticsLabPage() {
       const res = await apiRequest<AiReviewResponse>("/analytics/ai-review", {
         method: "POST",
         body: JSON.stringify({
+          env,
           account_id: accountId || null,
           symbol: symbol.trim() ? symbol.trim().toUpperCase() : null,
           side: side || null,
@@ -1069,7 +1086,7 @@ function AnalyticsLabPage() {
                                       </span>
                                     </div>
                                     <div className="truncate font-sans text-[10px] text-[var(--text-muted)]">
-                                      {formatTerminalDateTime(tr.close_time_utc, { timezone: "UTC" })} ·{" "}
+                                      {formatTerminalDateTime(tr.close_time_utc)} ·{" "}
                                       {tr.account_display || formatAccountLabel({ name: tr.account_name, mt5_login: tr.account_login, broker_name: tr.broker_name })}
                                     </div>
                                   </div>

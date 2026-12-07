@@ -26,6 +26,7 @@ import { SearchSelect } from "@/components/ui/search-select";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { type SoundCategory, type SoundConfig, soundEngine } from "@/framework/sound-engine";
+import { type TimezoneMode, useTerminalStore } from "@/framework/terminal-store";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 
 export const Route = createFileRoute("/(main)/dashboard/settings/")({
@@ -410,12 +411,17 @@ function SettingsHubPage() {
                   onValueChange={(val) => {
                     setTimezone(val);
                     localStorage.setItem("ht_tz", val);
+                    useTerminalStore.getState().setTimezone(val as TimezoneMode);
                     notify.success("Часовой пояс обновлён", val);
                   }}
                   options={[
                     { value: "UTC", label: "UTC (Рекомендуется)" },
-                    { value: "Asia/Baku", label: "Asia/Baku (UTC+4)" },
-                    { value: "local", label: "Локальное время браузера" },
+                    { value: "Asia/Baku", label: "Asia/Baku (AZT, UTC+4)" },
+                    { value: "Europe/Istanbul", label: "Europe/Istanbul (TRT, UTC+3)" },
+                    { value: "Asia/Dubai", label: "Asia/Dubai (GST, UTC+4)" },
+                    { value: "Europe/London", label: "Europe/London (LDN)" },
+                    { value: "America/New_York", label: "America/New_York (EST)" },
+                    { value: "Asia/Tokyo", label: "Asia/Tokyo (TYO, UTC+9)" },
                   ]}
                 />
               </div>

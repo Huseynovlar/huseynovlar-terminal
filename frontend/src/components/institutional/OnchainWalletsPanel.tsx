@@ -275,7 +275,7 @@ export function OnchainWalletsPanel({
         sortable: true,
         render: (w) => (
           <span className="font-mono text-[var(--text-muted)] tabular-nums">
-            {formatTerminalDateTime(w.last_activity_utc, { timezone: "UTC" })}
+            {formatTerminalDateTime(w.last_activity_utc, { timezone: undefined })}
           </span>
         ),
         exportValue: (w) => w.last_activity_utc,
@@ -350,7 +350,7 @@ export function OnchainWalletsPanel({
         sortField: "timestamp_utc",
         render: (tx) => (
           <span className="font-mono text-[var(--text-secondary)] tabular-nums">
-            {formatTerminalDateTime(tx.timestamp_utc, { timezone: "UTC" })}
+            {formatTerminalDateTime(tx.timestamp_utc, { timezone: undefined })}
           </span>
         ),
         exportValue: (tx) => tx.timestamp_utc,

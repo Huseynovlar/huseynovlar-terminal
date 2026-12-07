@@ -139,17 +139,24 @@ function JournalPage() {
   const [ratingDraft, setRatingDraft] = useState<number>(0);
   const [savingNote, setSavingNote] = useState(false);
 
+  const envMode = useTerminalStore((s) => s.envMode);
+  const tradesReqIdRef = useRef(0);
+
   useEffect(() => {
     apiRequest<Array<{ id: string; name: string }>>("/brokers")
       .then((rows) => setBrokers(Array.isArray(rows) ? rows : []))
       .catch(() => {});
-    apiRequest<Array<{ id: string; name: string; display_label?: string }>>("/accounts")
+  }, []);
+
+  useEffect(() => {
+    const envQs = `?env=${encodeURIComponent(envMode)}`;
+    apiRequest<Array<{ id: string; name: string; display_label?: string }>>(`/accounts${envQs}`)
       .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
       .catch(() => {});
-    apiRequest<Array<{ id: string; name: string; magic_number: number }>>("/robots")
+    apiRequest<Array<{ id: string; name: string; magic_number: number }>>(`/robots${envQs}`)
       .then((rows) => setRobots(Array.isArray(rows) ? rows : []))
       .catch(() => {});
-  }, []);
+  }, [envMode]);
 
   // Sync all filters & sorting to URL
   useEffect(() => {
@@ -179,9 +186,11 @@ function JournalPage() {
 
   const loadTrades = useCallback(
     async (silent = false) => {
+      const reqId = ++tradesReqIdRef.current;
       if (!silent) setLoading(true);
       try {
         const params = new URLSearchParams({
+          env: envMode,
           period: dateFilter ? "ALL" : period,
           sort_by: sortField,
           sort_dir: sortDir,
@@ -198,14 +207,16 @@ function JournalPage() {
         if (tagFilter) params.set("tag", tagFilter);
         if (searchQ.trim()) params.set("q", searchQ.trim());
         const res = await apiRequest<JournalResponse>(`/journal/trades?${params.toString()}`);
+        if (reqId !== tradesReqIdRef.current) return;
         setData(res);
       } catch (err) {
+        if (reqId !== tradesReqIdRef.current) return;
         if (!silent) notify.error("Ошибка загрузки журнала", err instanceof Error ? err.message : String(err));
       } finally {
-        if (!silent) setLoading(false);
+        if (reqId === tradesReqIdRef.current && !silent) setLoading(false);
       }
     },
-    [dateFilter, period, brokerId, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ, sortField, sortDir],
+    [envMode, dateFilter, period, brokerId, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ, sortField, sortDir],
   );
 
   useEffect(() => {
@@ -525,7 +536,7 @@ function JournalPage() {
                 sortValue: (tr) => tr.close_time_msc,
                 render: (tr) => (
                   <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                    {formatTerminalDateTime(tr.close_time_utc, { timezone: "UTC" })}
+                    {formatTerminalDateTime(tr.close_time_utc)}
                   </span>
                 ),
               },

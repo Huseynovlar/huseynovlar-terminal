@@ -39,7 +39,7 @@ import {
   useContextMenu,
 } from "@/components/core";
 import { notify } from "@/components/ui/toast";
-import { apiRequest, getAccessToken } from "@/framework/api-client";
+import { apiRequest, apiRequestRaw } from "@/framework/api-client";
 import { formatAccountWithBroker } from "@/lib/account-label";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
@@ -156,7 +156,9 @@ export const Route = createFileRoute("/(main)/dashboard/accounts/")({
 });
 
 function fmtUsd(v: number): string {
-  return `$${Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const num = Number(v || 0);
+  const sign = num < 0 ? "-" : "";
+  return `${sign}$${Math.abs(num).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function fmtSignedUsd(v: number): string {
@@ -295,12 +297,18 @@ function AccountsAndBrokersPage() {
     try {
       const [res, tradesRes] = await Promise.all([
         apiRequest<AccountDetailResponse>(`/accounts/${accId}`),
-        apiRequest<{ items?: RoundTripTrade[] } | RoundTripTrade[]>(`/journal/trades?account_id=${accId}&limit=100`).catch(
-          () => ({ items: [] }),
-        ),
+        apiRequest<{ trades?: RoundTripTrade[]; items?: RoundTripTrade[] } | RoundTripTrade[]>(
+          `/journal/trades?account_id=${accId}&limit=100`,
+        ).catch(() => ({ trades: [] as RoundTripTrade[], items: [] as RoundTripTrade[] })),
       ]);
       setDetail(res);
-      const tItems = Array.isArray(tradesRes) ? tradesRes : Array.isArray(tradesRes?.items) ? tradesRes.items : [];
+      const tItems = Array.isArray(tradesRes)
+        ? tradesRes
+        : Array.isArray(tradesRes?.trades)
+          ? tradesRes.trades
+          : Array.isArray(tradesRes?.items)
+            ? tradesRes.items
+            : [];
       setAccountTrades(tItems);
     } catch {
       setDetail(null);
@@ -618,13 +626,8 @@ function AccountsAndBrokersPage() {
           secondsLeft: data.expires_in_sec || 60,
         });
       } else if (kind === "download_set") {
-        const token = getAccessToken();
-        const resp = await fetch(`/api/v1/accounts/${account.id}/bridge-set`, {
+        const resp = await apiRequestRaw(`/accounts/${account.id}/bridge-set`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
           body: JSON.stringify(payload),
         });
         if (!resp.ok) {

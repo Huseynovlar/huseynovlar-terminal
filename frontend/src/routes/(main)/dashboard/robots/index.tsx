@@ -44,7 +44,7 @@ import { KillSwitchModal } from "@/components/robots/KillSwitchModal";
 import { MultiBacktestCombinerModal, RobotDriftTab } from "@/components/robots/RobotBacktestAndCombiner";
 import { RobotRejectionsTab } from "@/components/robots/RobotRejectionsTab";
 import { notify } from "@/components/ui/toast";
-import { apiRequest, getAccessToken } from "@/framework/api-client";
+import { apiRequest, apiRequestRaw } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useAiPageContext } from "@/framework/use-ai-page-context";
 import { useLiveEvents } from "@/framework/use-live-socket";
@@ -467,7 +467,7 @@ function RobotsAndBridgesPage() {
         axisLabel: {
           fontSize: 10,
           fontFamily: "IBM Plex Mono",
-          formatter: (v: number) => `$${v.toLocaleString("en-US")}`,
+          formatter: (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US")}`,
         },
       },
       series: [
@@ -738,13 +738,8 @@ function RobotsAndBridgesPage() {
           secondsLeft: data.expires_in_sec || 60,
         });
       } else if (kind === "download_set") {
-        const token = getAccessToken();
-        const resp = await fetch(`/api/v1/accounts/${accountId}/bridge-set`, {
+        const resp = await apiRequestRaw(`/accounts/${accountId}/bridge-set`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
           body: JSON.stringify(payload),
         });
         if (!resp.ok) throw new Error("Не удалось скачать .set файл (проверьте 2FA)");

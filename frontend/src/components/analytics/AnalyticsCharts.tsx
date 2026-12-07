@@ -143,7 +143,8 @@ export function SyncedEquityDrawdownCharts({
             color: textMuted,
             fontSize: 10,
             fontFamily: '"IBM Plex Mono", monospace',
-            formatter: (v: number) => (mode === "twr" ? `${v.toFixed(1)}%` : `$${v.toLocaleString("en-US", { maximumFractionDigits: 1 })}`),
+            formatter: (v: number) =>
+              mode === "twr" ? `${v.toFixed(1)}%` : `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 1 })}`,
           },
         },
         series: [
@@ -536,7 +537,7 @@ export function HourlyWeekdayCharts({
         type: "value",
         scale: true,
         splitLine: { lineStyle: { color: gridColor, type: "dashed" } },
-        axisLabel: { color: textMuted, fontSize: 9, fontFamily: '"IBM Plex Mono", monospace', formatter: (v: number) => `$${v}` },
+        axisLabel: { color: textMuted, fontSize: 9, fontFamily: '"IBM Plex Mono", monospace', formatter: (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(v)}` },
       },
       series: [
         {
@@ -877,7 +878,7 @@ export function BrokerRobotAttributionChart({
         xAxis: {
           type: "value",
           splitLine: { lineStyle: { color: gridColor, type: "dashed" } },
-          axisLabel: { color: textMuted, fontSize: 9, fontFamily: mono, formatter: (v: number) => `$${v}` },
+          axisLabel: { color: textMuted, fontSize: 9, fontFamily: mono, formatter: (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(v)}` },
         },
         yAxis: {
           type: "category",

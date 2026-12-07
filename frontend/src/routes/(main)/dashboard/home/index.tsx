@@ -170,36 +170,43 @@ function HomeCommandCenterPage() {
 
   const livePortfolio = useTerminalStore((s) => s.livePortfolio);
   const privacyMode = useTerminalStore((s) => s.privacyMode);
+  const envMode = useTerminalStore((s) => s.envMode);
   const setWsTelemetry = useTerminalStore((s) => s.setWsTelemetry);
   const layoutCtrl = useDashboardLayouts();
 
   const tradeRefreshTimerRef = useRef<number | null>(null);
+  const summaryReqIdRef = useRef(0);
 
-  // Single REST load on mount / period switch — ZERO periodic setInterval REST polling!
-  const fetchSummary = useCallback(async (targetPeriod: EquityPeriod, silent: boolean) => {
+  // Single REST load on mount / period / env switch — ZERO periodic setInterval REST polling!
+  const fetchSummary = useCallback(async (targetPeriod: EquityPeriod, targetEnv: string, silent: boolean) => {
+    const reqId = ++summaryReqIdRef.current;
     if (!silent) {
       setCurveLoading(true);
     }
     try {
       const data = await apiRequest<HomeSummary>(
-        `/analytics/home-summary?period=${encodeURIComponent(targetPeriod)}`,
+        `/analytics/home-summary?period=${encodeURIComponent(targetPeriod)}&env=${encodeURIComponent(targetEnv)}`,
       );
+      if (reqId !== summaryReqIdRef.current) return;
       setSummary(data);
       setErrorMsg(null);
     } catch (err) {
+      if (reqId !== summaryReqIdRef.current) return;
       if (!silent) {
         setErrorMsg(err instanceof Error ? err.message : "Ошибка загрузки панели");
       }
     } finally {
-      setInitialLoading(false);
-      setCurveLoading(false);
+      if (reqId === summaryReqIdRef.current) {
+        setInitialLoading(false);
+        setCurveLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void fetchSummary(period, summary !== null);
+    void fetchSummary(period, envMode, summary !== null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period]);
+  }, [period, envMode]);
 
   useEffect(() => {
     return () => {
@@ -326,11 +333,11 @@ function HomeCommandCenterPage() {
             window.clearTimeout(tradeRefreshTimerRef.current);
           }
           tradeRefreshTimerRef.current = window.setTimeout(() => {
-            void fetchSummary(period, true);
+            void fetchSummary(period, envMode, true);
           }, 2000);
         }
       },
-      [fetchSummary, period],
+      [fetchSummary, period, envMode],
     ),
   );
 
