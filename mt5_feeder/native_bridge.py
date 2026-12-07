@@ -78,6 +78,7 @@ class InstrumentWatermark:
     last_time_msc: int | None = None
     last_ms_identities: list[tuple[Any, ...]] = field(default_factory=list)
     last_published_seq: int = 0
+    pending_switch_reconcile: bool = False
 
 
 def _event_identity_tuple(ev: dict[str, Any]) -> tuple[Any, ...]:
@@ -156,10 +157,13 @@ class ActiveSourceController:
         native_last_activity_mono: float | None,
         native_connected_since_mono: float | None,
         cursor_engine: TickCursorEngine,
+        native_handshake_ready: bool = True,
         now_mono: float | None = None,
     ) -> str | None:
         """Evaluate whether to transition between `native` and `python_fallback`.
 
+        Transition to `native` requires BOTH an active fresh connection AND completed
+        `hello` + `catalog_snapshot` handshake (`native_handshake_ready=True`).
         Returns the transition name (`'failover_to_python'` or `'failback_to_native'`) if switched,
         else `None`.
         """
@@ -169,6 +173,7 @@ class ActiveSourceController:
         now = now_mono if now_mono is not None else time.monotonic()
         native_fresh = (
             native_connected
+            and native_handshake_ready
             and native_last_activity_mono is not None
             and (now - native_last_activity_mono) <= self._stale_sec
         )
@@ -177,6 +182,9 @@ class ActiveSourceController:
             if not native_fresh:
                 # Failover: Native MQ5 -> Python Capture
                 self.reconcile_python_cursors(cursor_engine)
+                # TickCursorEngine is now seeded with exact watermarks; do not double-filter
+                for wm in self._watermarks.values():
+                    wm.pending_switch_reconcile = False
                 self.active_source = "python_fallback"
                 self.failover_count += 1
                 self._rotate_epoch("py")
@@ -189,11 +197,15 @@ class ActiveSourceController:
         elif self.active_source == "python_fallback":
             stable_elapsed = (
                 (now - native_connected_since_mono)
-                if (native_connected and native_connected_since_mono is not None)
+                if (native_connected and native_handshake_ready and native_connected_since_mono is not None)
                 else -1.0
             )
             if native_fresh and stable_elapsed >= self._failback_stable_sec:
                 # Failback: Python Capture -> Native MQ5
+                # Mark existing watermarks so overlapping first batch from Native is deduplicated once
+                for wm in self._watermarks.values():
+                    if wm.last_time_msc is not None:
+                        wm.pending_switch_reconcile = True
                 self.active_source = "native"
                 self.failback_count += 1
                 self._rotate_epoch("native")
@@ -229,7 +241,12 @@ class ActiveSourceController:
     ) -> list[dict[str, Any]]:
         """Filter out any events already published by the previous source and advance watermarks.
 
-        Preserves exact same-millisecond multiplicity using ordered identity tuples.
+        Preserves exact same-millisecond multiplicity:
+        - During switch reconciliation (`pending_switch_reconcile=True`), consumes exact prefix
+          matches of already-published identities at `wm.last_time_msc`, while accepting any
+          genuinely additional identical ticks at that millisecond.
+        - During steady state (`pending_switch_reconcile=False`), never drops genuine identical
+          ticks arriving at the same millisecond across consecutive batches.
         """
         if self.mode == "native" and source != self.active_source:
             self.filtered_duplicates_on_switch += len(events)
@@ -238,9 +255,10 @@ class ActiveSourceController:
         wm = self.watermark_for(instrument_id)
         accepted: list[dict[str, Any]] = []
 
-        # Track how many committed same-ms identities we have matched in this batch
-        committed_same_ms = list(wm.last_ms_identities)
+        reconciling = wm.pending_switch_reconcile
+        committed_same_ms = list(wm.last_ms_identities) if reconciling else []
         same_ms_matched = 0
+        reached_watermark_ms = False
 
         for ev in events:
             raw_ts = ev.get("source_time_ms_raw", ev.get("source_time_utc_ms"))
@@ -252,7 +270,12 @@ class ActiveSourceController:
                     self.filtered_duplicates_on_switch += 1
                     continue
                 if ts == wm.last_time_msc:
-                    if same_ms_matched < len(committed_same_ms) and ident == committed_same_ms[same_ms_matched]:
+                    reached_watermark_ms = True
+                    if (
+                        reconciling
+                        and same_ms_matched < len(committed_same_ms)
+                        and ident == committed_same_ms[same_ms_matched]
+                    ):
                         same_ms_matched += 1
                         self.filtered_duplicates_on_switch += 1
                         continue
@@ -263,6 +286,8 @@ class ActiveSourceController:
                 # Strictly newer millisecond
                 wm.last_time_msc = ts
                 wm.last_ms_identities = [ident]
+                wm.pending_switch_reconcile = False
+                reconciling = False
                 committed_same_ms = []
                 same_ms_matched = 0
                 accepted.append(ev)
@@ -270,7 +295,12 @@ class ActiveSourceController:
                 if ts is not None:
                     wm.last_time_msc = ts
                     wm.last_ms_identities = [ident]
+                    wm.pending_switch_reconcile = False
+                    reconciling = False
                 accepted.append(ev)
+
+        if reconciling and reached_watermark_ms:
+            wm.pending_switch_reconcile = False
 
         return accepted
 
@@ -301,6 +331,9 @@ class NativeIpcBridge:
         self.connected: bool = False
         self.connected_since_mono: float | None = None
         self.last_activity_mono: float | None = None
+        self.hello_received: bool = False
+        self.catalog_received: bool = False
+        self.handshake_completed_since_mono: float | None = None
         self.native_feed_id: str | None = None
         self.native_stream_epoch: str | None = None
         self.last_heartbeat_metrics: dict[str, Any] = {}
@@ -323,6 +356,11 @@ class NativeIpcBridge:
     @property
     def bound_port(self) -> int:
         return self._bound_port
+
+    @property
+    def handshake_ready(self) -> bool:
+        """True only after active WS connection AND both `hello` and `catalog_snapshot` succeeded."""
+        return bool(self.connected and self.hello_received and self.catalog_received)
 
     def is_healthy(self, stale_sec: float | None = None) -> bool:
         if not self.connected or self.last_activity_mono is None:
@@ -383,6 +421,9 @@ class NativeIpcBridge:
                 await self._active_ws.close(code=1001, reason="bridge_shutdown")
             self._active_ws = None
         self.connected = False
+        self.hello_received = False
+        self.catalog_received = False
+        self.handshake_completed_since_mono = None
         if self._server is not None:
             self._server.close()
             with contextlib.suppress(Exception):
@@ -415,10 +456,13 @@ class NativeIpcBridge:
 
         self._active_ws = websocket
         self.connected = True
+        self.hello_received = False
+        self.catalog_received = False
+        self.handshake_completed_since_mono = None
         now_mono = time.monotonic()
         self.connected_since_mono = now_mono
         self.last_activity_mono = now_mono
-        logger.info("native_bridge: MQL5 native adapter connected")
+        logger.info("native_bridge: MQL5 native adapter connected (awaiting hello+catalog handshake)")
 
         try:
             async for raw in websocket:
@@ -442,6 +486,9 @@ class NativeIpcBridge:
                 if msg_type == "hello":
                     self.native_feed_id = feed_id
                     self.native_stream_epoch = stream_epoch
+                    self.hello_received = True
+                    if self.catalog_received and self.handshake_completed_since_mono is None:
+                        self.handshake_completed_since_mono = time.monotonic()
                     resume_cursors = [
                         {"instrument_id": inst_id, "after_seq": seq}
                         for (ep, inst_id), seq in self._native_acked_seq.items()
@@ -470,6 +517,15 @@ class NativeIpcBridge:
                             )
                         )
                         self.resumes_sent += 1
+
+                elif msg_type == "catalog_snapshot":
+                    self.catalog_received = True
+                    if self.hello_received and self.handshake_completed_since_mono is None:
+                        self.handshake_completed_since_mono = time.monotonic()
+                        logger.info(
+                            "native_bridge: MQL5 handshake complete (hello+catalog, entries=%d)",
+                            len(frame.get("entries") or []),
+                        )
 
                 elif msg_type == "heartbeat" and isinstance(frame.get("metrics"), dict):
                     self.last_heartbeat_metrics = dict(frame["metrics"])
@@ -503,4 +559,7 @@ class NativeIpcBridge:
                 self._active_ws = None
                 self.connected = False
                 self.connected_since_mono = None
+                self.hello_received = False
+                self.catalog_received = False
+                self.handshake_completed_since_mono = None
                 logger.info("native_bridge: MQL5 native adapter disconnected")

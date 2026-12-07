@@ -394,10 +394,13 @@ async def test_native_to_python_failover_and_failback_zero_double_publication() 
     async def _publish(frame: dict[str, Any]) -> None:
         published.append(frame)
 
-    # Simulate Native MQ5 connected & healthy -> switches to 'native'
+    # Simulate Native MQ5 connected & hello+catalog handshake complete -> switches to 'native'
     now = time.monotonic()
     feeder.native_bridge.connected = True
+    feeder.native_bridge.hello_received = True
+    feeder.native_bridge.catalog_received = True
     feeder.native_bridge.connected_since_mono = now - 1.0
+    feeder.native_bridge.handshake_completed_since_mono = now - 1.0
     feeder.native_bridge.last_activity_mono = now
 
     # Step 1: Native emits 2 ticks (including same-ms multiplicity at t=1700000001000)
@@ -436,6 +439,9 @@ async def test_native_to_python_failover_and_failback_zero_double_publication() 
 
     # Step 2: Native MQ5 disconnects -> automatic failover to Python Capture!
     feeder.native_bridge.connected = False
+    feeder.native_bridge.hello_received = False
+    feeder.native_bridge.catalog_received = False
+    feeder.native_bridge.handshake_completed_since_mono = None
     # Broker CopyTicksRange returns the 2 already-published ticks + 1 genuinely new tick at t=1700000002000
     adapter.ticks_to_return.append(
         {"time_msc": 1700000002000, "bid": 2651.0, "ask": 2651.2, "last": 0.0, "last_raw": 0.0,
@@ -451,10 +457,13 @@ async def test_native_to_python_failover_and_failback_zero_double_publication() 
     # Acknowledge seq 3
     feeder.journal.ack(inst_id, 3)
 
-    # Step 3: Native MQ5 reconnects -> automatic failback to Native, filtering overlapping t=1700000002000!
+    # Step 3: Native MQ5 reconnects & completes hello+catalog handshake -> automatic failback to Native!
     now2 = time.monotonic()
     feeder.native_bridge.connected = True
+    feeder.native_bridge.hello_received = True
+    feeder.native_bridge.catalog_received = True
     feeder.native_bridge.connected_since_mono = now2 - 1.0
+    feeder.native_bridge.handshake_completed_since_mono = now2 - 1.0
     feeder.native_bridge.last_activity_mono = now2
 
     ev_overlap = normalize_raw_tick(
@@ -689,3 +698,480 @@ def test_source_controller_rejects_stale_native_and_tracks_transitions() -> None
     )
     assert ctrl.active_source == "python_fallback"
     assert ctrl.failover_count == 1
+
+
+# ---------------------------------------------------------------------------
+# 7. Pre-Activation Production Audit Regression Tests (Native Mode Readiness)
+# ---------------------------------------------------------------------------
+
+
+class _NativeBarsAuditAdapter:
+    """Stub adapter tracking CopyRates vs CopyTicks calls to verify Native Mode isolation."""
+
+    def __init__(self) -> None:
+        self.available = ["XAUUSDm", "BTCUSDm"]
+        self.tick_poll_calls = 0
+        self.copy_rates_calls: list[tuple[str, str, int]] = []
+        self.rates_by_key: dict[tuple[str, str], list[dict[str, Any]]] = {}
+
+    def list_available_symbols(self) -> list[str]:
+        return list(self.available)
+
+    def select_symbol(self, broker_symbol: str) -> bool:
+        return True
+
+    def copy_ticks_range_raw(self, broker_symbol: str, date_from: Any, date_to: Any) -> list[dict[str, Any]]:
+        self.tick_poll_calls += 1
+        return []
+
+    def get_tick_raw(self, broker_symbol: str) -> dict[str, Any] | None:
+        self.tick_poll_calls += 1
+        return None
+
+    def copy_rates_v2(self, broker_symbol: str, timeframe: str, limit: int = 2) -> list[dict[str, Any]]:
+        self.copy_rates_calls.append((broker_symbol, timeframe, limit))
+        return self.rates_by_key.get((broker_symbol, timeframe), [])[-limit:]
+
+
+@pytest.mark.asyncio
+async def test_native_mode_runs_authoritative_bars_without_python_tick_polling() -> None:
+    """Audit #1: Authoritative Bars V2 MUST run in Native Mode while Python tick polling stays disabled."""
+    adapter = _NativeBarsAuditAdapter()
+    t1_ms = (int(time.time() * 1000) // 60_000) * 60_000
+    t0_ms = t1_ms - 60_000
+    adapter.rates_by_key[("XAUUSDm", "M1")] = [
+        {
+            "open_time_utc_ms": t0_ms,
+            "open": 2650.0,
+            "high": 2652.0,
+            "low": 2649.0,
+            "close": 2651.5,
+            "tick_volume": 40,
+            "real_volume": None,
+        },
+        {
+            "open_time_utc_ms": t1_ms,
+            "open": 2651.5,
+            "high": 2653.0,
+            "low": 2651.0,
+            "close": 2652.2,
+            "tick_volume": 12,
+            "real_volume": 5.5,
+        },
+    ]
+
+    cfg = FeederConfig(
+        market_data_v2_enabled=True,
+        capture_mode="native",
+        mt5_server="default",
+        account_type="standard",
+        native_ipc_port=0,
+        native_ipc_failback_stable_sec=0.0,
+        bar_ipc_budget_per_cycle=4,
+    )
+    feeder = MT5MarketFeeder(cfg, adapter)
+    feeder.init_symbols()
+    assert feeder.native_bridge is not None
+    assert feeder.source_controller is not None
+
+    inst_id = make_instrument_id("mt5_exness", "default", "standard", "XAUUSDm")
+    feeder.bar_tracker.mark_active(inst_id)
+
+    now = time.monotonic()
+    feeder.native_bridge.connected = True
+    feeder.native_bridge.hello_received = True
+    feeder.native_bridge.catalog_received = True
+    feeder.native_bridge.handshake_completed_since_mono = now - 1.0
+    feeder.native_bridge.last_activity_mono = now
+
+    ev = normalize_raw_tick(
+        seq=1, capture_time_utc_ms=t1_ms + 5_000, bid=2652.1, ask=2652.3, source_time_ms_raw=t1_ms + 4_995
+    )
+    await feeder._on_native_frame(
+        build_tick_batch(
+            feed_id=cfg.feed_id,
+            stream_epoch="mql5-ep1",
+            instrument_id=inst_id,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            events=[ev],
+        )
+    )
+
+    sent: list[dict[str, Any]] = []
+
+    async def _send(frame: dict[str, Any]) -> None:
+        sent.append(frame)
+
+    await feeder.poll_once_v2(_send, now_mono=now)
+    assert feeder.source_controller.active_source == "native"
+    # Python tick polling MUST NOT run in Native Mode!
+    assert adapter.tick_poll_calls == 0
+    # Authoritative Bars V2 MUST run in Native Mode!
+    assert len(adapter.copy_rates_calls) > 0
+    bar_frames = [f for f in sent if f["type"] == "bar_update" and f["timeframe"] == "M1"]
+    assert len(bar_frames) == 2
+    assert bar_frames[0]["final"] is True and bar_frames[0]["authoritative"] is True
+    assert bar_frames[1]["final"] is False and bar_frames[1]["authoritative"] is True
+    # Native tick_batch also delivered from journal
+    tick_frames = [f for f in sent if f["type"] == "tick_batch"]
+    assert len(tick_frames) == 1
+    assert [e["seq"] for e in tick_frames[0]["events"]] == [1]
+
+
+@pytest.mark.asyncio
+async def test_native_journal_retry_ack_and_dom_gap_catalog_recovery() -> None:
+    """Audit #2: Failed WS sends & unacked native ticks/DOM/gap/catalog recover reliably without loss or spam."""
+    from mt5_feeder.protocol import build_ack, build_dom_snapshot
+
+    adapter = _FailoverStubAdapter()
+    cfg = FeederConfig(
+        market_data_v2_enabled=True,
+        capture_mode="native",
+        mt5_server="default",
+        account_type="standard",
+        native_ipc_port=0,
+        native_ipc_failback_stable_sec=0.0,
+        unacked_retry_sec=2.0,
+    )
+    feeder = MT5MarketFeeder(cfg, adapter)
+    feeder.init_symbols()
+    assert feeder.native_bridge is not None
+    assert feeder.source_controller is not None
+
+    inst_id = make_instrument_id("mt5_exness", "default", "standard", "XAUUSDm")
+    now = time.monotonic()
+    feeder.native_bridge.connected = True
+    feeder.native_bridge.hello_received = True
+    feeder.native_bridge.catalog_received = True
+    feeder.native_bridge.handshake_completed_since_mono = now - 1.0
+    feeder.native_bridge.last_activity_mono = now
+    feeder._sync_native_source_state(now_mono=now)
+    assert feeder.source_controller.active_source == "native"
+
+    # Ingest native tick_batch, dom_snapshot, gap, and catalog_snapshot
+    ev1 = normalize_raw_tick(
+        seq=1, capture_time_utc_ms=1700000001005, bid=2650.0, ask=2650.2, source_time_ms_raw=1700000001000
+    )
+    await feeder._on_native_frame(
+        build_tick_batch(
+            feed_id=cfg.feed_id,
+            stream_epoch="mql5-ep1",
+            instrument_id=inst_id,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            events=[ev1],
+        )
+    )
+    await feeder._on_native_frame(
+        build_dom_snapshot(
+            feed_id=cfg.feed_id,
+            stream_epoch="mql5-ep1",
+            instrument_id=inst_id,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            seq=1,
+            capture_time_utc_ms=1700000001010,
+            depth_mode="L2",
+            bids=[{"price": 2650.0, "size": 5.0, "book_type": "bid_limit"}],
+            asks=[{"price": 2650.2, "size": 4.0, "book_type": "ask_limit"}],
+        )
+    )
+    await feeder._on_native_frame(
+        build_gap(
+            feed_id=cfg.feed_id,
+            stream_epoch="mql5-ep1",
+            instrument_id=inst_id,
+            reason="ring_overflow",
+            recoverable=True,
+        )
+    )
+    snap = feeder.catalog.to_snapshot_payload()
+    await feeder._on_native_frame(
+        build_catalog_snapshot(
+            feed_id=cfg.feed_id,
+            stream_epoch="mql5-ep1",
+            catalog_revision=1,
+            entries=snap["entries"],
+            collisions=snap["collisions"],
+        )
+    )
+
+    # 1. Simulate WS send failure -> nothing is lost or ACKed
+    async def _failing_send(_frame: dict[str, Any]) -> None:
+        raise ConnectionError("ws_down")
+
+    with pytest.raises(ConnectionError):
+        await feeder.poll_once_v2(_failing_send, now_mono=now)
+    assert feeder.journal.acked_seq(inst_id) == 0
+    assert feeder._pending_native_catalog is not None
+    assert inst_id in feeder._pending_native_dom
+    assert len(feeder._pending_native_gaps) == 1
+
+    # 2. Backend reconnects -> all control frames + unacked tick_batch delivered cleanly
+    delivered: list[dict[str, Any]] = []
+
+    async def _ok_send(frame: dict[str, Any]) -> None:
+        delivered.append(frame)
+
+    await feeder.poll_once_v2(_ok_send, now_mono=now + 0.1)
+    types = [f["type"] for f in delivered]
+    assert "catalog_snapshot" in types
+    assert "dom_snapshot" in types
+    assert "gap" in types
+    assert "tick_batch" in types
+    assert feeder._pending_native_catalog is None
+    assert inst_id not in feeder._pending_native_dom
+    assert len(feeder._pending_native_gaps) == 0
+
+    # 3. Immediate next poll within retry_sec does NOT spam duplicate unacked tick_batch
+    delivered.clear()
+    await feeder.poll_once_v2(_ok_send, now_mono=now + 0.2)
+    assert [f for f in delivered if f["type"] == "tick_batch"] == []
+
+    # 4. After unacked_retry_sec without ACK -> automatically retries unacked tick_batch
+    await feeder.poll_once_v2(_ok_send, now_mono=now + 2.5)
+    retried = [f for f in delivered if f["type"] == "tick_batch"]
+    assert len(retried) == 1
+    assert [e["seq"] for e in retried[0]["events"]] == [1]
+
+    # 5. Backend ACKs seq=1 -> journal advances and no further retries occur
+    await feeder.handle_command(
+        build_ack(
+            feed_id=cfg.feed_id,
+            stream_epoch=feeder.stream_epoch,
+            instrument_id=inst_id,
+            highest_contiguous_durable_seq=1,
+        ),
+        _ok_send,
+    )
+    delivered.clear()
+    await feeder.poll_once_v2(_ok_send, now_mono=now + 6.0)
+    assert [f for f in delivered if f["type"] == "tick_batch"] == []
+
+
+@pytest.mark.asyncio
+async def test_shadow_parity_reporter_window_alignment_warmup_and_stdout_report(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Audit #3: Periodic structured Shadow Parity Report aligns windows, excludes warmup/edges, and logs to stdout."""
+    adapter = _FailoverStubAdapter()
+    cfg = FeederConfig(
+        market_data_v2_enabled=True,
+        capture_mode="native_shadow",
+        mt5_server="default",
+        account_type="standard",
+        native_ipc_port=0,
+        shadow_report_interval_sec=30.0,
+        shadow_warmup_sec=10.0,
+        shadow_edge_guard_ms=500,
+    )
+    feeder = MT5MarketFeeder(cfg, adapter)
+    feeder.init_symbols()
+    assert feeder.shadow_reporter is not None
+    assert feeder.native_bridge is not None
+
+    inst_id = make_instrument_id("mt5_exness", "default", "standard", "XAUUSDm")
+    feeder.native_bridge.frames_rejected = 2
+    feeder.native_bridge.last_heartbeat_metrics = {"ring_depth": 0, "scan_p95_us": 420}
+
+    base_ms = 1_760_000_000_000
+    # Warmup tick (only in Python -> MUST be excluded by 10s warmup!)
+    py_warmup = normalize_raw_tick(
+        seq=1, capture_time_utc_ms=base_ms + 5, bid=2640.0, ask=2640.2, source_time_ms_raw=base_ms
+    )
+    # Aligned ticks (after 10s warmup, same-ms multiplicity = 2 at base_ms + 12_000)
+    py_t1 = normalize_raw_tick(
+        seq=2, capture_time_utc_ms=base_ms + 12_010, bid=2650.0, ask=2650.2, source_time_ms_raw=base_ms + 12_000
+    )
+    py_t2 = normalize_raw_tick(
+        seq=3, capture_time_utc_ms=base_ms + 12_012, bid=2650.0, ask=2650.2, source_time_ms_raw=base_ms + 12_000
+    )
+    # Trailing edge tick (only in Python at base_ms + 15_000 -> MUST be excluded by 500ms edge guard!)
+    py_edge = normalize_raw_tick(
+        seq=4, capture_time_utc_ms=base_ms + 15_005, bid=2655.0, ask=2655.2, source_time_ms_raw=base_ms + 15_000
+    )
+
+    nat_warmup = normalize_raw_tick(
+        seq=1, capture_time_utc_ms=base_ms + 3, bid=2641.0, ask=2641.2, source_time_ms_raw=base_ms
+    )
+    nat_t1 = normalize_raw_tick(
+        seq=2, capture_time_utc_ms=base_ms + 12_004, bid=2650.0, ask=2650.2, source_time_ms_raw=base_ms + 12_000
+    )
+    nat_t2 = normalize_raw_tick(
+        seq=3, capture_time_utc_ms=base_ms + 12_005, bid=2650.0, ask=2650.2, source_time_ms_raw=base_ms + 12_000
+    )
+    # Native seq jump 3 -> 5 (discontinuity) at trailing edge base_ms + 15_000
+    nat_edge = normalize_raw_tick(
+        seq=5, capture_time_utc_ms=base_ms + 15_003, bid=2656.0, ask=2656.2, source_time_ms_raw=base_ms + 15_000
+    )
+
+    feeder.shadow_reporter.record_python_frame(
+        build_tick_batch(
+            feed_id=cfg.feed_id,
+            stream_epoch=feeder.stream_epoch,
+            instrument_id=inst_id,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            events=[py_warmup, py_t1, py_t2, py_edge],
+        )
+    )
+    await feeder._on_native_frame(
+        build_tick_batch(
+            feed_id="native-shadow",
+            stream_epoch="mql5-sh-1",
+            instrument_id=inst_id,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            events=[nat_warmup, nat_t1, nat_t2, nat_edge],
+        )
+    )
+
+    with caplog.at_level("INFO", logger="mt5_feeder"):
+        rep = feeder.maybe_emit_shadow_report(force=True)
+
+    assert rep is not None
+    assert rep["warmup_complete"] is True
+    assert rep["python_ticks"] == 2
+    assert rep["native_ticks"] == 2
+    assert rep["matched_ticks"] == 2
+    assert rep["missing_ticks"] == 0
+    assert rep["extra_ticks"] == 0
+    assert rep["instrument_id_mismatches"] == 0
+    assert rep["same_ms_multiplicity"]["parity_mismatches"] == 0
+    assert rep["same_ms_multiplicity"]["max_python"] == 2
+    assert rep["same_ms_multiplicity"]["max_native"] == 2
+    assert rep["sequence_gaps"]["native_seq_discontinuities"] == 1
+    assert rep["rejected_frames"] == 2
+    assert rep["native_heartbeat_metrics"]["ring_depth"] == 0
+    assert rep["latency_ms"]["python"]["p50"] is not None
+    assert rep["latency_ms"]["native"]["p999"] is not None
+    assert any("SHADOW_PARITY_REPORT" in rec.message for rec in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_handshake_gate_steady_state_identical_same_ms_and_old_epoch_purge() -> None:
+    """Audit #4: Native activation requires hello+catalog handshake, preserves steady-state identical same-ms ticks,
+    and purges stale old-epoch native queues on source switch without losing unacked journal ticks.
+    """
+    from mt5_feeder.protocol import build_dom_snapshot
+
+    adapter = _FailoverStubAdapter()
+    cfg = FeederConfig(
+        market_data_v2_enabled=True,
+        capture_mode="native",
+        mt5_server="default",
+        account_type="standard",
+        native_ipc_port=0,
+        native_ipc_stale_sec=1.0,
+        native_ipc_failback_stable_sec=0.0,
+    )
+    feeder = MT5MarketFeeder(cfg, adapter)
+    feeder.init_symbols()
+    assert feeder.native_bridge is not None
+    assert feeder.source_controller is not None
+
+    inst_id = make_instrument_id("mt5_exness", "default", "standard", "XAUUSDm")
+    now = time.monotonic()
+
+    # 1. Bare TCP connect WITHOUT hello+catalog MUST NOT switch to native
+    feeder.native_bridge.connected = True
+    feeder.native_bridge.connected_since_mono = now - 5.0
+    feeder.native_bridge.last_activity_mono = now
+    assert feeder._sync_native_source_state(now_mono=now) is None
+    assert feeder.source_controller.active_source == "python_fallback"
+
+    # Only hello (no catalog_snapshot yet) -> still MUST NOT switch to native
+    feeder.native_bridge.hello_received = True
+    assert feeder._sync_native_source_state(now_mono=now) is None
+    assert feeder.source_controller.active_source == "python_fallback"
+
+    # Both hello + catalog_snapshot complete -> NOW transitions to native!
+    feeder.native_bridge.catalog_received = True
+    feeder.native_bridge.handshake_completed_since_mono = now
+    assert feeder._sync_native_source_state(now_mono=now) == "failback_to_native"
+    assert feeder.source_controller.active_source == "native"
+
+    # 2. Steady-state identical same-ms ticks across TWO consecutive native batches MUST BOTH survive!
+    ev_a1 = normalize_raw_tick(
+        seq=1, capture_time_utc_ms=1700000005001, bid=2650.0, ask=2650.2, last=0.0,
+        volume_integer=1, volume_real=1.0, flags=6, source_time_ms_raw=1700000005000,
+    )
+    ev_a2 = normalize_raw_tick(
+        seq=2, capture_time_utc_ms=1700000005002, bid=2650.0, ask=2650.2, last=0.0,
+        volume_integer=1, volume_real=1.0, flags=6, source_time_ms_raw=1700000005000,
+    )
+    await feeder._on_native_frame(
+        build_tick_batch(
+            feed_id=cfg.feed_id,
+            stream_epoch="mql5-ep1",
+            instrument_id=inst_id,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            events=[ev_a1],
+        )
+    )
+    await feeder._on_native_frame(
+        build_tick_batch(
+            feed_id=cfg.feed_id,
+            stream_epoch="mql5-ep1",
+            instrument_id=inst_id,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            events=[ev_a2],
+        )
+    )
+    # Queue a native DOM from the native epoch before failover
+    await feeder._on_native_frame(
+        build_dom_snapshot(
+            feed_id=cfg.feed_id,
+            stream_epoch="mql5-ep1",
+            instrument_id=inst_id,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            seq=1,
+            capture_time_utc_ms=1700000005005,
+            depth_mode="L2",
+            bids=[{"price": 2650.0, "size": 3.0, "book_type": "bid_limit"}],
+            asks=[{"price": 2650.2, "size": 2.0, "book_type": "ask_limit"}],
+        )
+    )
+    assert len(feeder.journal.unacked_events(inst_id)) == 2
+    assert inst_id in feeder._pending_native_dom
+
+    # 3. Native disconnects before poll -> failover to python_fallback:
+    #    - Stale native DOM from old epoch is purged
+    #    - Unacked journal ticks [1, 2] are STILL delivered under new python_fallback epoch
+    #    - 3rd genuine identical tick at t=1700000005000 from Python CopyTicksRange is NOT double-filtered!
+    feeder.native_bridge.connected = False
+    feeder.native_bridge.hello_received = False
+    feeder.native_bridge.catalog_received = False
+    feeder.native_bridge.handshake_completed_since_mono = None
+    adapter.ticks_to_return = [
+        {"time_msc": 1700000005000, "bid": 2650.0, "ask": 2650.2, "last": 0.0, "last_raw": 0.0,
+         "volume_integer": 1, "volume_real": 1.0, "flags": 6},
+        {"time_msc": 1700000005000, "bid": 2650.0, "ask": 2650.2, "last": 0.0, "last_raw": 0.0,
+         "volume_integer": 1, "volume_real": 1.0, "flags": 6},
+        {"time_msc": 1700000005000, "bid": 2650.0, "ask": 2650.2, "last": 0.0, "last_raw": 0.0,
+         "volume_integer": 1, "volume_real": 1.0, "flags": 6},
+    ]
+
+    published: list[dict[str, Any]] = []
+
+    async def _pub(frame: dict[str, Any]) -> None:
+        published.append(frame)
+
+    await feeder.poll_once_v2(_pub, now_mono=now + 0.5)
+    assert feeder.source_controller.active_source == "python_fallback"
+    assert inst_id not in feeder._pending_native_dom
+    assert [f for f in published if f["type"] == "dom_snapshot"] == []
+
+    batches = [f for f in published if f["type"] == "tick_batch"]
+    assert len(batches) == 1
+    assert batches[0]["stream_epoch"] == feeder.stream_epoch
+    assert [e["seq"] for e in batches[0]["events"]] == [1, 2, 3]
+    assert [e["source_time_ms_raw"] for e in batches[0]["events"]] == [
+        1700000005000,
+        1700000005000,
+        1700000005000,
+    ]
