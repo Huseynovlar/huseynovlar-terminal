@@ -107,6 +107,8 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
   const hydratePreferences = usePreferencesStore((s) => s.hydrateFromServer);
   const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
 
+  const sidebarOpen = useTerminalStore((s) => s.sidebarOpen);
+  const setSidebarOpen = useTerminalStore((s) => s.setSidebarOpen);
   const dockOpen = useTerminalStore((s) => s.dockOpen);
   const setDockOpen = useTerminalStore((s) => s.setDockOpen);
   const dockTab = useTerminalStore((s) => s.dockTab);
@@ -471,6 +473,8 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
   return (
     <SidebarProvider
         defaultOpen={defaultOpen}
+        open={sidebarOpen}
+        onOpenChange={setSidebarOpen}
         className="h-dvh max-h-dvh overflow-hidden"
         style={
           {

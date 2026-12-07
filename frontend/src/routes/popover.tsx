@@ -116,6 +116,7 @@ interface AccountSummaryResponse {
     broker_name?: string;
     display_label?: string;
     is_demo?: boolean;
+    terminal_connected?: boolean;
   }>;
 }
 
@@ -268,11 +269,36 @@ function MenuBarPopoverPage() {
       portfolio?: Record<string, unknown>;
     }) => {
       const p = msg.portfolio ?? (msg.data?.portfolio as Record<string, unknown> | undefined);
+      if (msg.type === "position_tick" && msg.data && Array.isArray(msg.data.positions)) {
+        const posList = msg.data.positions as Array<{ profit_usd?: number }>;
+        if (posList.length > 0) {
+          const totalFl = Number(
+            posList
+              .reduce((s, row) => s + (Number.isFinite(Number(row.profit_usd)) ? Number(row.profit_usd) : 0), 0)
+              .toFixed(2),
+          );
+          setSummary((prev) => ({
+            ...prev,
+            bridge_connected: true,
+            floating_pnl_usd: totalFl,
+            total_equity_usd:
+              prev.total_balance_usd > 0 ? Number((prev.total_balance_usd + totalFl).toFixed(2)) : prev.total_equity_usd,
+          }));
+        }
+        return;
+      }
+      if (msg.type === "robot_telemetry" || msg.type === "robot_state" || msg.type === "ea_telemetry_update") {
+        setSummary((prev) => (prev.bridge_connected ? prev : { ...prev, bridge_connected: true }));
+        return;
+      }
       if ((msg.type === "account_update" || msg.type === "snapshot") && (msg.data || p)) {
         const d = msg.data ?? {};
+        const incomingConnected =
+          typeof d.terminal_connected === "boolean" ? d.terminal_connected : true;
         if (config.mode === "live" && p) {
           setSummary((prev) => ({
             ...prev,
+            bridge_connected: incomingConnected || prev.bridge_connected,
             total_balance_usd: Number(p.total_balance_usd ?? prev.total_balance_usd),
             total_equity_usd: Number(p.total_equity_usd ?? prev.total_equity_usd),
             floating_pnl_usd: Number(p.total_floating_pnl_usd ?? p.floating_pnl_usd ?? prev.floating_pnl_usd),
@@ -282,10 +308,13 @@ function MenuBarPopoverPage() {
         } else if (config.mode === `account:${String(d.account_id ?? "")}`) {
           setSummary((prev) => ({
             ...prev,
+            bridge_connected: incomingConnected,
             total_balance_usd: Number(d.balance_usd ?? prev.total_balance_usd),
             total_equity_usd: Number(d.equity_usd ?? prev.total_equity_usd),
             floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.floating_pnl_usd),
           }));
+        } else if (incomingConnected) {
+          setSummary((prev) => (prev.bridge_connected ? prev : { ...prev, bridge_connected: true }));
         }
       } else if (msg.type === "trade_event" || msg.type === "entity.changed") {
         void fetchSummary(config.mode);
@@ -313,6 +342,7 @@ function MenuBarPopoverPage() {
           const lp = snap.livePortfolio;
           setSummary((prev) => ({
             ...prev,
+            bridge_connected: snap.connected || prev.bridge_connected,
             total_balance_usd: Number(lp.total_balance_usd ?? prev.total_balance_usd),
             total_equity_usd: Number(lp.total_equity_usd ?? prev.total_equity_usd),
             floating_pnl_usd: Number(lp.total_floating_pnl_usd ?? prev.floating_pnl_usd),
@@ -579,16 +609,27 @@ function MenuBarPopoverPage() {
             <span className="truncate text-[12px] font-semibold pointer-events-none">Huseynovlar Terminal</span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span
-              className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold ${
-                summary.bridge_connected ? "text-[var(--bull)]" : "text-[var(--bear)]"
-              }`}
-            >
-              <span
-                className={`size-1.5 rounded-full ${summary.bridge_connected ? "bg-[var(--bull)]" : "bg-[var(--bear)]"}`}
-              />
-              MT5
-            </span>
+            {(() => {
+              const mt5Online =
+                summary.bridge_connected ||
+                (summary.accounts?.some((a) => a.terminal_connected) ?? false) ||
+                Object.values(liveQuotes).some((q) => (q.source || "").toLowerCase().includes("mt5"));
+              return (
+                <span
+                  className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold transition-colors duration-200 ${
+                    mt5Online ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                  }`}
+                  title={mt5Online ? "MT5 поток активен" : "MT5 не подключён"}
+                >
+                  <span
+                    className={`size-1.5 rounded-full transition-colors duration-200 ${
+                      mt5Online ? "bg-[var(--bull)] animate-pulse" : "bg-[var(--bear)]"
+                    }`}
+                  />
+                  MT5
+                </span>
+              );
+            })()}
             <button
               type="button"
               onClick={() => setSettingsOpen((v) => !v)}
@@ -613,7 +654,7 @@ function MenuBarPopoverPage() {
         </div>
 
         {settingsOpen ? (
-          <div className="space-y-2.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+          <div className="ht-dropdown-enter space-y-2.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[var(--text-primary)]">Настройка поповера</span>
               {saving ? <span className="font-mono text-[10px] text-[var(--accent-blue)]">Сохранение...</span> : null}
@@ -717,7 +758,7 @@ function MenuBarPopoverPage() {
             </div>
 
             <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-              {config.symbols.slice(0, 6).map((sym) => {
+              {config.symbols.slice(0, 6).map((sym, idx) => {
                 const q = liveQuotes[sym];
                 const chg = q?.changePct ?? 0;
                 const pos = chg >= 0;
@@ -726,11 +767,12 @@ function MenuBarPopoverPage() {
                     key={sym}
                     type="button"
                     onClick={() => openAssetInMain(sym)}
-                    className={`flex w-full items-center justify-between px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors hover:bg-[var(--bg-elevated)] ${
+                    style={{ animationDelay: `${idx * 25}ms` }}
+                    className={`ht-list-item-enter ht-pressable flex w-full items-center justify-between px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors duration-200 ease-[var(--ease-apple-out)] hover:bg-[var(--bg-elevated)] ${
                       q?.flash === "bull"
-                        ? "bg-[var(--bull-bg)]"
+                        ? "ht-flash-bull bg-[var(--bull-bg)]"
                         : q?.flash === "bear"
-                          ? "bg-[var(--bear-bg)]"
+                          ? "ht-flash-bear bg-[var(--bear-bg)]"
                           : ""
                     }`}
                   >
@@ -738,8 +780,14 @@ function MenuBarPopoverPage() {
                       <AssetIcon symbol={sym} size={15} />
                       <span>{sym}</span>
                     </span>
-                    <span className="tabular-nums text-[var(--text-secondary)]">{formatQuotePrice(sym, q?.price)}</span>
-                    <span className={`tabular-nums ${pos ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                    <span className="tabular-nums text-[var(--text-secondary)] transition-colors duration-150">
+                      {formatQuotePrice(sym, q?.price)}
+                    </span>
+                    <span
+                      className={`tabular-nums transition-colors duration-150 ${
+                        pos ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                      }`}
+                    >
                       {pos ? "+" : ""}
                       {chg.toFixed(2)}%
                     </span>

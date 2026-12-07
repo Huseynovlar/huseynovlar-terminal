@@ -2269,7 +2269,17 @@ export function KLineChartPro({
               }`}
               title="Показать / скрыть историю сделок на графике"
             >
-              Сделки ({bundleDeals.length})
+              Сделки (
+              {(() => {
+                const seen = new Set<string>();
+                for (let i = 0; i < bundleDeals.length; i += 1) {
+                  const d = bundleDeals[i]!;
+                  const pid = d.position_id != null && Number(d.position_id) > 0 ? `${d.account_id ?? ""}:${d.position_id}` : `leg:${i}`;
+                  seen.add(pid);
+                }
+                return seen.size;
+              })()}
+              )
             </button>
           ) : null}
           {isCryptoGexEligible ? (

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { ArrowUpRight, Lock, Pin, X } from "lucide-react";
 
+import { AnimatedNumber } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { useTerminalStore } from "@/framework/terminal-store";
@@ -306,19 +307,19 @@ function PipMiniWindowPage() {
 
       <div className="flex flex-1 flex-col justify-between gap-2 p-2.5">
         <div
-          className={`flex items-baseline justify-between rounded-[4px] border border-[var(--border-subtle)] px-2.5 py-1.5 transition-colors duration-200 ${
+          className={`flex items-baseline justify-between rounded-[4px] border border-[var(--border-subtle)] px-2.5 py-1.5 transition-all duration-200 ease-[var(--ease-apple-out)] ${
             data.flash === "bull"
-              ? "bg-[var(--bull-bg)]"
+              ? "ht-flash-bull border-[var(--bull)]/50 bg-[var(--bull-bg)]"
               : data.flash === "bear"
-                ? "bg-[var(--bear-bg)]"
+                ? "ht-flash-bear border-[var(--bear)]/50 bg-[var(--bear-bg)]"
                 : "bg-[var(--bg-canvas)]"
           }`}
         >
-          <span className="font-mono text-[20px] font-semibold leading-none tracking-tight tabular-nums">
+          <span className="font-mono text-[20px] font-semibold leading-none tracking-tight tabular-nums transition-colors duration-150">
             {formatPipPrice(data.symbol, data.price)}
           </span>
           <span
-            className={`font-mono text-[11.5px] font-semibold tabular-nums ${
+            className={`font-mono text-[11.5px] font-semibold tabular-nums transition-colors duration-150 ${
               chgPositive ? "text-[var(--bull)]" : "text-[var(--bear)]"
             }`}
           >
@@ -328,26 +329,45 @@ function PipMiniWindowPage() {
         </div>
 
         <div className="grid grid-cols-3 gap-1.5">
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
+          <div className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 transition-colors duration-200">
             <div className="text-[9.5px] text-[var(--text-muted)]">Позиции</div>
             <div className="font-mono text-[12px] font-semibold text-[var(--accent-blue)] tabular-nums">
               {data.openPositions}
             </div>
           </div>
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
+          <div
+            style={{ animationDelay: "35ms" }}
+            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 transition-colors duration-200"
+          >
             <div className="text-[9.5px] text-[var(--text-muted)]">Плавающий</div>
             <div
-              className={`font-mono text-[12px] font-semibold tabular-nums ${
+              className={`font-mono text-[12px] font-semibold tabular-nums transition-colors duration-200 ${
                 pnlPositive ? "text-[var(--bull)]" : "text-[var(--bear)]"
               }`}
             >
-              {privacyMode ? "••••" : `${pnlPositive ? "+" : ""}${formatUsd(data.floatingPnl)}`}
+              {privacyMode ? (
+                "••••"
+              ) : (
+                <AnimatedNumber
+                  value={data.floatingPnl}
+                  format={(v) => `${v >= 0 ? "+" : ""}${formatUsd(v)}`}
+                />
+              )}
             </div>
           </div>
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
+          <div
+            style={{ animationDelay: "70ms" }}
+            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 transition-colors duration-200"
+          >
             <div className="text-[9.5px] text-[var(--text-muted)]">Эквити</div>
             <div className="font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
-              {privacyMode ? "••••" : data.equityUsd > 0 ? formatUsd(data.equityUsd) : "—"}
+              {privacyMode ? (
+                "••••"
+              ) : data.equityUsd > 0 ? (
+                <AnimatedNumber value={data.equityUsd} format={(v) => formatUsd(v)} />
+              ) : (
+                "—"
+              )}
             </div>
           </div>
         </div>

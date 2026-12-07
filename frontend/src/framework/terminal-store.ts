@@ -82,6 +82,7 @@ export interface TerminalPreferencesState {
   livePortfolio: LivePortfolioSnapshot | null;
   wsTelemetry: WsTelemetryState;
   // Persisted UI panel states (Part 0: survive route transitions without flashing)
+  sidebarOpen: boolean;
   dockOpen: boolean;
   dockTab: "watchlist" | "alerts";
   focusMode: boolean;
@@ -92,6 +93,7 @@ export interface TerminalPreferencesState {
   aiDrawerTab: "chat" | "history";
   aiDrawerContext: AiDrawerContextPayload | null;
 
+  setSidebarOpen: (open: boolean) => void;
   toggleCurrencyMode: () => void;
   togglePrivacyMode: () => void;
   setPrivacyMode: (enabled: boolean) => void;
@@ -196,6 +198,8 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         bridgeOnline: 0,
         bridgeTotal: 0,
       },
+      sidebarOpen:
+        typeof document !== "undefined" && document.cookie.includes("sidebar_state=false") ? false : true,
       dockOpen: false,
       dockTab: "watchlist",
       focusMode: false,
@@ -476,6 +480,13 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         }
         set(patch);
       },
+
+      setSidebarOpen: (sidebarOpen) => {
+        set({ sidebarOpen });
+        if (typeof document !== "undefined") {
+          document.cookie = `sidebar_state=${sidebarOpen}; path=/; max-age=${60 * 60 * 24 * 7}`;
+        }
+      },
     }),
     {
       name: "huseynovlar-terminal-prefs-v2",
@@ -497,6 +508,7 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         vaultTargetUsd: state.vaultTargetUsd,
         analyticsFilters: state.analyticsFilters,
         treemapFilters: state.treemapFilters,
+        sidebarOpen: state.sidebarOpen,
         dockOpen: state.dockOpen,
         dockTab: state.dockTab,
         focusMode: state.focusMode,
