@@ -64,6 +64,8 @@ export interface MarketLiquidationEvent {
 export interface UseMarketStreamOptions {
   symbol: string;
   provider?: string;
+  /** Market Data Engine V2 lane priority: 'active' (default for chart/asset views) or 'background'. */
+  priority?: "active" | "background";
   onTick?: (tick: MarketTickEvent) => void;
   /** Ordered pre-coalesce tick callback (receives every tick before rAF visual batching). */
   onAnalyticalTick?: (tick: MarketTickEvent) => void;
@@ -213,6 +215,7 @@ export function parseBarUpdateFrame(canonSym: string, frame: MarketWsFrame): Mar
 export function useMarketStream({
   symbol,
   provider: selectedProvider,
+  priority = "active",
   onTick,
   onAnalyticalTick,
   onBarUpdate,
@@ -306,7 +309,7 @@ export function useMarketStream({
           }
         }
       },
-      { provider: selectedProvider },
+      { provider: selectedProvider, priority },
     );
 
     const unsubAnalytical = hasAnalyticalConsumers
@@ -322,7 +325,7 @@ export function useMarketStream({
               if (parsedBar) onBarUpdateRef.current(parsedBar);
             }
           },
-          { provider: selectedProvider },
+          { provider: selectedProvider, priority },
         )
       : undefined;
 
@@ -331,7 +334,7 @@ export function useMarketStream({
       unsubSymbol();
       unsubStatus();
     };
-  }, [canonSym, hasAnalyticalConsumers]);
+  }, [canonSym, hasAnalyticalConsumers, priority]);
 
   // Update server-side provider hint without tearing down symbol subscription (prevents MT5 DOM unsubscribe race)
   useEffect(() => {

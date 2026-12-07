@@ -271,6 +271,9 @@ export class MarketWsMultiplexer {
 
   // Ref-counted server subscriptions: key = `${symbol}::${provider || ""}`
   private refCounts = new Map<string, RefCountedSub>();
+  // Ref-counted ACTIVE priority subscriptions (chart/asset views; never includes entire Watchlist)
+  private activeRefCounts = new Map<string, RefCountedSub>();
+  private activeLeaseTimer: number | null = null;
   // Active explicit provider hint per symbol (e.g. "mt5_exness") so reconnects & generic list subs never clobber it
   private symbolProviderHints = new Map<string, string>();
   // Visual (rAF-coalesced) symbol-indexed frame listeners: symbol -> Set<FrameSubscriber>
@@ -315,9 +318,13 @@ export class MarketWsMultiplexer {
         if (!canon) return;
         if (subscribe) {
           if (!this.remoteOwnerUnsubs.has(canon)) {
-            const unsub = this.subscribeSymbol(canon, () => {
-              // Owner relays all incoming market frames via relayMarketFrame / relayAnalyticalFrame
-            });
+            const unsub = this.subscribeSymbol(
+              canon,
+              () => {
+                // Owner relays all incoming market frames via relayMarketFrame / relayAnalyticalFrame
+              },
+              { priority: "active" },
+            );
             this.remoteOwnerUnsubs.set(canon, unsub);
           }
         } else {
@@ -541,6 +548,8 @@ export class MarketWsMultiplexer {
             ...(hasAnalytical ? { lane: "analytical" } : {}),
           });
         }
+        this.syncActiveSubscriptionsToServer();
+        this.ensureActiveLeaseTimer();
 
         if (wasReconnect) {
           // Request ordered replay from server for any tracked (symbol, provider) cursors
@@ -1058,10 +1067,45 @@ export class MarketWsMultiplexer {
    * Receives every `tick`, expanded `tick_batch` event, `bar_update`, `orderbook`, `liquidation`,
    * and `gap` in arrival order BEFORE rAF coalescing (and even while hidden).
    */
+  private syncActiveSubscriptionsToServer(): void {
+    if (isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner()) return;
+    const dedup = new Map<string, { symbol: string; instrument_id: string; provider_id?: string }>();
+    for (const sub of this.activeRefCounts.values()) {
+      if (sub.count <= 0) continue;
+      const hint = this.symbolProviderHints.get(sub.symbol) ?? sub.provider;
+      dedup.set(sub.symbol, {
+        symbol: sub.symbol,
+        instrument_id: sub.symbol,
+        ...(hint ? { provider_id: hint } : {}),
+      });
+    }
+    this.sendJson({
+      type: "active_subscriptions_sync",
+      subscriptions: Array.from(dedup.values()),
+      ttl_sec: 90,
+    });
+  }
+
+  private ensureActiveLeaseTimer(): void {
+    if (typeof window === "undefined" || this.activeLeaseTimer !== null) return;
+    this.activeLeaseTimer = window.setInterval(() => {
+      if (this.activeRefCounts.size === 0) {
+        if (this.activeLeaseTimer !== null) {
+          window.clearInterval(this.activeLeaseTimer);
+          this.activeLeaseTimer = null;
+        }
+        return;
+      }
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.syncActiveSubscriptionsToServer();
+      }
+    }, 45_000);
+  }
+
   subscribeAnalytical(
     rawSymbol: string,
     listener: FrameSubscriber,
-    options?: { provider?: string; onResync?: ResyncSubscriber },
+    options?: { provider?: string; onResync?: ResyncSubscriber; priority?: "active" | "background" },
   ): () => void {
     return this.subscribeSymbol(rawSymbol, listener, { ...options, lane: "analytical" });
   }
@@ -1069,7 +1113,12 @@ export class MarketWsMultiplexer {
   subscribeSymbol(
     rawSymbol: string,
     listener: FrameSubscriber,
-    options?: { provider?: string; onResync?: ResyncSubscriber; lane?: "visual" | "analytical" },
+    options?: {
+      provider?: string;
+      onResync?: ResyncSubscriber;
+      lane?: "visual" | "analytical";
+      priority?: "active" | "background";
+    },
   ): () => void {
     const sym = canonicalMarketSymbol(rawSymbol);
     if (!sym) return () => {};
@@ -1077,6 +1126,7 @@ export class MarketWsMultiplexer {
     this.ensureDesktopTransportBound();
 
     const lane = options?.lane ?? "visual";
+    const isActivePriority = options?.priority === "active";
     const provider = options?.provider?.trim() || undefined;
     if (provider) {
       this.symbolProviderHints.set(sym, provider);
@@ -1124,6 +1174,26 @@ export class MarketWsMultiplexer {
       }
     }
 
+    // Explicit ref-counted ACTIVE priority promotion (independent of DOM, never promotes entire Watchlist)
+    if (isActivePriority) {
+      const existingActive = this.activeRefCounts.get(key);
+      if (existingActive) {
+        existingActive.count += 1;
+      } else {
+        this.activeRefCounts.set(key, { symbol: sym, provider: effectiveProvider, count: 1 });
+        if (!isSecondaryDesktop) {
+          this.sendJson({
+            type: "subscribe_active",
+            symbol: sym,
+            instrument_id: sym,
+            ...(effectiveProvider ? { provider_id: effectiveProvider } : {}),
+            ttl_sec: 90,
+          });
+          this.ensureActiveLeaseTimer();
+        }
+      }
+    }
+
     this.ensureConnected();
     this.updateTelemetry();
 
@@ -1140,6 +1210,31 @@ export class MarketWsMultiplexer {
 
       if (options?.onResync) {
         this.resyncListeners.delete(options.onResync);
+      }
+
+      if (isActivePriority) {
+        const activeSub = this.activeRefCounts.get(key);
+        if (activeSub) {
+          activeSub.count -= 1;
+          if (activeSub.count <= 0) {
+            this.activeRefCounts.delete(key);
+            let stillActiveForSymbol = false;
+            for (const other of this.activeRefCounts.values()) {
+              if (other.symbol === sym && other.count > 0) {
+                stillActiveForSymbol = true;
+                break;
+              }
+            }
+            if (!stillActiveForSymbol && !(isTauriDesktop() && !desktopTransportCoordinator.isTransportOwner())) {
+              this.sendJson({
+                type: "unsubscribe_active",
+                symbol: sym,
+                instrument_id: sym,
+                ...(effectiveProvider ? { provider_id: effectiveProvider } : {}),
+              });
+            }
+          }
+        }
       }
 
       const sub = this.refCounts.get(key);

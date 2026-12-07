@@ -81,15 +81,20 @@ jobs:
           docker buildx build --load -f backend/Dockerfile -t "huseynovlar-terminal-backend:$TAG" .
           docker buildx build --load -f frontend/Dockerfile -t "huseynovlar-terminal-frontend:$TAG" .
 
-      - name: Create release bundle (images + compose + configs + mql5)
+      - name: Create release bundle (images + compose + configs + mql5 + mt5_feeder)
         run: |
           mkdir -p bundle
           docker save "huseynovlar-terminal-backend:$TAG" -o bundle/backend.tar
           docker save "huseynovlar-terminal-frontend:$TAG" -o bundle/frontend.tar
           cp deploy/docker-compose.yml bundle/docker-compose.yml
           cp deploy/scripts/deploy.sh bundle/deploy.sh
+          cp deploy/scripts/deploy-feeder.sh bundle/deploy-feeder.sh
           cp -r config bundle/config
           cp -r mql5 bundle/mql5
+          mkdir -p bundle/mt5_feeder
+          tar -cf - --exclude='__pycache__' --exclude='*.pyc' -C mt5_feeder . | tar -xf - -C bundle/mt5_feeder
+          printf '%s\n' "$GITHUB_SHA" > bundle/mt5_feeder.commit_sha
+          (cd bundle/mt5_feeder && find . -type f | LC_ALL=C sort | xargs sha256sum) > bundle/mt5_feeder.sha256
           tar -czf release.tgz -C bundle .
 
       - name: Wait for deployment server

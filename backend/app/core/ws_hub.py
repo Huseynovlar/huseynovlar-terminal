@@ -124,6 +124,8 @@ class LiveWebSocketHub:
         self._conn_channels: dict[WebSocket, set[str]] = {}
         self._conn_market_symbols: dict[WebSocket, set[str]] = {}
         self._conn_market_providers: dict[WebSocket, dict[str, str]] = {}
+        # Per-WS explicit ACTIVE priority subscriptions: ws -> {(provider_id, symbol_or_id): expiry_mono}
+        self._conn_active_subs: dict[WebSocket, dict[tuple[str, str], float]] = {}
         self._lock = asyncio.Lock()
         self._redis: Any = None
         self._redis_url: str = ""
@@ -147,6 +149,34 @@ class LiveWebSocketHub:
     def redis_connected(self) -> bool:
         return self._redis_connected
 
+    def active_priority_subscriptions(self, *, now_mono: float | None = None) -> list[dict[str, str]]:
+        """Return deduplicated non-expired active subscriptions across all connected clients."""
+        now = now_mono if now_mono is not None else time.monotonic()
+        seen: set[tuple[str, str]] = set()
+        out: list[dict[str, str]] = []
+        for sub_map in list(self._conn_active_subs.values()):
+            for (prov, sym), exp in list(sub_map.items()):
+                if exp <= now:
+                    sub_map.pop((prov, sym), None)
+                    continue
+                if (prov, sym) not in seen:
+                    seen.add((prov, sym))
+                    out.append({"provider_id": prov, "symbol": sym, "instrument_id": sym})
+        return out
+
+    def has_active_subscriber(self, symbol_or_id: str, *, provider_id: str = "") -> bool:
+        now = time.monotonic()
+        norm_prov = provider_id.strip().lower()
+        target = symbol_or_id.strip()
+        for sub_map in list(self._conn_active_subs.values()):
+            for (prov, sym), exp in list(sub_map.items()):
+                if exp <= now:
+                    sub_map.pop((prov, sym), None)
+                    continue
+                if sym == target and (not norm_prov or not prov or prov == norm_prov):
+                    return True
+        return False
+
     def get_metrics(self) -> dict[str, Any]:
         max_depth = 0
         total_queued_bytes = 0
@@ -158,6 +188,7 @@ class LiveWebSocketHub:
         return {
             "connections": len(self._connections),
             "active_writers": len(self._writers),
+            "active_priority_subscriptions": len(self.active_priority_subscriptions()),
             "redis_connected": self._redis_connected,
             "redis_reconnects": self._redis_reconnects,
             "current_max_queue_depth": max_depth,
@@ -415,12 +446,17 @@ class LiveWebSocketHub:
 
     async def disconnect(self, ws: WebSocket) -> None:
         writer: _ClientWriter | None = None
+        removed_syms: set[str] = set()
+        removed_active: list[tuple[str, str]] = []
         async with self._lock:
             self._connections.discard(ws)
             self._conn_channels.pop(ws, None)
-            self._conn_market_symbols.pop(ws, None)
+            removed_syms = self._conn_market_symbols.pop(ws, None) or set()
             self._conn_market_providers.pop(ws, None)
+            old_active = self._conn_active_subs.pop(ws, None) or {}
+            removed_active = list(old_active.keys())
             writer = self._writers.pop(ws, None)
+            remaining_syms = {s for syms in self._conn_market_symbols.values() for s in syms}
         if writer is not None:
             writer.close_queue()
             task = writer.task
@@ -428,6 +464,16 @@ class LiveWebSocketHub:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+        if removed_syms or removed_active:
+            with contextlib.suppress(Exception):
+                from app.modules.mt5_feed.router import mt5_feed_manager
+
+                for sym in removed_syms:
+                    if sym not in remaining_syms:
+                        asyncio.create_task(mt5_feed_manager.unsubscribe_dom(sym))
+                for _prov, key in removed_active:
+                    if not self.has_active_subscriber(key):
+                        asyncio.create_task(mt5_feed_manager.unsubscribe_active(key, instrument_id=key))
 
     async def send_heartbeat(self, ws: WebSocket) -> bool:
         now = datetime.now(UTC)
@@ -698,6 +744,117 @@ class LiveWebSocketHub:
                     asyncio.create_task(mt5_feed_manager.unsubscribe_dom(sym))
             with contextlib.suppress(Exception):
                 await ws.send_json({"type": "unsubscribed", "channel": ch or "all", "symbol": sym or None})
+        elif msg_type == "subscribe_active" and parsed is not None:
+            from app.core.symbols import canonical_asset_code
+
+            prov = str(parsed.get("provider_id") or parsed.get("provider") or "").strip().lower()
+            raw_sym = str(parsed.get("symbol") or "").strip().upper()
+            sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
+            inst_id = str(parsed.get("instrument_id") or sym).strip()
+            ttl_raw = parsed.get("ttl_sec")
+            ttl_sec = max(10.0, min(600.0, float(ttl_raw))) if isinstance(ttl_raw, (int, float)) else 90.0
+            if inst_id:
+                async with self._lock:
+                    self._conn_active_subs.setdefault(ws, {})[(prov, inst_id)] = time.monotonic() + ttl_sec
+                    if sym:
+                        self._conn_market_symbols.setdefault(ws, set()).add(sym)
+                if not prov or prov in ("mt5", "mt5_exness"):
+                    with contextlib.suppress(Exception):
+                        from app.modules.mt5_feed.router import mt5_feed_manager
+
+                        asyncio.create_task(
+                            mt5_feed_manager.subscribe_active(
+                                sym or inst_id,
+                                provider_id=prov or "mt5_exness",
+                                instrument_id=inst_id,
+                                ttl_sec=ttl_sec,
+                            )
+                        )
+            with contextlib.suppress(Exception):
+                await ws.send_json(
+                    {
+                        "type": "active_subscribed",
+                        "provider_id": prov or None,
+                        "symbol": sym or None,
+                        "instrument_id": inst_id or None,
+                        "ttl_sec": ttl_sec,
+                    }
+                )
+        elif msg_type == "unsubscribe_active" and parsed is not None:
+            from app.core.symbols import canonical_asset_code
+
+            prov = str(parsed.get("provider_id") or parsed.get("provider") or "").strip().lower()
+            raw_sym = str(parsed.get("symbol") or "").strip().upper()
+            sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
+            inst_id = str(parsed.get("instrument_id") or sym).strip()
+            if inst_id:
+                async with self._lock:
+                    ws_map = self._conn_active_subs.get(ws)
+                    if ws_map is not None:
+                        ws_map.pop((prov, inst_id), None)
+                        if sym and sym != inst_id:
+                            ws_map.pop((prov, sym), None)
+                        if not prov:
+                            for k in [key for key in ws_map if key[1] in (inst_id, sym)]:
+                                ws_map.pop(k, None)
+                if not self.has_active_subscriber(inst_id, provider_id=prov):
+                    with contextlib.suppress(Exception):
+                        from app.modules.mt5_feed.router import mt5_feed_manager
+
+                        asyncio.create_task(mt5_feed_manager.unsubscribe_active(sym or inst_id, instrument_id=inst_id))
+            with contextlib.suppress(Exception):
+                await ws.send_json(
+                    {
+                        "type": "active_unsubscribed",
+                        "provider_id": prov or None,
+                        "symbol": sym or None,
+                        "instrument_id": inst_id or None,
+                    }
+                )
+        elif msg_type == "active_subscriptions_sync" and parsed is not None:
+            from app.core.symbols import canonical_asset_code
+
+            raw_items = parsed.get("subscriptions")
+            if not isinstance(raw_items, list):
+                raw_items = parsed.get("symbols") or []
+            ttl_raw = parsed.get("ttl_sec")
+            default_ttl = max(10.0, min(600.0, float(ttl_raw))) if isinstance(ttl_raw, (int, float)) else 90.0
+            now_m = time.monotonic()
+            new_ws_map: dict[tuple[str, str], float] = {}
+            for item in raw_items[:64]:
+                if isinstance(item, dict):
+                    prov = str(item.get("provider_id") or item.get("provider") or "").strip().lower()
+                    raw_sym = str(item.get("symbol") or "").strip().upper()
+                    sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
+                    inst_id = str(item.get("instrument_id") or sym).strip()
+                    it_ttl = item.get("ttl_sec")
+                    eff_ttl = max(10.0, min(600.0, float(it_ttl))) if isinstance(it_ttl, (int, float)) else default_ttl
+                else:
+                    prov = ""
+                    raw_sym = str(item or "").strip().upper()
+                    sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
+                    inst_id = sym
+                    eff_ttl = default_ttl
+                if inst_id:
+                    new_ws_map[(prov, inst_id)] = now_m + eff_ttl
+            async with self._lock:
+                self._conn_active_subs[ws] = new_ws_map
+                for _prov, key in new_ws_map:
+                    canon_k = canonical_asset_code(key) or key
+                    if canon_k:
+                        self._conn_market_symbols.setdefault(ws, set()).add(canon_k)
+            all_active = self.active_priority_subscriptions(now_mono=now_m)
+            with contextlib.suppress(Exception):
+                from app.modules.mt5_feed.router import mt5_feed_manager
+
+                asyncio.create_task(mt5_feed_manager.sync_active_subscriptions(all_active))
+            with contextlib.suppress(Exception):
+                await ws.send_json(
+                    {
+                        "type": "active_subscriptions_synced",
+                        "count": len(new_ws_map),
+                    }
+                )
 
     async def broadcast_entity_changed(
         self,

@@ -665,8 +665,11 @@ export class DesktopTransportCoordinator {
 
   private scheduleMarketBatchFlush(): void {
     if (this.marketBatchRaf !== null || this.marketBatchTimer !== null) return;
-    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-      this.marketBatchRaf = window.requestAnimationFrame(() => {
+    // Dispatch active quotes to secondary Tauri windows via microtask/0ms timer instead of
+    // main-window requestAnimationFrame so occluded/throttled main windows never stall secondary charts.
+    if (typeof queueMicrotask === "function") {
+      this.marketBatchRaf = 1;
+      queueMicrotask(() => {
         this.marketBatchRaf = null;
         this.flushMarketBatch();
       });
@@ -674,7 +677,7 @@ export class DesktopTransportCoordinator {
       this.marketBatchTimer = window.setTimeout(() => {
         this.marketBatchTimer = null;
         this.flushMarketBatch();
-      }, 16);
+      }, 0);
     }
   }
 

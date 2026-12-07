@@ -403,8 +403,12 @@ class MT5FeedManager:
         self._gaps_reported_count: int = 0
         self._rejected_frames_count: int = 0
         self._ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
+        self._active_ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
+        self._background_ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
+        self._backend_dispatch_samples_ms: deque[float] = deque(maxlen=10_000)
         self._source_age_samples_ms: deque[float] = deque(maxlen=10_000)
         self._msg_timestamps_mono: deque[float] = deque(maxlen=2000)
+        self._subscribed_active: dict[str, dict[str, Any]] = {}  # canon_or_id -> {provider_id, symbol, instrument_id}
 
     def reset_for_tests(self) -> None:
         self._ws = None
@@ -418,6 +422,7 @@ class MT5FeedManager:
         self._active_symbols.clear()
         self._dom_modes_by_symbol.clear()
         self._subscribed_dom.clear()
+        self._subscribed_active.clear()
         self._reconnect_count = 0
         self._ever_connected = False
         self._protocol_version = 1
@@ -441,6 +446,9 @@ class MT5FeedManager:
         self._gaps_reported_count = 0
         self._rejected_frames_count = 0
         self._ingest_latency_samples_ms.clear()
+        self._active_ingest_latency_samples_ms.clear()
+        self._background_ingest_latency_samples_ms.clear()
+        self._backend_dispatch_samples_ms.clear()
         self._source_age_samples_ms.clear()
         self._msg_timestamps_mono.clear()
 
@@ -475,10 +483,27 @@ class MT5FeedManager:
         span = max(1.0, min(10.0, now_mono - self._msg_timestamps_mono[0]))
         return round(len(self._msg_timestamps_mono) / span, 2)
 
+    def _classify_diagnostic_state(self, *, connected: bool, fresh: bool) -> str:
+        if not connected:
+            return "RECONNECTING" if self._ever_connected else "IPC_DOWN"
+        ipc_low = str(self._ipc_state or "").strip().lower()
+        if ipc_low in ("ipc_down", "down", "error", "disconnected"):
+            return "IPC_DOWN"
+        if ipc_low == "recovering":
+            return "RECOVERING"
+        if not fresh:
+            return "STALE"
+        if self._latency_ms is not None and self._latency_ms > 2000:
+            return "DELAYED"
+        if self._measured_msg_per_sec() <= 0.0:
+            return "NO_NEW_TICKS"
+        return "LIVE"
+
     def get_status(self, settings: Settings | None = None) -> dict[str, Any]:
         cfg = settings or get_settings()
         configured = bool((cfg.mt5_feeder_api_key or "").strip() or cfg.mt5_feeder_enabled)
         connected = self.is_connected()
+        fresh = self.is_fresh(cfg.mt5_feeder_stale_sec)
         if connected:
             prov_status = "connected"
             transport_status = "UP"
@@ -491,6 +516,9 @@ class MT5FeedManager:
 
         ipc_up = connected and self._ipc_state not in ("down", "error", "disconnected", SYMBOL_STATUS_IPC_DOWN)
         ingest_pct = _compute_percentiles(list(self._ingest_latency_samples_ms))
+        active_ingest_pct = _compute_percentiles(list(self._active_ingest_latency_samples_ms))
+        bg_ingest_pct = _compute_percentiles(list(self._background_ingest_latency_samples_ms))
+        dispatch_pct = _compute_percentiles(list(self._backend_dispatch_samples_ms))
         source_age_pct = _compute_percentiles(list(self._source_age_samples_ms))
 
         return {
@@ -498,7 +526,8 @@ class MT5FeedManager:
             "instrument_type": INSTRUMENT_TYPE,
             "configured": configured,
             "connected": connected,
-            "fresh": self.is_fresh(cfg.mt5_feeder_stale_sec),
+            "fresh": fresh,
+            "diagnostic_state": self._classify_diagnostic_state(connected=connected, fresh=fresh),
             "provider_status": prov_status,
             "transport_status": transport_status,
             "ipc_state": self._ipc_state if connected else SYMBOL_STATUS_TRANSPORT_DOWN,
@@ -510,6 +539,8 @@ class MT5FeedManager:
             "stream_epoch": self._active_stream_epoch,
             "active_symbols_count": len(self._active_symbols),
             "active_symbols": sorted(self._active_symbols),
+            "active_priority_count": len(self._subscribed_active),
+            "active_priority_symbols": sorted(self._subscribed_active.keys()),
             "catalog_revision": self._catalog_revision,
             "dom_mode": self.get_dom_mode(),
             "latency_ms": self._latency_ms,
@@ -519,6 +550,9 @@ class MT5FeedManager:
             "latency_p99_9_ms": ingest_pct["p99_9_ms"],
             "latency_max_ms": ingest_pct["max_ms"],
             "latency_samples": ingest_pct["samples"],
+            "active_ingest_latency": active_ingest_pct,
+            "background_ingest_latency": bg_ingest_pct,
+            "backend_dispatch_latency": dispatch_pct,
             "source_age_p50_ms": source_age_pct["p50_ms"],
             "source_age_p95_ms": source_age_pct["p95_ms"],
             "source_age_p99_ms": source_age_pct["p99_ms"],
@@ -551,6 +585,20 @@ class MT5FeedManager:
         self._subscribed_dom.update(targets)
         for sym in list(targets):
             await self._send_json({"type": "subscribe_dom", "symbol": sym})
+
+        # Sync all explicit ACTIVE priority subscriptions immediately on reconnect
+        active_list = ws_hub.active_priority_subscriptions()
+        for item in active_list:
+            key = item.get("instrument_id") or item.get("symbol") or ""
+            if key:
+                self._subscribed_active[key] = item
+        if self._subscribed_active:
+            await self._send_json(
+                {
+                    "type": "active_subscriptions_sync",
+                    "subscriptions": list(self._subscribed_active.values()),
+                }
+            )
 
     async def unregister(self, ws: WebSocket) -> None:
         async with self._lock:
@@ -594,6 +642,56 @@ class MT5FeedManager:
         self._subscribed_dom.discard(canon)
         if self._ws is not None:
             await self._send_json({"type": "unsubscribe_dom", "symbol": canon})
+
+    async def subscribe_active(
+        self,
+        symbol: str,
+        *,
+        provider_id: str = PROVIDER_ID,
+        instrument_id: str = "",
+        ttl_sec: float | None = None,
+    ) -> None:
+        canon = canonical_asset_code(symbol) or symbol.strip().upper()
+        key = instrument_id.strip() or canon
+        if not key:
+            return
+        entry: dict[str, Any] = {
+            "provider_id": provider_id or PROVIDER_ID,
+            "symbol": canon or key,
+            "instrument_id": key,
+        }
+        if ttl_sec is not None:
+            entry["ttl_sec"] = float(ttl_sec)
+        self._subscribed_active[key] = entry
+        if self._ws is not None:
+            await self._send_json({"type": "subscribe_active", **entry})
+
+    async def unsubscribe_active(self, symbol: str, *, instrument_id: str = "") -> None:
+        canon = canonical_asset_code(symbol) or symbol.strip().upper()
+        key = instrument_id.strip() or canon
+        if not key:
+            return
+        if ws_hub.has_active_subscriber(key) or (canon and ws_hub.has_active_subscriber(canon)):
+            return
+        removed = self._subscribed_active.pop(key, None)
+        if canon and canon != key:
+            removed = self._subscribed_active.pop(canon, None) or removed
+        if removed is not None and self._ws is not None:
+            await self._send_json({"type": "unsubscribe_active", "symbol": canon or key, "instrument_id": key})
+
+    async def sync_active_subscriptions(self, subscriptions: list[dict[str, Any]]) -> None:
+        new_map: dict[str, dict[str, Any]] = {}
+        for item in subscriptions:
+            prov = str(item.get("provider_id") or PROVIDER_ID).strip().lower()
+            if prov and prov not in (PROVIDER_ID, "mt5", "mt5_exness", ""):
+                continue
+            sym = str(item.get("symbol") or "").strip().upper()
+            iid = str(item.get("instrument_id") or sym).strip()
+            if iid:
+                new_map[iid] = {"provider_id": prov or PROVIDER_ID, "symbol": sym or iid, "instrument_id": iid}
+        self._subscribed_active = new_map
+        if self._ws is not None:
+            await self._send_json({"type": "active_subscriptions_sync", "subscriptions": list(new_map.values())})
 
     def _activate_epoch_lease(self, feed_id: str, stream_epoch: str) -> None:
         """Advance the active fencing epoch for `feed_id` and fence all prior epochs."""
@@ -846,9 +944,18 @@ class MT5FeedManager:
 
             if cap_ms is not None:
                 with contextlib.suppress(TypeError, ValueError):
-                    ingest_delta = float(now_ms - int(cap_ms))
-                    if -60_000.0 <= ingest_delta <= 600_000.0:
-                        self._ingest_latency_samples_ms.append(max(0.0, ingest_delta))
+                    ingest_delta = max(0.0, float(now_ms - int(cap_ms)))
+                    if ingest_delta <= 600_000.0:
+                        self._ingest_latency_samples_ms.append(ingest_delta)
+                        is_active_inst = (
+                            instrument_id in self._subscribed_active
+                            or canon in self._subscribed_active
+                            or canon in self._subscribed_dom
+                        )
+                        if is_active_inst:
+                            self._active_ingest_latency_samples_ms.append(ingest_delta)
+                        else:
+                            self._background_ingest_latency_samples_ms.append(ingest_delta)
 
             if src_utc_int is not None and _MIN_VALID_EPOCH_MS <= src_utc_int <= (now_ms + _MAX_FUTURE_SKEW_MS):
                 age_ms = now_ms - src_utc_int
@@ -886,6 +993,7 @@ class MT5FeedManager:
                         last_raw_val = lrv
 
             qflags = [str(f) for f in (ev.get("quality_flags") or []) if isinstance(f, str)]
+            t_dispatch_start = time.monotonic()
             entry = market_ws_hub.record_tick(
                 canon,
                 bid,
@@ -915,6 +1023,9 @@ class MT5FeedManager:
                 entry["broker_symbol"] = broker_symbol
                 if ws_hub.has_market_subscriber(canon):
                     await ws_hub.broadcast("tick", entry)
+                    self._backend_dispatch_samples_ms.append(
+                        max(0.0, (time.monotonic() - t_dispatch_start) * 1000.0)
+                    )
                 if cfg.market_replay_enabled:
                     await ws_hub.replay_store.append_event(
                         provider_id=provider_id,
