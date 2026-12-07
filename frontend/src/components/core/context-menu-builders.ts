@@ -410,7 +410,7 @@ export function buildAnalyticsWidgetContextMenu(opts: {
     },
     {
       id: "snapshot-png",
-      label: "Сделать снимок графика (Snapshot PNG)",
+      label: "Сделать снимок графика (PNG)",
       shortcut: formatHotkeyLabel("Alt+S"),
       onSelect: () => opts.onSnapshot?.(),
     },

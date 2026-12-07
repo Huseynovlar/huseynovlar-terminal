@@ -116,9 +116,9 @@ function AboutAppPage() {
             ) : null}
             <div className="flex items-center justify-between px-3 py-2">
               <span className="text-[var(--text-muted)]">Тип клиента</span>
-              <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--text-primary)]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
                 <Monitor className="size-3.5 text-[var(--accent-blue)]" />
-                {isDesktop ? "Desktop App (Tauri v2)" : "Web"}
+                {isDesktop ? "Приложение для компьютера" : "Веб-версия"}
               </span>
             </div>
             <div className="flex items-center justify-between px-3 py-2">

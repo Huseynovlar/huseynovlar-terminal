@@ -57,6 +57,7 @@ function inferBookmarkLabel(pathname: string, search: string): string {
   const last = parts[parts.length - 1] || "Dashboard";
   const labels: Record<string, string> = {
     dashboard: "Главная",
+    home: "Главная",
     portfolio: "Портфель",
     markets: "Рынки",
     accounts: "Счета",

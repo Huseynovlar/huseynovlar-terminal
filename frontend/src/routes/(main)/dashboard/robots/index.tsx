@@ -810,22 +810,6 @@ function RobotsAndBridgesPage() {
             <EnvModeSwitcher />
             <button
               type="button"
-              onClick={() => setCombinerOpen(true)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-            >
-              <Layers className="size-3.5 text-[var(--accent-blue)]" />
-              Склейка бэктестов
-            </button>
-            <button
-              type="button"
-              onClick={() => setKillSwitchOpen(true)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] bg-[var(--bear)] px-2.5 text-xs font-semibold text-white hover:opacity-90 active:scale-[0.985]"
-            >
-              <AlertOctagon className="size-3.5" />
-              Kill Switch
-            </button>
-            <button
-              type="button"
               onClick={() => openCreateModal({ robot_type: "EA" })}
               className="inline-flex h-7 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-medium text-white hover:opacity-90 active:scale-[0.985]"
             >
@@ -835,6 +819,24 @@ function RobotsAndBridgesPage() {
           </div>
         }
       />
+
+      {/* Physically separated Emergency Kill Switch Zone */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--bear)]/35 border-l-2 border-l-[var(--bear)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11px]">
+        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+          <AlertOctagon className="size-3.5 shrink-0 text-[var(--bear)]" />
+          <span>
+            <strong className="text-[var(--text-primary)]">Аварийный контур MT5:</strong> ручная остановка роботов, перевод в безубыток или аварийное закрытие позиций (с подтверждением 2FA).
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setKillSwitchOpen(true)}
+          className="ht-pressable inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-2.5 text-xs font-semibold text-[var(--bear)] hover:bg-[var(--bear)] hover:text-white"
+        >
+          <AlertOctagon className="size-3.5" />
+          Kill Switch
+        </button>
+      </div>
 
       {/* Discovered EAs Staging Banner (No phantom auto-insert) */}
       {discovered.length > 0 ? (
@@ -1507,7 +1509,22 @@ function RobotsAndBridgesPage() {
               )}
             </div>
           ) : detail && detailTab === "drift" ? (
-            <RobotDriftTab robotId={detail.id} robotName={detail.name} />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  История прогонов и сравнение с Live
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCombinerOpen(true)}
+                  className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                >
+                  <Layers className="size-3.5 text-[var(--accent-blue)]" />
+                  Склейка бэктестов
+                </button>
+              </div>
+              <RobotDriftTab robotId={detail.id} robotName={detail.name} />
+            </div>
           ) : null}
         </div>
       ) : null}

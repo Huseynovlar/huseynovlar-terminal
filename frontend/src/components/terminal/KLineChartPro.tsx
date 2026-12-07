@@ -830,17 +830,17 @@ export function KLineChartPro({
         if (modeAction === "copy" && navigator.clipboard && typeof ClipboardItem !== "undefined") {
           try {
             await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-            notify.success("Snapshot скопирован", `${symbol} (${timeframe}) PNG в буфере обмена`);
+            notify.success("Снимок скопирован", `${symbol} (${timeframe}) PNG в буфере обмена`);
             return dataUrl;
           } catch {
             // Fallback to exportFile if clipboard image permissions blocked
           }
         }
         await exportFile(blob, `${symbol.toLowerCase()}-${timeframe.toLowerCase()}-snapshot.png`, "image/png");
-        notify.success("Snapshot сохранён", `${symbol} (${timeframe}) PNG`);
+        notify.success("Снимок сохранён", `${symbol} (${timeframe}) PNG`);
         return dataUrl;
       } catch {
-        notify.error("Ошибка Snapshot", "Не удалось захватить холст графика");
+        notify.error("Ошибка снимка", "Не удалось захватить холст графика");
         return null;
       }
     },
@@ -2198,7 +2198,7 @@ export function KLineChartPro({
             title={`Снимок графика PNG (${formatHotkeyLabel("Alt+S")})`}
           >
             <Camera className="size-3.5" />
-            <span className="hidden sm:inline">Snapshot</span>
+            <span className="hidden sm:inline">Снимок</span>
           </button>
           {loadingBars ? (
             <span className="h-2.5 w-12 shrink-0 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
@@ -2382,13 +2382,13 @@ export function KLineChartPro({
                 },
                 {
                   id: "note-snapshot",
-                  label: "Добавить заметку с этим Snapshot (Research Notes)",
+                  label: "Добавить заметку с этим снимком графика",
                   separatorBefore: true,
                   onSelect: () => void captureSnapshot("note"),
                 },
                 {
                   id: "snap-copy",
-                  label: "Сделать снимок графика (Snapshot PNG)",
+                  label: "Сделать снимок графика (PNG)",
                   shortcut: formatHotkeyLabel("Alt+S"),
                   onSelect: () => void captureSnapshot("copy"),
                 },

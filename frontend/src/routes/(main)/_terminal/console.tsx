@@ -712,36 +712,43 @@ function ConsolePage() {
                   <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                     {cat.category}
                   </div>
-                  {cat.commands.map((c) => (
-                    <div
-                      key={c.syntax}
-                      className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-mono text-[11px] font-bold text-[var(--accent-blue)]">{c.syntax}</span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setInput(c.example);
-                              inputRef.current?.focus();
-                            }}
-                            className="ht-pressable rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                          >
-                            Вставить
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void runCommand(c.example)}
-                            className="ht-pressable rounded-[2px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-1.5 py-0.5 text-[10px] font-medium text-white"
-                          >
-                            Запустить
-                          </button>
+                  {cat.commands.map((c) => {
+                    const hasParam = c.syntax.includes("<") || c.syntax.includes("[");
+                    return (
+                      <button
+                        key={c.syntax}
+                        type="button"
+                        onClick={() => {
+                          if (hasParam) {
+                            const spaceIdx = c.example.indexOf(" ");
+                            const template = spaceIdx >= 0 ? c.example : `${c.example} `;
+                            setInput(template);
+                            window.requestAnimationFrame(() => {
+                              const el = inputRef.current;
+                              if (!el) return;
+                              el.focus();
+                              if (spaceIdx >= 0) {
+                                el.setSelectionRange(spaceIdx + 1, template.length);
+                              } else {
+                                el.setSelectionRange(template.length, template.length);
+                              }
+                            });
+                          } else {
+                            void runCommand(c.example);
+                          }
+                        }}
+                        className="ht-pressable group block w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-left transition-colors hover:border-[var(--accent-blue)] hover:bg-[var(--bg-elevated)]"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-mono text-[11px] font-bold text-[var(--accent-blue)]">{c.syntax}</span>
+                          <span className="font-mono text-[9.5px] text-[var(--text-muted)] group-hover:text-[var(--text-primary)]">
+                            {hasParam ? "Шаблон →" : "Запуск ↵"}
+                          </span>
                         </div>
-                      </div>
-                      <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{c.desc}</p>
-                    </div>
-                  ))}
+                        <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{c.desc}</p>
+                      </button>
+                    );
+                  })}
                 </div>
               ))}
             </div>

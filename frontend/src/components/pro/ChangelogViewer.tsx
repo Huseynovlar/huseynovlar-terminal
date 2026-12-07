@@ -399,14 +399,24 @@ function ReleaseBlock({
   release: ChangelogRelease;
   lang: ChangelogLang;
 }) {
+  const [showTech, setShowTech] = useState(false);
   const labels = SECTION_LABELS[lang];
   const loc = release.locales[lang] ?? release.locales.ru;
-  const sections: Array<{ key: keyof ChangelogLocaleBlock; title: string; items: string[]; icon: typeof Sparkles; tone: string }> = [
+  const userSections: Array<{ key: keyof ChangelogLocaleBlock; title: string; items: string[]; icon: typeof Sparkles; tone: string }> = [
     { key: "features", title: labels.features, items: loc.features, icon: Sparkles, tone: "text-[var(--accent-blue)]" },
     { key: "improvements", title: labels.improvements, items: loc.improvements, icon: Zap, tone: "text-[var(--bull)]" },
+  ];
+  const techSections: Array<{ key: keyof ChangelogLocaleBlock; title: string; items: string[]; icon: typeof Sparkles; tone: string }> = [
     { key: "fixes", title: labels.fixes, items: loc.fixes, icon: Wrench, tone: "text-[var(--accent-amber)]" },
     { key: "security", title: labels.security, items: loc.security, icon: Shield, tone: "text-[var(--bear)]" },
   ];
+  const techCount = (loc.fixes?.length ?? 0) + (loc.security?.length ?? 0);
+  const techLabel =
+    lang === "en"
+      ? `Technical details & fixes (${techCount})`
+      : lang === "az"
+        ? `Texniki detallar və düzəlişlər (${techCount})`
+        : `Технические детали и исправления (${techCount})`;
 
   return (
     <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
@@ -415,7 +425,7 @@ function ReleaseBlock({
           <span className="font-mono text-[13px] font-semibold text-[var(--accent-blue)]">v{release.version}</span>
           {release.build ? (
             <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-              build {release.build}
+              сборка {release.build}
             </span>
           ) : null}
         </div>
@@ -423,7 +433,7 @@ function ReleaseBlock({
       </div>
 
       <div className="space-y-2.5">
-        {sections.map((sec) => {
+        {userSections.map((sec) => {
           if (!sec.items?.length) return null;
           const Icon = sec.icon;
           return (
@@ -440,6 +450,40 @@ function ReleaseBlock({
             </div>
           );
         })}
+
+        {techCount > 0 ? (
+          <div className="border-t border-[var(--border-subtle)] pt-2">
+            <button
+              type="button"
+              onClick={() => setShowTech((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              {showTech ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+              <span>{techLabel}</span>
+            </button>
+            {showTech ? (
+              <div className="mt-2 space-y-2.5">
+                {techSections.map((sec) => {
+                  if (!sec.items?.length) return null;
+                  const Icon = sec.icon;
+                  return (
+                    <div key={sec.key} className="space-y-1">
+                      <div className={`flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider ${sec.tone}`}>
+                        <Icon className="size-3.5" />
+                        <span>{sec.title}</span>
+                      </div>
+                      <ul className="list-disc space-y-1 pl-5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                        {sec.items.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

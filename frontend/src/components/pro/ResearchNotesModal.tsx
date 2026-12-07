@@ -199,7 +199,7 @@ export function ResearchNotesModal() {
           {snapshotUrl ? (
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
               <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-                <span>Прикреплённый Snapshot графика ({timeframe || "PNG"})</span>
+                <span>Прикреплённый снимок графика ({timeframe || "PNG"})</span>
                 <button
                   type="button"
                   onClick={() => setSnapshotUrl(null)}
@@ -208,7 +208,7 @@ export function ResearchNotesModal() {
                   Убрать
                 </button>
               </div>
-              <img src={snapshotUrl} alt="Chart Snapshot" className="max-h-32 w-full rounded-[2px] object-contain" />
+              <img src={snapshotUrl} alt="Снимок графика" className="max-h-32 w-full rounded-[2px] object-contain" />
             </div>
           ) : null}
 

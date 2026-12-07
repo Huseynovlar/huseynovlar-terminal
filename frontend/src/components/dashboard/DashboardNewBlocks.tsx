@@ -13,6 +13,7 @@ export interface HighImpactEventItem {
   currency: string;
   impact: string;
   event_time: string;
+  source?: string;
 }
 
 function formatLiveCountdown(isoTime: string, nowMs: number): string {
@@ -28,8 +29,15 @@ function formatLiveCountdown(isoTime: string, nowMs: number): string {
 /** Block 1: High-Impact Macro Countdown Timer */
 export function HighImpactTimerWidget({ events, nowMs }: { events: HighImpactEventItem[]; nowMs: number }) {
   const navigate = useNavigate();
+  const seen = new Set<string>();
   const upcoming = events
     .filter((e) => Date.parse(e.event_time) >= nowMs - 60_000)
+    .filter((e) => {
+      const key = `${(e.currency || "USD").toUpperCase()}|${e.title.trim().toLowerCase().replace(/\s+/g, " ")}|${(e.event_time || "").slice(0, 13)}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .slice(0, 3);
 
   return (
@@ -54,29 +62,45 @@ export function HighImpactTimerWidget({ events, nowMs }: { events: HighImpactEve
         </div>
       ) : (
         <div className="space-y-1.5">
-          {upcoming.map((ev) => (
-            <button
-              key={ev.id}
-              type="button"
-              onClick={() => void navigate({ to: "/calendars" as never })}
-              className="flex w-full items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 text-left text-[11px] transition-colors hover:border-[var(--border-strong)]"
-            >
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--text-primary)]">
-                  {ev.currency || "USD"}
+          {upcoming.map((ev) => {
+            const evTs = Date.parse(ev.event_time);
+            const evTime = Number.isNaN(evTs)
+              ? ""
+              : new Date(evTs).toLocaleTimeString("ru-RU", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: "UTC",
+                }) + " UTC";
+            return (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => void navigate({ to: "/calendars" as never })}
+                className="flex w-full items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 text-left text-[11px] transition-colors hover:border-[var(--border-strong)]"
+              >
+                <div className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--text-primary)]">
+                      {ev.currency || "USD"}
+                    </span>
+                    <span className="truncate font-medium text-[var(--text-primary)]">
+                      {ev.title.replace(
+                        new RegExp(`^${(ev.currency || "USD").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+`, "i"),
+                        "",
+                      )}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 font-mono text-[9.5px] text-[var(--text-muted)] tabular-nums">
+                    {evTime}
+                    {ev.source ? ` · ${ev.source}` : ""}
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--accent-amber)] tabular-nums">
+                  {formatLiveCountdown(ev.event_time, nowMs)}
                 </span>
-                <span className="truncate font-medium text-[var(--text-primary)]">
-                  {ev.title.replace(
-                    new RegExp(`^${(ev.currency || "USD").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+`, "i"),
-                    "",
-                  )}
-                </span>
-              </div>
-              <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--accent-amber)] tabular-nums">
-                {formatLiveCountdown(ev.event_time, nowMs)}
-              </span>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { CheckCircle2, Download, Laptop, Monitor, RefreshCw, ShieldCheck } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { CheckCircle2, ChevronRight, Download, Laptop, Monitor, RefreshCw, ShieldCheck } from "lucide-react";
 
-import { ChangelogViewer } from "@/components/pro/ChangelogViewer";
 import { notify } from "@/components/ui/toast";
 import { APP_CONFIG } from "@/config/app-config";
 import {
@@ -35,6 +35,7 @@ function detectUserOs(): "macos" | "windows" | "linux" {
 }
 
 export function DesktopDownloadPanel() {
+  const navigate = useNavigate();
   const [manifest, setManifest] = useState<ReleaseManifest>({ version: APP_CONFIG.version });
   const [installedVersion, setInstalledVersion] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -110,7 +111,7 @@ export function DesktopDownloadPanel() {
     {
       id: "macos" as const,
       title: "macOS (Apple Silicon M1–M4)",
-      files: "4-экранный мастер-установщик .pkg (автоустановка в /Applications + автозапуск)",
+      files: "Установщик .pkg (автоустановка в «Программы» и автозапуск)",
       badge: "macOS 12+",
       url: macosPkgUrl,
       recommended: userOs === "macos",
@@ -118,7 +119,7 @@ export function DesktopDownloadPanel() {
     {
       id: "windows" as const,
       title: "Windows 10 / 11 (64-bit)",
-      files: "NSIS Мастер-установщик (.exe, RU/EN/AZ)",
+      files: "Мастер-установщик для Windows (.exe, RU/EN/AZ)",
       badge: "x64",
       url: dl.windows_nsis ?? `/downloads/Huseynovlar.Terminal_${version}_x64-setup.exe`,
       recommended: userOs === "windows",
@@ -140,10 +141,10 @@ export function DesktopDownloadPanel() {
           <Monitor className="size-4 text-[var(--accent-blue)]" />
           <div>
             <div className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-              Десктоп-клиент Huseynovlar Terminal (Tauri v2)
+              Приложение для компьютера — Huseynovlar Terminal
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">
-              Touch ID / Windows Hello, Apple Touch Bar, 4 монитора, PiP, автообновления (Ed25519)
+              Touch ID / Windows Hello, поддержка 4 мониторов, мини-окно и автоматические обновления
             </div>
           </div>
         </div>
@@ -272,13 +273,19 @@ export function DesktopDownloadPanel() {
         </div>
       )}
 
-      <ChangelogViewer compact />
-
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
         <div className="flex items-center gap-2">
           <ShieldCheck className="size-4 shrink-0 text-[var(--bull)]" />
-          <span>Прямая раздача релизов с сервера терминала (/downloads/) с подписью Ed25519.</span>
+          <span>Прямая раздача релизов с сервера терминала с цифровой подписью.</span>
         </div>
+        <button
+          type="button"
+          onClick={() => void navigate({ to: "/settings/about" as never })}
+          className="ht-pressable inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+        >
+          <span>История версий и «О приложении»</span>
+          <ChevronRight className="size-3.5" />
+        </button>
       </div>
     </div>
   );

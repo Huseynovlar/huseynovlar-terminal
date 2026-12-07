@@ -309,21 +309,22 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   },
 ];
 
-const LOCAL_CACHE_KEY = "ht_dashboard_layout_cache_v2";
+const LOCAL_CACHE_KEY = "ht_dashboard_layout_cache_v3";
 
 export const FALLBACK_DEFAULT_WIDGETS: DashboardWidgetInstance[] = [
-  { instance_id: "w_open_apis", widget_type: "open_apis_strip", x: 0, y: 0, w: 12, h: 3, config: {} },
-  { instance_id: "w_kpi_strip", widget_type: "kpi_strip", x: 0, y: 3, w: 12, h: 2, config: {} },
-  { instance_id: "w_equity", widget_type: "equity_curve", x: 0, y: 5, w: 8, h: 7, config: { period: "30d" } },
-  { instance_id: "w_sessions", widget_type: "sessions_timeline", x: 8, y: 5, w: 4, h: 7, config: {} },
-  { instance_id: "w_macro_events", widget_type: "macro_events", x: 0, y: 12, w: 4, h: 6, config: {} },
-  { instance_id: "w_accounts", widget_type: "accounts_pulse", x: 4, y: 12, w: 4, h: 6, config: {} },
-  { instance_id: "w_news", widget_type: "breaking_news", x: 8, y: 12, w: 4, h: 6, config: {} },
-  { instance_id: "w_treemap", widget_type: "market_treemap", x: 0, y: 18, w: 6, h: 6, config: { segment: "us" } },
-  { instance_id: "w_hot_signals", widget_type: "hot_signals", x: 6, y: 18, w: 6, h: 6, config: {} },
-  { instance_id: "w_net_worth", widget_type: "net_worth_dd", x: 0, y: 24, w: 4, h: 4, config: {} },
-  { instance_id: "w_open_risk", widget_type: "open_risk_guard", x: 4, y: 24, w: 4, h: 4, config: {} },
-  { instance_id: "w_high_impact", widget_type: "high_impact_timer", x: 8, y: 24, w: 4, h: 4, config: {} },
+  { instance_id: "w_kpi_strip", widget_type: "kpi_strip", x: 0, y: 0, w: 12, h: 2, config: {} },
+  { instance_id: "w_net_worth", widget_type: "net_worth_dd", x: 0, y: 2, w: 4, h: 4, config: {} },
+  { instance_id: "w_open_risk", widget_type: "open_risk_guard", x: 4, y: 2, w: 4, h: 4, config: {} },
+  { instance_id: "w_accounts", widget_type: "accounts_pulse", x: 8, y: 2, w: 4, h: 6, config: {} },
+  { instance_id: "w_equity", widget_type: "equity_curve", x: 0, y: 6, w: 8, h: 7, config: { period: "30d" } },
+  { instance_id: "w_robots", widget_type: "robots_pulse", x: 8, y: 8, w: 4, h: 6, config: {} },
+  { instance_id: "w_open_apis", widget_type: "open_apis_strip", x: 0, y: 13, w: 12, h: 3, config: {} },
+  { instance_id: "w_sessions", widget_type: "sessions_timeline", x: 0, y: 16, w: 4, h: 6, config: {} },
+  { instance_id: "w_macro_events", widget_type: "macro_events", x: 4, y: 16, w: 4, h: 6, config: {} },
+  { instance_id: "w_news", widget_type: "breaking_news", x: 8, y: 16, w: 4, h: 6, config: {} },
+  { instance_id: "w_treemap", widget_type: "market_treemap", x: 0, y: 22, w: 6, h: 6, config: { segment: "us" } },
+  { instance_id: "w_hot_signals", widget_type: "hot_signals", x: 6, y: 22, w: 6, h: 6, config: {} },
+  { instance_id: "w_high_impact", widget_type: "high_impact_timer", x: 0, y: 28, w: 4, h: 4, config: {} },
 ];
 
 export function readCachedDashboardWidgets(): DashboardWidgetInstance[] {
@@ -383,19 +384,23 @@ export function useDashboardLayouts() {
       const active = items.find((p) => p.is_active) ?? items[0];
       if (active) {
         setActivePresetId(active.id);
-        let list = active.layout_json?.length ? active.layout_json : FALLBACK_DEFAULT_WIDGETS;
-        // Seamless migration for legacy default layouts created before top/middle blocks joined the unified grid
-        if (
-          active.is_default &&
-          !list.some((w) => w.widget_type === "open_apis_strip" || w.widget_type === "kpi_strip")
-        ) {
-          const existingTypes = new Set(list.map((w) => w.widget_type));
-          const prefix = FALLBACK_DEFAULT_WIDGETS.filter(
-            (w) =>
-              ["open_apis_strip", "kpi_strip", "sessions_timeline", "macro_events"].includes(w.widget_type) &&
-              !existingTypes.has(w.widget_type),
-          );
-          list = [...prefix, ...list];
+        let list = active.layout_json?.length ? [...active.layout_json] : FALLBACK_DEFAULT_WIDGETS;
+        // Seamless migration for legacy default layouts: keep trading KPIs, risk, and accounts above macro strip
+        if (active.is_default) {
+          if (!list.some((w) => w.widget_type === "kpi_strip")) {
+            const existingTypes = new Set(list.map((w) => w.widget_type));
+            const prefix = FALLBACK_DEFAULT_WIDGETS.filter(
+              (w) =>
+                ["kpi_strip", "net_worth_dd", "open_risk_guard", "accounts_pulse"].includes(w.widget_type) &&
+                !existingTypes.has(w.widget_type),
+            );
+            list = [...prefix, ...list];
+          } else if (list[0]?.widget_type === "open_apis_strip") {
+            const macroStrip = list[0];
+            const rest = list.slice(1);
+            const insertAt = Math.min(rest.length, 4);
+            list = [...rest.slice(0, insertAt), macroStrip, ...rest.slice(insertAt)];
+          }
         }
         setWidgets(list);
         cacheDashboardWidgets(list);
@@ -650,20 +655,31 @@ export function DashboardEditToolbar({
         <div className="flex flex-wrap items-center gap-1.5">
           {presets.length > 0 ? (
             <div className="flex items-center gap-1">
-              {presets.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onActivatePreset(p.id)}
-                  className={`h-7 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
-                    p.id === activePresetId
-                      ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ))}
+              {presets
+                .filter((p, idx, arr) => {
+                  const norm = p.name.trim().toLowerCase();
+                  if (norm === "home" && arr.some((other) => other.name.trim().toLowerCase() === "основной")) {
+                    return p.id === activePresetId;
+                  }
+                  return arr.findIndex((o) => o.name.trim().toLowerCase() === norm) === idx;
+                })
+                .map((p) => {
+                  const displayName = p.name.trim().toUpperCase() === "HOME" ? "Торговый экран" : p.name;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => onActivatePreset(p.id)}
+                      className={`h-7 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
+                        p.id === activePresetId
+                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {displayName}
+                    </button>
+                  );
+                })}
             </div>
           ) : null}
 

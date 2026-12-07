@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { Archive, ArchiveRestore, Link2, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Link2, MoreHorizontal, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 
 import {
   ConfirmDialog,
@@ -8,6 +8,7 @@ import {
   TerminalModal,
   TwoFactorChallenge,
   type TwoFactorResult,
+  useContextMenu,
 } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
@@ -63,6 +64,7 @@ function fmtUsd(v: number): string {
 
 export function ExternalBrokerAccountsSection() {
   const envMode = useTerminalStore((s) => s.envMode);
+  const { openMenu, contextMenuNode } = useContextMenu();
 
   const [items, setItems] = useState<Array<ExternalAccountItem & { is_archived?: boolean }>>([]);
   const [showArchived, setShowArchived] = useState(false);
@@ -346,10 +348,18 @@ export function ExternalBrokerAccountsSection() {
                         className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                           it.is_demo
                             ? "border border-[var(--accent-amber)]/40 bg-amber-500/15 text-[var(--accent-amber)]"
-                            : "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                            : !canSync
+                              ? "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                              : "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
                         }`}
                       >
-                        {it.is_demo ? "DEMO" : "LIVE"}
+                        {it.is_demo
+                          ? !canSync
+                            ? "Демо · ручной ввод"
+                            : "DEMO"
+                          : !canSync
+                            ? "Реальный · ручной ввод"
+                            : "Реальный"}
                       </span>
                     </td>
                     <td className="px-2.5 py-2">
@@ -359,8 +369,11 @@ export function ExternalBrokerAccountsSection() {
                         </span>
                         {it.last_sync_at ? (
                           <span className="font-mono text-[9.5px] text-[var(--text-muted)] tabular-nums">
+                            {!canSync ? "Данные от " : ""}
                             {it.last_sync_at.slice(0, 16).replace("T", " ")} UTC
                           </span>
+                        ) : !canSync ? (
+                          <span className="font-mono text-[9.5px] text-[var(--text-muted)]">Без автосинхронизации</span>
                         ) : null}
                         {it.last_sync_status === "error" && it.last_sync_error ? (
                           <span className="max-w-[220px] truncate text-[9.5px] text-[var(--bear)]" title={it.last_sync_error}>
@@ -391,35 +404,45 @@ export function ExternalBrokerAccountsSection() {
                             className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10.5px] font-medium text-[var(--accent-blue)] hover:border-[var(--accent-blue)] disabled:opacity-50"
                           >
                             <RefreshCw className={`size-3 ${syncingId === it.id ? "animate-spin" : ""}`} />
-                            Синхронизировать сейчас
+                            Синхр.
                           </button>
                         ) : null}
-                        {it.is_archived ? (
-                          <button
-                            type="button"
-                            title="Восстановить из архива"
-                            onClick={() => void handleArchive(it, false)}
-                            className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bull)] hover:bg-[var(--bull-bg)]"
-                          >
-                            <ArchiveRestore className="size-3.5" />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            title="В архив / Отключить"
-                            onClick={() => void handleArchive(it, true)}
-                            className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                          >
-                            <Archive className="size-3.5" />
-                          </button>
-                        )}
                         <button
                           type="button"
-                          title="Удалить внешний счёт"
-                          onClick={() => setDeleteTarget(it)}
-                          className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                          title={`Действия: ${it.name}`}
+                          aria-label={`Действия для ${it.name}`}
+                          onClick={(e) =>
+                            openMenu(
+                              e,
+                              [
+                                it.is_archived
+                                  ? {
+                                      id: "restore",
+                                      label: "Восстановить из архива",
+                                      icon: <ArchiveRestore className="size-3.5" />,
+                                      onSelect: () => void handleArchive(it, false),
+                                    }
+                                  : {
+                                      id: "archive",
+                                      label: "В архив / Отключить",
+                                      icon: <Archive className="size-3.5" />,
+                                      onSelect: () => void handleArchive(it, true),
+                                    },
+                                {
+                                  id: "delete",
+                                  label: "Удалить счёт",
+                                  icon: <Trash2 className="size-3.5" />,
+                                  danger: true,
+                                  separatorBefore: true,
+                                  onSelect: () => setDeleteTarget(it),
+                                },
+                              ],
+                              it.name,
+                            )
+                          }
+                          className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                         >
-                          <Trash2 className="size-3.5" />
+                          <MoreHorizontal className="size-3.5" />
                         </button>
                       </div>
                     </td>
@@ -430,6 +453,7 @@ export function ExternalBrokerAccountsSection() {
           </table>
         </div>
       )}
+      {contextMenuNode}
 
       {/* Connect External Account Modal */}
       <TerminalModal

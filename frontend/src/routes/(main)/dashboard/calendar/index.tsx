@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Clock, ExternalLink } from "lucide-react";
@@ -394,7 +394,7 @@ function CalendarsHubPage() {
   return (
     <TerminalPageShell
       title="Календари"
-      badge={thinMarketToday ? "ТОНКИЙ РЫНОК (ВЫХОДНОЙ)" : `СОРТИРОВКА ${sortDir.toUpperCase()} · UTC`}
+      badge={thinMarketToday ? "ТОНКИЙ РЫНОК (ВЫХОДНОЙ)" : "UTC"}
       meta={<LastUpdatedMeta updatedAt={lastUpdatedAt} />}
       actions={
         nextHighEvent ? (
@@ -571,62 +571,109 @@ function CalendarsHubPage() {
                       Нет макроэкономических событий за выбранный период
                     </td>
                   </tr>
-                ) : (
-                  macroEvents.map((ev) => {
+                ) : (() => {
+                  const nowTimeLabel = new Date(nowMs).toLocaleTimeString("ru-RU", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    timeZone: "UTC",
+                  });
+                  let nowDividerShown = false;
+                  const nearestUpcoming = macroEvents
+                    .filter((e) => Date.parse(e.event_time) >= nowMs)
+                    .sort((a, b) => Date.parse(a.event_time) - Date.parse(b.event_time))[0];
+
+                  return macroEvents.map((ev, idx) => {
                     const isSelectedRow = selectedEvent?.id === ev.id;
+                    const evMs = Date.parse(ev.event_time);
+                    const prevMs = idx > 0 ? Date.parse(macroEvents[idx - 1].event_time) : null;
+                    const crossesNow =
+                      !nowDividerShown &&
+                      !Number.isNaN(evMs) &&
+                      prevMs !== null &&
+                      !Number.isNaN(prevMs) &&
+                      ((prevMs >= nowMs && evMs < nowMs) || (prevMs < nowMs && evMs >= nowMs));
+                    if (crossesNow) nowDividerShown = true;
+                    const isNearest = nearestUpcoming?.id === ev.id;
+
                     return (
-                    <tr
-                      key={ev.id}
-                      onClick={() =>
-                        setSelectedEvent({
-                          id: ev.id,
-                          title: ev.title,
-                          date: formatTerminalDateTime(ev.event_time, { timezone: "UTC" }),
-                          currency: ev.currency,
-                          impact: ev.impact,
-                          actual: ev.actual,
-                          forecast: ev.forecast,
-                          previous: ev.previous,
-                          source: "Экономический календарь",
-                        })
-                      }
-                      className={`h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40 ${
-                        isSelectedRow ? "bg-[var(--accent-blue)]/12" : ""
-                      }`}
-                    >
-                      <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">
-                        {formatTerminalDateTime(ev.event_time, { timezone: "UTC" })}
-                      </td>
-                      <td className="px-2 font-mono font-semibold text-[var(--text-primary)]">{ev.currency}</td>
-                      <td className="px-2">
-                        <ImpactBars impact={ev.impact} />
-                      </td>
-                      <td className="px-2 font-medium text-[var(--text-primary)]">
-                        {ev.title}
-                      </td>
-                      <td
-                        className="px-2 text-right font-mono font-semibold tabular-nums"
-                        style={{
-                          color:
-                            ev.surprise_dir === "better"
-                              ? "var(--bull)"
-                              : ev.surprise_dir === "worse"
-                                ? "var(--bear)"
-                                : "var(--text-primary)",
-                        }}
-                      >
-                        {ev.actual || "—"}
-                      </td>
-                      <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                        {ev.forecast || "—"}
-                      </td>
-                      <td className="px-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
-                        {ev.previous || "—"}
-                      </td>
-                    </tr>
+                      <Fragment key={ev.id}>
+                        {crossesNow ? (
+                          <tr className="bg-[var(--accent-blue)]/10">
+                            <td colSpan={7} className="px-3 py-1">
+                              <div className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-blue)]">
+                                <span className="inline-block size-1.5 rounded-full bg-[var(--accent-blue)]" />
+                                <span>Сейчас · {nowTimeLabel} UTC</span>
+                                <span className="h-px flex-1 bg-[var(--accent-blue)]/35" />
+                                {nearestUpcoming ? (
+                                  <span className="font-sans text-[10px] normal-case text-[var(--text-primary)]">
+                                    Ближайшее: {nearestUpcoming.currency} {nearestUpcoming.title}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </td>
+                          </tr>
+                        ) : null}
+                        <tr
+                          onClick={() =>
+                            setSelectedEvent({
+                              id: ev.id,
+                              title: ev.title,
+                              date: formatTerminalDateTime(ev.event_time, { timezone: "UTC" }),
+                              currency: ev.currency,
+                              impact: ev.impact,
+                              actual: ev.actual,
+                              forecast: ev.forecast,
+                              previous: ev.previous,
+                              source: "Экономический календарь",
+                            })
+                          }
+                          className={`h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40 ${
+                            isSelectedRow
+                              ? "bg-[var(--accent-blue)]/12"
+                              : isNearest
+                                ? "bg-[var(--accent-amber)]/8"
+                                : ""
+                          }`}
+                        >
+                          <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">
+                            {formatTerminalDateTime(ev.event_time, { timezone: "UTC" })}
+                          </td>
+                          <td className="px-2 font-mono font-semibold text-[var(--text-primary)]">{ev.currency}</td>
+                          <td className="px-2">
+                            <ImpactBars impact={ev.impact} />
+                          </td>
+                          <td className="px-2 font-medium text-[var(--text-primary)]">
+                            <span>{ev.title}</span>
+                            {isNearest ? (
+                              <span className="ml-1.5 rounded-[2px] border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[9px] font-semibold text-[var(--accent-amber)]">
+                                БЛИЖАЙШЕЕ
+                              </span>
+                            ) : null}
+                          </td>
+                          <td
+                            className="px-2 text-right font-mono font-semibold tabular-nums"
+                            style={{
+                              color:
+                                ev.surprise_dir === "better"
+                                  ? "var(--bull)"
+                                  : ev.surprise_dir === "worse"
+                                    ? "var(--bear)"
+                                    : "var(--text-primary)",
+                            }}
+                          >
+                            {ev.actual || "—"}
+                          </td>
+                          <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                            {ev.forecast || "—"}
+                          </td>
+                          <td className="px-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                            {ev.previous || "—"}
+                          </td>
+                        </tr>
+                      </Fragment>
                     );
-                  })
-                )}
+                  });
+                })()}
               </tbody>
             </table>
           ) : tab === "earnings" && earningsSub === "earnings" ? (

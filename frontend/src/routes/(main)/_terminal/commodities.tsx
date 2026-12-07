@@ -226,15 +226,10 @@ function CommoditiesPage() {
         header: "Депозитарий",
         sortable: true,
         accessor: (d) => d.name,
-        render: (d) => (
-          <div className="flex items-center gap-1.5">
-            <AssetIcon symbol="XAU" size="xs" />
-            <span className="font-medium text-[var(--text-primary)]">{d.name}</span>
-          </div>
-        ),
+        render: (d) => <span className="font-medium text-[var(--text-primary)]">{d.name}</span>,
       },
-      { id: "gold_moz", header: "Gold (Moz)", numeric: true, align: "right", sortable: true, accessor: (d) => Number(d.gold_moz) || 0, render: (d) => <span className="font-mono tabular-nums">{(Number(d.gold_moz) || 0).toFixed(2)}</span> },
-      { id: "silver_moz", header: "Silver (Moz)", numeric: true, align: "right", sortable: true, accessor: (d) => Number(d.silver_moz) || 0, render: (d) => <span className="font-mono tabular-nums">{(Number(d.silver_moz) || 0).toFixed(1)}</span> },
+      { id: "gold_moz", header: "Золото (млн унц.)", numeric: true, align: "right", sortable: true, accessor: (d) => Number(d.gold_moz) || 0, render: (d) => <span className="font-mono tabular-nums">{(Number(d.gold_moz) || 0).toFixed(2)}</span> },
+      { id: "silver_moz", header: "Серебро (млн унц.)", numeric: true, align: "right", sortable: true, accessor: (d) => Number(d.silver_moz) || 0, render: (d) => <span className="font-mono tabular-nums">{(Number(d.silver_moz) || 0).toFixed(1)}</span> },
       {
         id: "delta_pct",
         header: "Δ день",
@@ -264,12 +259,7 @@ function CommoditiesPage() {
         header: "Минерал",
         sortable: true,
         accessor: (m) => `${m.symbol} ${m.mineral}`,
-        render: (m) => (
-          <div className="flex items-center gap-1.5">
-            <AssetIcon symbol={m.symbol || m.mineral.slice(0, 3)} size="xs" />
-            <span className="font-medium text-[var(--text-primary)]">{m.mineral}</span>
-          </div>
-        ),
+        render: (m) => <span className="font-medium text-[var(--text-primary)]">{m.mineral}</span>,
       },
       { id: "top_producer", header: "Лидер добычи", sortable: true, accessor: (m) => m.top_producer, render: (m) => <span className="text-[var(--text-secondary)]">{m.top_producer}</span> },
       { id: "global_output", header: "Мировая добыча", numeric: true, align: "right", sortable: true, accessor: (m) => m.global_output, render: (m) => <span className="font-mono tabular-nums">{m.global_output}</span> },
@@ -307,12 +297,7 @@ function CommoditiesPage() {
         header: "Страна ЕС",
         sortable: true,
         accessor: (c) => c.country,
-        render: (c) => (
-          <div className="flex items-center gap-1.5">
-            <AssetIcon symbol="NG" size="xs" />
-            <span className="text-[var(--text-primary)]">{c.country}</span>
-          </div>
-        ),
+        render: (c) => <span className="text-[var(--text-primary)]">{c.country}</span>,
       },
       { id: "fill_pct", header: "Заполненность %", numeric: true, align: "right", sortable: true, accessor: (c) => Number(c.fill_pct) || 0, render: (c) => <span className="font-mono font-semibold tabular-nums">{(Number(c.fill_pct) || 0).toFixed(1)}%</span> },
       {
@@ -378,12 +363,7 @@ function CommoditiesPage() {
         header: "Пролив / Канал",
         sortable: true,
         accessor: (cp) => cp.name,
-        render: (cp) => (
-          <div className="flex items-center gap-1.5">
-            <AssetIcon symbol="USOIL" size="xs" />
-            <span className="font-medium text-[var(--text-primary)]">{cp.name}</span>
-          </div>
-        ),
+        render: (cp) => <span className="font-medium text-[var(--text-primary)]">{cp.name}</span>,
       },
       { id: "daily_transits", header: "Судов / день", numeric: true, align: "right", sortable: true, accessor: (cp) => Number(cp.daily_transits) || 0, render: (cp) => <span className="font-mono tabular-nums">{cp.daily_transits}</span> },
       {
@@ -521,11 +501,24 @@ function CommoditiesPage() {
                 columns={depositoryColumns}
                 data={depositories}
                 getRowId={(d, idx) => d.name || String(idx)}
-                searchable
-                searchPlaceholder="Поиск депозитария…"
+                enableSearch={false}
+                enableRowSelection={false}
+                enableColumnToggle={false}
                 toolbarLeft={
                   <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                    Депозитарии COMEX (Registered + Eligible)
+                    Депозитарии COMEX (Registered + Eligible, млн унц.)
+                  </span>
+                }
+                toolbarRight={
+                  <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                    Отчёт:{" "}
+                    {data.updated_at
+                      ? new Date(data.updated_at).toLocaleDateString("ru-RU", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                        })
+                      : "—"}
                   </span>
                 }
                 onRowClick={(d) =>
@@ -534,8 +527,8 @@ function CommoditiesPage() {
                     subtitle: "Депозитарий COMEX (Registered + Eligible)",
                     symbol: "XAUUSD",
                     metrics: [
-                      { label: "Золото (Moz)", value: `${Number(d.gold_moz ?? 0).toFixed(2)} Moz` },
-                      { label: "Серебро (Moz)", value: `${Number(d.silver_moz ?? 0).toFixed(1)} Moz` },
+                      { label: "Золото (млн унц.)", value: `${Number(d.gold_moz ?? 0).toFixed(2)} Moz` },
+                      { label: "Серебро (млн унц.)", value: `${Number(d.silver_moz ?? 0).toFixed(1)} Moz` },
                       { label: "Δ за сутки", value: `${Number(d.delta_pct ?? 0) >= 0 ? "+" : ""}${Number(d.delta_pct ?? 0).toFixed(2)}%` },
                     ],
                     description: "Физические запасы золота и серебра на складах COMEX. Снижение Registered-запасов усиливает риск физического дефицита.",
@@ -550,13 +543,26 @@ function CommoditiesPage() {
                 columns={mineralColumns}
                 data={data.usgs_minerals ?? []}
                 getRowId={(m, idx) => m.mineral || String(idx)}
-                searchable
-                searchPlaceholder="Поиск минерала или страны…"
+                enableSearch={false}
+                enableRowSelection={false}
+                enableColumnToggle={false}
                 enableExport
                 exportFilename="huseynovlar-usgs-minerals.csv"
                 toolbarLeft={
                   <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                    USGS Mineral Commodity Summaries — Мировая добыча и запасы
+                    USGS Mineral Commodity Summaries — Мировая добыча и запасы (метрич. тонны)
+                  </span>
+                }
+                toolbarRight={
+                  <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                    Срез:{" "}
+                    {data.updated_at
+                      ? new Date(data.updated_at).toLocaleDateString("ru-RU", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                        })
+                      : "—"}
                   </span>
                 }
                 onRowClick={(m) =>
@@ -624,8 +630,9 @@ function CommoditiesPage() {
                 columns={euGasColumns}
                 data={euGasCountries}
                 getRowId={(c, idx) => c.country || String(idx)}
-                searchable
-                searchPlaceholder="Поиск страны ЕС…"
+                enableSearch={false}
+                enableRowSelection={false}
+                enableColumnToggle={false}
                 toolbarLeft={
                   <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                     Европейские ПХГ и СПГ (GIE AGSI+ / ALSI)
@@ -656,13 +663,14 @@ function CommoditiesPage() {
           columns={agriColumns}
           data={agriItems}
           getRowId={(a, idx) => a.commodity || String(idx)}
-          searchable
-          searchPlaceholder="Поиск агро-культуры…"
+          enableSearch={false}
+          enableRowSelection={false}
+          enableColumnToggle={false}
           enableExport
           exportFilename="huseynovlar-usda-agri.csv"
           toolbarLeft={
             <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-              Мировые агро-балансы (USDA FAS OpenData PSD — производство, запасы, экспорт)
+              Мировые агро-балансы (USDA FAS OpenData PSD — млн тонн)
             </span>
           }
           onRowClick={(a) =>
@@ -690,8 +698,9 @@ function CommoditiesPage() {
               columns={chokepointColumns}
               data={data.portwatch?.chokepoints ?? []}
               getRowId={(cp, idx) => cp.name || String(idx)}
-              searchable
-              searchPlaceholder="Поиск пролива или канала…"
+              enableSearch={false}
+              enableRowSelection={false}
+              enableColumnToggle={false}
               toolbarLeft={
                 <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                   Пропускная способность проливов (IMF PortWatch)

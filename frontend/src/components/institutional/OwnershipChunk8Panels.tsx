@@ -137,7 +137,6 @@ export function OwnershipChunk8Panels({
   const [eftsLoading, setEftsLoading] = useState(false);
 
   // Senate LDA state
-  const [ldaQ, setLdaQ] = useState("");
   const [ldaItems, setLdaItems] = useState<LobbyItem[]>([]);
   const [ldaNote, setLdaNote] = useState<string | null>(null);
   const [ldaLoading, setLdaLoading] = useState(false);
@@ -206,7 +205,7 @@ export function OwnershipChunk8Panels({
     setLdaLoading(true);
     try {
       const res = await apiRequest<{ items: LobbyItem[]; note: string | null }>(
-        `/institutional/lobbying?q=${encodeURIComponent(ldaQ)}`,
+        "/institutional/lobbying",
       );
       setLdaItems(res.items || []);
       setLdaNote(res.note ?? null);
@@ -215,7 +214,7 @@ export function OwnershipChunk8Panels({
     } finally {
       setLdaLoading(false);
     }
-  }, [ldaQ]);
+  }, []);
 
   useEffect(() => {
     if (sub === "sanctions") void loadSanctions();
@@ -463,7 +462,7 @@ export function OwnershipChunk8Panels({
         accessor: (it) => it.qoq_pct,
         sortable: true,
         render: (it) => (
-          <span style={{ color: it.qoq_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono text-[var(--text-secondary)] tabular-nums">
             {it.qoq_pct >= 0 ? "+" : ""}
             {it.qoq_pct.toFixed(1)}%
           </span>
@@ -804,13 +803,6 @@ export function OwnershipChunk8Panels({
                   {ldaNote}
                 </div>
               )}
-              <input
-                type="text"
-                value={ldaQ}
-                onChange={(e) => setLdaQ(e.target.value)}
-                placeholder="Поиск компании или ведомства (Meta, Amazon, DoD, SEC…)"
-                className="h-8 w-72 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-              />
               {ldaLoading ? (
                 <TableSkeleton rows={5} columns={5} borderless />
               ) : (
@@ -819,6 +811,9 @@ export function OwnershipChunk8Panels({
                   columns={ldaColumns}
                   data={ldaItems}
                   getRowId={(it) => it.ticker}
+                  enableSearch={false}
+                  enableRowSelection={false}
+                  enableColumnToggle={false}
                   emptyText="Нет данных US Senate LDA"
                   onRowClick={(it) =>
                     setDossier({

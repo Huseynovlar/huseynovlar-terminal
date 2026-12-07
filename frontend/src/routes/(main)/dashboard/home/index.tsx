@@ -599,7 +599,21 @@ function HomeCommandCenterPage() {
                 case "sessions_timeline":
                   return <MarketSessionsTimeline now={now} />;
 
-                case "macro_events":
+                case "macro_events": {
+                  const dedupedEvents = (() => {
+                    const seen = new Set<string>();
+                    const out: UpcomingEvent[] = [];
+                    for (const ev of summary?.upcoming_events ?? []) {
+                      const normTitle = stripHtmlSafe(ev.title).trim().toLowerCase().replace(/\s+/g, " ");
+                      const normCur = (ev.currency || "").toUpperCase();
+                      const dayKey = ev.event_time ? ev.event_time.slice(0, 13) : "";
+                      const key = `${normCur}|${normTitle}|${dayKey}`;
+                      if (seen.has(key)) continue;
+                      seen.add(key);
+                      out.push(ev);
+                    }
+                    return out;
+                  })();
                   return (
                     <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
                       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1.5">
@@ -607,7 +621,7 @@ function HomeCommandCenterPage() {
                           {w.config.customTitle || "Макро-события (Топ-3)"}
                         </span>
                         <Link
-                          to="/dashboard/calendar"
+                          to="/calendars"
                           className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
                         >
                           Календарь →
@@ -615,10 +629,19 @@ function HomeCommandCenterPage() {
                       </div>
 
                       <div className="flex flex-1 flex-col divide-y divide-[var(--border-subtle)]">
-                        {(summary?.upcoming_events ?? []).length > 0 ? (
-                          (summary?.upcoming_events ?? []).slice(0, 3).map((ev) => {
+                        {dedupedEvents.length > 0 ? (
+                          dedupedEvents.slice(0, 3).map((ev) => {
                             const isHigh = ev.impact.toLowerCase().includes("high");
                             const flag = CURRENCY_FLAGS[ev.currency.toUpperCase()] ?? "GLB";
+                            const evTs = Date.parse(ev.event_time);
+                            const evTimeLabel = Number.isNaN(evTs)
+                              ? "—"
+                              : new Date(evTs).toLocaleTimeString("ru-RU", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  timeZone: "UTC",
+                                }) + " UTC";
+                            const sourceLabel = (ev as UpcomingEvent & { source?: string }).source || "Макрокалендарь";
                             return (
                               <div
                                 key={ev.id}
@@ -640,7 +663,9 @@ function HomeCommandCenterPage() {
                                         {stripHtmlSafe(ev.title)}
                                       </span>
                                     </div>
-                                    <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                    <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                      <span>{evTimeLabel}</span>
+                                      <span className="font-sans text-[10px]">{sourceLabel}</span>
                                       <span>F: {ev.forecast || "—"}</span>
                                       <span>P: {ev.previous || "—"}</span>
                                       {ev.actual && (
@@ -668,6 +693,7 @@ function HomeCommandCenterPage() {
                       </div>
                     </div>
                   );
+                }
 
                 case "accounts_pulse":
                   return (

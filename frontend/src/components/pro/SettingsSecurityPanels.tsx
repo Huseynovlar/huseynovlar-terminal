@@ -3,10 +3,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, History, LogOut, Shield, Trash2, Users } from "lucide-react";
 
-import { DataTable, DropSelect, SplitViewInspector, UserAvatar } from "@/components/core";
+import { DataTable, DropSelect, SplitViewInspector, TerminalModal, UserAvatar } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
+
+const ROLE_LABELS: Record<string, string> = {
+  ADMIN: "Администратор",
+  OPERATOR: "Трейдер",
+  VIEWER: "Наблюдатель",
+};
 
 interface UserRow {
   id: string;
@@ -75,6 +81,9 @@ export function SettingsSecurityPanels() {
   const [userFilter, setUserFilter] = useState<string>("all");
   const [selectedUser, setSelectedUser] = useState<UserRow | null>(null);
   const [selectedAudit, setSelectedAudit] = useState<AuditRow | null>(null);
+  const [roleModalUser, setRoleModalUser] = useState<UserRow | null>(null);
+  const [pendingRole, setPendingRole] = useState<string>("OPERATOR");
+  const [savingRole, setSavingRole] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -268,21 +277,13 @@ export function SettingsSecurityPanels() {
                 },
                 {
                   id: "role",
-                  header: "Роль (RBAC)",
+                  header: "Роль",
                   sortable: true,
-                  accessor: (u) => u.role,
+                  accessor: (u) => ROLE_LABELS[u.role] ?? u.role,
                   render: (u) => (
-                    <div onClick={(e) => e.stopPropagation()} className="w-36">
-                      <DropSelect
-                        value={u.role}
-                        onValueChange={(role) => void handleRoleChange(u.id, role)}
-                        options={[
-                          { value: "ADMIN", label: "Admin" },
-                          { value: "OPERATOR", label: "Trader" },
-                          { value: "VIEWER", label: "Viewer" },
-                        ]}
-                      />
-                    </div>
+                    <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]">
+                      {ROLE_LABELS[u.role] ?? u.role}
+                    </span>
                   ),
                 },
                 {
@@ -303,6 +304,25 @@ export function SettingsSecurityPanels() {
                     </span>
                   ),
                 },
+                {
+                  id: "actions",
+                  header: "",
+                  sortable: false,
+                  align: "right",
+                  render: (u) => (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRoleModalUser(u);
+                        setPendingRole(u.role);
+                      }}
+                      className="ht-pressable h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+                    >
+                      Изменить роль
+                    </button>
+                  ),
+                },
               ]}
             />
           </div>
@@ -319,7 +339,7 @@ export function SettingsSecurityPanels() {
                   <span>Назад</span>
                 </button>
                 <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
-                  {selectedUser.role}
+                  {ROLE_LABELS[selectedUser.role] ?? selectedUser.role}
                 </span>
               </div>
 
@@ -359,6 +379,16 @@ export function SettingsSecurityPanels() {
                 <button
                   type="button"
                   onClick={() => {
+                    setRoleModalUser(selectedUser);
+                    setPendingRole(selectedUser.role);
+                  }}
+                  className="ht-pressable h-7 w-full rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                >
+                  Изменить роль пользователя
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     setUserFilter(selectedUser.id);
                     setSubTab("sessions");
                   }}
@@ -381,6 +411,68 @@ export function SettingsSecurityPanels() {
           ) : null}
         </div>
       )}
+
+      <TerminalModal
+        open={roleModalUser !== null}
+        onClose={() => {
+          if (!savingRole) setRoleModalUser(null);
+        }}
+        size="sm"
+        title="Изменение роли пользователя"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={savingRole}
+              onClick={() => setRoleModalUser(null)}
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] text-[var(--text-secondary)]"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={savingRole || !roleModalUser || pendingRole === roleModalUser.role}
+              onClick={async () => {
+                if (!roleModalUser) return;
+                setSavingRole(true);
+                await handleRoleChange(roleModalUser.id, pendingRole);
+                setSelectedUser((prev) =>
+                  prev && prev.id === roleModalUser.id ? { ...prev, role: pendingRole } : prev,
+                );
+                setSavingRole(false);
+                setRoleModalUser(null);
+              }}
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
+            >
+              {savingRole ? "Сохранение…" : "Подтвердить смену роли"}
+            </button>
+          </>
+        }
+      >
+        {roleModalUser ? (
+          <div className="space-y-3 text-[12px]">
+            <p className="text-[var(--text-secondary)]">
+              Пользователь:{" "}
+              <strong className="text-[var(--text-primary)]">
+                {roleModalUser.display_name || roleModalUser.username}
+              </strong>{" "}
+              <span className="font-mono text-[11px] text-[var(--text-muted)]">(@{roleModalUser.username})</span>
+            </p>
+            <div className="space-y-1">
+              <span className="text-[11px] text-[var(--text-muted)]">Новая роль доступа</span>
+              <DropSelect
+                value={pendingRole}
+                onValueChange={setPendingRole}
+                options={[
+                  { value: "ADMIN", label: "Администратор (полный доступ)" },
+                  { value: "OPERATOR", label: "Трейдер (торговля и аналитика)" },
+                  { value: "VIEWER", label: "Наблюдатель (только чтение)" },
+                ]}
+              />
+            </div>
+          </div>
+        ) : null}
+      </TerminalModal>
 
       {/* Active Sessions (100% width DataTable) */}
       {subTab === "sessions" && (

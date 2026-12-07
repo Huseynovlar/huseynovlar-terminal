@@ -168,58 +168,60 @@ export function HotkeysCustomizerPanel() {
                           </span>
                         ) : null}
                       </td>
-                      <td className="w-[160px] px-3 py-2 text-right">
-                        <kbd
-                          className={`inline-block rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
-                            isRec
-                              ? "border-[var(--accent-amber)] bg-[var(--bg-canvas)] text-[var(--accent-amber)]"
-                              : disabled
-                                ? "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] line-through"
-                                : "border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                          }`}
-                        >
-                          {isRec ? "Нажмите клавиши…" : disabled ? "Отключено" : formatHotkeyLabel(eff, mac)}
-                        </kbd>
-                      </td>
-                      <td className="w-[180px] px-3 py-2 text-right">
+                      <td className="w-[200px] px-3 py-2 text-right">
                         {item.customizable ? (
-                          <div className="inline-flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={!disabled}
-                              title={disabled ? "Включить хоткей" : "Отключить хоткей"}
-                              onClick={() => toggleEnabled(item.id, item.defaultCombo)}
-                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-                                !disabled
-                                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]"
-                                  : "border-[var(--border-strong)] bg-[var(--bg-input)]"
-                              }`}
-                            >
-                              <span
-                                className={`inline-block size-3.5 rounded-full bg-white transition-transform ${
-                                  !disabled ? "translate-x-4" : "translate-x-0.5"
-                                }`}
-                              />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={disabled}
-                              onClick={() => {
-                                setErrorMsg(null);
-                                setRecordingId(isRec ? null : item.id);
-                              }}
-                              className={`h-7 rounded-[4px] border px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                                isRec
-                                  ? "border-[var(--accent-amber)] bg-[var(--accent-amber)] text-black"
-                                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
-                              }`}
-                            >
-                              {isRec ? "Отмена" : "Назначить"}
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            title={
+                              disabled
+                                ? "Включите сочетание, чтобы переназначить"
+                                : isRec
+                                  ? "Нажмите новое сочетание или Esc для отмены"
+                                  : "Нажмите, чтобы переназначить сочетание"
+                            }
+                            onClick={() => {
+                              setErrorMsg(null);
+                              setRecordingId(isRec ? null : item.id);
+                            }}
+                            className={`ht-pressable inline-flex h-7 items-center rounded-[4px] border px-2.5 font-mono text-[11px] font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                              isRec
+                                ? "border-[var(--accent-amber)] bg-[var(--accent-amber)] text-black"
+                                : disabled
+                                  ? "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] line-through"
+                                  : "border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                            }`}
+                          >
+                            {isRec ? "Нажмите клавиши… (Esc)" : disabled ? "Отключено" : formatHotkeyLabel(eff, mac)}
+                          </button>
                         ) : (
-                          <span className="font-mono text-[10px] text-[var(--text-muted)]">Системный</span>
+                          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                            {formatHotkeyLabel(eff, mac)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="w-[96px] px-3 py-2 text-right">
+                        {item.customizable ? (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={!disabled}
+                            title={disabled ? "Включить хоткей" : "Отключить хоткей"}
+                            onClick={() => toggleEnabled(item.id, item.defaultCombo)}
+                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                              !disabled
+                                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]"
+                                : "border-[var(--border-strong)] bg-[var(--bg-input)]"
+                            }`}
+                          >
+                            <span
+                              className={`inline-block size-3.5 rounded-full bg-white transition-transform ${
+                                !disabled ? "translate-x-4" : "translate-x-0.5"
+                              }`}
+                            />
+                          </button>
+                        ) : (
+                          <span className="text-[10.5px] text-[var(--text-muted)]">Системное</span>
                         )}
                       </td>
                     </tr>

@@ -97,9 +97,13 @@ export interface DataTableProps<T> {
   serverSort?: boolean;
   /** Built-in search/filter bar across all visible columns */
   searchable?: boolean;
+  /** Explicit alias for searchable (takes precedence over searchable) */
+  enableSearch?: boolean;
   searchPlaceholder?: string;
   /** Selection & Bulk Action Bar */
   selectable?: boolean;
+  /** Explicit alias for selectable (takes precedence over selectable) */
+  enableRowSelection?: boolean;
   selectedIds?: string[];
   onSelectionChange?: (ids: string[], rows: T[]) => void;
   bulkActions?: BulkAction<T>[];
@@ -107,6 +111,8 @@ export interface DataTableProps<T> {
   exportFilename?: string;
   /** Column Manager & Saved Views */
   enableColumnManager?: boolean;
+  /** Explicit alias for enableColumnManager (takes precedence over enableColumnManager) */
+  enableColumnToggle?: boolean;
   enableSavedViews?: boolean;
   currentFilters?: Record<string, string>;
   onApplySavedViewFilters?: (filters: Record<string, string>) => void;
@@ -308,15 +314,18 @@ function DataTableInner<T>({
   sort: controlledSort,
   onSortChange,
   serverSort = false,
-  searchable = false,
+  searchable,
+  enableSearch,
   searchPlaceholder = "Фильтр по таблице…",
-  selectable = true,
+  selectable,
+  enableRowSelection,
   selectedIds: controlledSelectedIds,
   onSelectionChange,
   bulkActions = [],
   enableExport = true,
   exportFilename,
-  enableColumnManager = true,
+  enableColumnManager,
+  enableColumnToggle,
   enableSavedViews = false,
   currentFilters,
   onApplySavedViewFilters,
@@ -333,6 +342,30 @@ function DataTableInner<T>({
 }: DataTableProps<T>) {
   const safeData = React.useMemo(() => (Array.isArray(data) ? data : []), [data]);
   const safeColumns = React.useMemo(() => (Array.isArray(columns) ? columns : []), [columns]);
+
+  const hasBulkFeatures =
+    bulkActions.length > 0 || onSelectionChange !== undefined || controlledSelectedIds !== undefined;
+  const isEmpty = safeData.length === 0;
+  const isShortReference =
+    safeData.length > 0 && safeData.length < 10 && !hasBulkFeatures && !paginate && !serverSort;
+
+  const effectiveSearchable =
+    enableSearch !== undefined ? enableSearch : searchable !== undefined ? searchable : false;
+  const effectiveSelectable = isEmpty
+    ? false
+    : enableRowSelection !== undefined
+      ? enableRowSelection
+      : selectable !== undefined
+        ? selectable
+        : !isShortReference;
+  const effectiveColumnManager =
+    isEmpty && enableColumnToggle !== true
+      ? false
+      : enableColumnToggle !== undefined
+        ? enableColumnToggle
+        : enableColumnManager !== undefined
+          ? enableColumnManager
+          : !isShortReference;
 
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const [virtualScrollTop, setVirtualScrollTop] = React.useState(0);
@@ -411,7 +444,7 @@ function DataTableInner<T>({
 
   const filteredData = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!searchable || !q) return safeData;
+    if (!effectiveSearchable || !q) return safeData;
     return safeData.filter((row) => {
       for (const col of safeColumns) {
         const val = col.exportValue
@@ -423,7 +456,7 @@ function DataTableInner<T>({
       }
       return false;
     });
-  }, [safeData, safeColumns, searchable, searchQuery]);
+  }, [safeData, safeColumns, effectiveSearchable, searchQuery]);
 
   const sortedRows = React.useMemo(() => {
     const rows = Array.isArray(filteredData) ? filteredData : [];
@@ -490,7 +523,7 @@ function DataTableInner<T>({
       return;
     }
 
-    if (selectable && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+    if (effectiveSelectable && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
       e.preventDefault();
       commitSelection(rowIds);
       return;
@@ -501,7 +534,7 @@ function DataTableInner<T>({
         setQuickLookRow(null);
         return;
       }
-      if (selectable && activeSelectedIds.length > 0) {
+      if (effectiveSelectable && activeSelectedIds.length > 0) {
         e.preventDefault();
         commitSelection([]);
       }
@@ -700,7 +733,7 @@ function DataTableInner<T>({
   const rowHeightClass = prefs.density === "compact" ? "h-7" : "h-9";
 
   const rowHandlersRef = React.useRef({
-    selectable,
+    selectable: effectiveSelectable,
     handleRowSelectToggle,
     onRowClick,
     getRowContextMenu,
@@ -708,7 +741,7 @@ function DataTableInner<T>({
     openMenu,
   });
   rowHandlersRef.current = {
-    selectable,
+    selectable: effectiveSelectable,
     handleRowSelectToggle,
     onRowClick,
     getRowContextMenu,
@@ -834,7 +867,7 @@ function DataTableInner<T>({
   }, []);
   const pinnedOffsets = React.useMemo(() => {
     const map = new Map<string, number>();
-    let runningLeft = selectable ? 34 : 0;
+    let runningLeft = effectiveSelectable ? 34 : 0;
     for (const col of orderedVisibleColumns) {
       if (prefs.pinnedIds.includes(col.id)) {
         map.set(col.id, runningLeft);
@@ -842,7 +875,7 @@ function DataTableInner<T>({
       }
     }
     return map;
-  }, [selectable, orderedVisibleColumns, prefs.pinnedIds, prefs.widths]);
+  }, [effectiveSelectable, orderedVisibleColumns, prefs.pinnedIds, prefs.widths]);
 
   if (loading) {
     return (
@@ -868,10 +901,10 @@ function DataTableInner<T>({
       )}
     >
       {/* Top Toolbar */}
-      {(searchable || toolbarLeft || toolbarRight || enableColumnManager || enableSavedViews) && (
+      {(effectiveSearchable || toolbarLeft || toolbarRight || effectiveColumnManager || enableSavedViews) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            {searchable ? (
+            {effectiveSearchable ? (
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-[var(--text-muted)]" />
                 <input
@@ -933,7 +966,7 @@ function DataTableInner<T>({
               </div>
             ) : null}
 
-            {enableColumnManager ? (
+            {effectiveColumnManager ? (
               <button
                 type="button"
                 onClick={() => setColumnModalOpen(true)}
@@ -948,7 +981,7 @@ function DataTableInner<T>({
       )}
 
       {/* Bulk Action Bar (100% opaque, 4px radius, 1px border, zero backdrop-blur) */}
-      {selectable && activeSelectedIds.length > 0 ? (
+      {effectiveSelectable && activeSelectedIds.length > 0 ? (
         <div className="ht-feed-enter flex flex-wrap items-center justify-between gap-2 border-b border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-3 py-1.5">
           <div className="flex items-center gap-2">
             <span className="rounded-[2px] bg-[var(--accent-blue)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white tabular-nums">
@@ -1023,7 +1056,7 @@ function DataTableInner<T>({
         <table className="w-full border-collapse text-[12px]">
           <thead className="sticky top-0 z-20 bg-[var(--bg-elevated)]">
             <tr className="border-b border-[var(--border-subtle)]">
-              {selectable ? (
+              {effectiveSelectable ? (
                 <th
                   style={{ width: 34, minWidth: 34, left: 0 }}
                   className="sticky z-30 border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-2 text-center"
@@ -1109,7 +1142,7 @@ function DataTableInner<T>({
             {sortedRows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={orderedVisibleColumns.length + (selectable ? 1 : 0)}
+                  colSpan={orderedVisibleColumns.length + (effectiveSelectable ? 1 : 0)}
                   className="px-4 py-8 text-center text-[12px] text-[var(--text-muted)]"
                 >
                   {emptyText}
@@ -1131,7 +1164,7 @@ function DataTableInner<T>({
                 <>
                   {topPad > 0 ? (
                     <tr aria-hidden="true" style={{ height: topPad }}>
-                      <td colSpan={orderedVisibleColumns.length + (selectable ? 1 : 0)} className="p-0" />
+                      <td colSpan={orderedVisibleColumns.length + (effectiveSelectable ? 1 : 0)} className="p-0" />
                     </tr>
                   ) : null}
                   {visibleSlice.map((row, sliceIdx) => {
@@ -1145,7 +1178,7 @@ function DataTableInner<T>({
                         rowIdx={rowIdx}
                         isSelected={isSelected}
                         isFocused={focusedRowIdx === rowIdx}
-                        selectable={selectable}
+                        selectable={effectiveSelectable}
                         rowHeightClass={rowHeightClass}
                         extraClassName={rowClassName?.(row, rowIdx)}
                         clickable={Boolean(onRowClick)}
@@ -1159,7 +1192,7 @@ function DataTableInner<T>({
                   })}
                   {bottomPad > 0 ? (
                     <tr aria-hidden="true" style={{ height: bottomPad }}>
-                      <td colSpan={orderedVisibleColumns.length + (selectable ? 1 : 0)} className="p-0" />
+                      <td colSpan={orderedVisibleColumns.length + (effectiveSelectable ? 1 : 0)} className="p-0" />
                     </tr>
                   ) : null}
                 </>
@@ -1433,7 +1466,7 @@ function DataTableInner<T>({
         open={Boolean(quickLookRow)}
         onClose={() => setQuickLookRow(null)}
         size="md"
-        title="Quick Look"
+        title="Быстрый просмотр"
         badge="Space"
       >
         {quickLookRow ? (

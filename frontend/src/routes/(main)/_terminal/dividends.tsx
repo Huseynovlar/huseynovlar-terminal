@@ -165,6 +165,8 @@ function DividendsPage() {
   const [minYield, setMinYield] = useState("");
   const [maxPayout, setMaxPayout] = useState("");
   const [minStreak, setMinStreak] = useState("");
+  const [exDateWindow, setExDateWindow] = useState<"ALL" | "7" | "30" | "90">("ALL");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [portfolioOnly, setPortfolioOnly] = useState(false);
 
   // Live Auto-Calc Mode A ("Сколько я получу?")
@@ -699,85 +701,141 @@ function DividendsPage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 md:grid-cols-4 lg:grid-cols-8">
-              <div className="relative col-span-2">
-                <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-                <input
-                  value={search.q}
-                  onChange={(e) => updateSearch({ q: e.target.value })}
-                  placeholder="Поиск тикера, компании, сектора…"
-                  className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-                />
-              </div>
+            {(() => {
+              const rareFilterCount =
+                (assetType !== "ALL" ? 1 : 0) +
+                (frequency !== "ALL" ? 1 : 0) +
+                (sector !== "ALL" ? 1 : 0) +
+                (maxPayout.trim() ? 1 : 0) +
+                (minStreak.trim() ? 1 : 0);
+              return (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="relative min-w-[200px] flex-1">
+                      <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                      <input
+                        value={search.q}
+                        onChange={(e) => updateSearch({ q: e.target.value })}
+                        placeholder="Поиск тикера, компании, сектора…"
+                        className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                      />
+                    </div>
 
-              <DropSelect
-                value={assetType}
-                onValueChange={setAssetType}
-                options={[
-                  { value: "ALL", label: "Тип: Все" },
-                  { value: "STOCK", label: "Акции" },
-                  { value: "ETF", label: "ETF" },
-                  { value: "REIT", label: "REIT / BDC" },
-                ]}
-              />
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={minYield}
+                      onChange={(e) => setMinYield(e.target.value)}
+                      placeholder="Доходность от %"
+                      className="h-7 w-32 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                    />
 
-              <DropSelect
-                value={frequency}
-                onValueChange={setFrequency}
-                options={[
-                  { value: "ALL", label: "Частота: Все" },
-                  { value: "monthly", label: "Ежемесячно" },
-                  { value: "quarterly", label: "Квартально" },
-                ]}
-              />
+                    <div className="w-40">
+                      <DropSelect
+                        value={exDateWindow}
+                        onValueChange={(v) => setExDateWindow(v as "ALL" | "7" | "30" | "90")}
+                        options={[
+                          { value: "ALL", label: "Дата отсечки: Все" },
+                          { value: "7", label: "Отсечка ≤ 7 дней" },
+                          { value: "30", label: "Отсечка ≤ 30 дней" },
+                          { value: "90", label: "Отсечка ≤ 90 дней" },
+                        ]}
+                      />
+                    </div>
 
-              <DropSelect
-                value={sector}
-                onValueChange={setSector}
-                options={[
-                  { value: "ALL", label: "Сектор: Все" },
-                  ...(screener?.sectors ?? []).map((s) => ({ value: s, label: s })),
-                ]}
-              />
+                    <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] text-[var(--text-secondary)]">
+                      <input
+                        type="checkbox"
+                        checked={portfolioOnly}
+                        onChange={(e) => setPortfolioOnly(e.target.checked)}
+                        className="accent-[var(--accent-blue)]"
+                      />
+                      <span className="truncate">Мой портфель</span>
+                    </label>
 
-              <input
-                type="number"
-                step="0.5"
-                value={minYield}
-                onChange={(e) => setMinYield(e.target.value)}
-                placeholder="Мин. Yield %"
-                className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-              />
+                    <button
+                      type="button"
+                      onClick={() => setFiltersOpen((o) => !o)}
+                      className={`ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
+                        filtersOpen || rareFilterCount > 0
+                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <Filter className="size-3" />
+                      <span>{rareFilterCount > 0 ? `Фильтры (${rareFilterCount})` : "Фильтры"}</span>
+                    </button>
+                  </div>
 
-              <input
-                type="number"
-                step="5"
-                value={maxPayout}
-                onChange={(e) => setMaxPayout(e.target.value)}
-                placeholder="Макс. FCF Pay %"
-                className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-              />
+                  {filtersOpen ? (
+                    <div className="grid grid-cols-2 gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 sm:grid-cols-3 lg:grid-cols-6">
+                      <DropSelect
+                        value={assetType}
+                        onValueChange={setAssetType}
+                        options={[
+                          { value: "ALL", label: "Тип: Все" },
+                          { value: "STOCK", label: "Акции" },
+                          { value: "ETF", label: "ETF" },
+                          { value: "REIT", label: "REIT / BDC" },
+                        ]}
+                      />
 
-              <input
-                type="number"
-                step="1"
-                value={minStreak}
-                onChange={(e) => setMinStreak(e.target.value)}
-                placeholder="Мин. лет роста"
-                className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
-              />
+                      <DropSelect
+                        value={frequency}
+                        onValueChange={setFrequency}
+                        options={[
+                          { value: "ALL", label: "Частота: Все" },
+                          { value: "monthly", label: "Ежемесячно" },
+                          { value: "quarterly", label: "Квартально" },
+                        ]}
+                      />
 
-              <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={portfolioOnly}
-                  onChange={(e) => setPortfolioOnly(e.target.checked)}
-                  className="accent-[var(--accent-blue)]"
-                />
-                <Filter className="size-3" />
-                <span className="truncate">Мой портфель</span>
-              </label>
-            </div>
+                      <DropSelect
+                        value={sector}
+                        onValueChange={setSector}
+                        options={[
+                          { value: "ALL", label: "Сектор: Все" },
+                          ...(screener?.sectors ?? []).map((s) => ({ value: s, label: s })),
+                        ]}
+                      />
+
+                      <input
+                        type="number"
+                        step="5"
+                        value={maxPayout}
+                        onChange={(e) => setMaxPayout(e.target.value)}
+                        placeholder="Макс. FCF Pay %"
+                        className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                      />
+
+                      <input
+                        type="number"
+                        step="1"
+                        value={minStreak}
+                        onChange={(e) => setMinStreak(e.target.value)}
+                        placeholder="Мин. лет роста"
+                        className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                      />
+
+                      <button
+                        type="button"
+                        disabled={rareFilterCount === 0}
+                        onClick={() => {
+                          setAssetType("ALL");
+                          setFrequency("ALL");
+                          setSector("ALL");
+                          setMaxPayout("");
+                          setMinStreak("");
+                        }}
+                        className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                      >
+                        Сбросить фильтры
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })()}
           </div>
 
           {portfolioOnly && !loadingScreener && (screener?.items ?? []).length === 0 ? (
@@ -806,7 +864,17 @@ function DividendsPage() {
 
           <DataTable
             tableId="dividends-screener-v1"
-            data={screener?.items ?? []}
+            data={(screener?.items ?? []).filter((item) => {
+              if (exDateWindow === "ALL") return true;
+              const maxDays = Number(exDateWindow);
+              if (typeof item.days_to_ex === "number" && Number.isFinite(item.days_to_ex)) {
+                return item.days_to_ex >= 0 && item.days_to_ex <= maxDays;
+              }
+              const ts = Date.parse(item.ex_date || "");
+              if (Number.isNaN(ts)) return false;
+              const diffDays = (ts - Date.now()) / 86_400_000;
+              return diffDays >= -1 && diffDays <= maxDays;
+            })}
             columns={columns}
             getRowId={(r) => r.symbol}
             loading={loadingScreener}

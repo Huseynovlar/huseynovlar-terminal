@@ -30,8 +30,10 @@ import { WindowSyncAndPopoverSettingsCard } from "@/components/settings/WindowSy
 import { SettingsSecurityPanels } from "@/components/pro/SettingsSecurityPanels";
 import { AsyncButton } from "@/components/ui/async-button";
 import { notify } from "@/components/ui/toast";
+import { APP_CONFIG } from "@/config/app-config";
 import { apiRequest } from "@/framework/api-client";
 import { type SoundCategory, type SoundConfig, soundEngine } from "@/framework/sound-engine";
+import { useTerminalStore } from "@/framework/terminal-store";
 import { setHapticsEnabled, triggerHaptic } from "@/services/tauriBridge";
 
 export const Route = createFileRoute("/(main)/_terminal/settings/")({
@@ -141,16 +143,16 @@ interface SettingsMenuItem {
 }
 
 const SETTINGS_MENU: SettingsMenuItem[] = [
-  { id: "my_profile", title: "Мой профиль", meta: "Аватар, имя, специализация, часовой пояс и сводка", icon: User, routeTo: "/dashboard/profile" },
-  { id: "security_2fa", title: "Безопасность и 2FA", meta: typeof window !== "undefined" && "__TAURI_INTERNALS__" in window ? "Пароль, 2FA (TOTP), Touch ID, API-токены и сессии" : "Пароль, 2FA (TOTP), Touch ID, Passkeys, API-токены", icon: KeyRound, routeTo: "/dashboard/security" },
-  { id: "profile", title: "Пользователи, сессии и аудит", meta: "Роли RBAC, активные сессии, история входов, журнал аудита", icon: ShieldCheck },
+  { id: "my_profile", title: "Мой профиль", meta: "Аватар, имя, специализация и часовой пояс", icon: User, routeTo: "/dashboard/profile" },
+  { id: "security_2fa", title: "Безопасность и 2FA", meta: "Пароль, двухфакторная защита, Touch ID и ключи доступа", icon: KeyRound, routeTo: "/dashboard/security" },
+  { id: "profile", title: "Пользователи, сессии и аудит", meta: "Права доступа, активные устройства, история входов и аудит", icon: ShieldCheck },
   { id: "hotkeys", title: "Горячие клавиши", meta: "Просмотр, переназначение и отключение сочетаний клавиш", icon: Keyboard },
-  { id: "ui_sound", title: "Интерфейс и звук", meta: "Бегущая строка (Ticker Tape), SoundEngine, Haptics, уведомления ОС", icon: Sliders },
-  { id: "market_keys", title: "Источники данных и AI", meta: "Статус провайдеров котировок, макро и AI-шлюза (FreeLLMAPI)", icon: Database },
-  { id: "telegram", title: "Уведомления и Telegram", meta: "Подписки на события MT5, новости, алерты и нативные уведомления", icon: Bell },
-  { id: "desktop", title: "Десктоп-клиент (Скачать)", meta: "Фирменный мастер-установщик (.pkg / NSIS) и Tauri v2", icon: Download },
-  { id: "errors", title: "Журнал ошибок и диагностика", meta: "UI Crash, API 4xx/5xx, 6 WSS, Tauri Rust, экспорт .json/.txt", icon: AlertTriangle, routeTo: "/settings/errors" },
-  { id: "about", title: "О приложении", meta: "Huseynovlar Terminal, версия, Changelog (RU/EN/AZ), обновления", icon: Info, routeTo: "/settings/about" },
+  { id: "ui_sound", title: "Интерфейс, звук и тактильный отклик", meta: "Бегущая строка, звук, тактильный отклик и уведомления системы", icon: Sliders },
+  { id: "market_keys", title: "Источники данных и AI", meta: "Статус поставщиков котировок, макроданных и ИИ-помощника", icon: Database },
+  { id: "telegram", title: "Уведомления и Telegram", meta: "События MT5, срочные новости, алерты и уведомления ОС", icon: Bell },
+  { id: "desktop", title: "Приложение для компьютера", meta: "Установщик для macOS, Windows и Linux, автообновления", icon: Download },
+  { id: "errors", title: "Журнал ошибок и диагностика", meta: "Техническая диагностика, ошибки интерфейса, API и экспорт логов", icon: AlertTriangle, routeTo: "/settings/errors" },
+  { id: "about", title: "О приложении", meta: "Версия, история изменений и проверка обновлений", icon: Info, routeTo: "/settings/about" },
 ];
 
 const SOUND_CATEGORIES: Array<{ id: SoundCategory; label: string; desc: string }> = [
@@ -436,7 +438,55 @@ function SettingsHubPage() {
     }
   }
 
+  const customHotkeys = useTerminalStore((s) => s.customHotkeys);
+  const [twoFaEnabled, setTwoFaEnabled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void apiRequest<{ totp_enabled?: boolean; two_factor_enabled?: boolean }>("/auth/me")
+      .then((res) => {
+        if (!active || !res) return;
+        const enabled = Boolean(res.totp_enabled ?? res.two_factor_enabled);
+        setTwoFaEnabled(enabled);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const currentItem = SETTINGS_MENU.find((c) => c.id === section);
+  const appVer = APP_CONFIG.version.replace(/^v/i, "");
+  const customHotkeysCount = Object.keys(customHotkeys || {}).length;
+
+  const getRowSummary = (id: SettingsMenuItem["id"]): string => {
+    switch (id) {
+      case "my_profile":
+        return `Часовой пояс: ${timezone}`;
+      case "security_2fa":
+        return twoFaEnabled === null ? "2FA и ключи" : `2FA: ${twoFaEnabled ? "Включена" : "Не настроена"}`;
+      case "profile":
+        return "Роли и сессии";
+      case "hotkeys":
+        return customHotkeysCount > 0 ? `Изменено: ${customHotkeysCount}` : "По умолчанию";
+      case "ui_sound":
+        return soundCfg.muted ? "Звук выкл." : `Звук: ${Math.round(soundCfg.volume)}%`;
+      case "market_keys":
+        return marketKeys.length > 0
+          ? `Активно: ${marketKeys.filter((m) => m.connected).length}/${marketKeys.length}`
+          : "Котировки и ИИ";
+      case "telegram":
+        return `Уведомления ОС: ${nativeNotifEnabled ? "Вкл" : "Выкл"}`;
+      case "desktop":
+        return `Версия: ${appVer}`;
+      case "errors":
+        return "Диагностика";
+      case "about":
+        return `Версия: ${appVer}`;
+      default:
+        return "";
+    }
+  };
 
   const SETTINGS_GROUPS: Array<{ label: string; ids: Array<SettingsMenuItem["id"]> }> = [
     { label: "Аккаунт и безопасность", ids: ["my_profile", "security_2fa", "profile"] },
@@ -455,19 +505,20 @@ function SettingsHubPage() {
       />
 
       {section === null ? (
-        <div className="w-full space-y-4">
+        <div className="w-full space-y-3.5">
           {SETTINGS_GROUPS.map((grp) => {
             const grpCards = grp.ids
               .map((id) => SETTINGS_MENU.find((m) => m.id === id))
               .filter((m): m is SettingsMenuItem => Boolean(m));
             return (
-              <div key={grp.label} className="space-y-1.5">
+              <div key={grp.label} className="space-y-1">
                 <div className="px-0.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                   {grp.label}
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
                   {grpCards.map((card) => {
                     const Icon = card.icon;
+                    const summary = getRowSummary(card.id);
                     return (
                       <div
                         key={card.id}
@@ -484,18 +535,25 @@ function SettingsHubPage() {
                             else selectSection(card.id as SettingsSection);
                           }
                         }}
-                        className="ht-pressable group flex cursor-pointer items-start justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+                        className="ht-pressable group flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-elevated)]"
                       >
-                        <div className="flex min-w-0 items-start gap-2.5">
-                          <div className="flex size-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]">
-                            <Icon className="size-4" />
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]">
+                            <Icon className="size-3.5" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[var(--text-primary)]">{card.title}</div>
-                            <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">{card.meta}</p>
+                            <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{card.title}</div>
+                            <p className="truncate text-[11px] text-[var(--text-muted)]">{card.meta}</p>
                           </div>
                         </div>
-                        <ChevronRight className="mt-1 size-4 shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]" />
+                        <div className="flex shrink-0 items-center gap-2.5">
+                          {summary ? (
+                            <span className="hidden rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums sm:inline-block">
+                              {summary}
+                            </span>
+                          ) : null}
+                          <ChevronRight className="size-4 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]" />
+                        </div>
                       </div>
                     );
                   })}
@@ -640,7 +698,7 @@ function SettingsHubPage() {
                     <div>
                       <div className="text-[12px] font-medium text-[var(--text-primary)]">Минимум анимаций</div>
                       <div className="text-[11px] text-[var(--text-muted)]">
-                        Отключить тиковые вспышки и микро-анимации (prefers-reduced-motion)
+                        Отключить тиковые вспышки и микро-анимации интерфейса
                       </div>
                     </div>
                     <input
@@ -654,10 +712,10 @@ function SettingsHubPage() {
                   <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
                     <div>
                       <div className="text-[12px] font-medium text-[var(--text-primary)]">
-                        Тактильная отдача трекпада (macOS)
+                        Тактильный отклик трекпада (macOS)
                       </div>
                       <div className="text-[11px] text-[var(--text-muted)]">
-                        Force Touch микро-щелчок при привязке алертов, Snapshot, смене ТФ и Bar Replay
+                        Мягкий отклик при привязке алертов, снимке графика, смене ТФ и воспроизведении баров
                       </div>
                     </div>
                     <input
@@ -681,7 +739,7 @@ function SettingsHubPage() {
                 </div>
               </div>
 
-              {/* SoundEngine */}
+              {/* Sound & Haptics */}
               <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-6">
                 <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
                   <div className="flex items-center gap-2">
@@ -691,7 +749,7 @@ function SettingsHubPage() {
                       <Volume2 className="size-4 text-[var(--bull)]" />
                     )}
                     <h3 className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                      Звуки деска (SoundEngine · Kenney CC0)
+                      Звук и тактильный отклик
                     </h3>
                   </div>
                   <button
@@ -699,7 +757,7 @@ function SettingsHubPage() {
                     onClick={() => soundEngine.toggleMute()}
                     className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
                   >
-                    {soundCfg.muted ? "Включить звук" : "Выключить (Mute)"}
+                    {soundCfg.muted ? "Включить звук" : "Выключить звук"}
                   </button>
                 </div>
 

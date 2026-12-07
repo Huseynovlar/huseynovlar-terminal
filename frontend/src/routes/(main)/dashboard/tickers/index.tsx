@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Plus, Search, Star, X } from "lucide-react";
+import { Plus, Search, Star, X } from "lucide-react";
 
 import {
   AssetIcon,
@@ -518,20 +518,12 @@ function MarketTickersPage() {
                 <Star className={`size-3 ${inPortfolio ? "fill-current" : ""}`} />
                 {inPortfolio ? "В портфеле" : "В мой портфель"}
               </button>
-              <button
-                type="button"
-                onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: tk.symbol } })}
-                className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-primary)] transition-colors duration-75 hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
-              >
-                График
-                <ArrowRight className="size-3" />
-              </button>
             </div>
           );
         },
       },
     ],
-    [liveQuotes, portfolioSet, navigate],
+    [liveQuotes, portfolioSet],
   );
 
   return (

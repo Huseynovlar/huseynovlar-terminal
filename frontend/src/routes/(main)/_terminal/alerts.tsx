@@ -467,7 +467,9 @@ function AlertsCenterPage() {
           getRowId={(r) => r.id}
           loading={loading}
           emptyText="Активных алертов пока нет"
-          enableSavedViews
+          enableSavedViews={filteredAlerts.length > 0}
+          enableRowSelection={filteredAlerts.length > 0}
+          enableColumnToggle={filteredAlerts.length > 0}
           toolbarLeft={
             <div className="flex flex-wrap items-center gap-1.5">
               <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">

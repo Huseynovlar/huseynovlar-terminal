@@ -59,6 +59,20 @@ export function KillSwitchModal({
     }
   }, [open, defaultScope, defaultTargetId]);
 
+  // Mark unacknowledged commands as NO_RESPONSE after 12 seconds so user gets clear feedback
+  useEffect(() => {
+    const hasPending = dispatched.some((d) => d.status !== "CONFIRMED" && d.status !== "NO_RESPONSE");
+    if (!hasPending) return;
+    const timer = window.setTimeout(() => {
+      setDispatched((prev) =>
+        prev.map((item) =>
+          item.status === "CONFIRMED" ? item : { ...item, status: "NO_RESPONSE" },
+        ),
+      );
+    }, 12_000);
+    return () => window.clearTimeout(timer);
+  }, [dispatched]);
+
   // Listen for real-time bridge ACK over /ws/account (lossless)
   useLiveEvents("kill_switch.ack", (evt) => {
     const d = (evt.data ?? {}) as Record<string, unknown>;
@@ -72,6 +86,29 @@ export function KillSwitchModal({
       ),
     );
   });
+
+  const targetSummary = (() => {
+    if (scope === "all") {
+      return `Все роботы (${robots.length}) на подключённых счетах (${accounts.length})`;
+    }
+    if (scope === "broker") {
+      const b = brokers.find((x) => x.id === targetId);
+      return b ? `Брокер: ${b.name} (все счета и роботы этого брокера)` : "Брокер не выбран";
+    }
+    if (scope === "account") {
+      const a = accounts.find((x) => x.id === targetId);
+      return a ? `Счёт MT5: ${a.display_label} (#${a.mt5_login})` : "Счёт MT5 не выбран";
+    }
+    const r = robots.find((x) => x.id === targetId);
+    return r ? `Робот: ${r.name} (Magic #${r.magic_number})` : "Робот не выбран";
+  })();
+
+  const positionsEffect =
+    mode === "PAUSE_EA"
+      ? "Открытые позиции НЕ закрываются и продолжают сопровождаться текущими SL/TP."
+      : mode === "PAUSE_AND_BE"
+        ? "Новые входы блокируются; для прибыльных открытых позиций SL переносится в безубыток."
+        : "Новые входы блокируются, а ВСЕ открытые позиции выбранного контура немедленно закрываются по рынку.";
 
   const handleVerify2FA = async (res: TwoFactorResult) => {
     setBusy(true);
@@ -215,6 +252,17 @@ export function KillSwitchModal({
             )}
           </div>
 
+          {/* Explicit Effect Summary */}
+          <div className="space-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[11.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[var(--text-muted)]">Затронутые объекты:</span>
+              <span className="font-medium text-[var(--text-primary)]">{targetSummary}</span>
+            </div>
+            <div className="text-[11px] leading-snug text-[var(--text-secondary)]">
+              <strong className="text-[var(--text-primary)]">Что произойдёт с позициями:</strong> {positionsEffect}
+            </div>
+          </div>
+
           {mode === "EMERGENCY_CLOSE_ALL" ? (
             <label className="flex cursor-pointer items-center gap-2 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-3 py-2 text-xs text-[var(--bear)]">
               <input
@@ -229,21 +277,27 @@ export function KillSwitchModal({
 
           {/* Real-Time Bridge Feedback */}
           {dispatched.length > 0 ? (
-            <div className="flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs">
+            <div className="flex flex-col gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Статус исполнения мостами MT5 (/ws/account)
+                Подтверждение исполнения по каждому объекту
               </div>
               {dispatched.map((d) => (
-                <div key={d.command_id} className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                  <span>
+                <div key={d.command_id} className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                  <span className="truncate text-[var(--text-primary)]">
                     Мост #{d.mt5_login} ({d.account_name})
                   </span>
                   {d.status === "CONFIRMED" ? (
-                    <span className="inline-flex items-center gap-1 text-[var(--bull)]">
-                      <CheckCircle2 className="size-3" /> Подтверждено за {d.latency_ms ?? 0}ms
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-[var(--bull-bg)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--bull)]">
+                      <CheckCircle2 className="size-3" /> исполнена ({d.latency_ms ?? 0} ms)
+                    </span>
+                  ) : d.status === "NO_RESPONSE" ? (
+                    <span className="shrink-0 rounded-[2px] bg-[var(--bear-bg)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--bear)]">
+                      ответ не получен
                     </span>
                   ) : (
-                    <span className="text-[var(--accent-amber)]">Отправлено мосту · ожидание ACK...</span>
+                    <span className="shrink-0 rounded-[2px] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--accent-amber)]">
+                      команда отправлена
+                    </span>
                   )}
                 </div>
               ))}

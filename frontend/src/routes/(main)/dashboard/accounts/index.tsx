@@ -12,6 +12,7 @@ import {
   Copy,
   Download,
   KeyRound,
+  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
@@ -21,7 +22,6 @@ import {
 } from "lucide-react";
 
 import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
-import { PortfolioOptionsRiskStrip } from "@/components/pro/PortfolioOptionsRiskStrip";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
 import { TradeExecutionInspector, type RoundTripTrade } from "@/components/terminal/TradeExecutionInspector";
 import {
@@ -35,6 +35,7 @@ import {
   TerminalModal,
   TwoFactorChallenge,
   type TwoFactorResult,
+  useContextMenu,
 } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, getAccessToken } from "@/framework/api-client";
@@ -177,6 +178,7 @@ function syncUrlParam(key: string, value: string): void {
 }
 
 function AccountsAndBrokersPage() {
+  const { openMenu, contextMenuNode } = useContextMenu();
   const [pageTab, setPageTab] = useState<"accounts" | "execution">(() =>
     readUrlParam("tab") === "execution" ? "execution" : "accounts",
   );
@@ -656,8 +658,6 @@ function AccountsAndBrokersPage() {
         }
       />
 
-      <PortfolioOptionsRiskStrip />
-
       {/* Page Tabs: Accounts vs Execution Quality */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
         <div className="flex items-center gap-1">
@@ -996,63 +996,71 @@ function AccountsAndBrokersPage() {
               },
               {
                 id: "actions",
-                header: "Действия",
+                header: "",
                 align: "right",
-                render: (acc) => (
-                  <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      title="Показать ключ моста (2FA)"
-                      onClick={() => setTwoFaAction({ kind: "reveal", account: acc })}
-                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                    >
-                      <KeyRound className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Скачать .set для MT5 (UTF-16LE)"
-                      onClick={() => setTwoFaAction({ kind: "download_set", account: acc })}
-                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                    >
-                      <Download className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Редактировать счёт"
-                      onClick={() => openEditAccount(acc)}
-                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                    >
-                      <Pencil className="size-3.5" />
-                    </button>
-                    {acc.is_archived ? (
+                render: (acc) => {
+                  const accountTitle = acc.display_label || formatAccountWithBroker(acc) || acc.name;
+                  return (
+                    <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
-                        title="Восстановить из архива"
-                        onClick={() => void handleArchiveAccount(acc, false)}
-                        className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bull)] hover:bg-[var(--bull-bg)]"
+                        title={`Действия: ${accountTitle}`}
+                        aria-label={`Действия для ${accountTitle}`}
+                        onClick={(e) =>
+                          openMenu(
+                            e,
+                            [
+                              {
+                                id: "edit",
+                                label: "Редактировать счёт",
+                                icon: <Pencil className="size-3.5" />,
+                                onSelect: () => openEditAccount(acc),
+                              },
+                              {
+                                id: "download_set",
+                                label: "Скачать .set для MT5",
+                                icon: <Download className="size-3.5" />,
+                                onSelect: () => setTwoFaAction({ kind: "download_set", account: acc }),
+                              },
+                              {
+                                id: "reveal_key",
+                                label: "Показать ключ моста (2FA)",
+                                icon: <KeyRound className="size-3.5" />,
+                                separatorBefore: true,
+                                onSelect: () => setTwoFaAction({ kind: "reveal", account: acc }),
+                              },
+                              acc.is_archived
+                                ? {
+                                    id: "restore",
+                                    label: "Восстановить из архива",
+                                    icon: <ArchiveRestore className="size-3.5" />,
+                                    onSelect: () => void handleArchiveAccount(acc, false),
+                                  }
+                                : {
+                                    id: "archive",
+                                    label: "В архив / Отключить",
+                                    icon: <Archive className="size-3.5" />,
+                                    onSelect: () => void handleArchiveAccount(acc, true),
+                                  },
+                              {
+                                id: "delete",
+                                label: "Удалить счёт",
+                                icon: <Trash2 className="size-3.5" />,
+                                danger: true,
+                                separatorBefore: true,
+                                onSelect: () => setDeleteAccTarget(acc),
+                              },
+                            ],
+                            accountTitle,
+                          )
+                        }
+                        className="inline-flex size-7 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                       >
-                        <ArchiveRestore className="size-3.5" />
+                        <MoreHorizontal className="size-3.5" />
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        title="В архив / Отключить"
-                        onClick={() => void handleArchiveAccount(acc, true)}
-                        className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                      >
-                        <Archive className="size-3.5" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      title="Удалить счёт"
-                      onClick={() => setDeleteAccTarget(acc)}
-                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                ),
+                    </div>
+                  );
+                },
               },
             ]}
           />
@@ -1683,6 +1691,7 @@ function AccountsAndBrokersPage() {
         destructive
         onConfirm={handleDeleteBroker}
       />
+      {contextMenuNode}
     </div>
   );
 }

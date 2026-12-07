@@ -625,15 +625,23 @@ function NewsWirePage() {
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                    Аннотация / Контент
-                  </div>
-                  <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                    {selectedArticle.summary ||
-                      "Краткий заголовок по ленте без расширенной аннотации. Откройте оригинал источника для полного текста."}
-                  </p>
-                </div>
+                {(() => {
+                  const normTitle = (selectedArticle.title || "").trim().toLowerCase().replace(/[\s\p{P}]+/gu, " ").trim();
+                  const rawSummary = (selectedArticle.summary || "").trim();
+                  const normSummary = rawSummary.toLowerCase().replace(/[\s\p{P}]+/gu, " ").trim();
+                  const isDuplicate = !normSummary || normSummary === normTitle || normTitle.startsWith(normSummary);
+                  if (isDuplicate) return null;
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                        Аннотация
+                      </div>
+                      <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                        {rawSummary}
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 {selectedArticle.affected_assets.length > 0 ? (
                   <div className="space-y-2">

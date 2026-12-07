@@ -172,19 +172,27 @@ function CalculatorsPage() {
 
   const mt5Calc = useMemo(() => {
     const balUsd = mt5Currency === "USC" ? mt5Balance / 100 : mt5Balance;
-    const riskUsd = balUsd * (mt5RiskPct / 100);
+    const targetRiskUsd = balUsd * (mt5RiskPct / 100);
     const slDist = Math.abs(mt5Entry - mt5Sl);
     const tpDist = Math.abs(mt5Tp - mt5Entry);
     const contractSize = mt5Symbol.includes("XAU") ? 100 : mt5Symbol.includes("BTC") ? 1 : 100_000;
     const pipValuePerLot = mt5Symbol.includes("XAU") ? 100 : mt5Symbol.includes("JPY") ? 650 : 100_000;
-    const lots = slDist > 0 ? riskUsd / (slDist * (mt5Symbol.includes("XAU") ? 100 : mt5Symbol.includes("BTC") ? 1 : 100_000)) : 0;
+    const lotStep = 0.01;
+    const rawLots = slDist > 0 ? Math.max(0, targetRiskUsd / (slDist * contractSize)) : 0;
+    const lots = rawLots > 0 ? Math.max(lotStep, Math.floor(rawLots / lotStep) * lotStep) : 0;
+    const actualRiskUsd = lots * slDist * contractSize;
+    const actualRiskPct = balUsd > 0 ? (actualRiskUsd / balUsd) * 100 : 0;
     const marginUsd = (lots * contractSize * mt5Entry) / Math.max(1, mt5Leverage);
     const rr = slDist > 0 ? tpDist / slDist : 0;
-    const rewardUsd = riskUsd * rr;
+    const rewardUsd = actualRiskUsd * rr;
     return {
       balUsd,
-      riskUsd,
-      lots: Math.max(0, lots),
+      targetRiskUsd,
+      riskUsd: actualRiskUsd,
+      actualRiskPct,
+      rawLots,
+      lots,
+      lotStep,
       pointValUsd: lots * (pipValuePerLot / 100),
       marginUsd,
       rr,
@@ -743,20 +751,59 @@ function CalculatorsPage() {
               <input type="number" value={mt5Leverage} onChange={(e) => setMt5Leverage(Math.max(1, Number(e.target.value) || 1))} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" />
             </label>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:col-span-7">
-            {[
-              { label: "Точный объём (Лот)", val: `${mt5Calc.lots.toFixed(2)} lot`, cls: "text-[var(--accent-blue)]" },
-              { label: "Риск до SL ($)", val: formatUsd(mt5Calc.riskUsd), cls: "text-[var(--bear)]" },
-              { label: "Потенциал TP ($)", val: formatUsd(mt5Calc.rewardUsd), cls: "text-[var(--bull)]" },
-              { label: "Соотношение R:R", val: `1 : ${mt5Calc.rr.toFixed(2)}`, cls: "text-[var(--text-primary)]" },
-              { label: "Требуемая маржа ($)", val: formatUsd(mt5Calc.marginUsd), cls: "text-[var(--text-primary)]" },
-              { label: "Баланс в USD", val: formatUsd(mt5Calc.balUsd), cls: "text-[var(--text-secondary)]" },
-            ].map((k) => (
-              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                <div className="text-[10.5px] text-[var(--text-muted)]">{k.label}</div>
-                <div className={`mt-1 font-mono text-[18px] font-bold tabular-nums ${k.cls}`}>{k.val}</div>
+          <div className="flex flex-col gap-2 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11px]">
+              <span className="font-medium text-[var(--text-primary)]">
+                Результат расчёта · <span className="font-mono">{mt5Symbol}</span>
+              </span>
+              {mt5AccountId === "manual" ? (
+                <span className="rounded-[2px] border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
+                  Ручной сценарий · баланс и цены заданы вручную
+                </span>
+              ) : (
+                <span className="rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--bull)]">
+                  Счёт MT5 · шаг лота {mt5Calc.lotStep}
+                </span>
+              )}
+            </div>
+
+            {/* Primary Hero Pair: Calculated Volume & Actual Monetary Risk */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-panel)] p-3.5">
+                <div className="text-[11px] font-medium text-[var(--text-muted)]">Расчётный объём</div>
+                <div className="mt-1 font-mono text-[26px] font-bold leading-tight text-[var(--accent-blue)] tabular-nums">
+                  {mt5Calc.lots.toFixed(2)} <span className="text-[13px] font-semibold text-[var(--text-secondary)]">lot</span>
+                </div>
+                <div className="mt-1 font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                  До округления: {mt5Calc.rawLots.toFixed(4)} · шаг брокера {mt5Calc.lotStep}
+                </div>
               </div>
-            ))}
+
+              <div className="rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bg-panel)] p-3.5">
+                <div className="text-[11px] font-medium text-[var(--text-muted)]">Фактический денежный риск</div>
+                <div className="mt-1 font-mono text-[26px] font-bold leading-tight text-[var(--bear)] tabular-nums">
+                  {formatUsd(mt5Calc.riskUsd)}
+                </div>
+                <div className="mt-1 font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                  {mt5Calc.actualRiskPct.toFixed(2)}% от баланса (целевой: {formatUsd(mt5Calc.targetRiskUsd)})
+                </div>
+              </div>
+            </div>
+
+            {/* Secondary Metrics */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                { label: "Потенциал TP ($)", val: formatUsd(mt5Calc.rewardUsd), cls: "text-[var(--bull)]" },
+                { label: "Соотношение R:R", val: `1 : ${mt5Calc.rr.toFixed(2)}`, cls: "text-[var(--text-primary)]" },
+                { label: "Требуемая маржа", val: formatUsd(mt5Calc.marginUsd), cls: "text-[var(--text-primary)]" },
+                { label: "Баланс (USD)", val: formatUsd(mt5Calc.balUsd), cls: "text-[var(--text-secondary)]" },
+              ].map((k) => (
+                <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                  <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
+                  <div className={`mt-0.5 font-mono text-[14px] font-semibold tabular-nums ${k.cls}`}>{k.val}</div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       ) : null}
