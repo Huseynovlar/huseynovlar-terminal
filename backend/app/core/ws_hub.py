@@ -852,6 +852,15 @@ class LiveWebSocketHub:
                         self._conn_market_symbols.pop(ws, None)
                         self._conn_market_providers.pop(ws, None)
 
+    async def _publish_redis_bg(self, raw_envelope: str) -> None:
+        try:
+            if self._redis is not None and self._redis_connected:
+                await self._redis.publish(self._channel, raw_envelope)
+        except Exception as exc:
+            logger.warning("ws_hub: Redis publish failed (%s)", exc)
+        finally:
+            self._redis_pub_inflight = max(0, getattr(self, "_redis_pub_inflight", 1) - 1)
+
     async def broadcast(self, event_type: str, data: dict[str, Any]) -> None:
         payload = {"type": event_type, "data": data}
         # Local fanout is non-blocking (bounded per-client queue enqueue) so slow clients
@@ -860,10 +869,18 @@ class LiveWebSocketHub:
 
         if self._redis is not None and self._redis_connected:
             envelope = {"type": event_type, "data": data, "_origin": self._instance_id}
-            try:
-                await self._redis.publish(self._channel, orjson_dumps_str(envelope))
-            except Exception as exc:
-                logger.warning("ws_hub: Redis publish failed (%s)", exc)
+            raw_envelope = orjson_dumps_str(envelope)
+            if event_type in ("tick", "tick_batch", "orderbook"):
+                # Non-blocking publish for 60 FPS ticks/DOM: never stall ingress on Redis RTT
+                inflight = getattr(self, "_redis_pub_inflight", 0)
+                if inflight < 64:
+                    self._redis_pub_inflight = inflight + 1
+                    asyncio.create_task(self._publish_redis_bg(raw_envelope))
+            else:
+                try:
+                    await self._redis.publish(self._channel, raw_envelope)
+                except Exception as exc:
+                    logger.warning("ws_hub: Redis publish failed (%s)", exc)
 
 
 ws_hub = LiveWebSocketHub()

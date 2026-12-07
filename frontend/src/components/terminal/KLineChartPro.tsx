@@ -516,6 +516,7 @@ export function KLineChartPro({
   const liveCallbackRef = useRef<((data: KLineData) => void) | null>(null);
   const scrolledAwayRef = useRef<boolean>(false);
   const yAutoPausedRef = useRef<boolean>(false);
+  const yAutoAppliedChartRef = useRef<Chart | null>(null);
   const lastBarRef = useRef<KLineData | null>(null);
   const autoHealKeyRef = useRef<string>("");
   const [autoHealTick, setAutoHealTick] = useState(0);
@@ -537,8 +538,10 @@ export function KLineChartPro({
   const [providerMenuOpen, setProviderMenuOpen] = useState(false);
 
   // Dynamic Y-axis auto-range strictly bound to visible candles (10% top/bottom padding; ignores far overlays/extremes)
-  const applyCandleYAxisAutoScale = useCallback((chart: Chart | null | undefined) => {
+  const applyCandleYAxisAutoScale = useCallback((chart: Chart | null | undefined, force = true) => {
     if (!chart) return;
+    if (!force && yAutoAppliedChartRef.current === chart) return;
+    yAutoAppliedChartRef.current = chart;
     chart.overrideYAxis({
       paneId: "candle_pane",
       gap: { top: 0.1, bottom: 0.1 },
@@ -940,6 +943,7 @@ export function KLineChartPro({
       const rect = el.getBoundingClientRect();
       if (e.clientX >= rect.right - 76) {
         yAutoPausedRef.current = true;
+        yAutoAppliedChartRef.current = null;
       }
     };
     const onDblClick = (e: MouseEvent) => {
@@ -1788,7 +1792,7 @@ export function KLineChartPro({
             chartRef.current?.scrollToRealTime(120);
           }
           if (!yAutoPausedRef.current) {
-            applyCandleYAxisAutoScale(chartRef.current);
+            applyCandleYAxisAutoScale(chartRef.current, false);
           }
         }
       };

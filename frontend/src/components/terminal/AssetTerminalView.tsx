@@ -267,12 +267,15 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const livePriceRef = useRef<number | null>(null);
   const prevPriceRef = useRef<number | null>(null);
   const priceSpanRef = useRef<HTMLSpanElement | null>(null);
+  const changeSpanRef = useRef<HTMLSpanElement | null>(null);
+  const basePriceRef = useRef<number | null>(null);
   const priceFlashTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setLiveZoneSeries([]);
     livePriceRef.current = null;
     prevPriceRef.current = null;
+    basePriceRef.current = null;
     return () => {
       if (priceFlashTimerRef.current !== null) {
         window.clearTimeout(priceFlashTimerRef.current);
@@ -522,6 +525,13 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               priceSpanRef.current?.classList.remove("ht-flash-bull", "ht-flash-bear");
             }, 160);
           }
+        }
+        const chEl = changeSpanRef.current;
+        const basePx = basePriceRef.current;
+        if (chEl && basePx && basePx > 0) {
+          const livePct = ((nextP - basePx) / basePx) * 100;
+          chEl.textContent = `${livePct >= 0 ? "+" : ""}${livePct.toFixed(2)}%`;
+          chEl.className = `text-[12px] font-medium ${livePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`;
         }
       }
     },
@@ -1279,6 +1289,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const displayClass = (hub && canonicalMarketSymbol(hub.code) === canonSym ? hub.group : null) || tickerMeta?.asset_class || "MARKET";
   const displayPrice = livePriceRef.current ?? marketStats?.price ?? null;
   const changePct = marketStats?.change_pct ?? 0;
+  if (marketStats?.price && marketStats.price > 0) {
+    const denom = 1 + (marketStats.change_pct ?? 0) / 100;
+    if (denom > 0.01) {
+      basePriceRef.current = marketStats.price / denom;
+    }
+  }
 
   const [activeTimeframe, setActiveTimeframe] = useState<string>("M5");
 
@@ -1520,6 +1536,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 <span className="inline-block h-3 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar align-middle" />
               ) : (
                 <span
+                  ref={changeSpanRef}
                   className={`text-[12px] font-medium ${
                     changePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
                   }`}

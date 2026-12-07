@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { apiRequest } from "@/framework/api-client";
 import { canonicalMarketSymbol, marketWsHub } from "@/framework/open-market-ws";
@@ -795,87 +795,14 @@ export function MicrostructurePanel({
         </div>
 
         {topTab === "dom" ? (
-          /* Dense institutional DOM: zero top gap under header, soft full-row background depth bar */
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2 py-1 font-mono text-[11px] tabular-nums">
-            <div className="grid shrink-0 grid-cols-3 border-b border-[var(--border-subtle)] pb-1 text-[10px] font-sans text-[var(--text-muted)]">
-              <span className="pl-1 text-left">Цена</span>
-              <span className="text-right">Объём</span>
-              <span className="pr-1 text-right">Сумм.</span>
-            </div>
-
-            {/* ASKS (Dense rows directly below header, lowest ask closest to Spread) */}
-            <div className="pro-scroll flex min-h-0 flex-1 flex-col justify-start gap-px overflow-y-auto pt-0.5">
-              {sourceSwitching || asksWithCum.length === 0 ? (
-                Array.from({ length: 6 }).map((_, i) => (
-                  <div key={`ask-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
-                    <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                    <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                    <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                  </div>
-                ))
-              ) : (
-                asksWithCum.map((row) => {
-                  const pct = Math.min(100, (row.cum / maxCum) * 100);
-                  return (
-                    <div
-                      key={`a-${row.price}`}
-                      className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
-                    >
-                      <div
-                        className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bear-bg)] opacity-70 transition-[width] duration-[80ms] ease-out"
-                        style={{ width: `${pct}%` }}
-                      />
-                      <span className="relative z-10 text-left text-[var(--bear)]">{formatPrice(row.price)}</span>
-                      <span className="relative z-10 text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
-                      <span className="relative z-10 text-right text-[var(--text-secondary)]">{formatDynamicVolume(row.cum)}</span>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* SPREAD DIVIDER */}
-            <div className="my-1 flex shrink-0 items-center justify-between whitespace-nowrap border-y border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px]">
-              <span className="font-sans text-[var(--text-muted)]">Спред</span>
-              <span className="font-semibold text-[var(--text-primary)]">
-                {formatSpreadUsd(spreadUsd)}{" "}
-                <span className="font-normal text-[var(--text-secondary)]">
-                  · {spreadBps > 0 ? `${spreadBps.toFixed(1)} bps` : "0.0 bps"}
-                </span>
-              </span>
-            </div>
-
-            {/* BIDS (Dense rows directly below Spread) */}
-            <div className="pro-scroll flex min-h-0 flex-1 flex-col justify-start gap-px overflow-y-auto pb-0.5">
-              {sourceSwitching || bidsWithCum.length === 0 ? (
-                Array.from({ length: 6 }).map((_, i) => (
-                  <div key={`bid-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
-                    <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                    <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                    <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                  </div>
-                ))
-              ) : (
-                bidsWithCum.map((row) => {
-                  const pct = Math.min(100, (row.cum / maxCum) * 100);
-                  return (
-                    <div
-                      key={`b-${row.price}`}
-                      className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
-                    >
-                      <div
-                        className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bull-bg)] opacity-70 transition-[width] duration-[80ms] ease-out"
-                        style={{ width: `${pct}%` }}
-                      />
-                      <span className="relative z-10 text-left text-[var(--bull)]">{formatPrice(row.price)}</span>
-                      <span className="relative z-10 text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
-                      <span className="relative z-10 text-right text-[var(--text-secondary)]">{formatDynamicVolume(row.cum)}</span>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
+          <OrderbookDomView
+            asksWithCum={asksWithCum}
+            bidsWithCum={bidsWithCum}
+            maxCum={maxCum}
+            spreadUsd={spreadUsd}
+            spreadBps={spreadBps}
+            sourceSwitching={sourceSwitching}
+          />
         ) : (
           <div className="pro-scroll min-h-0 flex-1 overflow-y-auto px-2 py-1 text-[11px] tabular-nums">
             {topTab === "tape" ? (
@@ -1000,3 +927,103 @@ export function MicrostructurePanel({
     </div>
   );
 }
+
+const OrderbookDomView = memo(function OrderbookDomView({
+  asksWithCum,
+  bidsWithCum,
+  maxCum,
+  spreadUsd,
+  spreadBps,
+  sourceSwitching,
+}: {
+  asksWithCum: DepthRow[];
+  bidsWithCum: DepthRow[];
+  maxCum: number;
+  spreadUsd: number;
+  spreadBps: number;
+  sourceSwitching: boolean;
+}) {
+  return (
+    /* Dense institutional DOM: fixed slot keys (zero mount/unmount thrash) + GPU scaleX depth bars */
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2 py-1 font-mono text-[11px] tabular-nums">
+      <div className="grid shrink-0 grid-cols-3 border-b border-[var(--border-subtle)] pb-1 text-[10px] font-sans text-[var(--text-muted)]">
+        <span className="pl-1 text-left">Цена</span>
+        <span className="text-right">Объём</span>
+        <span className="pr-1 text-right">Сумм.</span>
+      </div>
+
+      {/* ASKS (Dense rows directly below header, lowest ask closest to Spread) */}
+      <div className="pro-scroll flex min-h-0 flex-1 flex-col justify-start gap-px overflow-y-auto pt-0.5">
+        {sourceSwitching || asksWithCum.length === 0 ? (
+          Array.from({ length: 6 }).map((_, i) => (
+            <div key={`ask-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
+              <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+              <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+              <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+            </div>
+          ))
+        ) : (
+          asksWithCum.map((row, idx) => {
+            const ratio = Math.min(1, row.cum / maxCum);
+            return (
+              <div
+                key={`a-slot-${idx}`}
+                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
+              >
+                <div
+                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bear-bg)] opacity-70 will-change-transform transition-transform duration-[80ms] ease-out"
+                  style={{ transform: `scaleX(${ratio})` }}
+                />
+                <span className="relative z-10 text-left text-[var(--bear)]">{formatPrice(row.price)}</span>
+                <span className="relative z-10 text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
+                <span className="relative z-10 text-right text-[var(--text-secondary)]">{formatDynamicVolume(row.cum)}</span>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* SPREAD DIVIDER */}
+      <div className="my-1 flex shrink-0 items-center justify-between whitespace-nowrap border-y border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px]">
+        <span className="font-sans text-[var(--text-muted)]">Спред</span>
+        <span className="font-semibold text-[var(--text-primary)]">
+          {formatSpreadUsd(spreadUsd)}{" "}
+          <span className="font-normal text-[var(--text-secondary)]">
+            · {spreadBps > 0 ? `${spreadBps.toFixed(1)} bps` : "0.0 bps"}
+          </span>
+        </span>
+      </div>
+
+      {/* BIDS (Dense rows directly below Spread) */}
+      <div className="pro-scroll flex min-h-0 flex-1 flex-col justify-start gap-px overflow-y-auto pb-0.5">
+        {sourceSwitching || bidsWithCum.length === 0 ? (
+          Array.from({ length: 6 }).map((_, i) => (
+            <div key={`bid-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
+              <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+              <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+              <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+            </div>
+          ))
+        ) : (
+          bidsWithCum.map((row, idx) => {
+            const ratio = Math.min(1, row.cum / maxCum);
+            return (
+              <div
+                key={`b-slot-${idx}`}
+                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
+              >
+                <div
+                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bull-bg)] opacity-70 will-change-transform transition-transform duration-[80ms] ease-out"
+                  style={{ transform: `scaleX(${ratio})` }}
+                />
+                <span className="relative z-10 text-left text-[var(--bull)]">{formatPrice(row.price)}</span>
+                <span className="relative z-10 text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
+                <span className="relative z-10 text-right text-[var(--text-secondary)]">{formatDynamicVolume(row.cum)}</span>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+});
