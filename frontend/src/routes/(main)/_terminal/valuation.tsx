@@ -24,6 +24,7 @@ import {
 } from "@/components/core";
 import { buildValuationContextMenu } from "@/components/core/context-menu-builders";
 import { EChartBox } from "@/components/pro/EChartBox";
+import { SecIssuerEventsPanel } from "@/components/research/SecIssuerEventsPanel";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { useQuantStream } from "@/framework/use-quant-stream";
@@ -34,7 +35,7 @@ import { formatUsd } from "@/lib/format-currency";
 
 export const Route = createFileRoute("/(main)/_terminal/valuation")({
   validateSearch: (search: Record<string, unknown>) => ({
-    tab: (typeof search.tab === "string" ? search.tab : "dcf") as "dcf" | "rv" | "efts" | "ftd",
+    tab: (typeof search.tab === "string" ? search.tab : "dcf") as "dcf" | "rv" | "efts" | "ftd" | "sec_events",
     symbol: typeof search.symbol === "string" ? search.symbol.toUpperCase() : "AAPL",
     q: typeof search.q === "string" ? search.q : "",
     preset: typeof search.preset === "string" ? search.preset : "buyback",
@@ -672,6 +673,7 @@ function ValuationPage() {
             { id: "rv" as const, label: "Конкуренты (Relative Valuation)", icon: Scale },
             { id: "efts" as const, label: "SEC EFTS Радар и 10-K Risk Diff", icon: FileSearch },
             { id: "ftd" as const, label: "Short Squeeze и SEC FTD", icon: Flame },
+            { id: "sec_events" as const, label: "SEC События (Form 4 / Долг / 703 / 8-K)", icon: AlertTriangle },
           ].map((t) => {
             const Icon = t.icon;
             const active = search.tab === t.id;
@@ -1093,6 +1095,11 @@ function ValuationPage() {
             onRowClick={(r) => void navigate({ to: "/markets/$symbol", params: { symbol: r.symbol } })}
           />
         </div>
+      ) : null}
+
+      {/* TAB 5: SEC EDGAR EVENTS (Form 4 Cluster / Debt Wall / Buybacks 703 / Material 8-K) */}
+      {search.tab === "sec_events" ? (
+        <SecIssuerEventsPanel symbol={search.symbol || "AAPL"} />
       ) : null}
 
       {contextMenuNode}

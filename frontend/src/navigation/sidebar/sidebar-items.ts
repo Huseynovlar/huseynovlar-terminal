@@ -117,6 +117,8 @@ export function buildSidebarItems(
       id: 2,
       label: "Рынки и Аналитика",
       items: [
+        { id: "research-markets", title: "Market Explorer", url: "/research/markets", icon: Globe },
+        { id: "research-lists", title: "Списки и Корзины", url: "/research/lists", icon: Layers },
         { id: "tickers", title: "Справочник рынков", url: "/markets", icon: BookOpen },
         { id: "multichart", title: "Мультиграфик", url: "/multichart", icon: LayoutGrid },
         { id: "treemap", title: dict.nav.treemap, url: "/heatmap", icon: Grid2x2 },

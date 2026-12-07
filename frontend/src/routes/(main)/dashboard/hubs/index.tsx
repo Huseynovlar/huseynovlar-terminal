@@ -17,6 +17,8 @@ import { AssetIcon, DataTable, LivePriceCell, SparklineSkeleton } from "@/compon
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
 import { ExternalPortfoliosPanel } from "@/components/portfolio/ExternalPortfoliosPanel";
 import { PortfolioOptionsRiskStrip } from "@/components/pro/PortfolioOptionsRiskStrip";
+import { PortfolioAznAttributionPanel } from "@/components/research/PortfolioAznAttributionPanel";
+import { PortfolioExposureMapPanel } from "@/components/research/PortfolioExposureMapPanel";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { notify } from "@/components/ui/toast";
@@ -153,7 +155,7 @@ function MyAssetsListPage() {
   const navigate = useNavigate();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
 
-  const [portfolioTab, setPortfolioTab] = useState<"mt5" | "external">("mt5");
+  const [portfolioTab, setPortfolioTab] = useState<"mt5" | "external" | "azn" | "exposure">("mt5");
   const [hubs, setHubs] = useState<AssetHubItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -424,10 +426,36 @@ function MyAssetsListPage() {
         >
           Внешние и Демо-портфели (Manual / IBKR / Paper · XIRR / TWR)
         </button>
+        <button
+          type="button"
+          onClick={() => setPortfolioTab("azn")}
+          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+            portfolioTab === "azn"
+              ? "bg-[var(--accent-blue)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+          }`}
+        >
+          Доходность USD | AZN (cbar.az)
+        </button>
+        <button
+          type="button"
+          onClick={() => setPortfolioTab("exposure")}
+          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+            portfolioTab === "exposure"
+              ? "bg-[var(--accent-blue)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+          }`}
+        >
+          Карта экспозиций (ETF)
+        </button>
       </div>
 
       {portfolioTab === "external" ? (
         <ExternalPortfoliosPanel />
+      ) : portfolioTab === "azn" ? (
+        <PortfolioAznAttributionPanel />
+      ) : portfolioTab === "exposure" ? (
+        <PortfolioExposureMapPanel />
       ) : (
         <>
           {/* 1-Line Portfolio KPI Strip (44px, server-computed USD) */}

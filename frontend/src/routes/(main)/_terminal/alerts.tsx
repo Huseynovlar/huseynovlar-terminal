@@ -15,6 +15,7 @@ import type { ProAlertHistoryItem, ProAlertItem } from "@/components/pro/Watchli
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { formatUsd } from "@/lib/format-currency";
+import { getPortfolioSecAlerts, type PortfolioSecAlertsResponse } from "@/lib/research-api";
 
 export const Route = createFileRoute("/(main)/_terminal/alerts")({
   component: AlertsCenterPage,
@@ -76,8 +77,23 @@ function AlertsCenterPage() {
   const [alerts, setAlerts] = useState<ProAlertItem[]>([]);
   const [history, setHistory] = useState<ProAlertHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [secAlerts, setSecAlerts] = useState<PortfolioSecAlertsResponse | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    getPortfolioSecAlerts("live")
+      .then((res) => {
+        if (alive) setSecAlerts(res);
+      })
+      .catch(() => {
+        // Non-blocking enrichment
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [draft, setDraft] = useState<AlertDraft>(EMPTY_DRAFT);
   const [deleteTarget, setDeleteTarget] = useState<ProAlertItem | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -458,6 +474,52 @@ function AlertsCenterPage() {
           </button>
         }
       />
+
+      {secAlerts && secAlerts.alerts.length > 0 ? (
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+          <div className="mb-1.5 flex items-center justify-between text-[11px]">
+            <span className="font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+              SEC EDGAR Приоритетные события портфеля (8-K 2.04/4.02/1.02 · Form 4 кластеры)
+            </span>
+            <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+              Проверено эмитентов: {secAlerts.scanned_issuers.join(", ")}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1">
+            {secAlerts.alerts.slice(0, 6).map((ev, i) => (
+              <a
+                key={i}
+                href={ev.filing_url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11.5px] hover:border-[var(--border-strong)]"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                      ev.severity === "critical"
+                        ? "bg-[var(--bear-bg)] text-[var(--bear)]"
+                        : ev.severity === "high"
+                          ? "border border-[var(--accent-amber)] text-[var(--accent-amber)]"
+                          : "bg-[var(--bull-bg)] text-[var(--bull)]"
+                    }`}
+                  >
+                    {ev.kind}
+                  </span>
+                  <span className="font-mono font-semibold text-[var(--text-primary)]">{ev.symbol}</span>
+                  <span className="truncate text-[var(--text-secondary)]">{ev.title}</span>
+                </div>
+                <div className="flex items-center gap-3 font-mono text-[10.5px] tabular-nums">
+                  <span className="text-[var(--text-muted)]">{ev.date}</span>
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    Вес: {ev.portfolio_weight_pct.toFixed(2)}%
+                  </span>
+                </div>
+              </a>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {tab === "active" ? (
         <DataTable

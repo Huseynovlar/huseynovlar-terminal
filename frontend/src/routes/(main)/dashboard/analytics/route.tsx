@@ -19,6 +19,7 @@ import {
 } from "@/components/analytics/AnalyticsCharts";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
 import { StopOutStressPanel } from "@/components/analytics/StopOutStressPanel";
+import { PortfolioAznAttributionPanel } from "@/components/research/PortfolioAznAttributionPanel";
 import {
   AssetIcon,
   ChartSkeleton,
@@ -150,10 +151,11 @@ function AnalyticsLabPage() {
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const storeEnv = useTerminalStore((s) => s.envMode);
 
-  const [activeTab, setActiveTab] = useState<"overview" | "execution" | "stop_out">(() => {
+  const [activeTab, setActiveTab] = useState<"overview" | "execution" | "stop_out" | "azn">(() => {
     const t = readParam("tab");
     if (t === "execution") return "execution";
     if (t === "stop_out") return "stop_out";
+    if (t === "azn") return "azn";
     return "overview";
   });
   const [period, setPeriod] = useState<string>(() => {
@@ -494,12 +496,28 @@ function AnalyticsLabPage() {
         >
           Стресс-тест маржи / Stop Out
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("azn");
+            setUrlParam("tab", "azn");
+          }}
+          className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
+            activeTab === "azn"
+              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
+              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          Валютная атрибуция USD | AZN
+        </button>
       </div>
 
       {activeTab === "execution" ? (
         <ExecutionQualityPanel brokerId={brokerId} accountId={accountId} />
       ) : activeTab === "stop_out" ? (
         <StopOutStressPanel initialAccountId={accountId || undefined} />
+      ) : activeTab === "azn" ? (
+        <PortfolioAznAttributionPanel envMode={env === "demo" ? "demo" : "live"} period={period.toLowerCase()} />
       ) : (
         <>
           {/* Full Multi-Filter Bar (URL ?period=&broker=&account=&asset=&robot=&env=) */}

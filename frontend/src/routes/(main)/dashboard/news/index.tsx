@@ -138,6 +138,9 @@ function NewsWirePage() {
         if (highImpactOnly) qs.set("high_impact", "true");
         if (portfolioOnly) qs.set("portfolio_only", "true");
         if (searchQuery.trim()) qs.set("q", searchQuery.trim());
+        const urlSelectionId =
+          typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("selection_id") : null;
+        if (urlSelectionId && urlSelectionId.trim()) qs.set("selection_id", urlSelectionId.trim());
         const res = await apiRequestPaged<NewsArticle>(`/intelligence/news?${qs.toString()}`, pageNum, pageSize);
         let nextItems = res.items;
         const urlSel =

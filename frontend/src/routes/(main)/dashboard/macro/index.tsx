@@ -22,6 +22,7 @@ import {
 } from "@/components/institutional/InstitutionalCharts";
 import { OpenMacroDeskPanels } from "@/components/institutional/OpenMacroDeskPanels";
 import { PolymarketMacroCard } from "@/components/institutional/PolymarketMacroCard";
+import { SofazGoldPanel } from "@/components/research/SofazGoldPanel";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
@@ -120,6 +121,7 @@ const HORIZON_OPTIONS = ["1Y", "5Y", "10Y", "MAX"] as const;
 const MACRO_TABS = [
   { id: "macro", label: "Макро и Облигации" },
   { id: "cot", label: "CFTC COT" },
+  { id: "sofaz", label: "Азербайджан / SOFAZ" },
   { id: "open-api", label: "Открытые API" },
   { id: "polymarket", label: "Polymarket" },
 ] as const;
@@ -902,6 +904,8 @@ function MacroYieldPage() {
               />
             </div>
           )}
+
+          {activeTab === "sofaz" && <SofazGoldPanel />}
 
           {activeTab === "open-api" && <OpenMacroDeskPanels us10yYield={data.kpis.us10y_yield} />}
 

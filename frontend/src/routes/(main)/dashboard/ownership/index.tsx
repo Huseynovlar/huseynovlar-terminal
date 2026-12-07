@@ -15,6 +15,7 @@ import {
 import { CotNetPositionChart, type CotPoint } from "@/components/institutional/InstitutionalCharts";
 import { Ownership13FGraph } from "@/components/institutional/Ownership13FGraph";
 import { OwnershipChunk8Panels, type OwnershipChunk8Tab } from "@/components/institutional/OwnershipChunk8Panels";
+import { SecIssuerEventsPanel } from "@/components/research/SecIssuerEventsPanel";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
@@ -149,6 +150,7 @@ const PERIOD_OPTIONS = ["6M", "1Y", "3Y", "5Y"] as const;
 
 const OWNERSHIP_TABS = [
   { id: "sec", label: "Граф капитала и SEC 13F" },
+  { id: "sec_events", label: "SEC События (Form 4 / Долг / 703 / 8-K)" },
   { id: "cot", label: "CFTC COT / TFF" },
   { id: "sanctions", label: "Санкции (OpenSanctions)" },
   { id: "ftd", label: "Шорты / FTD" },
@@ -1210,6 +1212,8 @@ function OwnershipInstitutionalPage() {
             </div>
           ) : null}
         </div>
+      ) : tab === "sec_events" ? (
+        <SecIssuerEventsPanel symbol={(params.q || "AAPL").toUpperCase()} />
       ) : (
         <OwnershipChunk8Panels
           initialQuery={params.q ?? ""}

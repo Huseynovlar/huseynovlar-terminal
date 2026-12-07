@@ -15,6 +15,7 @@ import {
 } from "@/components/core";
 import { CexNetFlowChart, StablecoinsMcapChart } from "@/components/institutional/InstitutionalCharts";
 import { OnchainSentimentDexPanel } from "@/components/institutional/OnchainSentimentDexPanel";
+import { StablecoinLiquidityPanel } from "@/components/research/StablecoinLiquidityPanel";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
 import { soundEngine } from "@/framework/sound-engine";
@@ -147,7 +148,7 @@ interface OnchainResponse {
   }>;
 }
 
-type OnchainTab = "overview" | "cex" | "bridges" | "defi_tvl" | "whales" | "sentiment";
+type OnchainTab = "overview" | "cex" | "bridges" | "defi_tvl" | "whales" | "sentiment" | "stablecoin_liquidity";
 const ONCHAIN_PERIODS = ["24H", "7D", "30D", "90D", "1Y"] as const;
 
 function fmtCompact(usd: number): string {
@@ -734,6 +735,7 @@ function OnchainDerivativesPage() {
               { id: "defi_tvl", label: "Топ-20 DeFi TVL" },
               { id: "whales", label: "Киты (Whales)" },
               { id: "sentiment", label: "Сентимент и DEX" },
+              { id: "stablecoin_liquidity", label: "Ликвидность стейблкоинов" },
             ]}
           />
         </div>
@@ -1338,6 +1340,11 @@ function OnchainDerivativesPage() {
           {tab === "sentiment" ? (
             <div className="w-full">
               <OnchainSentimentDexPanel period={period} />
+            </div>
+          ) : null}
+          {tab === "stablecoin_liquidity" ? (
+            <div className="w-full">
+              <StablecoinLiquidityPanel />
             </div>
           ) : null}
         </div>

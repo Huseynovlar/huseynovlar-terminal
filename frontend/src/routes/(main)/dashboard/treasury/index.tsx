@@ -13,6 +13,7 @@ import {
   SplitViewInspector,
 } from "@/components/core";
 import { OnchainWalletsPanel } from "@/components/institutional/OnchainWalletsPanel";
+import { StablecoinLiquidityPanel } from "@/components/research/StablecoinLiquidityPanel";
 import {
   type CashflowPoint,
   TreasuryCashflowChart,
@@ -97,9 +98,12 @@ function TreasuryListPage() {
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const storeEnv = useTerminalStore((s) => s.envMode);
 
-  const [activeTab, setActiveTab] = useState<"mt5" | "wallets">(() =>
-    readParam("tab") === "wallets" ? "wallets" : "mt5",
-  );
+  const [activeTab, setActiveTab] = useState<"mt5" | "wallets" | "stablecoin_liquidity">(() => {
+    const t = readParam("tab");
+    if (t === "wallets") return "wallets";
+    if (t === "stablecoin_liquidity") return "stablecoin_liquidity";
+    return "mt5";
+  });
   const [env, setEnv] = useState<EnvMode>(() => {
     const raw = readParam("env");
     if (raw === "live" || raw === "demo" || raw === "all") return raw;
@@ -429,6 +433,20 @@ function TreasuryListPage() {
             >
               Ончейн-переводы / Кошельки
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("stablecoin_liquidity");
+                setUrlParam("tab", "stablecoin_liquidity");
+              }}
+              className={`rounded-[2px] px-2.5 py-1 font-semibold ${
+                activeTab === "stablecoin_liquidity"
+                  ? "bg-[var(--accent-blue)] text-white"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              Ликвидность стейблкоинов
+            </button>
           </div>
           {activeTab === "mt5" ? (
             <Link
@@ -472,6 +490,8 @@ function TreasuryListPage() {
 
       {activeTab === "wallets" ? (
         <OnchainWalletsPanel onSummaryChange={setOnchainUsd} />
+      ) : activeTab === "stablecoin_liquidity" ? (
+        <StablecoinLiquidityPanel />
       ) : (
         <div className="space-y-2.5">
           {/* 4 Top KPI Cards */}

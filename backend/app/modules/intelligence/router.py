@@ -984,6 +984,7 @@ async def _live_external_news_search(
 async def list_news(
     q: str | None = None,
     asset: str | None = None,
+    selection_id: str | None = None,
     category: str | None = None,
     source_id: str | None = None,
     verified_only: bool = False,
@@ -999,7 +1000,7 @@ async def list_news(
     settings: Settings = Depends(get_settings),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
-    """Full 90-day news stream with server-side sorting (ASC/DESC) and live external fallback search."""
+    """Full 90-day news stream with server-side sorting, selection_id filtering, and live external fallback."""
     sources = await ensure_default_news_sources(db, settings)
     source_map = {s.name: s for s in sources}
     source_by_id = {s.id: s for s in sources}
@@ -1022,6 +1023,13 @@ async def list_news(
     cat_key = category.strip().lower() if category and category.strip() else None
     cat_terms = _NEWS_CATEGORY_MATCHERS.get(cat_key or "", set())
 
+    selection_syms: set[str] = set()
+    if selection_id and selection_id.strip():
+        from app.modules.research.selections_service import get_selection_symbols
+
+        raw_sel_syms = await get_selection_symbols(db, selection_id.strip())
+        selection_syms = {s.upper() for s in raw_sel_syms if s}
+
     portfolio_syms: set[str] = set()
     if portfolio_only:
         hub_codes = (await db.execute(select(AssetHub.code))).scalars().all()
@@ -1034,6 +1042,12 @@ async def list_news(
             continue
         affected = {str(x).upper() for x in (r.affected_assets or [])}
         haystack = f"{r.title} {r.summary} {r.source} {r.category}".lower()
+        if (
+            selection_syms
+            and not (affected & selection_syms)
+            and not any(sym.lower() in haystack for sym in selection_syms)
+        ):
+            continue
         if cat_key and cat_key != "all":
             if cat_terms:
                 if r.category.lower() not in cat_terms and not any(t in haystack for t in cat_terms):
@@ -1889,6 +1903,7 @@ async def list_economic_calendar(
     impact: str | None = None,
     currency: str | None = None,
     asset: str | None = None,
+    selection_id: str | None = None,
     portfolio_only: bool = False,
     from_date: str | None = Query(default=None, alias="from"),
     to_date: str | None = Query(default=None, alias="to"),
@@ -1931,6 +1946,20 @@ async def list_economic_calendar(
         return q_stmt
 
     stmt = _build_stmt()
+    if selection_id and selection_id.strip() and not currency and not asset:
+        from app.modules.research.selections_service import get_selection_symbols
+
+        sel_syms = await get_selection_symbols(db, selection_id.strip())
+        sel_currs: set[str] = set()
+        for raw_s in sel_syms:
+            sym_u = raw_s.upper()
+            if sym_u in _ASSET_CURRENCY_MAP:
+                sel_currs.update(_ASSET_CURRENCY_MAP[sym_u])
+            else:
+                # US equities/ETFs map to USD macro calendar
+                sel_currs.add("USD")
+        if sel_currs:
+            stmt = stmt.where(EconomicEvent.currency.in_(sorted(sel_currs)))
     if not currency and not asset and portfolio_only:
         hub_codes = (await db.execute(select(AssetHub.code))).scalars().all()
         pos_syms = (await db.execute(select(OpenPositionLive.symbol))).scalars().all()

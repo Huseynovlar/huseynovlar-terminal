@@ -1032,6 +1032,92 @@ class RobotRejection(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+class MarketSelection(Base):
+    """Versioned market selection linking Market Explorer table, treemap, breadth matrix, scatter, news & calendar."""
+
+    __tablename__ = "market_selections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False, default="Выборка рынка")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    parent_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    filters_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    as_of: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(64), nullable=False, default="terminal_universe")
+    coverage_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    snapshot_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
+class UserWatchlist(Base):
+    """User watchlists, theme baskets, and research workspaces linked to a selection_id with entered/exited history."""
+
+    __tablename__ = "user_watchlists"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    workspace_kind: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="watchlist"
+    )  # watchlist | theme_basket | workspace
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    selection_id: Mapped[str | None] = mapped_column(
+        ForeignKey("market_selections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    symbols_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    previous_symbols_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    notes_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    last_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
+class CbarFxRate(Base):
+    """Official daily FX rates from Central Bank of Azerbaijan (cbar.az XML) with currency nominal preserved."""
+
+    __tablename__ = "cbar_fx_rates"
+    __table_args__ = (UniqueConstraint("rate_date", "currency_code", name="uq_cbar_fx_date_ccy"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    rate_date: Mapped[str] = mapped_column(String(16), nullable=False, index=True)  # YYYY-MM-DD
+    currency_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)  # USD, EUR, JPY, ...
+    nominal: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    value_azn: Mapped[float] = mapped_column(Float, nullable=False)
+    rate_per_unit_azn: Mapped[float] = mapped_column(Float, nullable=False)
+    currency_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    source_url: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class SofazGoldSnapshot(Base):
+    """Verified quarterly SOFAZ gold holdings snapshots (tonnes + % of portfolio + official PDF link)."""
+
+    __tablename__ = "sofaz_gold_snapshots"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    quarter_key: Mapped[str] = mapped_column(String(16), unique=True, nullable=False, index=True)  # e.g. 2026-Q3
+    report_date: Mapped[str] = mapped_column(String(16), nullable=False, index=True)  # YYYY-MM-DD
+    published_date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    gold_tonnes: Mapped[float] = mapped_column(Float, nullable=False)
+    gold_share_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    total_assets_usd_bn: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gold_value_usd_bn: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source_pdf_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False, default="official_seed")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
 Index("ix_audit_logs_action_created", AuditLog.action, AuditLog.created_at)
 Index("ix_market_bars_lookup", MarketBar.symbol, MarketBar.timeframe, MarketBar.bar_time)
 Index("ix_dashboard_layouts_user_active", UserDashboardLayout.user_id, UserDashboardLayout.is_active)
@@ -1054,4 +1140,6 @@ Index(
     RobotRejection.timestamp_utc_ms,
 )
 Index("ix_robot_rejections_sym_ts", RobotRejection.symbol, RobotRejection.timestamp_utc_ms)
-
+Index("ix_market_selections_user_created", MarketSelection.user_id, MarketSelection.created_at)
+Index("ix_user_watchlists_user_updated", UserWatchlist.user_id, UserWatchlist.updated_at)
+Index("ix_cbar_fx_rates_ccy_date", CbarFxRate.currency_code, CbarFxRate.rate_date)

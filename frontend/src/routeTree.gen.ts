@@ -60,6 +60,8 @@ import { Route as mainTerminalMarketsIndexRouteImport } from './routes/(main)/_t
 import { Route as mainTerminalMarketsSymbolRouteImport } from './routes/(main)/_terminal/markets.$symbol'
 import { Route as mainTerminalPortfolioIndexRouteImport } from './routes/(main)/_terminal/portfolio.index'
 import { Route as mainTerminalPortfolioCodeRouteImport } from './routes/(main)/_terminal/portfolio.$code'
+import { Route as mainTerminalResearchListsRouteImport } from './routes/(main)/_terminal/research.lists'
+import { Route as mainTerminalResearchMarketsRouteImport } from './routes/(main)/_terminal/research.markets'
 import { Route as mainTerminalSettingsIndexRouteImport } from './routes/(main)/_terminal/settings.index'
 import { Route as mainTerminalSettingsAboutRouteImport } from './routes/(main)/_terminal/settings.about'
 import { Route as mainTerminalSettingsErrorsRouteImport } from './routes/(main)/_terminal/settings.errors'
@@ -394,6 +396,18 @@ const mainTerminalPortfolioCodeRoute =
   mainTerminalPortfolioCodeRouteImport.update({
     id: '/portfolio/$code',
     path: '/portfolio/$code',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
+const mainTerminalResearchListsRoute =
+  mainTerminalResearchListsRouteImport.update({
+    id: '/research/lists',
+    path: '/research/lists',
+    getParentRoute: () => mainTerminalRoute,
+  } as any)
+const mainTerminalResearchMarketsRoute =
+  mainTerminalResearchMarketsRouteImport.update({
+    id: '/research/markets',
+    path: '/research/markets',
     getParentRoute: () => mainTerminalRoute,
   } as any)
 const mainTerminalSettingsIndexRoute =
@@ -830,6 +844,8 @@ export interface FileRoutesByFullPath {
   '/assets/$symbol': typeof mainTerminalAssetsSymbolRoute
   '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
+  '/research/lists': typeof mainTerminalResearchListsRoute
+  '/research/markets': typeof mainTerminalResearchMarketsRoute
   '/settings/about': typeof mainTerminalSettingsAboutRoute
   '/settings/errors': typeof mainTerminalSettingsErrorsRoute
   '/dashboard/accounts/new': typeof mainDashboardAccountsNewRoute
@@ -947,6 +963,8 @@ export interface FileRoutesByTo {
   '/assets/$symbol': typeof mainTerminalAssetsSymbolRoute
   '/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
+  '/research/lists': typeof mainTerminalResearchListsRoute
+  '/research/markets': typeof mainTerminalResearchMarketsRoute
   '/settings/about': typeof mainTerminalSettingsAboutRoute
   '/settings/errors': typeof mainTerminalSettingsErrorsRoute
   '/dashboard/accounts/new': typeof mainDashboardAccountsNewRoute
@@ -1067,6 +1085,8 @@ export interface FileRoutesById {
   '/(main)/_terminal/assets/$symbol': typeof mainTerminalAssetsSymbolRoute
   '/(main)/_terminal/markets/$symbol': typeof mainTerminalMarketsSymbolRoute
   '/(main)/_terminal/portfolio/$code': typeof mainTerminalPortfolioCodeRoute
+  '/(main)/_terminal/research/lists': typeof mainTerminalResearchListsRoute
+  '/(main)/_terminal/research/markets': typeof mainTerminalResearchMarketsRoute
   '/(main)/_terminal/settings/about': typeof mainTerminalSettingsAboutRoute
   '/(main)/_terminal/settings/errors': typeof mainTerminalSettingsErrorsRoute
   '/(main)/dashboard/accounts/new': typeof mainDashboardAccountsNewRoute
@@ -1187,6 +1207,8 @@ export interface FileRouteTypes {
     | '/assets/$symbol'
     | '/markets/$symbol'
     | '/portfolio/$code'
+    | '/research/lists'
+    | '/research/markets'
     | '/settings/about'
     | '/settings/errors'
     | '/dashboard/accounts/new'
@@ -1304,6 +1326,8 @@ export interface FileRouteTypes {
     | '/assets/$symbol'
     | '/markets/$symbol'
     | '/portfolio/$code'
+    | '/research/lists'
+    | '/research/markets'
     | '/settings/about'
     | '/settings/errors'
     | '/dashboard/accounts/new'
@@ -1423,6 +1447,8 @@ export interface FileRouteTypes {
     | '/(main)/_terminal/assets/$symbol'
     | '/(main)/_terminal/markets/$symbol'
     | '/(main)/_terminal/portfolio/$code'
+    | '/(main)/_terminal/research/lists'
+    | '/(main)/_terminal/research/markets'
     | '/(main)/_terminal/settings/about'
     | '/(main)/_terminal/settings/errors'
     | '/(main)/dashboard/accounts/new'
@@ -1860,6 +1886,20 @@ declare module '@tanstack/react-router' {
       path: '/portfolio/$code'
       fullPath: '/portfolio/$code'
       preLoaderRoute: typeof mainTerminalPortfolioCodeRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/research/lists': {
+      id: '/(main)/_terminal/research/lists'
+      path: '/research/lists'
+      fullPath: '/research/lists'
+      preLoaderRoute: typeof mainTerminalResearchListsRouteImport
+      parentRoute: typeof mainTerminalRoute
+    }
+    '/(main)/_terminal/research/markets': {
+      id: '/(main)/_terminal/research/markets'
+      path: '/research/markets'
+      fullPath: '/research/markets'
+      preLoaderRoute: typeof mainTerminalResearchMarketsRouteImport
       parentRoute: typeof mainTerminalRoute
     }
     '/(main)/_terminal/settings/': {
@@ -2525,6 +2565,8 @@ interface mainTerminalRouteChildren {
   mainTerminalAssetsSymbolRoute: typeof mainTerminalAssetsSymbolRoute
   mainTerminalMarketsSymbolRoute: typeof mainTerminalMarketsSymbolRoute
   mainTerminalPortfolioCodeRoute: typeof mainTerminalPortfolioCodeRoute
+  mainTerminalResearchListsRoute: typeof mainTerminalResearchListsRoute
+  mainTerminalResearchMarketsRoute: typeof mainTerminalResearchMarketsRoute
   mainTerminalSettingsAboutRoute: typeof mainTerminalSettingsAboutRoute
   mainTerminalSettingsErrorsRoute: typeof mainTerminalSettingsErrorsRoute
   mainTerminalMarketsIndexRoute: typeof mainTerminalMarketsIndexRoute
@@ -2562,6 +2604,8 @@ const mainTerminalRouteChildren: mainTerminalRouteChildren = {
   mainTerminalAssetsSymbolRoute: mainTerminalAssetsSymbolRoute,
   mainTerminalMarketsSymbolRoute: mainTerminalMarketsSymbolRoute,
   mainTerminalPortfolioCodeRoute: mainTerminalPortfolioCodeRoute,
+  mainTerminalResearchListsRoute: mainTerminalResearchListsRoute,
+  mainTerminalResearchMarketsRoute: mainTerminalResearchMarketsRoute,
   mainTerminalSettingsAboutRoute: mainTerminalSettingsAboutRoute,
   mainTerminalSettingsErrorsRoute: mainTerminalSettingsErrorsRoute,
   mainTerminalMarketsIndexRoute: mainTerminalMarketsIndexRoute,

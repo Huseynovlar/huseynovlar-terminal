@@ -253,6 +253,9 @@ function CalendarsHubPage() {
         if (currency !== "ALL") qs.set("currency", currency);
         if (highOnly) qs.set("impact", "High");
         if (portfolioOnly) qs.set("portfolio_only", "true");
+        const urlSelectionId =
+          typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("selection_id") : null;
+        if (urlSelectionId && urlSelectionId.trim()) qs.set("selection_id", urlSelectionId.trim());
         const rows = await apiRequest<MacroCalendarEvent[]>(`/intelligence/calendar?${qs.toString()}`);
         const list = Array.isArray(rows) ? rows : [];
         setMacroEvents(list);
