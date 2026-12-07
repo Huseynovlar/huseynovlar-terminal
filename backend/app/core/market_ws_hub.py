@@ -539,6 +539,10 @@ class ServerMarketWsHub:
                 mt5_buf = deque(maxlen=300)
                 mt5_rings[canon] = mt5_buf
             mt5_buf.append(entry)
+            mt5_last: dict[str, float] = getattr(self, "_mt5_live_last_at", {})
+            if not hasattr(self, "_mt5_live_last_at"):
+                self._mt5_live_last_at = mt5_last
+            mt5_last[canon] = now_mono
         self._maybe_prune_caches(now_mono)
         return entry
 
@@ -556,6 +560,18 @@ class ServerMarketWsHub:
         if not buf:
             return []
         return list(buf)[-limit:]
+
+    def has_fresh_mt5_live(self, symbol: str | None = None, max_age_sec: float = 120.0) -> bool:
+        """Return True if ExnessPanelBridge (mt5_live) delivered a tick within max_age_sec."""
+        mt5_last: dict[str, float] = getattr(self, "_mt5_live_last_at", {})
+        if not mt5_last:
+            return False
+        now_mono = time.monotonic()
+        if symbol is None:
+            return any((now_mono - ts) <= max_age_sec for ts in mt5_last.values())
+        canon = canonical_asset_code(symbol) or symbol.strip().upper()
+        ts = mt5_last.get(canon)
+        return bool(ts is not None and (now_mono - ts) <= max_age_sec)
 
     def get_latest_orderbook(self, symbol: str) -> dict[str, Any] | None:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()

@@ -182,6 +182,7 @@ export function useMarketStream({
 export function formatProviderLabel(src: string): string {
   const s = src.toLowerCase();
   if (s.includes("mt5_exness") || s.includes("mt5_live")) return "MT5 Exness";
+  if (s.includes("capital")) return "Capital.com";
   if (s.includes("dukascopy")) return "Dukascopy";
   if (s.includes("twelve")) return "Twelve Data";
   if (s.includes("itick")) return "iTick Free";

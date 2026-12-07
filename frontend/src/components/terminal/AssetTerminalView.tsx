@@ -463,19 +463,17 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     const selNorm = resolveEffectiveSource(selectedProvider);
     // In Auto mode, let backend market_ws_hub's priority stream flow uninterrupted (never lock to stale/REST stats)
     if (selNorm === "auto") return undefined;
-    if (selNorm === "mt5_exness") {
-      const statsNorm = resolveEffectiveSource(marketStats?.provider);
-      const isLiveFallbackWs =
-        statsNorm === "binance" ||
-        statsNorm === "capital_com" ||
-        statsNorm === "tiingo" ||
-        statsNorm === "alpaca" ||
-        statsNorm === "okx";
-      if (isLiveFallbackWs) {
-        // Backend fell back from MT5 Exness to a live WS provider (e.g. Binance on Crypto)
-        return statsNorm;
-      }
-      return "mt5_exness";
+    const statsNorm = resolveEffectiveSource(marketStats?.provider);
+    const isLiveFallbackWs =
+      statsNorm === "mt5_exness" ||
+      statsNorm === "binance" ||
+      statsNorm === "capital_com" ||
+      statsNorm === "tiingo" ||
+      statsNorm === "alpaca" ||
+      statsNorm === "okx";
+    if (isLiveFallbackWs && statsNorm !== selNorm) {
+      // Backend fell back from requested provider (e.g. Capital.com or MT5) to an active live WS provider (e.g. Tiingo FX or Binance)
+      return statsNorm;
     }
     return selNorm;
   }, [selectedProvider, marketStats?.provider]);
