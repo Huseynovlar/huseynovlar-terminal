@@ -65,13 +65,6 @@ function AccountCreatePage() {
     }
   }
 
-  function handleAccountTypeChange(nextType: string) {
-    setAccountType(nextType);
-    if (nextType === "STANDARD_CENT" && currency === "USD") {
-      setCurrency("USC");
-    }
-  }
-
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -184,11 +177,19 @@ function AccountCreatePage() {
             <SearchSelect
               id="acc-type"
               value={accountType}
-              onChange={(e) => handleAccountTypeChange(e.target.value)}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                setAccountType(nextType);
+                if (nextType === "STANDARD_CENT") {
+                  setCurrency("USC");
+                } else if (currency === "USC") {
+                  setCurrency("USD");
+                }
+              }}
               className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs"
             >
               <option value="PRO">PRO</option>
-              <option value="RAW">RAW Spread</option>
+              <option value="RAW_SPREAD">RAW Spread</option>
               <option value="ZERO">ZERO</option>
               <option value="STANDARD">STANDARD</option>
               <option value="STANDARD_CENT">STANDARD CENT (USC ÷100)</option>
@@ -202,12 +203,26 @@ function AccountCreatePage() {
             <SearchSelect
               id="acc-curr"
               value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
+              onChange={(e) => {
+                const nextCcy = e.target.value;
+                setCurrency(nextCcy);
+                if (nextCcy === "USC") {
+                  setAccountType("STANDARD_CENT");
+                } else if (accountType === "STANDARD_CENT") {
+                  setAccountType("STANDARD");
+                }
+              }}
               className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs"
             >
-              <option value="USD">USD</option>
-              <option value="USC">USC (Cent ÷100 → USD)</option>
-              <option value="EUR">EUR</option>
+              {accountType === "STANDARD_CENT" ? (
+                <option value="USC">USC (Cent ÷100 → USD)</option>
+              ) : (
+                <>
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                  <option value="GBP">GBP</option>
+                </>
+              )}
             </SearchSelect>
           </div>
 

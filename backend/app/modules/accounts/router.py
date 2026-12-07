@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -19,7 +19,16 @@ from app.core.robot_status import effective_robot_status
 from app.core.robot_telemetry import normalize_telemetry
 from app.core.symbols import canonical_asset_code, sql_symbol_match
 from app.core.ws_hub import ws_hub
-from app.db.models import Deal, DiscoveredRobot, ExnessProfile, OpenPositionLive, Robot, TradingAccount, User
+from app.db.models import (
+    BalanceOperation,
+    Deal,
+    DiscoveredRobot,
+    ExnessProfile,
+    OpenPositionLive,
+    Robot,
+    TradingAccount,
+    User,
+)
 from app.modules.accounts.bridge_tools import serialize_broker_badge
 from app.modules.accounts.robots_extra import extra_router
 from app.modules.brokers import ExnessApiAdapter
@@ -80,11 +89,40 @@ class AccountUpdate(BaseModel):
     platform: str | None = Field(default=None, max_length=32)
     mt5_server: str | None = Field(default=None, min_length=2, max_length=128)
     account_type: str | None = Field(default=None, max_length=32)
-    currency: str | None = Field(default=None, pattern="^(USD|USC|EUR|GBP|JPY|AZN)$")
+    currency: str | None = Field(default=None, pattern="^(USD|USC|EUR|GBP|JPY|AZN|EUC|GBC)$")
     leverage: int | None = Field(default=None, ge=0)
     is_demo: bool | None = None
     is_active: bool | None = None
     is_archived: bool | None = None
+    force_reclassify: bool = False
+
+
+_CENT_ACCOUNT_TYPES = frozenset({"STANDARD_CENT", "CENT", "PRO_CENT"})
+_CENT_CURRENCIES = frozenset({"USC", "EUC", "GBC"})
+
+
+def _validate_account_type_currency(account_type: str, currency: str) -> None:
+    """Enforce compatibility between cent account types and cent currencies."""
+    at = account_type.strip().upper()
+    ccy = currency.strip().upper()
+    is_cent_type = at in _CENT_ACCOUNT_TYPES or "CENT" in at
+    is_cent_ccy = ccy in _CENT_CURRENCIES
+    if is_cent_type and not is_cent_ccy:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"Для центового типа счёта ({at}) требуется центовая валюта (USC), "
+                f"а не {ccy}."
+            ),
+        )
+    if is_cent_ccy and not is_cent_type:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"Центовая валюта ({ccy}) совместима только с центовым типом счёта (STANDARD_CENT), "
+                f"а не с {at}."
+            ),
+        )
 
 
 class ArchiveToggle(BaseModel):
@@ -538,6 +576,12 @@ async def archive_exness_profile(
     if not profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Брокер не найден")
     profile.is_archived = bool(body.is_archived)
+    child_values: dict[str, Any] = {"is_archived": profile.is_archived}
+    if profile.is_archived:
+        child_values["is_active"] = False
+    await db.execute(
+        update(TradingAccount).where(TradingAccount.profile_id == profile.id).values(**child_values)
+    )
     await record_audit(
         db,
         action="profile.archived" if profile.is_archived else "profile.restored",
@@ -545,7 +589,7 @@ async def archive_exness_profile(
         resource_type="exness_profile",
         resource_id=profile.id,
         ip_address=extract_client_ip(request),
-        details={"name": profile.name, "is_archived": profile.is_archived},
+        details={"name": profile.name, "is_archived": profile.is_archived, "cascaded_accounts": True},
     )
     await db.commit()
     out = _serialize_profile(profile, master_key=settings.vault_master_key)
@@ -802,6 +846,17 @@ async def delete_exness_profile(
     profile = await db.get(ExnessProfile, profile_id)
     if not profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exness profile not found")
+    acc_count = (
+        await db.execute(select(func.count(TradingAccount.id)).where(TradingAccount.profile_id == profile.id))
+    ).scalar_one()
+    if acc_count > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Нельзя удалить профиль «{profile.name}», пока к нему привязаны счета ({acc_count}). "
+                "Используйте архивацию или сначала перенесите/удалите счета."
+            ),
+        )
     name = profile.name
     await db.delete(profile)
     await record_audit(
@@ -1054,8 +1109,14 @@ async def create_account(
     if dup:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="MT5 login + server already registered")
 
+    eff_currency = body.currency.strip().upper()
+    eff_account_type = body.account_type.strip().upper()
+    if eff_currency in _CENT_CURRENCIES and "account_type" not in body.model_fields_set:
+        eff_account_type = "STANDARD_CENT"
+    _validate_account_type_currency(eff_account_type, eff_currency)
+
     plaintext_key, prefix, digest = generate_account_api_key()
-    divisor = 100.0 if body.currency == "USC" else 1.0
+    divisor = 100.0 if eff_currency in _CENT_CURRENCIES else 1.0
 
     account = TradingAccount(
         profile_id=profile.id,
@@ -1065,8 +1126,8 @@ async def create_account(
         platform=body.platform.strip().upper() or "MT5",
         mt5_login=body.mt5_login.strip(),
         mt5_server=body.mt5_server.strip(),
-        account_type=body.account_type.strip().upper(),
-        currency=body.currency,
+        account_type=eff_account_type,
+        currency=eff_currency,
         currency_divisor=divisor,
         leverage=body.leverage,
         is_demo=body.is_demo,
@@ -1607,12 +1668,30 @@ async def archive_robot(
 async def delete_robot(
     robot_id: str,
     request: Request,
+    force: bool = Query(default=False),
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     robot = await db.get(Robot, robot_id)
     if not robot:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Robot not found")
+    if not force and robot.magic_number:
+        deal_count = (
+            await db.execute(
+                select(func.count(Deal.id)).where(
+                    Deal.account_id == robot.account_id,
+                    Deal.magic_number == robot.magic_number,
+                )
+            )
+        ).scalar_one()
+        if deal_count > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"У робота «{robot.name}» есть история сделок ({deal_count}). "
+                    "Рекомендуется архивировать робота вместо удаления (или передайте force=true)."
+                ),
+            )
     name = robot.name
     await db.delete(robot)
     await record_audit(
@@ -1622,7 +1701,7 @@ async def delete_robot(
         resource_type="robot",
         resource_id=robot_id,
         ip_address=extract_client_ip(request),
-        details={"name": name},
+        details={"name": name, "force": force},
     )
     await db.commit()
     await ws_hub.broadcast_entity_changed("robot", "deleted", robot_id, {"id": robot_id})
@@ -1829,11 +1908,41 @@ async def update_account(
         account.platform = body.platform.strip().upper() or "MT5"
     if body.mt5_server is not None:
         account.mt5_server = body.mt5_server.strip()
-    if body.account_type is not None:
-        account.account_type = body.account_type.strip().upper()
-    if body.currency is not None:
-        account.currency = body.currency
-        account.currency_divisor = 100.0 if body.currency == "USC" else 1.0
+    next_account_type = (body.account_type.strip().upper() if body.account_type is not None else account.account_type)
+    next_currency = (body.currency.strip().upper() if body.currency is not None else account.currency)
+    if body.currency is not None and body.account_type is None:
+        if next_currency in _CENT_CURRENCIES and next_account_type not in _CENT_ACCOUNT_TYPES:
+            next_account_type = "STANDARD_CENT"
+        elif next_currency not in _CENT_CURRENCIES and next_account_type in _CENT_ACCOUNT_TYPES:
+            next_account_type = "STANDARD"
+    elif body.account_type is not None and body.currency is None:
+        if next_account_type in _CENT_ACCOUNT_TYPES and next_currency not in _CENT_CURRENCIES:
+            next_currency = "USC"
+        elif next_account_type not in _CENT_ACCOUNT_TYPES and next_currency in _CENT_CURRENCIES:
+            next_currency = "USD"
+    if body.currency is not None or body.account_type is not None:
+        _validate_account_type_currency(next_account_type, next_currency)
+
+    changing_currency = next_currency != account.currency
+    changing_demo = body.is_demo is not None and bool(body.is_demo) != bool(account.is_demo)
+    if (changing_currency or changing_demo) and not body.force_reclassify:
+        has_deals = (
+            await db.execute(select(func.count(Deal.id)).where(Deal.account_id == account.id))
+        ).scalar_one()
+        if has_deals > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"У счёта уже есть история сделок ({has_deals}). Изменение валюты или режима LIVE/DEMO "
+                    "исказит исторический PnL. Передайте force_reclassify=true, если уверены."
+                ),
+            )
+
+    if body.account_type is not None or next_account_type != account.account_type:
+        account.account_type = next_account_type
+    if body.currency is not None or next_currency != account.currency:
+        account.currency = next_currency
+        account.currency_divisor = 100.0 if next_currency in _CENT_CURRENCIES else 1.0
     if body.leverage is not None:
         account.leverage = body.leverage
     if body.is_demo is not None:
@@ -1897,6 +2006,7 @@ async def archive_account(
 async def delete_account(
     id_or_login: str,
     request: Request,
+    preserve_history: bool = Query(default=True),
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -1905,6 +2015,38 @@ async def delete_account(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
     acc_id = account.id
     login = account.mt5_login
+    acc_name = account.name
+    acc_ccy = account.currency
+    acc_div = float(account.currency_divisor or 1.0)
+
+    if preserve_history:
+        # Snapshot account metadata onto Deal & BalanceOperation and detach FK so history survives deletion
+        await db.execute(
+            update(Deal)
+            .where(Deal.account_id == acc_id)
+            .values(
+                account_id=None,
+                account_name_snapshot=acc_name,
+                mt5_login_snapshot=login,
+                currency_snapshot=acc_ccy,
+                currency_divisor_snapshot=acc_div,
+            )
+        )
+        await db.execute(
+            update(BalanceOperation)
+            .where(BalanceOperation.account_id == acc_id)
+            .values(
+                account_id=None,
+                account_name_snapshot=acc_name,
+                mt5_login_snapshot=login,
+                currency_snapshot=acc_ccy,
+                currency_divisor_snapshot=acc_div,
+            )
+        )
+    else:
+        await db.execute(delete(Deal).where(Deal.account_id == acc_id))
+        await db.execute(delete(BalanceOperation).where(BalanceOperation.account_id == acc_id))
+
     await db.delete(account)
     await record_audit(
         db,
@@ -1913,7 +2055,7 @@ async def delete_account(
         resource_type="trading_account",
         resource_id=acc_id,
         ip_address=extract_client_ip(request),
-        details={"mt5_login": login},
+        details={"mt5_login": login, "preserve_history": preserve_history},
     )
     await db.commit()
     await ws_hub.broadcast_entity_changed("account", "deleted", acc_id, {"id": acc_id})

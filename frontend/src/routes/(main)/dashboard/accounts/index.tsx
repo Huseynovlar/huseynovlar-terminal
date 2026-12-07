@@ -1602,30 +1602,50 @@ function AccountsAndBrokersPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Валюта</label>
-            <DropSelect
-              value={accForm.currency}
-              onValueChange={(v) => setAccForm((f) => ({ ...f, currency: v }))}
-              options={[
-                { value: "USD", label: "USD (Доллары)" },
-                { value: "USC", label: "USC (Центы ÷ 100)" },
-                { value: "EUR", label: "EUR" },
-                { value: "GBP", label: "GBP" },
-              ]}
-            />
-          </div>
-          <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Тип счёта</label>
             <DropSelect
               value={accForm.account_type}
-              onValueChange={(v) => setAccForm((f) => ({ ...f, account_type: v }))}
+              onValueChange={(v) =>
+                setAccForm((f) => ({
+                  ...f,
+                  account_type: v,
+                  currency: v === "STANDARD_CENT" ? "USC" : f.currency === "USC" ? "USD" : f.currency,
+                }))
+              }
               options={[
                 { value: "PRO", label: "PRO" },
                 { value: "RAW_SPREAD", label: "RAW SPREAD" },
                 { value: "STANDARD", label: "STANDARD" },
-                { value: "STANDARD_CENT", label: "STANDARD CENT" },
+                { value: "STANDARD_CENT", label: "STANDARD CENT (USC ÷ 100)" },
                 { value: "ZERO", label: "ZERO" },
               ]}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Валюта</label>
+            <DropSelect
+              value={accForm.currency}
+              onValueChange={(v) =>
+                setAccForm((f) => ({
+                  ...f,
+                  currency: v,
+                  account_type:
+                    v === "USC"
+                      ? "STANDARD_CENT"
+                      : f.account_type === "STANDARD_CENT"
+                        ? "STANDARD"
+                        : f.account_type,
+                }))
+              }
+              options={
+                accForm.account_type === "STANDARD_CENT"
+                  ? [{ value: "USC", label: "USC (Центы ÷ 100)" }]
+                  : [
+                      { value: "USD", label: "USD (Доллары)" },
+                      { value: "EUR", label: "EUR (Евро)" },
+                      { value: "GBP", label: "GBP (Фунты)" },
+                    ]
+              }
             />
           </div>
           <div className="flex items-center justify-end gap-2 pt-2 sm:col-span-2">

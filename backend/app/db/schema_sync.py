@@ -90,7 +90,61 @@ COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
     ("trading_accounts", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
     ("robots", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
     ("manual_portfolios", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT 0"),
+    # v2.3.0 Preserve Deal & BalanceOperation history on account delete
+    ("deals", "account_name_snapshot", "VARCHAR(120) NOT NULL DEFAULT ''", "VARCHAR(120) NOT NULL DEFAULT ''"),
+    ("deals", "mt5_login_snapshot", "VARCHAR(64) NOT NULL DEFAULT ''", "VARCHAR(64) NOT NULL DEFAULT ''"),
+    ("deals", "currency_snapshot", "VARCHAR(8) NOT NULL DEFAULT ''", "VARCHAR(8) NOT NULL DEFAULT ''"),
+    ("deals", "currency_divisor_snapshot", "DOUBLE PRECISION NOT NULL DEFAULT 0.0", "REAL NOT NULL DEFAULT 0.0"),
+    (
+        "balance_operations",
+        "account_name_snapshot",
+        "VARCHAR(120) NOT NULL DEFAULT ''",
+        "VARCHAR(120) NOT NULL DEFAULT ''",
+    ),
+    ("balance_operations", "mt5_login_snapshot", "VARCHAR(64) NOT NULL DEFAULT ''", "VARCHAR(64) NOT NULL DEFAULT ''"),
+    ("balance_operations", "currency_snapshot", "VARCHAR(8) NOT NULL DEFAULT ''", "VARCHAR(8) NOT NULL DEFAULT ''"),
+    (
+        "balance_operations",
+        "currency_divisor_snapshot",
+        "DOUBLE PRECISION NOT NULL DEFAULT 0.0",
+        "REAL NOT NULL DEFAULT 0.0",
+    ),
 ]
+
+PG_HISTORY_PRESERVE_SQL = """
+DO $$
+DECLARE
+    fk_name text;
+BEGIN
+    ALTER TABLE deals ALTER COLUMN account_id DROP NOT NULL;
+    ALTER TABLE balance_operations ALTER COLUMN account_id DROP NOT NULL;
+
+    SELECT conname INTO fk_name
+    FROM pg_constraint
+    WHERE conrelid = 'deals'::regclass AND contype = 'f' AND confrelid = 'trading_accounts'::regclass
+    LIMIT 1;
+    IF fk_name IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE deals DROP CONSTRAINT %I', fk_name);
+    END IF;
+    ALTER TABLE deals
+        ADD CONSTRAINT fk_deals_account_id_set_null
+        FOREIGN KEY (account_id) REFERENCES trading_accounts(id) ON DELETE SET NULL;
+
+    fk_name := NULL;
+    SELECT conname INTO fk_name
+    FROM pg_constraint
+    WHERE conrelid = 'balance_operations'::regclass AND contype = 'f' AND confrelid = 'trading_accounts'::regclass
+    LIMIT 1;
+    IF fk_name IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE balance_operations DROP CONSTRAINT %I', fk_name);
+    END IF;
+    ALTER TABLE balance_operations
+        ADD CONSTRAINT fk_balance_operations_account_id_set_null
+        FOREIGN KEY (account_id) REFERENCES trading_accounts(id) ON DELETE SET NULL;
+EXCEPTION WHEN duplicate_object THEN
+    NULL;
+END $$;
+"""
 
 DEAD_RSS_URLS = (
     "https://www.kitco.com/rss/category/commodities/gold",
@@ -164,6 +218,8 @@ INDEX_MIGRATIONS: list[tuple[str, str, str]] = [
     ("ix_open_positions_account_symbol_updated_desc", "open_positions_live", "account_id, symbol, updated_at DESC"),
     ("ix_equity_snapshots_account_recorded_desc", "equity_snapshots", "account_id, recorded_at DESC"),
     ("ix_trading_accounts_profile_demo", "trading_accounts", "profile_id, is_demo"),
+    ("ix_trading_accounts_container_id", "trading_accounts", "container_id"),
+    ("ix_audit_logs_user_created_desc", "audit_logs", "user_id, created_at DESC"),
     ("ix_docker_containers_name_host", "docker_containers", "container_name, host_label"),
     ("ix_user_sessions_user_revoked_expires", "user_sessions", "user_id, revoked, expires_at"),
     ("ix_pending_commands_account_consumed_created", "pending_commands", "account_id, consumed, created_at"),
@@ -197,6 +253,7 @@ async def reconcile_schema(engine: AsyncEngine) -> None:
                 await conn.execute(text(stmt))
             for idx_name, table_name, cols_expr in INDEX_MIGRATIONS:
                 await conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table_name} ({cols_expr})"))
+            await conn.execute(text(PG_HISTORY_PRESERVE_SQL))
             # One-time idempotent cleanup of phantom (null)/vauto/PERIOD_CURRENT robots (deals stay intact)
             res = await conn.execute(text(PHANTOM_ROBOTS_CLEANUP_SQL))
             if res.rowcount:

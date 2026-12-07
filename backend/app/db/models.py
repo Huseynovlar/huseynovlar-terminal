@@ -124,7 +124,9 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     user_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     resource_type: Mapped[str] = mapped_column(String(64), nullable=False, default="")
@@ -215,7 +217,7 @@ class TradingAccount(Base):
         ForeignKey("exness_profiles.id", ondelete="CASCADE"), nullable=False, index=True
     )
     container_id: Mapped[str | None] = mapped_column(
-        ForeignKey("docker_containers.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("docker_containers.id", ondelete="SET NULL"), nullable=True, index=True
     )
     primary_asset_id: Mapped[str | None] = mapped_column(
         ForeignKey("assets.id", ondelete="SET NULL"), nullable=True, index=True
@@ -310,16 +312,20 @@ class Deal(Base):
     __table_args__ = (UniqueConstraint("account_id", "mt5_deal_ticket", name="uq_deal_account_ticket"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    account_id: Mapped[str] = mapped_column(
-        ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    account_id: Mapped[str | None] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    account_name_snapshot: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    mt5_login_snapshot: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    currency_snapshot: Mapped[str] = mapped_column(String(8), nullable=False, default="")
+    currency_divisor_snapshot: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     mt5_deal_ticket: Mapped[int] = mapped_column(BigInteger, nullable=False)
     order_ticket: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     position_id: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, index=True)
     magic_number: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, index=True)
     symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     deal_type: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 0=BUY, 1=SELL
-    entry_type: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 0=IN, 1=OUT, 2=INOUT
+    entry_type: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 0=IN, 1=OUT, 2=INOUT, 3=OUT_BY
     volume: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     requested_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
@@ -346,9 +352,13 @@ class BalanceOperation(Base):
     __table_args__ = (UniqueConstraint("account_id", "mt5_deal_ticket", name="uq_balop_account_ticket"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    account_id: Mapped[str] = mapped_column(
-        ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    account_id: Mapped[str | None] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    account_name_snapshot: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    mt5_login_snapshot: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    currency_snapshot: Mapped[str] = mapped_column(String(8), nullable=False, default="")
+    currency_divisor_snapshot: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     mt5_deal_ticket: Mapped[int] = mapped_column(BigInteger, nullable=False)
     op_kind: Mapped[str] = mapped_column(
         String(32), nullable=False, default="DEPOSIT"

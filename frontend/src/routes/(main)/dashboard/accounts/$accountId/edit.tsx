@@ -106,14 +106,22 @@ function AccountEditPage() {
               <SearchSelect
                 id="edit-type"
                 value={accountType}
-                onChange={(e) => setAccountType(e.target.value)}
+                onChange={(e) => {
+                  const nextType = e.target.value;
+                  setAccountType(nextType);
+                  if (nextType === "STANDARD_CENT") {
+                    setCurrency("USC");
+                  } else if (currency === "USC") {
+                    setCurrency("USD");
+                  }
+                }}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
               >
                 <option value="PRO">PRO</option>
-                <option value="RAW">RAW Spread</option>
+                <option value="RAW_SPREAD">RAW Spread</option>
                 <option value="ZERO">ZERO</option>
                 <option value="STANDARD">STANDARD</option>
-                <option value="STANDARD_CENT">STANDARD CENT</option>
+                <option value="STANDARD_CENT">STANDARD CENT (USC ÷100)</option>
               </SearchSelect>
             </div>
             <div className="space-y-1">
@@ -121,12 +129,26 @@ function AccountEditPage() {
               <SearchSelect
                 id="edit-curr"
                 value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
+                onChange={(e) => {
+                  const nextCcy = e.target.value;
+                  setCurrency(nextCcy);
+                  if (nextCcy === "USC") {
+                    setAccountType("STANDARD_CENT");
+                  } else if (accountType === "STANDARD_CENT") {
+                    setAccountType("STANDARD");
+                  }
+                }}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
               >
-                <option value="USD">USD</option>
-                <option value="USC">USC (Cent ÷100)</option>
-                <option value="EUR">EUR</option>
+                {accountType === "STANDARD_CENT" ? (
+                  <option value="USC">USC (Cent ÷100)</option>
+                ) : (
+                  <>
+                    <option value="USD">USD</option>
+                    <option value="EUR">EUR</option>
+                    <option value="GBP">GBP</option>
+                  </>
+                )}
               </SearchSelect>
             </div>
             <div className="space-y-1">

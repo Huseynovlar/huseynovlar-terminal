@@ -65,17 +65,22 @@ router.include_router(ext_router)
 
 
 def _deal_divisor(deal: Deal, acc_map: dict[str, TradingAccount]) -> float:
-    acc = acc_map.get(deal.account_id)
+    acc = acc_map.get(deal.account_id) if deal.account_id else None
     if acc and acc.currency_divisor and acc.currency_divisor > 0:
         return float(acc.currency_divisor)
+    snap_div = float(getattr(deal, "currency_divisor_snapshot", 0.0) or 0.0)
+    if snap_div > 0:
+        return snap_div
     return 1.0
 
 
 def _deal_net_usd(deal: Deal, acc_map: dict[str, TradingAccount]) -> float:
-    div = _deal_divisor(deal, acc_map)
     if deal.net_profit_usd != 0.0:
         return float(deal.net_profit_usd)
-    return (deal.profit + deal.commission + deal.swap + deal.fee) / div
+    acc = acc_map.get(deal.account_id) if deal.account_id else None
+    ccy = acc.currency if acc else (getattr(deal, "currency_snapshot", "") or "USD")
+    div = _deal_divisor(deal, acc_map)
+    return account_amount_to_usd(deal.profit + deal.commission + deal.swap + deal.fee, ccy, div, decimals=4)
 
 
 def _compute_trade_stats(
@@ -345,15 +350,14 @@ async def _get_crypto_fear_greed() -> dict[str, Any] | None:
 async def get_home_summary(
     period: str = Query(default="7D", pattern="^(24H|7D|30D|90D|ALL)$"),
     env: str = Query(default="live", pattern="^(live|demo|all)$"),
+    include_archived: bool = Query(default=False),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
-    acc_stmt = (
-        select(TradingAccount)
-        .where(TradingAccount.is_archived.is_(False))
-        .order_by(TradingAccount.created_at.asc())
-    )
+    acc_stmt = select(TradingAccount).order_by(TradingAccount.created_at.asc())
+    if not include_archived:
+        acc_stmt = acc_stmt.where(TradingAccount.is_archived.is_(False))
     if env == "live":
         acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(False))
     elif env == "demo":
@@ -690,6 +694,7 @@ async def get_analytics_overview(
     magic_number: int | None = None,
     side: str | None = Query(default=None, pattern="^(BUY|SELL|LONG|SHORT)$"),
     env: str = Query(default="live", pattern="^(live|demo|all)$"),
+    include_archived: bool = Query(default=True),
     days: int = Query(default=90, ge=1, le=3650),
     from_date: str | None = Query(default=None, alias="from"),
     to_date: str | None = Query(default=None, alias="to"),
@@ -701,7 +706,8 @@ async def get_analytics_overview(
     eff_broker = broker_id or broker
     accounts = list(all_accounts)
     if not account_id:
-        accounts = [a for a in accounts if not getattr(a, "is_archived", False)]
+        if not include_archived:
+            accounts = [a for a in accounts if not getattr(a, "is_archived", False)]
         if env == "live":
             accounts = [a for a in accounts if not a.is_demo]
         elif env == "demo":
@@ -1121,14 +1127,18 @@ def _serialize_deal(
     acc_map: dict[str, TradingAccount],
     robot_map: dict[tuple[str, int], str],
 ) -> dict[str, Any]:
-    acc = acc_map.get(d.account_id)
-    div = acc.currency_divisor if acc and acc.currency_divisor else 1.0
+    acc = acc_map.get(d.account_id) if d.account_id else None
+    div = _deal_divisor(d, acc_map)
+    snap_name = getattr(d, "account_name_snapshot", "") or ""
+    snap_login = getattr(d, "mt5_login_snapshot", "") or ""
+    snap_ccy = getattr(d, "currency_snapshot", "") or "USD"
+    acc_label = acc.name if acc else (f"{snap_name} (удалён)" if snap_name else (d.account_id or "Удалённый счёт"))
     return {
         "id": d.id,
         "account_id": d.account_id,
-        "account_name": acc.name if acc else d.account_id,
-        "account_login": acc.mt5_login if acc else "",
-        "currency": acc.currency if acc else "USD",
+        "account_name": acc_label,
+        "account_login": acc.mt5_login if acc else snap_login,
+        "currency": acc.currency if acc else snap_ccy,
         "currency_divisor": div,
         "mt5_deal_ticket": d.mt5_deal_ticket,
         "order_ticket": d.order_ticket,
@@ -1502,6 +1512,36 @@ async def list_journal_round_trip_trades(
     avg_loss = round(gross_loss / len(losses), 2) if losses else 0.0
     avg_dur = int(sum(t["duration_sec"] for t in trades) / len(trades)) if trades else 0
 
+    # Per-symbol PnL breakdown (supports multi-asset accounts in Journal)
+    sym_agg: dict[str, dict[str, Any]] = {}
+    for t in trades:
+        sym = str(t.get("symbol") or "UNKNOWN")
+        bucket = sym_agg.get(sym)
+        if bucket is None:
+            bucket = {"symbol": sym, "trades": 0, "wins": 0, "losses": 0, "volume": 0.0, "net_pnl_usd": 0.0}
+            sym_agg[sym] = bucket
+        bucket["trades"] += 1
+        pnl_v = float(t.get("net_pnl_usd") or 0.0)
+        if pnl_v > 0:
+            bucket["wins"] += 1
+        elif pnl_v < 0:
+            bucket["losses"] += 1
+        bucket["volume"] += float(t.get("volume") or 0.0)
+        bucket["net_pnl_usd"] += pnl_v
+
+    by_symbol_summary = [
+        {
+            "symbol": b["symbol"],
+            "trades": b["trades"],
+            "wins": b["wins"],
+            "losses": b["losses"],
+            "win_rate_pct": round((b["wins"] / b["trades"]) * 100.0, 1) if b["trades"] else 0.0,
+            "volume": round(b["volume"], 2),
+            "net_pnl_usd": round(b["net_pnl_usd"], 2),
+        }
+        for b in sorted(sym_agg.values(), key=lambda x: abs(x["net_pnl_usd"]), reverse=True)
+    ]
+
     return {
         "summary": {
             "total_trades": len(trades),
@@ -1511,6 +1551,8 @@ async def list_journal_round_trip_trades(
             "avg_win_usd": avg_win,
             "avg_loss_usd": avg_loss,
             "avg_duration_sec": avg_dur,
+            "symbols_count": len(by_symbol_summary),
+            "by_symbol": by_symbol_summary,
         },
         "trades": trades[:500],
     }
@@ -1597,13 +1639,16 @@ class TreasuryOpUpdate(BaseModel):
 
 
 def _serialize_treasury_op(o: BalanceOperation, acc_map: dict[str, TradingAccount]) -> dict[str, Any]:
-    acc = acc_map.get(o.account_id)
+    acc = acc_map.get(o.account_id) if o.account_id else None
+    snap_name = getattr(o, "account_name_snapshot", "") or ""
+    snap_login = getattr(o, "mt5_login_snapshot", "") or ""
+    snap_ccy = getattr(o, "currency_snapshot", "") or "USD"
     return {
         "id": o.id,
         "account_id": o.account_id,
-        "account_name": acc.name if acc else "",
-        "account_login": acc.mt5_login if acc else "",
-        "currency": acc.currency if acc else "USD",
+        "account_name": acc.name if acc else (f"{snap_name} (удалён)" if snap_name else "Удалённый счёт"),
+        "account_login": acc.mt5_login if acc else snap_login,
+        "currency": acc.currency if acc else snap_ccy,
         "mt5_deal_ticket": o.mt5_deal_ticket,
         "op_kind": o.op_kind,
         "amount": o.amount,
@@ -1622,17 +1667,19 @@ async def get_treasury_report(
     broker_id: str | None = Query(default=None),
     account_id: str | None = None,
     env: str = Query(default="live", pattern="^(live|demo|all)$"),
+    include_archived: bool = Query(default=True),
     sort: str = Query(default="timestamp", pattern="^(timestamp|amount_usd|effective_kind|account_name)$"),
     dir: str = Query(default="desc", pattern="^(asc|desc)$"),
     vault_target_usd: float = Query(default=500.0, gt=0),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Treasury & Transfers Ledger — strict ALLINT / 60s pair exclusion & Net Invested cashflow."""
+    """Treasury & Transfers Ledger — strict ALLINT / 60s pair exclusion, reconciliation & Net Invested cashflow."""
     eff_broker = broker_id or broker
     acc_stmt = select(TradingAccount)
     if not account_id:
-        acc_stmt = acc_stmt.where(TradingAccount.is_archived.is_(False))
+        if not include_archived:
+            acc_stmt = acc_stmt.where(TradingAccount.is_archived.is_(False))
         if env == "live":
             acc_stmt = acc_stmt.where(TradingAccount.is_demo.is_(False))
         elif env == "demo":
@@ -1644,6 +1691,7 @@ async def get_treasury_report(
     accounts = (await db.execute(acc_stmt)).scalars().all()
     acc_map = {a.id: a for a in accounts}
     allowed_acc_ids = set(acc_map.keys())
+    include_detached = not account_id and not eff_broker and env == "all"
 
     op_stmt = select(BalanceOperation).order_by(BalanceOperation.time_msc.desc())
     if account_id:
@@ -1654,6 +1702,8 @@ async def get_treasury_report(
             if allowed_acc_ids
             else BalanceOperation.account_id == "__none__"
         )
+    elif not include_detached and allowed_acc_ids:
+        op_stmt = op_stmt.where(BalanceOperation.account_id.in_(allowed_acc_ids))
     ops = (await db.execute(op_stmt)).scalars().all()
 
     deal_stmt = select(Deal).where(Deal.entry_type.in_([1, 2, 3]), Deal.deal_type.in_([0, 1]))
@@ -1676,20 +1726,45 @@ async def get_treasury_report(
         )
     balance_deals = (await db.execute(bal_deal_stmt)).scalars().all()
 
+    # Build unified list of cashflow events (BalanceOperation + non-duplicate Deal deal_type=2)
+    # so 60-second paired internal transfer detection works ACROSS both sources.
+    seen_tickets: set[tuple[str | None, int]] = {
+        (o.account_id, int(o.mt5_deal_ticket)) for o in ops if o.mt5_deal_ticket
+    }
+    extra_bal_deals: list[tuple[Deal, float, float]] = []
+    for bd in balance_deals:
+        if (bd.account_id, int(bd.mt5_deal_ticket or 0)) in seen_tickets:
+            continue
+        acc = acc_map.get(bd.account_id) if bd.account_id else None
+        ccy = acc.currency if acc else (getattr(bd, "currency_snapshot", "") or "USD")
+        div = _deal_divisor(bd, acc_map)
+        raw_amt = float(bd.profit or 0.0) + float(bd.commission or 0.0) + float(bd.swap or 0.0) + float(bd.fee or 0.0)
+        amt_usd = account_amount_to_usd(raw_amt, ccy, div)
+        if amt_usd == 0.0:
+            continue
+        extra_bal_deals.append((bd, raw_amt, amt_usd))
+
     # Detect paired opposite operations within 60 seconds across user's accounts (same USD amount)
+    pair_candidates: list[tuple[str, str | None, int, float]] = [
+        (o.id, o.account_id, int(o.time_msc), float(o.amount_usd)) for o in ops
+    ] + [
+        (f"deal-{bd.id}", bd.account_id, int(bd.time_msc), amt_usd) for bd, _, amt_usd in extra_bal_deals
+    ]
+    pair_candidates.sort(key=lambda x: x[2], reverse=True)
+
     paired_internal_ids: set[str] = set()
-    for i, a in enumerate(ops):
-        for j in range(i + 1, len(ops)):
-            b = ops[j]
-            if abs(a.time_msc - b.time_msc) > 60_000:
+    for i, (id_a, acc_a, ts_a, amt_a) in enumerate(pair_candidates):
+        for j in range(i + 1, len(pair_candidates)):
+            id_b, acc_b, ts_b, amt_b = pair_candidates[j]
+            if abs(ts_a - ts_b) > 60_000:
                 break
-            if a.account_id == b.account_id:
+            if acc_a == acc_b:
                 continue
-            if a.amount_usd * b.amount_usd < 0:
-                tol = max(0.05, abs(a.amount_usd) * 0.01)
-                if abs(a.amount_usd + b.amount_usd) <= tol:
-                    paired_internal_ids.add(a.id)
-                    paired_internal_ids.add(b.id)
+            if amt_a * amt_b < 0:
+                tol = max(0.05, abs(amt_a) * 0.01)
+                if abs(amt_a + amt_b) <= tol:
+                    paired_internal_ids.add(id_a)
+                    paired_internal_ids.add(id_b)
 
     _internal_keywords = ("allint", "internal", "transfer between", "transfer from", "transfer to", "int. transfer")
 
@@ -1712,7 +1787,6 @@ async def get_treasury_report(
         return o.op_kind
 
     classified_ops: list[dict[str, Any]] = []
-    seen_tickets: set[tuple[str, int]] = set()
     dep_list: list[float] = []
     wd_list: list[float] = []
     int_list: list[float] = []
@@ -1721,8 +1795,6 @@ async def get_treasury_report(
     monthly: dict[str, dict[str, float]] = defaultdict(lambda: {"deposits": 0.0, "withdrawals": 0.0})
 
     for o in ops:
-        if o.mt5_deal_ticket:
-            seen_tickets.add((o.account_id, int(o.mt5_deal_ticket)))
         eff = _effective_kind(o)
         row = _serialize_treasury_op(o, acc_map)
         row["effective_kind"] = eff
@@ -1742,17 +1814,16 @@ async def get_treasury_report(
             rebate_list.append(o.amount_usd)
 
     # Fold in MT5 DEAL_TYPE_BALANCE (deal_type == 2) deals not already mirrored in BalanceOperation
-    for bd in balance_deals:
-        if (bd.account_id, int(bd.mt5_deal_ticket or 0)) in seen_tickets:
-            continue
-        acc = acc_map.get(bd.account_id)
-        div = _deal_divisor(bd, acc_map)
-        raw_amt = float(bd.profit or 0.0) + float(bd.commission or 0.0) + float(bd.swap or 0.0) + float(bd.fee or 0.0)
-        amt_usd = round(raw_amt / div, 2)
-        if amt_usd == 0.0:
-            continue
+    for bd, raw_amt, amt_usd in extra_bal_deals:
+        acc = acc_map.get(bd.account_id) if bd.account_id else None
+        snap_name = getattr(bd, "account_name_snapshot", "") or ""
+        snap_login = getattr(bd, "mt5_login_snapshot", "") or ""
+        snap_ccy = getattr(bd, "currency_snapshot", "") or "USD"
         c_low = (bd.comment or "").lower()
-        if _is_internal_transfer_deal(bd) or any(k in c_low for k in _internal_keywords):
+        row_id = f"deal-{bd.id}"
+        if row_id in paired_internal_ids or _is_internal_transfer_deal(bd) or any(
+            k in c_low for k in _internal_keywords
+        ):
             eff = "INTERNAL_TRANSFER"
         elif amt_usd > 0:
             eff = "DEPOSIT"
@@ -1769,11 +1840,11 @@ async def get_treasury_report(
             monthly[ym]["withdrawals"] += abs(amt_usd)
         classified_ops.append(
             {
-                "id": f"deal-{bd.id}",
+                "id": row_id,
                 "account_id": bd.account_id,
-                "account_name": acc.name if acc else bd.account_id,
-                "account_login": acc.mt5_login if acc else "",
-                "currency": acc.currency if acc else "USD",
+                "account_name": acc.name if acc else (f"{snap_name} (удалён)" if snap_name else "Удалённый счёт"),
+                "account_login": acc.mt5_login if acc else snap_login,
+                "currency": acc.currency if acc else snap_ccy,
                 "mt5_deal_ticket": int(bd.mt5_deal_ticket or 0),
                 "op_kind": eff,
                 "effective_kind": eff,
@@ -1798,15 +1869,28 @@ async def get_treasury_report(
     else:
         classified_ops.sort(key=lambda r: str(r.get("timestamp") or ""), reverse=rev)
 
+    active_accounts = [a for a in accounts if not getattr(a, "is_archived", False)]
     total_deposited = round(sum(dep_list), 2)
     total_withdrawn = round(sum(wd_list), 2)
     net_invested = round(total_deposited - total_withdrawn, 2)
     total_internal = round(sum(int_list), 2)
     total_vault = round(sum(vault_list), 2)
     total_rebates = round(sum(rebate_list), 2)
-    working_capital = round(sum(a.last_equity / (a.currency_divisor or 1.0) for a in accounts), 2)
+    working_capital = sum_accounts_usd(active_accounts, "last_equity")
+    actual_balance_usd = sum_accounts_usd(active_accounts, "last_balance")
     realized_profit = round(sum(_deal_net_usd(d, acc_map) for d in deals), 2)
+    expected_balance_usd = round(net_invested + realized_profit + total_rebates, 2)
+    discrepancy_usd = round(actual_balance_usd - expected_balance_usd, 2)
     profit_ready = round(max(0.0, realized_profit - total_vault - total_withdrawn), 2)
+
+    balance_reconciliation = {
+        "net_deposits_usd": net_invested,
+        "realized_trading_pnl_usd": realized_profit,
+        "rebates_and_bonuses_usd": total_rebates,
+        "expected_balance_usd": expected_balance_usd,
+        "actual_balance_usd": actual_balance_usd,
+        "discrepancy_usd": discrepancy_usd,
+    }
 
     cashflow_series: list[dict[str, Any]] = []
     cum_net = 0.0
@@ -1841,7 +1925,11 @@ async def get_treasury_report(
             "profit_ready_for_vault_usd": profit_ready,
             "vault_target_usd": vault_target_usd,
             "vault_target_reached": profit_ready >= vault_target_usd,
+            "actual_balance_usd": actual_balance_usd,
+            "expected_balance_usd": expected_balance_usd,
+            "balance_discrepancy_usd": discrepancy_usd,
         },
+        "balance_reconciliation": balance_reconciliation,
         "cashflow_series": cashflow_series,
         "operations": classified_ops,
         "sort": sort,
@@ -1874,7 +1962,63 @@ async def list_treasury_operations(
         )
     ops = (await db.execute(stmt)).scalars().all()
     acc_map = {a.id: a for a in (await db.execute(select(TradingAccount))).scalars().all()}
-    return page.apply([_serialize_treasury_op(o, acc_map) for o in ops])
+    rows = [_serialize_treasury_op(o, acc_map) for o in ops]
+    seen_tickets: set[tuple[str | None, int]] = {
+        (o.account_id, int(o.mt5_deal_ticket)) for o in ops if o.mt5_deal_ticket
+    }
+
+    # Unify with MT5 DEAL_TYPE_BALANCE (deal_type == 2) not already in BalanceOperation
+    bd_stmt = select(Deal).where(Deal.deal_type == 2).order_by(Deal.time_msc.desc()).limit(limit)
+    if account_id:
+        bd_stmt = bd_stmt.where(Deal.account_id == account_id)
+    for bd in (await db.execute(bd_stmt)).scalars().all():
+        if (bd.account_id, int(bd.mt5_deal_ticket or 0)) in seen_tickets:
+            continue
+        acc = acc_map.get(bd.account_id) if bd.account_id else None
+        ccy = acc.currency if acc else (getattr(bd, "currency_snapshot", "") or "USD")
+        div = _deal_divisor(bd, acc_map)
+        raw_amt = float(bd.profit or 0.0) + float(bd.commission or 0.0) + float(bd.swap or 0.0) + float(bd.fee or 0.0)
+        amt_usd = account_amount_to_usd(raw_amt, ccy, div)
+        if amt_usd == 0.0:
+            continue
+        inferred_kind = (
+            "INTERNAL_TRANSFER"
+            if _is_internal_transfer_deal(bd)
+            else ("DEPOSIT" if amt_usd > 0 else "WITHDRAWAL")
+        )
+        if op_kind and inferred_kind != op_kind.upper():
+            continue
+        if q and q.strip():
+            ql = q.strip().lower()
+            if (
+                ql not in (bd.comment or "").lower()
+                and ql not in (bd.notes or "").lower()
+                and ql not in inferred_kind.lower()
+            ):
+                continue
+        snap_name = getattr(bd, "account_name_snapshot", "") or ""
+        snap_login = getattr(bd, "mt5_login_snapshot", "") or ""
+        rows.append(
+            {
+                "id": f"deal-{bd.id}",
+                "account_id": bd.account_id,
+                "account_name": acc.name if acc else (f"{snap_name} (удалён)" if snap_name else "Удалённый счёт"),
+                "account_login": acc.mt5_login if acc else snap_login,
+                "currency": ccy,
+                "mt5_deal_ticket": int(bd.mt5_deal_ticket or 0),
+                "op_kind": inferred_kind,
+                "amount": round(raw_amt, 2),
+                "amount_usd": amt_usd,
+                "comment": bd.comment or "MT5 Balance",
+                "is_manual": False,
+                "notes": bd.notes or "",
+                "time_msc": bd.time_msc,
+                "timestamp": datetime.fromtimestamp(bd.time_msc / 1000, tz=UTC).isoformat(),
+                "source": "DEAL_TYPE_BALANCE",
+            }
+        )
+    rows.sort(key=lambda r: int(r.get("time_msc") or 0), reverse=True)
+    return page.apply(rows[:limit])
 
 
 @router.post("/treasury/operations", status_code=status.HTTP_201_CREATED)
