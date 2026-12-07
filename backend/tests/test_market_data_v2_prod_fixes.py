@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-import asyncio
+import contextlib
 import json
 import os
 import signal
@@ -24,7 +24,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from mt5_feeder.bars import ALL_TIMEFRAMES, TIMEFRAME_MS, AuthoritativeBarTracker  # noqa: E402
+from mt5_feeder.bars import ALL_TIMEFRAMES, TIMEFRAME_MS  # noqa: E402
 from mt5_feeder.feeder import FeederConfig, MT5MarketFeeder  # noqa: E402
 from mt5_feeder.launcher import DEFAULT_LOCK_PATH  # noqa: E402
 from mt5_feeder.symbols import (  # noqa: E402
@@ -44,7 +44,6 @@ from app.modules.mt5_feed.router import (  # noqa: E402
     _persist_instrument_v2,
     mt5_feed_manager,
 )
-
 
 # ---------------------------------------------------------------------------
 # 1. Authoritative Bars V2 (CopyRates -> bar_update -> market_bar_v2)
@@ -94,7 +93,7 @@ class _FakeBarsAdapter:
 
 @pytest.mark.asyncio
 async def test_authoritative_bars_v2_bounded_budget_lifecycle_and_reconnect() -> None:
-    """Verify bounded IPC budget across 358 symbols, forming->final lifecycle, honest volumes, and reconnect catch-up."""
+    """Verify bounded IPC budget across 358 symbols, forming->final lifecycle, honest volumes, and reconnect."""
     symbols = [f"SYM{i:03d}m" for i in range(356)] + ["XAUUSDm", "BTCUSDm"]
     adapter = _FakeBarsAdapter(symbols)
     cfg = FeederConfig(
@@ -441,7 +440,7 @@ async def test_persist_instrument_v2_updates_canonical_without_duplicates(
 
 
 def test_launcher_static_invariants() -> None:
-    """Launcher must use /tmp/mt5-market-feeder-v2.lock, close_fds=True, and never call os.execve or set_inheritable(True)."""
+    """Launcher uses /tmp/mt5-market-feeder-v2.lock, close_fds=True, and never calls execve/set_inheritable(True)."""
     import ast
 
     assert DEFAULT_LOCK_PATH == "/tmp/mt5-market-feeder-v2.lock"
@@ -568,10 +567,8 @@ sys.exit(0)
             proc1.kill()
             proc1.wait(timeout=2)
         if gc_pid is not None:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.kill(gc_pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
 
 # ---------------------------------------------------------------------------
@@ -598,7 +595,13 @@ class _FakeRedisStream:
     async def expire(self, key: str, ttl: int) -> bool:
         return True
 
-    async def xrange(self, key: str, min: str = "-", max: str = "+", count: int = 5000) -> list[tuple[str, dict[str, str]]]:
+    async def xrange(
+        self,
+        key: str,
+        min: str = "-",
+        max: str = "+",
+        count: int = 5000,
+    ) -> list[tuple[str, dict[str, str]]]:
         return list(self.streams.get(key, []))[:count]
 
 
@@ -638,13 +641,17 @@ async def test_market_replay_gaps_pagination_epoch_isolation_redis_fallback_and_
     )
 
     # 2. Pagination (limit=3) + internal gap detection
-    p1 = await store.read_since(provider_id="mt5_exness", instrument_id=iid, after_seq=2, stream_epoch="epoch-A", limit=3)
+    p1 = await store.read_since(
+        provider_id="mt5_exness", instrument_id=iid, after_seq=2, stream_epoch="epoch-A", limit=3
+    )
     assert [e["seq"] for e in p1.events] == [3, 4, 5]
     assert p1.has_more is True
     assert p1.has_gap is False
     assert p1.expired is False
 
-    p2 = await store.read_since(provider_id="mt5_exness", instrument_id=iid, after_seq=5, stream_epoch="epoch-A", limit=5)
+    p2 = await store.read_since(
+        provider_id="mt5_exness", instrument_id=iid, after_seq=5, stream_epoch="epoch-A", limit=5
+    )
     assert [e["seq"] for e in p2.events] == [8, 9, 10]
     assert p2.has_more is False
     assert p2.has_gap is True
