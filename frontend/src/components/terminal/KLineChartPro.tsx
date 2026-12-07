@@ -812,7 +812,7 @@ export function KLineChartPro({
         const dataUrl = chart.getConvertPictureUrl(true, "png", isDark ? "#11161F" : "#FFFFFF");
         soundEngine.play("levelClick");
         if (modeAction === "note") {
-          const lastPx = lastBarRef.current?.close ?? latestTick?.price;
+          const lastPx = lastBarRef.current?.close;
           triggerOpenResearchNote({
             symbol,
             snapshotDataUrl: dataUrl,
@@ -844,7 +844,7 @@ export function KLineChartPro({
         return null;
       }
     },
-    [isDark, latestTick?.price, symbol, timeframe],
+    [isDark, symbol, timeframe],
   );
 
   // Global chart hotkey events (1..7 TF, R reset, Z zones, V vwap, Alt+S snapshot)
@@ -1728,7 +1728,23 @@ export function KLineChartPro({
       chart.removeOverlay({ id: priceBadgeOverlayIdRef.current });
       priceBadgeOverlayIdRef.current = null;
     }
-  }, [mode, openPositions, showOpenPositions, symbol, mt5Zones, showMt5Zones, isDark, latestTick]);
+  }, [mode, openPositions, showOpenPositions, symbol, mt5Zones, showMt5Zones, isDark]);
+
+  // 60 FPS rAF coalescer for KLineChart v10 canvas redraws:
+  // Every incoming tick updates `trackedBarRef` synchronously (100% lossless high/low/volume),
+  // while the actual canvas redraw + Y-axis auto-scale flushes at most once per animation frame (16.6ms).
+  const chartDrawRafRef = useRef<number | null>(null);
+  const pendingChartBarRef = useRef<KLineData | null>(null);
+  const pendingChartNewBarRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    return () => {
+      if (chartDrawRafRef.current !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(chartDrawRafRef.current);
+        chartDrawRafRef.current = null;
+      }
+    };
+  }, []);
 
   // Shared helper to push a TrackedBar into KLineChart v10 without dropping hidden-tab extremes
   const commitTrackedBarToChart = useCallback(
@@ -1749,16 +1765,38 @@ export function KLineChartPro({
         return;
       }
       pendingHiddenBarRef.current = null;
-      liveCallbackRef.current?.(klineBar);
+      pendingChartBarRef.current = klineBar;
+      if (isNewBar) {
+        pendingChartNewBarRef.current = true;
+      }
 
-      // Smart Auto-Follow (X & Y) strictly when user is on the right edge (disabled when viewing history)
-      if (!scrolledAwayRef.current) {
-        if (isNewBar) {
-          chartRef.current?.scrollToRealTime(120);
+      if (chartDrawRafRef.current !== null) return;
+
+      const flush = () => {
+        chartDrawRafRef.current = null;
+        const barToDraw = pendingChartBarRef.current;
+        const wasNewBar = pendingChartNewBarRef.current;
+        pendingChartBarRef.current = null;
+        pendingChartNewBarRef.current = false;
+        if (!barToDraw) return;
+
+        liveCallbackRef.current?.(barToDraw);
+
+        // Smart Auto-Follow (X & Y) strictly when user is on the right edge (disabled when viewing history)
+        if (!scrolledAwayRef.current) {
+          if (wasNewBar) {
+            chartRef.current?.scrollToRealTime(120);
+          }
+          if (!yAutoPausedRef.current) {
+            applyCandleYAxisAutoScale(chartRef.current);
+          }
         }
-        if (!yAutoPausedRef.current) {
-          applyCandleYAxisAutoScale(chartRef.current);
-        }
+      };
+
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        chartDrawRafRef.current = window.requestAnimationFrame(flush);
+      } else {
+        flush();
       }
     },
     [applyCandleYAxisAutoScale],

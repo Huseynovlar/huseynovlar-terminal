@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { apiRequest } from "@/framework/api-client";
-import { canonicalMarketSymbol } from "@/framework/open-market-ws";
+import { canonicalMarketSymbol, marketWsHub } from "@/framework/open-market-ws";
 import {
   formatProviderLabel,
   type MarketFeedHealth,
   type MarketLiquidationEvent,
   type MarketOrderbookEvent,
   type MarketTickEvent,
+  parseTickFrame,
   sourceMatchesProvider,
 } from "@/framework/use-market-stream";
 
@@ -81,8 +82,8 @@ function formatUtcTime(ms: number): string {
 interface MicrostructurePanelProps {
   symbol: string;
   initialPrice?: number | null;
-  latestTick: MarketTickEvent | null;
-  latestOrderbook: MarketOrderbookEvent | null;
+  latestTick?: MarketTickEvent | null;
+  latestOrderbook?: MarketOrderbookEvent | null;
   liquidations: MarketLiquidationEvent[];
   feedHealth: MarketFeedHealth;
   feedProvider: string;
@@ -328,29 +329,41 @@ export function MicrostructurePanel({
     }
   }, [initialPrice, sourceSwitching, loadingHydrate]);
 
-  // Append real-time tick from /ws/market — strictly filtered to normalized effectiveProvider
-  useEffect(() => {
-    if (!latestTick || !sourceMatchesProvider(latestTick.source, effectiveProvider)) return;
-    if (lastProcessedTickRef.current === latestTick) return;
-    lastProcessedTickRef.current = latestTick;
+  const topTabRef = useRef(topTab);
+  topTabRef.current = topTab;
+  const hasTicksRef = useRef(hasTicks);
+  hasTicksRef.current = hasTicks;
+  const marketClosedRef = useRef(marketClosedSession);
+  marketClosedRef.current = marketClosedSession;
+
+  const ingestLiveTick = useRef((tk: MarketTickEvent) => {
+    void tk;
+  });
+  ingestLiveTick.current = (tk: MarketTickEvent) => {
     const pt: TickPoint = {
-      ts: latestTick.ts_ms,
-      bid: latestTick.bid,
-      ask: latestTick.ask >= latestTick.bid ? latestTick.ask : latestTick.bid,
-      side: latestTick.side ?? "buy",
-      qty: latestTick.bid_size ?? 1,
+      ts: tk.ts_ms,
+      bid: tk.bid,
+      ask: tk.ask >= tk.bid ? tk.ask : tk.bid,
+      side: tk.side ?? "buy",
+      qty: tk.bid_size ?? 1,
     };
     const arr = ticksRef.current;
     arr.push(pt);
     if (arr.length > 250) arr.shift();
     dirtyRef.current = true;
-    if (!hasTicks) setHasTicks(true);
-    if (marketClosedSession) setMarketClosedSession(false);
+    if (!hasTicksRef.current) {
+      hasTicksRef.current = true;
+      setHasTicks(true);
+    }
+    if (marketClosedRef.current) {
+      marketClosedRef.current = false;
+      setMarketClosedSession(false);
+    }
 
     const now = performance.now();
-    if (lastUiSyncRef.current === 0 || now - lastUiSyncRef.current >= 120) {
+    if (lastUiSyncRef.current === 0 || now - lastUiSyncRef.current >= 100) {
       lastUiSyncRef.current = now;
-      if (topTab === "tape") {
+      if (topTabRef.current === "tape") {
         setTapeRows([...arr].reverse().slice(0, 30));
       }
       const l2Fresh = hasL2Ref.current && now - lastL2AtRef.current < 5000;
@@ -366,7 +379,110 @@ export function MicrostructurePanel({
         setRawAsks(synAsks);
       }
     }
-  }, [latestTick, hasTicks, marketClosedSession, topTab, effectiveProvider]);
+  };
+
+  const ingestLiveOrderbook = useRef((ob: MarketOrderbookEvent) => {
+    void ob;
+  });
+  ingestLiveOrderbook.current = (ob: MarketOrderbookEvent) => {
+    const depthMode = String(ob.depth_mode ?? "").toUpperCase();
+    const isRealL2 =
+      depthMode === "L2" ||
+      (depthMode !== "L1" && (ob.bids.length > 1 || ob.asks.length > 1));
+    if (isRealL2) {
+      hasL2Ref.current = true;
+      lastL2AtRef.current = performance.now();
+      if (ob.bids.length > 0) {
+        setRawBids(ob.bids.slice(0, 10).map(([p, q]) => [p, q ?? 0]));
+      }
+      if (ob.asks.length > 0) {
+        setRawAsks(ob.asks.slice(0, 10).map(([p, q]) => [p, q ?? 0]));
+      }
+    } else if (!hasL2Ref.current || performance.now() - lastL2AtRef.current >= 5000) {
+      const refBid = Number(ob.bids[0]?.[0] ?? 0);
+      const refAsk = Number(ob.asks[0]?.[0] ?? refBid);
+      const rawBidQty = ob.bids[0]?.[1];
+      const rawAskQty = ob.asks[0]?.[1];
+      if (refBid > 0) {
+        const effAsk = refAsk >= refBid ? refAsk : refBid;
+        setRawBids([[refBid, typeof rawBidQty === "number" && Number.isFinite(rawBidQty) ? rawBidQty : 0]]);
+        setRawAsks([[effAsk, typeof rawAskQty === "number" && Number.isFinite(rawAskQty) ? rawAskQty : 0]]);
+      }
+    }
+    void formatProviderLabel;
+  };
+
+  // Direct zero-rerender subscription to marketWsHub (60 FPS canvas ticks + 60 FPS rAF-coalesced L2 DOM)
+  useEffect(() => {
+    const cleanSym = canonicalMarketSymbol(symbol);
+    if (!cleanSym) return;
+    const providerOpt = effectiveProvider && effectiveProvider !== "auto" ? effectiveProvider : undefined;
+
+    // Lossless analytical lane for tick canvas (pushes straight into ticksRef, 0 React re-renders)
+    const unsubTicks = marketWsHub.subscribeAnalytical(
+      cleanSym,
+      (frame) => {
+        if (frame.type !== "tick") return;
+        if (!sourceMatchesProvider(frame.source, effectiveProvider)) return;
+        const parsed = parseTickFrame(cleanSym, frame);
+        if (parsed) {
+          ingestLiveTick.current(parsed);
+        }
+      },
+      { provider: providerOpt },
+    );
+
+    // 60 FPS rAF-coalesced visual lane for L2 orderbook
+    const unsubOb = marketWsHub.subscribeSymbol(
+      cleanSym,
+      (frame) => {
+        if (frame.type !== "orderbook") return;
+        if (!sourceMatchesProvider(frame.source, effectiveProvider)) return;
+        const d = frame.data;
+        const rawBidsIn = Array.isArray(d.bids) ? (d.bids as Array<[unknown, unknown]>) : [];
+        const rawAsksIn = Array.isArray(d.asks) ? (d.asks as Array<[unknown, unknown]>) : [];
+        const bids: Array<[number, number | null]> = [];
+        const asks: Array<[number, number | null]> = [];
+        for (const lvl of rawBidsIn) {
+          const p = Number(Array.isArray(lvl) ? lvl[0] : (lvl as { price?: unknown })?.price);
+          const qRaw = Array.isArray(lvl) ? lvl[1] : (lvl as { size?: unknown })?.size;
+          const q = qRaw === null || qRaw === undefined ? null : Number(qRaw);
+          if (Number.isFinite(p) && p > 0) bids.push([p, q !== null && Number.isFinite(q) ? q : null]);
+        }
+        for (const lvl of rawAsksIn) {
+          const p = Number(Array.isArray(lvl) ? lvl[0] : (lvl as { price?: unknown })?.price);
+          const qRaw = Array.isArray(lvl) ? lvl[1] : (lvl as { size?: unknown })?.size;
+          const q = qRaw === null || qRaw === undefined ? null : Number(qRaw);
+          if (Number.isFinite(p) && p > 0) asks.push([p, q !== null && Number.isFinite(q) ? q : null]);
+        }
+        if (bids.length > 0 || asks.length > 0) {
+          ingestLiveOrderbook.current({
+            symbol: cleanSym,
+            bids,
+            asks,
+            depth_mode: typeof d.depth_mode === "string" ? d.depth_mode : undefined,
+            complete_snapshot: typeof d.complete_snapshot === "boolean" ? d.complete_snapshot : undefined,
+            quality_flags: Array.isArray(d.quality_flags) ? (d.quality_flags as string[]) : undefined,
+            source: frame.source || "market_ws",
+          });
+        }
+      },
+      { provider: providerOpt },
+    );
+
+    return () => {
+      unsubTicks();
+      unsubOb();
+    };
+  }, [symbol, effectiveProvider]);
+
+  // Legacy prop fallback if a caller still injects `latestTick` directly
+  useEffect(() => {
+    if (!latestTick || !sourceMatchesProvider(latestTick.source, effectiveProvider)) return;
+    if (lastProcessedTickRef.current === latestTick) return;
+    lastProcessedTickRef.current = latestTick;
+    ingestLiveTick.current(latestTick);
+  }, [latestTick, effectiveProvider]);
 
   // Mark canvas dirty when tickWindow changes
   useEffect(() => {
@@ -381,40 +497,51 @@ export function MicrostructurePanel({
     }
   }, [topTab]);
 
-  // Apply real-time L2 orderbook from /ws/market — strictly filtered to effectiveProvider
+  // Legacy prop fallback if a caller still injects `latestOrderbook` directly
   useEffect(() => {
     if (!latestOrderbook || !sourceMatchesProvider(latestOrderbook.source, effectiveProvider)) return;
-    const depthMode = String(latestOrderbook.depth_mode ?? "").toUpperCase();
-    const isRealL2 =
-      depthMode === "L2" ||
-      (depthMode !== "L1" && (latestOrderbook.bids.length > 1 || latestOrderbook.asks.length > 1));
-    if (isRealL2) {
-      hasL2Ref.current = true;
-      lastL2AtRef.current = performance.now();
-      if (latestOrderbook.bids.length > 0) {
-        setRawBids(latestOrderbook.bids.slice(0, 10).map(([p, q]) => [p, q ?? 0]));
-      }
-      if (latestOrderbook.asks.length > 0) {
-        setRawAsks(latestOrderbook.asks.slice(0, 10).map(([p, q]) => [p, q ?? 0]));
-      }
-    } else if (!hasL2Ref.current || performance.now() - lastL2AtRef.current >= 5000) {
-      const refBid = Number(latestOrderbook.bids[0]?.[0] ?? 0);
-      const refAsk = Number(latestOrderbook.asks[0]?.[0] ?? refBid);
-      const rawBidQty = latestOrderbook.bids[0]?.[1];
-      const rawAskQty = latestOrderbook.asks[0]?.[1];
-      if (refBid > 0) {
-        const effAsk = refAsk >= refBid ? refAsk : refBid;
-        setRawBids([[refBid, typeof rawBidQty === "number" && Number.isFinite(rawBidQty) ? rawBidQty : 0]]);
-        setRawAsks([[effAsk, typeof rawAskQty === "number" && Number.isFinite(rawAskQty) ? rawAskQty : 0]]);
-      }
-    }
-    void formatProviderLabel;
+    ingestLiveOrderbook.current(latestOrderbook);
   }, [latestOrderbook, effectiveProvider]);
 
-  // Hardware-accelerated requestAnimationFrame Canvas Tick Chart (60 FPS, zero React lag)
+  // Hardware-accelerated requestAnimationFrame Canvas Tick Chart (60 FPS, zero layout reflow, zero React lag)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const parent = canvas.parentElement;
+    if (!parent) return;
+
+    // Cache dimensions via ResizeObserver (never call getBoundingClientRect inside 60 FPS rAF)
+    const sizeRef = { w: Math.max(120, Math.floor(parent.clientWidth || 240)), h: Math.max(70, Math.floor(parent.clientHeight || 110)) };
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const nextW = Math.max(120, Math.floor(entry.contentRect.width));
+      const nextH = Math.max(70, Math.floor(entry.contentRect.height));
+      if (nextW !== sizeRef.w || nextH !== sizeRef.h) {
+        sizeRef.w = nextW;
+        sizeRef.h = nextH;
+        dirtyRef.current = true;
+      }
+    });
+    ro.observe(parent);
+
+    // Cache theme CSS variables via MutationObserver (never call getComputedStyle inside 60 FPS rAF)
+    const readPalette = () => {
+      const cs = getComputedStyle(document.documentElement);
+      return {
+        bull: cs.getPropertyValue("--bull").trim() || "#00D488",
+        bear: cs.getPropertyValue("--bear").trim() || "#FF4757",
+        borderCol: cs.getPropertyValue("--border-subtle").trim() || "#1E2634",
+        textMuted: cs.getPropertyValue("--text-muted").trim() || "#848E9C",
+      };
+    };
+    let palette = readPalette();
+    const mo = new MutationObserver(() => {
+      palette = readPalette();
+      dirtyRef.current = true;
+    });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
+
     let rafId = 0;
 
     const draw = () => {
@@ -422,11 +549,8 @@ export function MicrostructurePanel({
       if (!dirtyRef.current) return;
       dirtyRef.current = false;
 
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      const rect = parent.getBoundingClientRect();
-      const W = Math.max(120, Math.floor(rect.width));
-      const H = Math.max(70, Math.floor(rect.height));
+      const W = sizeRef.w;
+      const H = sizeRef.h;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       if (canvas.width !== Math.floor(W * dpr) || canvas.height !== Math.floor(H * dpr)) {
@@ -448,11 +572,7 @@ export function MicrostructurePanel({
         return;
       }
 
-      const cs = getComputedStyle(document.documentElement);
-      const bull = cs.getPropertyValue("--bull").trim() || "#00D488";
-      const bear = cs.getPropertyValue("--bear").trim() || "#FF4757";
-      const borderCol = cs.getPropertyValue("--border-subtle").trim() || "#1E2634";
-      const textMuted = cs.getPropertyValue("--text-muted").trim() || "#848E9C";
+      const { bull, bear, borderCol, textMuted } = palette;
       const monoFam = '"IBM Plex Mono", monospace';
       const fontFam = monoFam;
 
@@ -595,14 +715,11 @@ export function MicrostructurePanel({
       ctx.restore();
     };
 
-    const ro = new ResizeObserver(() => {
-      dirtyRef.current = true;
-    });
-    if (canvas.parentElement) ro.observe(canvas.parentElement);
     rafId = window.requestAnimationFrame(draw);
 
     return () => {
       ro.disconnect();
+      mo.disconnect();
       window.cancelAnimationFrame(rafId);
     };
   }, []);

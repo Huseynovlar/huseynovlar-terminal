@@ -263,6 +263,8 @@ class ServerMarketWsHub:
         self._tasks: list[asyncio.Task[None]] = []
         self._stop_event = asyncio.Event()
         self._last_emit: dict[str, float] = {}
+        self._pending_emit: dict[str, tuple[str, str, dict[str, Any]]] = {}
+        self._pending_emit_timers: dict[str, asyncio.TimerHandle] = {}
         self._last_ring: dict[str, float] = {}
         self._last_live_tick_at: dict[str, float] = {}
         self._prev_mid: dict[str, float] = {}
@@ -314,6 +316,10 @@ class ServerMarketWsHub:
         self._writer_prio.clear()
         self._pending_outlier.clear()
         self._last_emit.clear()
+        for handle in self._pending_emit_timers.values():
+            handle.cancel()
+        self._pending_emit_timers.clear()
+        self._pending_emit.clear()
         self._last_ring.clear()
 
     def prune_caches(self, now_mono: float | None = None) -> int:
@@ -439,18 +445,74 @@ class ServerMarketWsHub:
         if latency_ms is not None and latency_ms >= 0:
             rec["latency_ms"] = int(latency_ms)
 
-    async def publish_tick(self, entry: dict[str, Any] | None, min_interval: float = 0.18) -> None:
+    _TICK_EMIT_INTERVAL_SEC = 0.016       # 60 FPS cap for live subscribed ticks
+    _ORDERBOOK_EMIT_INTERVAL_SEC = 0.033  # 30 FPS cap for live subscribed L2 orderbook
+
+    def _cancel_pending_emits(self) -> None:
+        for handle in self._pending_emit_timers.values():
+            handle.cancel()
+        self._pending_emit_timers.clear()
+        self._pending_emit.clear()
+
+    def _flush_pending_emit(self, key: str) -> None:
+        self._pending_emit_timers.pop(key, None)
+        item = self._pending_emit.pop(key, None)
+        if item is None:
+            return
+        symbol, event_type, payload = item
+        if not ws_hub.has_market_subscriber(symbol):
+            return
+        self._last_emit[key] = time.monotonic()
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(ws_hub.broadcast(event_type, payload))
+        except RuntimeError:
+            pass
+
+    async def _emit_throttled(
+        self,
+        key: str,
+        symbol: str,
+        event_type: str,
+        payload: dict[str, Any],
+        min_interval: float = _TICK_EMIT_INTERVAL_SEC,
+    ) -> None:
+        """60 FPS trailing-edge coalesced broadcast: immediate on leading edge, never drops the latest frame."""
+        if not ws_hub.has_market_subscriber(symbol):
+            return
+        now = time.monotonic()
+        prev = self._last_emit.get(key, 0.0)
+        elapsed = now - prev
+        if elapsed >= min_interval:
+            pending_handle = self._pending_emit_timers.pop(key, None)
+            if pending_handle is not None:
+                pending_handle.cancel()
+            self._pending_emit.pop(key, None)
+            self._last_emit[key] = now
+            await ws_hub.broadcast(event_type, payload)
+            return
+        # Store exact latest frame and schedule trailing-edge flush at end of the 16ms/33ms frame
+        self._pending_emit[key] = (symbol, event_type, payload)
+        if key not in self._pending_emit_timers:
+            delay = max(0.001, min_interval - elapsed)
+            try:
+                loop = asyncio.get_running_loop()
+                self._pending_emit_timers[key] = loop.call_later(delay, self._flush_pending_emit, key)
+            except RuntimeError:
+                pass
+
+    async def publish_tick(self, entry: dict[str, Any] | None, min_interval: float = 0.016) -> None:
         """Broadcast an already recorded tick entry to /ws/market subscribers (used by external adapters)."""
         if not entry:
             return
         canon = str(entry.get("symbol") or "")
-        if canon and self._allow_emit(f"tk:{canon}", canon, min_interval):
-            await ws_hub.broadcast("tick", entry)
+        if canon:
+            await self._emit_throttled(f"tk:{canon}", canon, "tick", entry, min_interval)
 
     def get_provider_telemetry(self) -> dict[str, dict[str, Any]]:
         return {k: dict(v) for k, v in self._provider_telemetry.items()}
 
-    def _allow_emit(self, key: str, symbol: str, min_interval: float = 0.2) -> bool:
+    def _allow_emit(self, key: str, symbol: str, min_interval: float = 0.016) -> bool:
         if not ws_hub.has_market_subscriber(symbol):
             return False
         now = time.monotonic()
@@ -711,7 +773,12 @@ class ServerMarketWsHub:
                     outlier_map.pop(canon, None)
 
             if min_interval > 0:
-                if now_mono - self._last_ring.get(canon, 0.0) < min_interval:
+                eff_ring_interval = (
+                    min(min_interval, self._TICK_EMIT_INTERVAL_SEC)
+                    if ws_hub.has_market_subscriber(canon)
+                    else min_interval
+                )
+                if now_mono - self._last_ring.get(canon, 0.0) < eff_ring_interval:
                     return None
                 self._last_ring[canon] = now_mono
 
@@ -958,6 +1025,7 @@ class ServerMarketWsHub:
 
     async def stop(self) -> None:
         self._stop_event.set()
+        self._cancel_pending_emits()
         tasks = list(self._tasks)
         self._tasks.clear()
         for t in tasks:
@@ -1017,17 +1085,17 @@ class ServerMarketWsHub:
                                         ask_size=ask_sz,
                                         source="binance_vision",
                                     )
-                                    if entry and self._allow_emit(f"tk:{canon}", canon, 0.2):
-                                        await ws_hub.broadcast("tick", entry)
-                                    elif (
-                                        entry is None
-                                        and ws_hub.has_provider_subscriber(canon, "binance")
-                                        and self._allow_emit(f"tk:binance:{canon}", canon, 0.2)
-                                    ):
+                                    if entry:
+                                        await self._emit_throttled(
+                                            f"tk:{canon}", canon, "tick", entry, self._TICK_EMIT_INTERVAL_SEC
+                                        )
+                                    elif ws_hub.has_provider_subscriber(canon, "binance"):
                                         eff_ask = ask if ask >= bid else bid
                                         mid = (bid + eff_ask) / 2.0
                                         now_ms = int(time.time() * 1000)
-                                        await ws_hub.broadcast(
+                                        await self._emit_throttled(
+                                            f"tk:binance:{canon}",
+                                            canon,
                                             "tick",
                                             {
                                                 "ts_ms": now_ms,
@@ -1043,6 +1111,7 @@ class ServerMarketWsHub:
                                                 "instrument_type": "crypto_spot",
                                                 "is_delayed": False,
                                             },
+                                            self._TICK_EMIT_INTERVAL_SEC,
                                         )
                         elif "@depth" in stream:
                             raw_bids = data.get("bids") or []
@@ -1063,8 +1132,9 @@ class ServerMarketWsHub:
                                     if not mt5_primary:
                                         self._orderbook_cache[canon] = ob_payload
                                     emit_key = f"ob:binance:{canon}" if mt5_primary else f"ob:{canon}"
-                                    if self._allow_emit(emit_key, canon, 0.4):
-                                        await ws_hub.broadcast("orderbook", ob_payload)
+                                    await self._emit_throttled(
+                                        emit_key, canon, "orderbook", ob_payload, self._ORDERBOOK_EMIT_INTERVAL_SEC
+                                    )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -1123,8 +1193,10 @@ class ServerMarketWsHub:
                                     min_interval=0.25,
                                     ts_ms=ts_ms,
                                 )
-                                if entry and self._allow_emit(f"tk:{canon}", canon, 0.25):
-                                    await ws_hub.broadcast("tick", entry)
+                                if entry:
+                                    await self._emit_throttled(
+                                        f"tk:{canon}", canon, "tick", entry, self._TICK_EMIT_INTERVAL_SEC
+                                    )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -1189,8 +1261,10 @@ class ServerMarketWsHub:
                                 min_interval=0.2,
                                 ts_ms=ts_ms,
                             )
-                            if entry and self._allow_emit(f"tk:{canon}", canon, 0.2):
-                                await ws_hub.broadcast("tick", entry)
+                            if entry:
+                                await self._emit_throttled(
+                                    f"tk:{canon}", canon, "tick", entry, self._TICK_EMIT_INTERVAL_SEC
+                                )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -1242,8 +1316,10 @@ class ServerMarketWsHub:
                                 source="siftingio",
                                 min_interval=0.25,
                             )
-                            if entry and self._allow_emit(f"tk:{canon}", canon, 0.25):
-                                await ws_hub.broadcast("tick", entry)
+                            if entry:
+                                await self._emit_throttled(
+                                    f"tk:{canon}", canon, "tick", entry, self._TICK_EMIT_INTERVAL_SEC
+                                )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -1306,15 +1382,15 @@ class ServerMarketWsHub:
                                 source="tiingo_fx",
                                 min_interval=0.18,
                             )
-                            if entry and self._allow_emit(f"tk:{canon}", canon, 0.18):
-                                await ws_hub.broadcast("tick", entry)
-                            elif (
-                                entry is None
-                                and ws_hub.has_provider_subscriber(canon, "tiingo")
-                                and self._allow_emit(f"tk:tiingo:{canon}", canon, 0.18)
-                            ):
+                            if entry:
+                                await self._emit_throttled(
+                                    f"tk:{canon}", canon, "tick", entry, self._TICK_EMIT_INTERVAL_SEC
+                                )
+                            elif ws_hub.has_provider_subscriber(canon, "tiingo"):
                                 eff_ask = ask if ask >= bid else bid
-                                await ws_hub.broadcast(
+                                await self._emit_throttled(
+                                    f"tk:tiingo:{canon}",
+                                    canon,
                                     "tick",
                                     {
                                         "ts_ms": int(time.time() * 1000),
@@ -1330,6 +1406,7 @@ class ServerMarketWsHub:
                                         "instrument_type": "fx_spot",
                                         "is_delayed": False,
                                     },
+                                    self._TICK_EMIT_INTERVAL_SEC,
                                 )
             except asyncio.CancelledError:
                 raise
@@ -1458,8 +1535,10 @@ class ServerMarketWsHub:
                                             source="alpaca_iex",
                                             min_interval=0.15,
                                         )
-                                        if entry and self._allow_emit(f"tk:{sym}", sym, 0.15):
-                                            await ws_hub.broadcast("tick", entry)
+                                        if entry:
+                                            await self._emit_throttled(
+                                                f"tk:{sym}", sym, "tick", entry, self._TICK_EMIT_INTERVAL_SEC
+                                            )
                                 elif t_type == "t":
                                     px = float(item.get("p") or 0.0)
                                     sz = float(item.get("s") or 1.0)
@@ -1474,8 +1553,10 @@ class ServerMarketWsHub:
                                             source="alpaca_iex",
                                             min_interval=0.15,
                                         )
-                                        if entry and self._allow_emit(f"tk:{sym}", sym, 0.15):
-                                            await ws_hub.broadcast("tick", entry)
+                                        if entry:
+                                            await self._emit_throttled(
+                                                f"tk:{sym}", sym, "tick", entry, self._TICK_EMIT_INTERVAL_SEC
+                                            )
                                 elif t_type in ("b", "u"):
                                     close = float(item.get("c") or 0.0)
                                     if close > 0:

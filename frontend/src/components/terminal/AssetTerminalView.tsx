@@ -55,8 +55,6 @@ import { useAiPageContext } from "@/framework/use-ai-page-context";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import {
   type MarketLiquidationEvent,
-  type MarketOrderbookEvent,
-  type MarketTickEvent,
   useMarketStream,
 } from "@/framework/use-market-stream";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
@@ -260,18 +258,27 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [selectedProvider, setSelectedProvider] = useState<string>("");
   const [sourceSwitchKey, setSourceSwitchKey] = useState<number>(0);
   const [sourceSwitching, setSourceSwitching] = useState<boolean>(false);
+  const sourceSwitchingRef = useRef<boolean>(false);
+  sourceSwitchingRef.current = sourceSwitching;
 
-  // Live market WS state
-  const [latestTick, setLatestTick] = useState<MarketTickEvent | null>(null);
-  const [latestOrderbook, setLatestOrderbook] = useState<MarketOrderbookEvent | null>(null);
+  // Zero-rerender live market WS refs (direct DOM price update; charts & DOM subscribe to marketWsHub directly)
   const [liquidations, setLiquidations] = useState<MarketLiquidationEvent[]>([]);
-  const [livePrice, setLivePrice] = useState<number | null>(null);
-  const [priceFlash, setPriceFlash] = useState<"bull" | "bear" | null>(null);
   const [liveZoneSeries, setLiveZoneSeries] = useState<Mt5ZonePoint[]>([]);
+  const livePriceRef = useRef<number | null>(null);
   const prevPriceRef = useRef<number | null>(null);
+  const priceSpanRef = useRef<HTMLSpanElement | null>(null);
+  const priceFlashTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setLiveZoneSeries([]);
+    livePriceRef.current = null;
+    prevPriceRef.current = null;
+    return () => {
+      if (priceFlashTimerRef.current !== null) {
+        window.clearTimeout(priceFlashTimerRef.current);
+        priceFlashTimerRef.current = null;
+      }
+    };
   }, [canonSym]);
 
   // UI controls
@@ -455,14 +462,13 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           }
           sourceSwitchTimerRef.current = window.setTimeout(() => {
             sourceSwitchTimerRef.current = null;
+            sourceSwitchingRef.current = false;
             setSourceSwitching(false);
           }, 1500);
           setSourceSwitchKey((k) => k + 1);
-          setLatestTick(null);
-          setLatestOrderbook(null);
-          setLivePrice(null);
-          setMarketStats(null);
+          livePriceRef.current = null;
           prevPriceRef.current = null;
+          setMarketStats(null);
         }
       }
       return nextProvider;
@@ -492,21 +498,32 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     symbol: canonSym,
     provider: effectiveStreamProvider,
     onTick: (tk) => {
-      setLatestTick(tk);
-      setSourceSwitching(false);
+      if (sourceSwitchingRef.current) {
+        sourceSwitchingRef.current = false;
+        setSourceSwitching(false);
+      }
       const nextP = tk.price > 0 ? tk.price : tk.bid;
       if (nextP > 0) {
         const prev = prevPriceRef.current;
-        if (prev !== null && nextP !== prev) {
-          setPriceFlash(nextP > prev ? "bull" : "bear");
-          window.setTimeout(() => setPriceFlash(null), 160);
-        }
         prevPriceRef.current = nextP;
-        setLivePrice(nextP);
+        livePriceRef.current = nextP;
+
+        const el = priceSpanRef.current;
+        if (el) {
+          el.textContent = formatQuotePrice(nextP);
+          if (prev !== null && nextP !== prev) {
+            el.classList.remove("ht-flash-bull", "ht-flash-bear");
+            el.classList.add(nextP > prev ? "ht-flash-bull" : "ht-flash-bear");
+            if (priceFlashTimerRef.current !== null) {
+              window.clearTimeout(priceFlashTimerRef.current);
+            }
+            priceFlashTimerRef.current = window.setTimeout(() => {
+              priceFlashTimerRef.current = null;
+              priceSpanRef.current?.classList.remove("ht-flash-bull", "ht-flash-bear");
+            }, 160);
+          }
+        }
       }
-    },
-    onOrderbook: (ob) => {
-      setLatestOrderbook(ob);
     },
     onLiquidation: (liq) => {
       setLiquidations((prev) => [liq, ...prev].slice(0, 40));
@@ -757,10 +774,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     setBootstrapTicks(null);
     setSelectedRobotId(null);
     setSelectedAccountId("ALL");
-    setLatestTick(null);
-    setLatestOrderbook(null);
     setLiquidations([]);
-    setLivePrice(null);
+    livePriceRef.current = null;
     setLiveZoneSeries([]);
     setInPortfolio(mode === "portfolio");
     prevPriceRef.current = null;
@@ -1031,18 +1046,25 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   });
 
   const handleBundleLoaded = useCallback((bundle: ChartBundleResponse) => {
+    sourceSwitchingRef.current = false;
     setSourceSwitching(false);
     if (bundle.market_stats) {
       setMarketStats(bundle.market_stats);
       if (bundle.market_stats.price > 0 && prevPriceRef.current === null) {
         prevPriceRef.current = bundle.market_stats.price;
-        setLivePrice(bundle.market_stats.price);
+        livePriceRef.current = bundle.market_stats.price;
+        if (priceSpanRef.current) {
+          priceSpanRef.current.textContent = formatQuotePrice(bundle.market_stats.price);
+        }
       }
     } else if (bundle.bars.length > 0) {
       const last = bundle.bars[bundle.bars.length - 1]!;
       if (last.close > 0 && prevPriceRef.current === null) {
         prevPriceRef.current = last.close;
-        setLivePrice(last.close);
+        livePriceRef.current = last.close;
+        if (priceSpanRef.current) {
+          priceSpanRef.current.textContent = formatQuotePrice(last.close);
+        }
       }
     }
   }, []);
@@ -1125,7 +1147,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     {
       symbol: canonSym,
       mode,
-      price: livePrice ?? marketStats?.price ?? 0,
+      price: livePriceRef.current ?? marketStats?.price ?? 0,
       change_24h_pct: marketStats?.change_pct ?? 0,
       high_24h: marketStats?.high_24h ?? 0,
       low_24h: marketStats?.low_24h ?? 0,
@@ -1255,7 +1277,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const displayCode = canonSym;
   const displayName = (hub && canonicalMarketSymbol(hub.code) === canonSym ? hub.name : null) || tickerMeta?.name || canonSym;
   const displayClass = (hub && canonicalMarketSymbol(hub.code) === canonSym ? hub.group : null) || tickerMeta?.asset_class || "MARKET";
-  const displayPrice = livePrice ?? marketStats?.price ?? null;
+  const displayPrice = livePriceRef.current ?? marketStats?.price ?? null;
   const changePct = marketStats?.change_pct ?? 0;
 
   const [activeTimeframe, setActiveTimeframe] = useState<string>("M5");
@@ -1484,17 +1506,16 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
             {/* Live Price + 24h % + Market Closed / Extended Session Indicator */}
             <div className="flex shrink-0 items-center gap-2 font-mono tabular-nums">
-              <span
-                className={`rounded-[2px] px-1 text-[15px] font-semibold text-[var(--text-primary)] ${
-                  priceFlash === "bull" ? "ht-flash-bull" : priceFlash === "bear" ? "ht-flash-bear" : ""
-                }`}
-              >
-                {!sourceSwitching && displayPrice !== null ? (
-                  formatQuotePrice(displayPrice)
-                ) : (
-                  <span className="inline-block h-3.5 w-16 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar align-middle" />
-                )}
-              </span>
+              {!sourceSwitching ? (
+                <span
+                  ref={priceSpanRef}
+                  className="rounded-[2px] px-1 text-[15px] font-semibold text-[var(--text-primary)]"
+                >
+                  {displayPrice !== null ? formatQuotePrice(displayPrice) : "—"}
+                </span>
+              ) : (
+                <span className="inline-block h-3.5 w-16 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar align-middle" />
+              )}
               {sourceSwitching ? (
                 <span className="inline-block h-3 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar align-middle" />
               ) : (
@@ -1587,7 +1608,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     pageContext: {
                       symbol: displayCode,
                       mode,
-                      price: livePrice ?? marketStats?.price ?? 0,
+                      price: livePriceRef.current ?? marketStats?.price ?? 0,
                       change_24h_pct: marketStats?.change_pct ?? 0,
                       high_24h: marketStats?.high_24h ?? 0,
                       low_24h: marketStats?.low_24h ?? 0,
@@ -1824,7 +1845,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               mt5Zones={mt5Zones}
               mt5ZonesSeries={liveZoneSeries}
               focusedTrade={sideInspector?.kind === "trade" ? sideInspector.trade : null}
-              latestTick={latestTick}
               feedHealth={feedHealth}
               feedProvider={feedProvider}
               feedLatencyMs={feedLatencyMs}
@@ -2143,8 +2163,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             <MicrostructurePanel
               symbol={displayCode}
               initialPrice={displayPrice}
-              latestTick={latestTick}
-              latestOrderbook={latestOrderbook}
               liquidations={liquidations}
               feedHealth={feedHealth}
               feedProvider={feedProvider}
