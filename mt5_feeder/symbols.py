@@ -290,7 +290,7 @@ def sanitize_ohlcv_bars(raw_bars: Iterable[dict[str, Any]]) -> list[dict[str, An
 # Protocol V2: Raw Instrument Registry, Deterministic Identity & Collisions
 # ---------------------------------------------------------------------------
 
-from dataclasses import dataclass, field  # noqa: E402
+from dataclasses import dataclass, field
 
 
 def make_instrument_id(

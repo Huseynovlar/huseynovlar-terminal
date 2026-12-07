@@ -12,8 +12,8 @@ from .symbols import (
 )
 
 __all__ = [
-    "CatalogCollision",
     "DEFAULT_TARGET_SYMBOLS",
+    "CatalogCollision",
     "InstrumentCatalog",
     "InstrumentRecord",
     "make_instrument_id",

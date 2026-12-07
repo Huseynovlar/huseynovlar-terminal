@@ -36,6 +36,8 @@ from .capture import (
 )
 from .journal import OrderedJournal
 from .metrics import FeederMetrics
+from .native.shadow_harness import LiveShadowComparator
+from .native_bridge import ActiveSourceController, NativeBridgeConfig, NativeIpcBridge
 from .protocol import (
     BOOK_TYPE_MAP,
     RPC_MAX_BARS,
@@ -70,7 +72,7 @@ PROVIDER_ID = "mt5_exness"
 INSTRUMENT_TYPE = "broker_cfd"
 
 SUPPORTED_TIMEFRAMES = ("M1", "M5", "M15", "M30", "H1", "H4", "D1")
-VALID_CAPTURE_MODES = ("legacy", "python_v2", "native_shadow")
+VALID_CAPTURE_MODES = ("legacy", "python_v2", "native", "native_shadow")
 
 
 def _parse_bool_env(name: str, default: bool) -> bool:
@@ -108,6 +110,14 @@ class FeederConfig:
     batch_max_events: int = 128
     history_deadline_sec: float = 4.0
     use_ipc_owner_thread: bool = False
+    # Local Native MQL5 WebSocket IPC Bridge (active ONLY when capture_mode in ('native', 'native_shadow'))
+    native_ipc_host: str = "127.0.0.1"
+    native_ipc_port: int = 18765
+    native_ipc_path: str = "/native-ipc"
+    native_ipc_token: str = ""
+    native_ipc_stale_sec: float = 10.0
+    native_ipc_failback_stable_sec: float = 5.0
+    native_shadow_log_path: str = ""
 
     def __post_init__(self) -> None:
         mode = str(self.capture_mode or "legacy").strip().lower()
@@ -118,7 +128,11 @@ class FeederConfig:
 
     @property
     def is_v2_active(self) -> bool:
-        return bool(self.market_data_v2_enabled or self.capture_mode == "python_v2")
+        return bool(self.market_data_v2_enabled or self.capture_mode in ("python_v2", "native", "native_shadow"))
+
+    @property
+    def is_native_bridge_enabled(self) -> bool:
+        return self.capture_mode in ("native", "native_shadow")
 
     @classmethod
     def from_env(cls) -> FeederConfig:
@@ -150,8 +164,22 @@ class FeederConfig:
             hist_deadline = 4.0
         use_ipc_thread = _parse_bool_env(
             "MT5_FEEDER_IPC_OWNER_THREAD",
-            default=(v2_enabled or capture_mode == "python_v2"),
+            default=(v2_enabled or capture_mode in ("python_v2", "native", "native_shadow")),
         )
+        try:
+            native_port = max(1, min(65535, int(os.getenv("MT5_NATIVE_IPC_PORT", "18765").strip())))
+        except ValueError:
+            native_port = 18765
+        try:
+            native_stale = max(0.5, min(120.0, float(os.getenv("MT5_NATIVE_IPC_STALE_SEC", "10.0").strip())))
+        except ValueError:
+            native_stale = 10.0
+        try:
+            native_failback = max(
+                0.0, min(120.0, float(os.getenv("MT5_NATIVE_IPC_FAILBACK_STABLE_SEC", "5.0").strip()))
+            )
+        except ValueError:
+            native_failback = 5.0
         return cls(
             ws_url=ws_url,
             api_key=api_key,
@@ -173,6 +201,13 @@ class FeederConfig:
             batch_max_events=batch_max,
             history_deadline_sec=hist_deadline,
             use_ipc_owner_thread=use_ipc_thread,
+            native_ipc_host=os.getenv("MT5_NATIVE_IPC_HOST", "127.0.0.1").strip() or "127.0.0.1",
+            native_ipc_port=native_port,
+            native_ipc_path=os.getenv("MT5_NATIVE_IPC_PATH", "/native-ipc").strip() or "/native-ipc",
+            native_ipc_token=os.getenv("MT5_NATIVE_IPC_TOKEN", "").strip(),
+            native_ipc_stale_sec=native_stale,
+            native_ipc_failback_stable_sec=native_failback,
+            native_shadow_log_path=os.getenv("MT5_NATIVE_SHADOW_LOG_PATH", "").strip(),
         )
 
 
@@ -527,6 +562,106 @@ class MT5MarketFeeder:
         self._dom_seq: dict[str, int] = {}
         self._stop_event = asyncio.Event()
 
+        # Local Native MQL5 WebSocket IPC Bridge (enabled ONLY in 'native' or 'native_shadow' modes)
+        self.source_controller: ActiveSourceController | None = None
+        self.native_bridge: NativeIpcBridge | None = None
+        self.shadow_comparator: LiveShadowComparator | None = None
+        self._native_outbound_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=4096)
+        if config.is_native_bridge_enabled:
+            self.source_controller = ActiveSourceController(
+                mode=config.capture_mode,
+                base_epoch=self.stream_epoch,
+                stale_sec=config.native_ipc_stale_sec,
+                failback_stable_sec=config.native_ipc_failback_stable_sec,
+            )
+            self.metrics.set_gauge("active_capture_source", self.source_controller.active_source)
+            if config.capture_mode == "native_shadow":
+                self.shadow_comparator = LiveShadowComparator()
+            self.native_bridge = NativeIpcBridge(
+                NativeBridgeConfig(
+                    host=config.native_ipc_host,
+                    port=config.native_ipc_port,
+                    path=config.native_ipc_path,
+                    auth_token=config.native_ipc_token,
+                    stale_sec=config.native_ipc_stale_sec,
+                    failback_stable_sec=config.native_ipc_failback_stable_sec,
+                    shadow_log_path=config.native_shadow_log_path,
+                ),
+                on_frame=self._on_native_frame,
+            )
+
+    def _sync_native_source_state(self, *, now_mono: float | None = None) -> str | None:
+        """Evaluate Native MQ5 <-> Python Capture failover/failback and sync stream_epoch."""
+        if self.source_controller is None or self.native_bridge is None:
+            return None
+        transition = self.source_controller.evaluate_transition(
+            native_connected=self.native_bridge.connected,
+            native_last_activity_mono=self.native_bridge.last_activity_mono,
+            native_connected_since_mono=self.native_bridge.connected_since_mono,
+            cursor_engine=self.cursor_engine,
+            now_mono=now_mono,
+        )
+        if transition is not None:
+            self.stream_epoch = self.source_controller.current_epoch
+            self.journal.stream_epoch = self.stream_epoch
+            self.metrics.set_gauge("active_capture_source", self.source_controller.active_source)
+        return transition
+
+    async def _on_native_frame(self, frame: dict[str, Any]) -> None:
+        """Handle a validated Protocol V2 frame received from HuseynovlarFeedAdapter.mq5 over 127.0.0.1."""
+        if self.config.capture_mode == "native_shadow":
+            if self.shadow_comparator is not None:
+                self.shadow_comparator.record_native_frame(frame)
+            return
+
+        if self.config.capture_mode != "native" or self.source_controller is None:
+            return
+
+        self._sync_native_source_state()
+        if self.source_controller.active_source != "native":
+            return
+
+        msg_type = frame.get("type")
+        if msg_type == "tick_batch":
+            inst_id = str(frame["instrument_id"])
+            broker_sym = str(frame["broker_symbol"])
+            filtered = self.source_controller.filter_and_record_events(
+                inst_id, list(frame["events"]), source="native"
+            )
+            if not filtered:
+                return
+            cap_ms = int(time.time() * 1000)
+            stamped_events: list[dict[str, Any]] = []
+            for ev in filtered:
+                seq = self.journal.allocate_seq(inst_id)
+                ev_copy = {**ev, "seq": seq}
+                self.journal.append(inst_id, ev_copy, now_utc_ms=cap_ms)
+                self.source_controller.record_published_seq(inst_id, seq)
+                self.metrics.inc("events_captured")
+                self.metrics.inc("events_durable")
+                self.metrics.mark_symbol_received(inst_id)
+                stamped_events.append(ev_copy)
+            batch = build_tick_batch(
+                feed_id=self.config.feed_id,
+                stream_epoch=self.stream_epoch,
+                instrument_id=inst_id,
+                provider_id=str(frame.get("provider_id") or PROVIDER_ID),
+                broker_symbol=broker_sym,
+                events=stamped_events,
+            )
+            try:
+                self._native_outbound_queue.put_nowait(batch)
+            except asyncio.QueueFull:
+                self.metrics.inc("queue_overloaded_count")
+        elif msg_type in ("dom_snapshot", "gap", "catalog_snapshot"):
+            forwarded = {**frame, "feed_id": self.config.feed_id, "stream_epoch": self.stream_epoch}
+            try:
+                self._native_outbound_queue.put_nowait(forwarded)
+            except asyncio.QueueFull:
+                self.metrics.inc("queue_overloaded_count")
+        elif msg_type == "heartbeat" and isinstance(frame.get("metrics"), dict):
+            self.metrics.set_gauge("native_metrics", dict(frame["metrics"]))
+
     def _on_ipc_recovered(self) -> None:
         """Re-select catalog symbols and active DOM subscriptions ONCE after controlled IPC recovery."""
         for broker_sym in list(self.catalog.by_broker_symbol.keys()):
@@ -833,11 +968,15 @@ class MT5MarketFeeder:
             canon, broker_sym = self.resolve_broker_symbol(raw_sym)
             if broker_sym:
                 await self._run_ipc_live(lambda c=canon, b=broker_sym: self._subscribe_dom_idempotent(c, b))
+                if self.native_bridge is not None and self.native_bridge.connected:
+                    await self.native_bridge.send_control({"type": "subscribe_dom", "symbol": broker_sym})
         elif msg_type == "unsubscribe_dom":
             raw_sym = str(msg.get("symbol") or "")
             canon = normalize_broker_symbol(raw_sym, strip_suffixes=self.config.strip_suffixes)
             broker_sym = self.symbol_map.get(canon)
             await self._run_ipc_live(lambda c=canon, b=broker_sym: self._unsubscribe_dom_idempotent(c, b))
+            if broker_sym and self.native_bridge is not None and self.native_bridge.connected:
+                await self.native_bridge.send_control({"type": "unsubscribe_dom", "symbol": broker_sym})
         elif msg_type == "ping":
             await send_fn({"type": "pong", "ts_ms": int(time.time() * 1000)})
 
@@ -962,6 +1101,10 @@ class MT5MarketFeeder:
                 ok = await self._run_ipc_live(lambda c=canon, b=broker_sym: self._subscribe_dom_idempotent(c, b))
             else:
                 ok = await self._run_ipc_live(lambda c=canon, b=broker_sym: self._unsubscribe_dom_idempotent(c, b))
+            if self.native_bridge is not None and self.native_bridge.connected:
+                await self.native_bridge.send_control(
+                    {"type": method, "instrument_id": inst_id or broker_sym, "symbol": broker_sym}
+                )
             await send_fn(
                 build_rpc_response(
                     feed_id=self.config.feed_id,
@@ -1120,10 +1263,50 @@ class MT5MarketFeeder:
         return sent
 
     async def poll_once_v2(self, send_fn: Any) -> int:
-        """Protocol V2 capture cycle: fast latest quote lane + CopyTicks cursor + ordered journal + full DOM."""
+        """Protocol V2 capture cycle: native IPC drain or Python V2 CopyTicks cursor + ordered journal + DOM."""
         t0 = time.monotonic()
         self.metrics.set_gauge("capture_state", "RUNNING")
         sent = 0
+
+        # Evaluate Native MQ5 <-> Python Capture source state & epoch fencing
+        if self.source_controller is not None:
+            self._sync_native_source_state()
+            if self.source_controller.consume_epoch_changed():
+                await send_fn(
+                    build_hello(
+                        feed_id=self.config.feed_id,
+                        stream_epoch=self.stream_epoch,
+                        catalog_revision=self.catalog.revision,
+                        implementation_version=self.config.implementation_version,
+                    )
+                )
+                sent += 1
+
+            # Single Active Publisher invariant: when Native MQ5 is active, drain native frames ONLY
+            # (never run Python tick/DOM capture simultaneously -> zero double publication!)
+            if self.config.capture_mode == "native" and self.source_controller.active_source == "native":
+                drained = 0
+                while drained < 256:
+                    try:
+                        frame = self._native_outbound_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                    if frame.get("stream_epoch") != self.stream_epoch:
+                        frame = {**frame, "stream_epoch": self.stream_epoch}
+                    await send_fn(frame)
+                    if frame.get("type") == "tick_batch":
+                        self.metrics.inc("events_delivered", len(frame.get("events") or []))
+                    elif frame.get("type") == "dom_snapshot":
+                        self.metrics.inc("dom_snapshots_sent")
+                    sent += 1
+                    drained += 1
+
+                q_depth, q_age = self.journal.queue_stats()
+                self.metrics.set_gauge("queue_depth", q_depth)
+                self.metrics.set_gauge("queue_oldest_age_ms", q_age)
+                self.metrics.full_scan_ms.observe((time.monotonic() - t0) * 1000.0)
+                return sent
+
         copy_range_fn = getattr(self.adapter, "copy_ticks_range_raw", None)
         get_raw_fn = getattr(self.adapter, "get_tick_raw", None)
         get_dom_raw_fn = getattr(self.adapter, "get_dom_snapshot_raw", None)
@@ -1173,8 +1356,15 @@ class MT5MarketFeeder:
                             )
                         )
                         sent += 1
-                    for ev in adv.accepted_events:
-                        self.journal.append(inst_id, ev, now_utc_ms=cap_ms)
+                    accepted = adv.accepted_events
+                    if self.source_controller is not None:
+                        accepted = self.source_controller.filter_and_record_events(
+                            inst_id, accepted, source=self.source_controller.active_source
+                        )
+                    for ev in accepted:
+                        seq = self.journal.append(inst_id, ev, now_utc_ms=cap_ms)
+                        if self.source_controller is not None:
+                            self.source_controller.record_published_seq(inst_id, seq)
                         self.metrics.inc("events_durable")
             elif callable(get_raw_fn):
                 raw_tick = await self._run_ipc_live(lambda b=broker_sym: get_raw_fn(b))
@@ -1201,10 +1391,20 @@ class MT5MarketFeeder:
                             flags=raw_tick.get("flags"),
                             source_time_ms_raw=raw_tick.get("time_msc"),
                         )
-                        self.journal.append(inst_id, ev, now_utc_ms=cap_ms)
-                        self.metrics.inc("events_captured")
-                        self.metrics.inc("events_durable")
-                        self.metrics.mark_symbol_received(inst_id)
+                        filtered_single = (
+                            self.source_controller.filter_and_record_events(
+                                inst_id, [ev], source=self.source_controller.active_source
+                            )
+                            if self.source_controller is not None
+                            else [ev]
+                        )
+                        if filtered_single:
+                            self.journal.append(inst_id, filtered_single[0], now_utc_ms=cap_ms)
+                            if self.source_controller is not None:
+                                self.source_controller.record_published_seq(inst_id, seq)
+                            self.metrics.inc("events_captured")
+                            self.metrics.inc("events_durable")
+                            self.metrics.mark_symbol_received(inst_id)
                         self._last_tick_sig[inst_id] = sig
 
             # Flush unacked journal events in bounded batches (ACK advances ONLY on receiver ack!)
@@ -1220,6 +1420,8 @@ class MT5MarketFeeder:
                 )
                 send_t0 = time.monotonic()
                 await send_fn(batch_msg)
+                if self.shadow_comparator is not None:
+                    self.shadow_comparator.record_python_frame(batch_msg)
                 self.metrics.capture_to_send_ms.observe((time.monotonic() - send_t0) * 1000.0)
                 self.metrics.inc("events_delivered", len(unacked))
                 sent += 1
@@ -1295,102 +1497,116 @@ class MT5MarketFeeder:
         """Maintain a persistent WebSocket connection with exponential backoff and micro-loop streaming."""
         import websockets
 
+        if self.native_bridge is not None:
+            await self.native_bridge.start()
+
         backoff = self.config.reconnect_min_sec
         headers = {"X-MT5-Feeder-Key": self.config.api_key} if self.config.api_key else {}
         poll_interval_sec = max(0.005, self.config.poll_ms / 1000.0)
 
-        while not self._stop_event.is_set():
-            try:
-                async with websockets.connect(
-                    self.config.ws_url,
-                    additional_headers=headers,
-                    ping_interval=self.config.heartbeat_sec,
-                    ping_timeout=self.config.heartbeat_sec,
-                    max_size=4 * 1024 * 1024,
-                ) as ws:
-                    backoff = self.config.reconnect_min_sec
-                    self._last_tick_sig.clear()
-                    self._last_dom_sig.clear()
-                    logger.info("mt5_feeder: connected to %s (v2=%s)", self.config.ws_url, self.config.is_v2_active)
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    async with websockets.connect(
+                        self.config.ws_url,
+                        additional_headers=headers,
+                        ping_interval=self.config.heartbeat_sec,
+                        ping_timeout=self.config.heartbeat_sec,
+                        max_size=4 * 1024 * 1024,
+                    ) as ws:
+                        backoff = self.config.reconnect_min_sec
+                        self._last_tick_sig.clear()
+                        self._last_dom_sig.clear()
+                        logger.info(
+                            "mt5_feeder: connected to %s (v2=%s, mode=%s)",
+                            self.config.ws_url,
+                            self.config.is_v2_active,
+                            self.config.capture_mode,
+                        )
 
-                    async def _send(payload: dict[str, Any]) -> None:
+                        async def _send(payload: dict[str, Any]) -> None:
+                            if self.config.is_v2_active:
+                                await ws.send(dumps_strict(payload))
+                            else:
+                                await ws.send(json.dumps(payload, allow_nan=False))
+
                         if self.config.is_v2_active:
-                            await ws.send(dumps_strict(payload))
+                            await _send(
+                                build_hello(
+                                    feed_id=self.config.feed_id,
+                                    stream_epoch=self.stream_epoch,
+                                    catalog_revision=self.catalog.revision,
+                                    implementation_version=self.config.implementation_version,
+                                )
+                            )
+                            snap = self.catalog.to_snapshot_payload()
+                            await _send(
+                                build_catalog_snapshot(
+                                    feed_id=self.config.feed_id,
+                                    stream_epoch=self.stream_epoch,
+                                    catalog_revision=snap["catalog_revision"],
+                                    entries=snap["entries"],
+                                    collisions=snap["collisions"],
+                                    subscription_failures=snap["subscription_failures"],
+                                    discovered_new_symbols=snap["discovered_new_symbols"],
+                                )
+                            )
                         else:
-                            await ws.send(json.dumps(payload, allow_nan=False))
-
-                    if self.config.is_v2_active:
-                        await _send(
-                            build_hello(
-                                feed_id=self.config.feed_id,
-                                stream_epoch=self.stream_epoch,
-                                catalog_revision=self.catalog.revision,
-                                implementation_version=self.config.implementation_version,
+                            await _send(
+                                {
+                                    "type": "hello",
+                                    "provider": PROVIDER_ID,
+                                    "instrument_type": INSTRUMENT_TYPE,
+                                    "read_only": True,
+                                    "symbols": sorted(self.symbol_map.keys()),
+                                    "symbol_map": self.symbol_map,
+                                    "ts_ms": int(time.time() * 1000),
+                                }
                             )
-                        )
-                        snap = self.catalog.to_snapshot_payload()
-                        await _send(
-                            build_catalog_snapshot(
-                                feed_id=self.config.feed_id,
-                                stream_epoch=self.stream_epoch,
-                                catalog_revision=snap["catalog_revision"],
-                                entries=snap["entries"],
-                                collisions=snap["collisions"],
-                                subscription_failures=snap["subscription_failures"],
-                                discovered_new_symbols=snap["discovered_new_symbols"],
-                            )
-                        )
-                    else:
-                        await _send(
-                            {
-                                "type": "hello",
-                                "provider": PROVIDER_ID,
-                                "instrument_type": INSTRUMENT_TYPE,
-                                "read_only": True,
-                                "symbols": sorted(self.symbol_map.keys()),
-                                "symbol_map": self.symbol_map,
-                                "ts_ms": int(time.time() * 1000),
-                            }
-                        )
 
-                    async def _reader() -> None:
-                        async for raw in ws:
-                            try:
-                                data = json.loads(raw)
-                            except json.JSONDecodeError:
-                                continue
-                            if isinstance(data, dict):
-                                await self.handle_command(data, _send)
+                        async def _reader() -> None:
+                            async for raw in ws:
+                                try:
+                                    data = json.loads(raw)
+                                except json.JSONDecodeError:
+                                    continue
+                                if isinstance(data, dict):
+                                    await self.handle_command(data, _send)
 
-                    async def _streamer() -> None:
-                        last_hb = time.monotonic()
-                        while not self._stop_event.is_set():
-                            await self.poll_once(_send)
-                            if self.config.is_v2_active and (time.monotonic() - last_hb) >= self.config.heartbeat_sec:
-                                await _send(self.build_heartbeat_v2())
-                                last_hb = time.monotonic()
-                            await asyncio.sleep(poll_interval_sec)
+                        async def _streamer() -> None:
+                            last_hb = time.monotonic()
+                            while not self._stop_event.is_set():
+                                await self.poll_once(_send)
+                                if self.config.is_v2_active and (
+                                    time.monotonic() - last_hb
+                                ) >= self.config.heartbeat_sec:
+                                    await _send(self.build_heartbeat_v2())
+                                    last_hb = time.monotonic()
+                                await asyncio.sleep(poll_interval_sec)
 
-                    reader_task = asyncio.create_task(_reader())
-                    streamer_task = asyncio.create_task(_streamer())
-                    done, pending = await asyncio.wait(
-                        {reader_task, streamer_task},
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
-                    for task in pending:
-                        task.cancel()
-                        with contextlib.suppress(asyncio.CancelledError):
-                            await task
-                    for task in done:
-                        if task.exception() is not None:
-                            raise task.exception()
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("mt5_feeder: connection error (%s); reconnecting in %.1fs", exc, backoff)
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
-                backoff = min(self.config.reconnect_max_sec, backoff * 2.0)
+                        reader_task = asyncio.create_task(_reader())
+                        streamer_task = asyncio.create_task(_streamer())
+                        done, pending = await asyncio.wait(
+                            {reader_task, streamer_task},
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        for task in pending:
+                            task.cancel()
+                            with contextlib.suppress(asyncio.CancelledError):
+                                await task
+                        for task in done:
+                            if task.exception() is not None:
+                                raise task.exception()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("mt5_feeder: connection error (%s); reconnecting in %.1fs", exc, backoff)
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
+                    backoff = min(self.config.reconnect_max_sec, backoff * 2.0)
+        finally:
+            if self.native_bridge is not None:
+                await self.native_bridge.stop()
 
     def stop(self) -> None:
         self._stop_event.set()

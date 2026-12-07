@@ -36,7 +36,7 @@ class LatencyHistogram:
     def _percentile(self, ordered: list[float], pct: float) -> float | None:
         if not ordered:
             return None
-        idx = int(math.ceil((pct / 100.0) * len(ordered))) - 1
+        idx = math.ceil((pct / 100.0) * len(ordered)) - 1
         idx = max(0, min(len(ordered) - 1, idx))
         return ordered[idx]
 

@@ -58,6 +58,9 @@ class SymbolParityReport:
     extra_in_native: int = 0
     same_ms_max_multiplicity_python: int = 0
     same_ms_max_multiplicity_native: int = 0
+    python_instrument_id: str | None = None
+    native_instrument_id: str | None = None
+    instrument_id_match: bool = True
 
 
 @dataclass
@@ -67,6 +70,7 @@ class ShadowComparisonReport:
     matched_events: int = 0
     missing_in_native: int = 0
     extra_in_native: int = 0
+    instrument_id_mismatches: int = 0
     per_symbol: dict[str, SymbolParityReport] = field(default_factory=dict)
     python_capture_lag: LatencySummary = field(default_factory=LatencySummary)
     native_capture_lag: LatencySummary = field(default_factory=LatencySummary)
@@ -92,11 +96,14 @@ def _extract_tick_events(frames: Iterable[dict[str, Any]]) -> list[dict[str, Any
         ftype = str(frame.get("type") or "")
         if ftype == "tick_batch":
             sym = str(frame.get("broker_symbol") or frame.get("symbol") or "")
+            inst_id = frame.get("instrument_id")
             for ev in frame.get("events") or []:
                 if isinstance(ev, dict):
                     merged = dict(ev)
                     if not merged.get("broker_symbol"):
                         merged["broker_symbol"] = sym
+                    if inst_id and not merged.get("instrument_id"):
+                        merged["instrument_id"] = inst_id
                     out.append(merged)
         elif ftype == "tick":
             data = frame.get("data") if isinstance(frame.get("data"), dict) else frame
@@ -167,7 +174,7 @@ def compare_shadow_streams(
     python_frames: Iterable[dict[str, Any]],
     native_frames: Iterable[dict[str, Any]],
 ) -> ShadowComparisonReport:
-    """Compare Python V2 and Native MQL5 Shadow Protocol V2 streams with multiset parity."""
+    """Compare Python V2 and Native MQL5 Shadow Protocol V2 streams with multiset & instrument_id parity."""
     py_events = _extract_tick_events(python_frames)
     nat_events = _extract_tick_events(native_frames)
 
@@ -175,18 +182,24 @@ def compare_shadow_streams(
     nat_by_sym: dict[str, Counter[TickTupleKey]] = defaultdict(Counter)
     py_ms_mult: dict[str, Counter[int]] = defaultdict(Counter)
     nat_ms_mult: dict[str, Counter[int]] = defaultdict(Counter)
+    py_inst_id: dict[str, str] = {}
+    nat_inst_id: dict[str, str] = {}
 
     for ev in py_events:
         key = _make_tick_key(ev)
         py_by_sym[key.broker_symbol][key] += 1
         if key.source_time_ms_raw is not None:
             py_ms_mult[key.broker_symbol][key.source_time_ms_raw] += 1
+        if ev.get("instrument_id") and key.broker_symbol not in py_inst_id:
+            py_inst_id[key.broker_symbol] = str(ev["instrument_id"])
 
     for ev in nat_events:
         key = _make_tick_key(ev)
         nat_by_sym[key.broker_symbol][key] += 1
         if key.source_time_ms_raw is not None:
             nat_ms_mult[key.broker_symbol][key.source_time_ms_raw] += 1
+        if ev.get("instrument_id") and key.broker_symbol not in nat_inst_id:
+            nat_inst_id[key.broker_symbol] = str(ev["instrument_id"])
 
     all_symbols = sorted(set(py_by_sym.keys()) | set(nat_by_sym.keys()))
     report = ShadowComparisonReport(
@@ -202,6 +215,11 @@ def compare_shadow_streams(
         matched = sum((py_c & nat_c).values())
         missing = sum((py_c - nat_c).values())
         extra = sum((nat_c - py_c).values())
+        p_iid = py_inst_id.get(sym)
+        n_iid = nat_inst_id.get(sym)
+        iid_match = (p_iid == n_iid) if (p_iid is not None and n_iid is not None) else True
+        if not iid_match:
+            report.instrument_id_mismatches += 1
         sym_rep = SymbolParityReport(
             broker_symbol=sym,
             python_count=sum(py_c.values()),
@@ -211,6 +229,9 @@ def compare_shadow_streams(
             extra_in_native=extra,
             same_ms_max_multiplicity_python=max(py_ms_mult[sym].values(), default=0),
             same_ms_max_multiplicity_native=max(nat_ms_mult[sym].values(), default=0),
+            python_instrument_id=p_iid,
+            native_instrument_id=n_iid,
+            instrument_id_match=iid_match,
         )
         report.per_symbol[sym] = sym_rep
         report.matched_events += matched
@@ -218,6 +239,27 @@ def compare_shadow_streams(
         report.extra_in_native += extra
 
     return report
+
+
+class LiveShadowComparator:
+    """Bounded in-memory collector for live `native_shadow` runs inside `MT5MarketFeeder`."""
+
+    def __init__(self, *, max_frames: int = 16384) -> None:
+        from collections import deque
+
+        self._python_frames: deque[dict[str, Any]] = deque(maxlen=max(64, int(max_frames)))
+        self._native_frames: deque[dict[str, Any]] = deque(maxlen=max(64, int(max_frames)))
+
+    def record_python_frame(self, frame: dict[str, Any]) -> None:
+        if frame.get("type") in ("tick_batch", "tick"):
+            self._python_frames.append(frame)
+
+    def record_native_frame(self, frame: dict[str, Any]) -> None:
+        if frame.get("type") in ("tick_batch", "tick"):
+            self._native_frames.append(frame)
+
+    def build_report(self) -> ShadowComparisonReport:
+        return compare_shadow_streams(list(self._python_frames), list(self._native_frames))
 
 
 def load_jsonl_frames(path: str | Path) -> list[dict[str, Any]]:
@@ -231,3 +273,14 @@ def load_jsonl_frames(path: str | Path) -> list[dict[str, Any]]:
             if isinstance(obj, dict):
                 frames.append(obj)
     return frames
+
+
+if __name__ == "__main__":
+    import dataclasses
+    import sys
+
+    if len(sys.argv) != 3:
+        print("Usage: python -m mt5_feeder.native.shadow_harness <python_v2.jsonl> <native_shadow.jsonl>")
+        raise SystemExit(2)
+    rep = compare_shadow_streams(load_jsonl_frames(sys.argv[1]), load_jsonl_frames(sys.argv[2]))
+    print(json.dumps(dataclasses.asdict(rep), indent=2))
