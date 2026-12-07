@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huseynovlar.org/schemas/market-data-v2/protocol-v2.schema.json",
+  "title": "Huseynovlar Market Data Engine Protocol V2",
+  "description": "Strict UTF-8 JSON wire contract for Protocol V2. Non-finite numbers (NaN/Infinity) are forbidden; full broker numeric precision is preserved; missing API fields are explicit null.",
+  "oneOf": [
+    { "$ref": "#/$defs/hello" },
+    { "$ref": "#/$defs/tick_batch" },
+    { "$ref": "#/$defs/catalog_snapshot" },
+    { "$ref": "#/$defs/dom_snapshot" },
+    { "$ref": "#/$defs/bar_update" },
+    { "$ref": "#/$defs/heartbeat" },
+    { "$ref": "#/$defs/ack" },
+    { "$ref": "#/$defs/resume" },
+    { "$ref": "#/$defs/gap" },
+    { "$ref": "#/$defs/rpc_request" },
+    { "$ref": "#/$defs/rpc_response" }
+  ],
+  "$defs": {
+    "envelope_common": {
+      "type": "object",
+      "required": ["type", "schema_version", "feed_id", "stream_epoch"],
+      "properties": {
+        "schema_version": { "const": 2 },
+        "feed_id": { "type": "string", "minLength": 1 },
+        "stream_epoch": { "type": "string", "minLength": 1 }
+      }
+    },
+    "hello": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": ["type", "capabilities", "catalog_revision", "implementation_version"],
+      "properties": {
+        "type": { "const": "hello" },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "catalog_revision": { "type": "integer", "minimum": 0 },
+        "implementation_version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "tick_event": {
+      "type": "object",
+      "required": [
+        "seq",
+        "source_time_ms_raw",
+        "source_time_utc_ms",
+        "capture_time_utc_ms",
+        "bid",
+        "ask",
+        "last",
+        "volume_integer",
+        "volume_real",
+        "flags",
+        "quality_flags",
+        "kind"
+      ],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 0 },
+        "source_time_ms_raw": { "type": ["integer", "null"], "minimum": 1 },
+        "source_time_utc_ms": { "type": ["integer", "null"], "minimum": 1 },
+        "capture_time_utc_ms": { "type": "integer", "minimum": 1 },
+        "bid": { "type": ["number", "null"] },
+        "ask": { "type": ["number", "null"] },
+        "last": { "type": ["number", "null"] },
+        "last_raw": { "type": ["number", "null"] },
+        "volume_integer": { "type": ["integer", "null"], "minimum": 0 },
+        "volume_real": { "type": ["number", "null"], "minimum": 0 },
+        "flags": { "type": ["integer", "null"], "minimum": 0 },
+        "mid": { "type": ["number", "null"] },
+        "spread": { "type": ["number", "null"] },
+        "price_valid": { "type": "boolean" },
+        "quote_direction": { "enum": ["up", "down", "unchanged", null] },
+        "trade_side": { "enum": ["buy", "sell", null] },
+        "quality_flags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "kind": { "enum": ["quote", "trade", "volume_update"] }
+      }
+    },
+    "tick_batch": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": [
+        "type",
+        "instrument_id",
+        "provider_id",
+        "broker_symbol",
+        "first_seq",
+        "events"
+      ],
+      "properties": {
+        "type": { "const": "tick_batch" },
+        "instrument_id": { "type": "string", "minLength": 1 },
+        "provider_id": { "type": "string", "minLength": 1 },
+        "broker_symbol": { "type": "string", "minLength": 1 },
+        "first_seq": { "type": "integer", "minimum": 0 },
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 512,
+          "items": { "$ref": "#/$defs/tick_event" }
+        }
+      }
+    },
+    "catalog_entry": {
+      "type": "object",
+      "required": [
+        "instrument_id",
+        "broker_symbol",
+        "canonical_symbol",
+        "server_id",
+        "account_type"
+      ],
+      "properties": {
+        "instrument_id": { "type": "string", "minLength": 1 },
+        "provider_id": { "type": "string", "minLength": 1 },
+        "broker_symbol": { "type": "string", "minLength": 1 },
+        "canonical_symbol": { "type": "string", "minLength": 1 },
+        "server_id": { "type": "string", "minLength": 1 },
+        "account_type": { "type": "string", "minLength": 1 },
+        "asset_class": { "type": ["string", "null"] },
+        "digits": { "type": ["integer", "null"] },
+        "point": { "type": ["number", "null"] },
+        "tick_size": { "type": ["number", "null"] },
+        "contract_size": { "type": ["number", "null"] },
+        "chart_mode": { "enum": ["BID", "LAST", null] },
+        "depth_available": { "type": ["boolean", "null"] },
+        "session_timezone": { "type": ["string", "null"] },
+        "subscription_delayed": { "type": ["boolean", "null"] },
+        "selected": { "type": "boolean" }
+      }
+    },
+    "catalog_collision": {
+      "type": "object",
+      "required": ["canonical_symbol", "broker_symbols", "chosen_broker_symbol"],
+      "properties": {
+        "canonical_symbol": { "type": "string", "minLength": 1 },
+        "broker_symbols": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "instrument_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "chosen_broker_symbol": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string" }
+      }
+    },
+    "catalog_snapshot": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": ["type", "catalog_revision", "entries", "collisions"],
+      "properties": {
+        "type": { "const": "catalog_snapshot" },
+        "catalog_revision": { "type": "integer", "minimum": 0 },
+        "entries": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/catalog_entry" }
+        },
+        "collisions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/catalog_collision" }
+        },
+        "subscription_failures": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "discovered_new_symbols": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "dom_level": {
+      "type": "object",
+      "required": ["price", "size", "book_type"],
+      "properties": {
+        "price": { "type": "number", "exclusiveMinimum": 0 },
+        "size": { "type": ["number", "null"], "minimum": 0 },
+        "book_type": {
+          "enum": ["bid_limit", "ask_limit", "bid_market", "ask_market", "l1_quote", "unknown"]
+        }
+      }
+    },
+    "dom_snapshot": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": [
+        "type",
+        "instrument_id",
+        "provider_id",
+        "broker_symbol",
+        "seq",
+        "capture_time_utc_ms",
+        "depth_mode",
+        "bids",
+        "asks",
+        "complete_snapshot",
+        "quality_flags"
+      ],
+      "properties": {
+        "type": { "const": "dom_snapshot" },
+        "instrument_id": { "type": "string", "minLength": 1 },
+        "provider_id": { "type": "string", "minLength": 1 },
+        "broker_symbol": { "type": "string", "minLength": 1 },
+        "seq": { "type": "integer", "minimum": 0 },
+        "capture_time_utc_ms": { "type": "integer", "minimum": 1 },
+        "source_time_ms_raw": { "type": ["integer", "null"], "minimum": 1 },
+        "source_time_utc_ms": { "type": ["integer", "null"], "minimum": 1 },
+        "depth_mode": { "enum": ["L1", "L2"] },
+        "bids": { "type": "array", "items": { "$ref": "#/$defs/dom_level" } },
+        "asks": { "type": "array", "items": { "$ref": "#/$defs/dom_level" } },
+        "complete_snapshot": { "type": "boolean" },
+        "quality_flags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "bar_update": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": [
+        "type",
+        "instrument_id",
+        "provider_id",
+        "broker_symbol",
+        "timeframe",
+        "open_time_utc_ms",
+        "close_time_utc_ms",
+        "chart_mode",
+        "open",
+        "high",
+        "low",
+        "close",
+        "tick_volume",
+        "real_volume",
+        "revision",
+        "final",
+        "authoritative",
+        "quality_flags"
+      ],
+      "properties": {
+        "type": { "const": "bar_update" },
+        "instrument_id": { "type": "string", "minLength": 1 },
+        "provider_id": { "type": "string", "minLength": 1 },
+        "broker_symbol": { "type": "string", "minLength": 1 },
+        "timeframe": { "type": "string", "minLength": 1 },
+        "open_time_utc_ms": { "type": "integer", "minimum": 1 },
+        "close_time_utc_ms": { "type": "integer", "minimum": 1 },
+        "chart_mode": { "enum": ["BID", "LAST"] },
+        "open": { "type": "number" },
+        "high": { "type": "number" },
+        "low": { "type": "number" },
+        "close": { "type": "number" },
+        "tick_volume": { "type": "integer", "minimum": 0 },
+        "real_volume": { "type": ["number", "null"], "minimum": 0 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "final": { "type": "boolean" },
+        "authoritative": { "type": "boolean" },
+        "through_seq": { "type": ["integer", "null"], "minimum": 0 },
+        "quality_flags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "heartbeat": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": [
+        "type",
+        "capture_state",
+        "ipc_state",
+        "catalog_count",
+        "last_successful_ipc_utc_ms",
+        "queue_depth",
+        "queue_oldest_age_ms",
+        "latest_acked_seq"
+      ],
+      "properties": {
+        "type": { "const": "heartbeat" },
+        "capture_state": { "type": "string", "minLength": 1 },
+        "ipc_state": { "type": "string", "minLength": 1 },
+        "catalog_count": { "type": "integer", "minimum": 0 },
+        "last_successful_ipc_utc_ms": { "type": ["integer", "null"], "minimum": 1 },
+        "queue_depth": { "type": "integer", "minimum": 0 },
+        "queue_oldest_age_ms": { "type": "integer", "minimum": 0 },
+        "latest_acked_seq": { "type": "integer", "minimum": 0 },
+        "metrics": { "type": "object" }
+      }
+    },
+    "ack": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": ["type", "instrument_id", "highest_contiguous_durable_seq"],
+      "properties": {
+        "type": { "const": "ack" },
+        "instrument_id": { "type": "string", "minLength": 1 },
+        "highest_contiguous_durable_seq": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "resume": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": ["type", "cursors"],
+      "properties": {
+        "type": { "const": "resume" },
+        "cursors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["instrument_id", "after_seq"],
+            "properties": {
+              "instrument_id": { "type": "string", "minLength": 1 },
+              "after_seq": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "gap": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": ["type", "instrument_id", "reason", "recoverable"],
+      "properties": {
+        "type": { "const": "gap" },
+        "instrument_id": { "type": "string", "minLength": 1 },
+        "from_seq": { "type": ["integer", "null"], "minimum": 0 },
+        "to_seq": { "type": ["integer", "null"], "minimum": 0 },
+        "from_source_time_ms": { "type": ["integer", "null"], "minimum": 1 },
+        "to_source_time_ms": { "type": ["integer", "null"], "minimum": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "recoverable": { "type": "boolean" },
+        "evidence": { "type": "object" }
+      }
+    },
+    "rpc_request": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": ["type", "req_id", "method", "params"],
+      "properties": {
+        "type": { "const": "rpc_request" },
+        "req_id": { "type": "string", "minLength": 1 },
+        "method": {
+          "enum": ["get_quotes", "get_bars", "get_ticks", "subscribe_dom", "unsubscribe_dom"]
+        },
+        "instrument_id": { "type": ["string", "null"] },
+        "params": { "type": "object" },
+        "deadline_utc_ms": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
+    "rpc_response": {
+      "allOf": [{ "$ref": "#/$defs/envelope_common" }],
+      "required": ["type", "req_id", "method", "status", "error_code"],
+      "properties": {
+        "type": { "const": "rpc_response" },
+        "req_id": { "type": "string", "minLength": 1 },
+        "method": {
+          "enum": ["get_quotes", "get_bars", "get_ticks", "subscribe_dom", "unsubscribe_dom"]
+        },
+        "instrument_id": { "type": ["string", "null"] },
+        "status": { "enum": ["ok", "error", "incomplete"] },
+        "data": {},
+        "error_code": {
+          "enum": [
+            "INVALID_REQUEST",
+            "UNKNOWN_INSTRUMENT",
+            "TIMEOUT",
+            "IPC_UNAVAILABLE",
+            "HISTORY_INCOMPLETE",
+            "REPLAY_EXPIRED",
+            "OVERLOADED",
+            null
+          ]
+        }
+      }
+    }
+  }
+}

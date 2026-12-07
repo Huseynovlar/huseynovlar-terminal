@@ -4,7 +4,12 @@ STRICT READ-ONLY ISOLATION:
 - Zero trading operations, zero order placement, zero account mutations.
 - Uses ONLY MetaTrader5 read-only market data APIs:
   symbols_get, symbol_select, symbol_info_tick, copy_rates_from_pos,
-  copy_ticks_range, market_book_add, market_book_get, market_book_release.
+  copy_rates_from, copy_ticks_range, market_book_add, market_book_get,
+  market_book_release, last_error.
+
+Feature flags (safe legacy defaults):
+- MARKET_DATA_V2_ENABLED=false
+- MT5_FEEDER_CAPTURE_MODE=legacy|python_v2|native_shadow (default: legacy)
 """
 
 from __future__ import annotations
@@ -17,12 +22,42 @@ import math
 import os
 import signal
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .capture import (
+    HistoryFetchResult,
+    MT5IpcOwner,
+    TickCursorEngine,
+    extract_raw_tick_dict,
+    fetch_recent_ticks_bounded,
+)
+from .journal import OrderedJournal
+from .metrics import FeederMetrics
+from .protocol import (
+    BOOK_TYPE_MAP,
+    RPC_MAX_BARS,
+    RPC_MAX_QUOTES,
+    RPC_MAX_TICKS,
+    ProtocolValidationError,
+    build_catalog_snapshot,
+    build_dom_snapshot,
+    build_gap,
+    build_heartbeat,
+    build_hello,
+    build_rpc_response,
+    build_tick_batch,
+    dumps_strict,
+    normalize_raw_tick,
+    validate_ack,
+    validate_resume,
+    validate_rpc_request,
+)
 from .symbols import (
     DEFAULT_TARGET_SYMBOLS,
+    InstrumentCatalog,
     normalize_broker_symbol,
     parse_strip_suffixes,
     resolve_broker_symbols,
@@ -35,6 +70,14 @@ PROVIDER_ID = "mt5_exness"
 INSTRUMENT_TYPE = "broker_cfd"
 
 SUPPORTED_TIMEFRAMES = ("M1", "M5", "M15", "M30", "H1", "H4", "D1")
+VALID_CAPTURE_MODES = ("legacy", "python_v2", "native_shadow")
+
+
+def _parse_bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off", "")
 
 
 @dataclass
@@ -54,6 +97,28 @@ class FeederConfig:
     select_all_broker_symbols: bool = True
     max_auto_symbols: int = 500
     target_symbols: tuple[str, ...] = field(default_factory=lambda: DEFAULT_TARGET_SYMBOLS)
+    # Protocol V2 & Capture V2 feature flags (default off -> full V1 compatibility)
+    market_data_v2_enabled: bool = False
+    capture_mode: str = "legacy"
+    feed_id: str = "main-exness"
+    account_type: str = "standard"
+    implementation_version: str = "v2-dev"
+    journal_spool_path: str = ""
+    journal_max_per_instrument: int = 4096
+    batch_max_events: int = 128
+    history_deadline_sec: float = 4.0
+    use_ipc_owner_thread: bool = False
+
+    def __post_init__(self) -> None:
+        mode = str(self.capture_mode or "legacy").strip().lower()
+        if mode not in VALID_CAPTURE_MODES:
+            logger.warning("mt5_feeder: unknown capture_mode %r; falling back to 'legacy'", mode)
+            mode = "legacy"
+        self.capture_mode = mode
+
+    @property
+    def is_v2_active(self) -> bool:
+        return bool(self.market_data_v2_enabled or self.capture_mode == "python_v2")
 
     @classmethod
     def from_env(cls) -> FeederConfig:
@@ -68,11 +133,25 @@ class FeederConfig:
         extra_symbols = tuple(s.strip() for s in extra_raw.split(",") if s.strip())
         login_raw = os.getenv("MT5_LOGIN", "").strip()
         mt5_login = int(login_raw) if login_raw.isdigit() else None
-        select_all = os.getenv("MT5_FEEDER_SELECT_ALL", "true").strip().lower() not in ("0", "false", "no", "off")
+        select_all = _parse_bool_env("MT5_FEEDER_SELECT_ALL", True)
         try:
-            max_auto = max(50, min(2000, int(os.getenv("MT5_FEEDER_MAX_SYMBOLS", "500").strip())))
+            max_auto = max(50, min(5000, int(os.getenv("MT5_FEEDER_MAX_SYMBOLS", "500").strip())))
         except ValueError:
             max_auto = 500
+        v2_enabled = _parse_bool_env("MARKET_DATA_V2_ENABLED", False)
+        capture_mode = os.getenv("MT5_FEEDER_CAPTURE_MODE", "legacy").strip().lower()
+        try:
+            batch_max = max(1, min(512, int(os.getenv("MT5_FEEDER_BATCH_MAX_EVENTS", "128").strip())))
+        except ValueError:
+            batch_max = 128
+        try:
+            hist_deadline = max(0.5, min(30.0, float(os.getenv("MT5_FEEDER_HISTORY_DEADLINE_SEC", "4.0").strip())))
+        except ValueError:
+            hist_deadline = 4.0
+        use_ipc_thread = _parse_bool_env(
+            "MT5_FEEDER_IPC_OWNER_THREAD",
+            default=(v2_enabled or capture_mode == "python_v2"),
+        )
         return cls(
             ws_url=ws_url,
             api_key=api_key,
@@ -85,6 +164,15 @@ class FeederConfig:
             mt5_server=os.getenv("MT5_SERVER", "").strip(),
             select_all_broker_symbols=select_all,
             max_auto_symbols=max_auto,
+            market_data_v2_enabled=v2_enabled,
+            capture_mode=capture_mode,
+            feed_id=os.getenv("MT5_FEEDER_FEED_ID", "main-exness").strip() or "main-exness",
+            account_type=os.getenv("MT5_ACCOUNT_TYPE", "standard").strip() or "standard",
+            implementation_version=os.getenv("MT5_FEEDER_VERSION", "v2-dev").strip() or "v2-dev",
+            journal_spool_path=os.getenv("MT5_FEEDER_JOURNAL_SPOOL_PATH", "").strip(),
+            batch_max_events=batch_max,
+            history_deadline_sec=hist_deadline,
+            use_ipc_owner_thread=use_ipc_thread,
         )
 
 
@@ -131,12 +219,29 @@ class MT5ReadOnlyAdapter:
             with contextlib.suppress(Exception):
                 self._mt5.shutdown()
 
-    def list_available_symbols(self) -> list[str]:
+    def last_error(self) -> tuple[int, str]:
+        if self._mt5 is None:
+            return (-1, "mt5_not_initialized")
+        err_fn = getattr(self._mt5, "last_error", None)
+        if callable(err_fn):
+            try:
+                err = err_fn()
+                if isinstance(err, tuple) and len(err) >= 2:
+                    return (int(err[0]), str(err[1]))
+            except Exception:  # noqa: BLE001
+                return (-1, "last_error_failed")
+        return (1, "Success")
+
+    def list_available_symbol_infos(self) -> list[Any]:
         if self._mt5 is None:
             return []
         symbols = self._mt5.symbols_get()
         if not symbols:
             return []
+        return list(symbols)
+
+    def list_available_symbols(self) -> list[str]:
+        symbols = self.list_available_symbol_infos()
         return [str(s.name) for s in symbols if getattr(s, "name", None)]
 
     def select_symbol(self, broker_symbol: str) -> bool:
@@ -144,31 +249,44 @@ class MT5ReadOnlyAdapter:
             return False
         return bool(self._mt5.symbol_select(broker_symbol, True))
 
-    def get_tick(self, broker_symbol: str) -> dict[str, Any] | None:
+    def get_tick_raw(self, broker_symbol: str) -> dict[str, Any] | None:
+        """Return exact raw broker tick fields without dropping zero/crossed/missing values."""
         if self._mt5 is None:
             return None
         tick = self._mt5.symbol_info_tick(broker_symbol)
         if tick is None:
             return None
-        bid = float(getattr(tick, "bid", 0.0) or 0.0)
-        ask = float(getattr(tick, "ask", 0.0) or 0.0)
+        return extract_raw_tick_dict(tick)
+
+    def get_tick(self, broker_symbol: str) -> dict[str, Any] | None:
+        """Return validated V1 tick dict (strictly positive non-crossed quote with broker time_msc)."""
+        raw = self.get_tick_raw(broker_symbol)
+        if raw is None:
+            return None
+        try:
+            bid = float(raw["bid"] if raw["bid"] is not None else 0.0)
+            ask = float(raw["ask"] if raw["ask"] is not None else 0.0)
+            last = float(raw["last_raw"] if raw["last_raw"] is not None else 0.0)
+            vol_real = float(raw["volume_real"] if raw["volume_real"] is not None else 0.0)
+            vol_int = int(raw["volume_integer"] if raw["volume_integer"] is not None else 0)
+        except (TypeError, ValueError):
+            return None
         if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
             return None
-        last = float(getattr(tick, "last", 0.0) or 0.0)
-        vol = float(getattr(tick, "volume_real", 0.0) or getattr(tick, "volume", 0.0) or 0.0)
-        if not (math.isfinite(last) and math.isfinite(vol)):
+        if not (math.isfinite(last) and math.isfinite(vol_real)):
             return None
-        time_msc = int(getattr(tick, "time_msc", 0) or 0)
-        if time_msc <= 0:
-            t_sec = int(getattr(tick, "time", 0) or 0)
-            time_msc = t_sec * 1000
-        if time_msc <= 0:
+        time_msc = raw.get("time_msc")
+        if not isinstance(time_msc, int) or time_msc <= 0:
             return None
+        vol = vol_real if vol_real > 0 else float(vol_int)
         return {
             "bid": bid,
             "ask": ask,
             "last": last,
             "volume": vol,
+            "volume_integer": vol_int,
+            "volume_real": vol_real,
+            "flags": raw.get("flags"),
             "time_msc": time_msc,
         }
 
@@ -184,7 +302,7 @@ class MT5ReadOnlyAdapter:
         tf_code = self._tf_map.get(timeframe.upper())
         if tf_code is None:
             return []
-        count = max(1, min(int(limit), 2000))
+        count = max(1, min(int(limit), RPC_MAX_BARS))
         if before_ts is not None and int(before_ts) > 0 and hasattr(self._mt5, "copy_rates_from"):
             date_from = datetime.fromtimestamp(int(before_ts) - 1, tz=UTC)
             rates = self._mt5.copy_rates_from(broker_symbol, tf_code, date_from, count)
@@ -197,6 +315,9 @@ class MT5ReadOnlyAdapter:
             t_sec = int(row["time"])
             if before_ts is not None and int(before_ts) > 0 and t_sec >= int(before_ts):
                 continue
+            dtype = getattr(row, "dtype", None)
+            names = getattr(dtype, "names", None) if dtype is not None else None
+            tick_vol = float(row["tick_volume"]) if (names and "tick_volume" in names) else 0.0
             raw_bars.append(
                 {
                     "time_utc_ms": t_sec * 1000,
@@ -204,55 +325,51 @@ class MT5ReadOnlyAdapter:
                     "high": float(row["high"]),
                     "low": float(row["low"]),
                     "close": float(row["close"]),
-                    "volume": float(row["tick_volume"] if "tick_volume" in row.dtype.names else 0.0),
+                    "volume": tick_vol,
                 }
             )
         return sanitize_ohlcv_bars(raw_bars)
 
-    def copy_ticks(self, broker_symbol: str, limit: int = 300) -> list[dict[str, Any]]:
+    def copy_ticks_range_raw(
+        self,
+        broker_symbol: str,
+        date_from: datetime,
+        date_to: datetime,
+    ) -> list[dict[str, Any]] | None:
+        """Fetch raw broker ticks in `[date_from, date_to]`, returning None on IPC failure."""
         if self._mt5 is None:
-            return []
-        count = max(1, min(int(limit), 1000))
-        # Work backwards from the last real broker tick, including closed sessions.
-        latest = self.get_tick(broker_symbol)
-        if latest is None:
-            return []
-        end = datetime.fromtimestamp(latest["time_msc"] / 1000, tz=UTC)
-        # Python MT5 range endpoints have second granularity; filter the upper bound below.
-        end_range = end.replace(microsecond=0) + timedelta(seconds=1)
-        ticks = None
-        for seconds in (60, 600, 3600, 21600, 86400, 604800):
-            ticks = self._mt5.copy_ticks_range(
-                broker_symbol, end_range - timedelta(seconds=seconds), end_range, self._mt5.COPY_TICKS_ALL
-            )
-            if ticks is None:
-                return []
-            if len(ticks) >= count:
-                break
-        if ticks is None or len(ticks) == 0:
-            return []
-        out: list[dict[str, Any]] = []
-        for row in ticks:
-            bid = float(row["bid"])
-            ask = float(row["ask"])
-            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
-                continue
-            last = float(row["last"])
-            has_vol_real = "volume_real" in row.dtype.names and float(row["volume_real"]) > 0
-            vol = float(row["volume_real"]) if has_vol_real else float(row["volume"] or 0.0)
-            time_msc = int(row["time_msc"]) if int(row["time_msc"]) > 0 else int(row["time"]) * 1000
-            if time_msc <= 0 or time_msc > latest["time_msc"] or not (math.isfinite(last) and math.isfinite(vol)):
-                continue
-            out.append(
-                {
-                    "time_msc": time_msc,
-                    "bid": bid,
-                    "ask": ask,
-                    "last": last,
-                    "volume": vol,
-                }
-            )
-        return out[-count:]
+            return None
+        rows = self._mt5.copy_ticks_range(broker_symbol, date_from, date_to, self._mt5.COPY_TICKS_ALL)
+        if rows is None:
+            return None
+        return [extract_raw_tick_dict(r) for r in rows]
+
+    def copy_ticks_bounded(
+        self,
+        broker_symbol: str,
+        *,
+        limit: int = 300,
+        deadline_sec: float | None = None,
+        metrics: FeederMetrics | None = None,
+    ) -> HistoryFetchResult:
+        """Bounded backward search for the exact last `limit` valid ticks anchored to last broker tick."""
+        if self._mt5 is None:
+            return HistoryFetchResult(ticks=[], complete=False, error_code="IPC_UNAVAILABLE")
+        d_sec = deadline_sec if deadline_sec is not None else self._config.history_deadline_sec
+        return fetch_recent_ticks_bounded(
+            get_latest_tick_fn=lambda: self.get_tick_raw(broker_symbol),
+            copy_ticks_range_fn=lambda start_dt, end_dt: self._mt5.copy_ticks_range(
+                broker_symbol, start_dt, end_dt, self._mt5.COPY_TICKS_ALL
+            ),
+            limit=limit,
+            deadline_sec=d_sec,
+            metrics=metrics,
+        )
+
+    def copy_ticks(self, broker_symbol: str, limit: int = 300) -> list[dict[str, Any]]:
+        """V1-compatible wrapper returning recent broker ticks."""
+        res = self.copy_ticks_bounded(broker_symbol, limit=limit)
+        return res.ticks
 
     def market_book_add(self, broker_symbol: str) -> bool:
         if self._mt5 is None:
@@ -264,64 +381,110 @@ class MT5ReadOnlyAdapter:
             return False
         return bool(self._mt5.market_book_release(broker_symbol))
 
-    def get_dom_snapshot(self, broker_symbol: str) -> dict[str, Any] | None:
-        """Return real L2 depth from MarketBookGet() if broker provides it, else honest L1 Top-of-Book."""
+    def get_dom_snapshot_raw(self, broker_symbol: str) -> dict[str, Any] | None:
+        """Protocol V2 DOM snapshot preserving all transmitted levels, book_type, and null unknown L1 sizes."""
         if self._mt5 is None:
             return None
         now_ms = int(time.time() * 1000)
         book = self._mt5.market_book_get(broker_symbol)
 
-        bids: list[list[float]] = []
-        asks: list[list[float]] = []
+        bids: list[dict[str, Any]] = []
+        asks: list[dict[str, Any]] = []
         if book:
-            # MT5 BOOK_TYPE_SELL=1 (ask), BOOK_TYPE_BUY=2 (bid), SELL_MARKET=3, BUY_MARKET=4
             for item in book:
-                price = float(getattr(item, "price", 0.0) or 0.0)
-                if price <= 0:
+                raw_price = getattr(item, "price", None)
+                try:
+                    price = float(raw_price) if raw_price is not None else math.nan
+                except (TypeError, ValueError):
                     continue
-                vol = float(
-                    getattr(item, "volume_dbl", 0.0)
-                    or getattr(item, "volume_real", 0.0)
-                    or getattr(item, "volume", 0.0)
-                    or 0.0
+                if not (math.isfinite(price) and price > 0):
+                    continue
+                raw_vol = (
+                    getattr(item, "volume_dbl", None)
+                    or getattr(item, "volume_real", None)
+                    or getattr(item, "volume", None)
                 )
-                btype = int(getattr(item, "type", 0) or 0)
-                if btype in (2, 4):
-                    bids.append([price, max(0.0, vol)])
-                elif btype in (1, 3):
-                    asks.append([price, max(0.0, vol)])
+                size: float | None
+                if raw_vol is None:
+                    size = None
+                else:
+                    try:
+                        vf = float(raw_vol)
+                        size = max(0.0, vf) if math.isfinite(vf) else None
+                    except (TypeError, ValueError):
+                        size = None
+                btype_code = int(getattr(item, "type", 0) or 0)
+                btype = BOOK_TYPE_MAP.get(btype_code, "unknown")
+                if btype_code in (2, 4):
+                    bids.append({"price": price, "size": size, "book_type": btype})
+                elif btype_code in (1, 3):
+                    asks.append({"price": price, "size": size, "book_type": btype})
 
         if bids or asks:
-            bids.sort(key=lambda x: x[0], reverse=True)
-            asks.sort(key=lambda x: x[0])
-            best_bid = bids[0][0] if bids else 0.0
-            best_ask = asks[0][0] if asks else best_bid
+            bids.sort(key=lambda x: x["price"], reverse=True)
+            asks.sort(key=lambda x: x["price"])
             depth_mode = "L2" if (len(bids) > 1 or len(asks) > 1) else "L1"
+            qflags: list[str] = []
+            if not bids or not asks:
+                qflags.append("one_sided_book")
+            if any(lvl["size"] is None for lvl in (*bids, *asks)):
+                qflags.append("size_unavailable")
             return {
                 "depth_mode": depth_mode,
-                "bids": bids[:10],
-                "asks": asks[:10],
-                "best_bid": best_bid,
-                "best_ask": best_ask,
-                "spread": round(max(0.0, best_ask - best_bid), 6) if best_bid > 0 and best_ask >= best_bid else 0.0,
-                "ts_ms": now_ms,
+                "bids": bids[:20],
+                "asks": asks[:20],
+                "best_bid": bids[0]["price"] if bids else None,
+                "best_ask": asks[0]["price"] if asks else None,
+                "complete_snapshot": True,
+                "capture_time_utc_ms": now_ms,
+                "source_time_ms_raw": None,
+                "source_time_utc_ms": None,
+                "quality_flags": qflags,
             }
 
-        # Honest L1 Top-of-Book fallback (never fabricate fake L2 levels)
+        # Honest L1 quote-only fallback: unknown resting size is explicitly None (null), never tick volume!
         tick = self.get_tick(broker_symbol)
         if not tick:
             return None
         best_bid = float(tick["bid"])
         best_ask = float(tick["ask"])
-        vol = 0.0  # Quote-only L1: broker did not supply resting order sizes.
         return {
             "depth_mode": "L1",
-            "bids": [[best_bid, vol]],
-            "asks": [[best_ask, vol]],
+            "bids": [{"price": best_bid, "size": None, "book_type": "l1_quote"}],
+            "asks": [{"price": best_ask, "size": None, "book_type": "l1_quote"}],
             "best_bid": best_bid,
             "best_ask": best_ask,
-            "spread": round(max(0.0, best_ask - best_bid), 6),
-            "ts_ms": int(tick["time_msc"]),
+            "complete_snapshot": True,
+            "capture_time_utc_ms": now_ms,
+            "source_time_ms_raw": int(tick["time_msc"]),
+            "source_time_utc_ms": int(tick["time_msc"]),
+            "quality_flags": ["size_unavailable"],
+        }
+
+    def get_dom_snapshot(self, broker_symbol: str) -> dict[str, Any] | None:
+        """V1-compatible DOM snapshot: real L2 depth or honest L1 quote-only (zero size, never fake tick vol)."""
+        raw = self.get_dom_snapshot_raw(broker_symbol)
+        if raw is None:
+            return None
+        bids_v1 = [[lvl["price"], float(lvl["size"] or 0.0)] for lvl in raw["bids"][:10]]
+        asks_v1 = [[lvl["price"], float(lvl["size"] or 0.0)] for lvl in raw["asks"][:10]]
+        best_bid = raw["best_bid"]
+        best_ask = raw["best_ask"]
+        spread = (
+            (best_ask - best_bid)
+            if (best_bid is not None and best_ask is not None and best_ask >= best_bid)
+            else 0.0
+        )
+        ts_ms = raw["source_time_ms_raw"] or raw["capture_time_utc_ms"]
+        return {
+            "depth_mode": raw["depth_mode"],
+            "bids": bids_v1,
+            "asks": asks_v1,
+            "best_bid": best_bid if best_bid is not None else 0.0,
+            "best_ask": best_ask if best_ask is not None else 0.0,
+            "spread": spread,
+            "ts_ms": int(ts_ms),
+            "size_available": "size_unavailable" not in raw["quality_flags"],
         }
 
 
@@ -331,15 +494,75 @@ class MT5MarketFeeder:
     def __init__(self, config: FeederConfig, adapter: Any) -> None:
         self.config = config
         self.adapter = adapter
+        self.stream_epoch: str = str(uuid.uuid4())
         self.symbol_map: dict[str, str] = {}
-        self._last_tick_sig: dict[str, tuple[int, float, float, float, float]] = {}
-        self._last_dom_sig: dict[str, tuple[str, Any, Any]] = {}
-        self._dom_symbols: set[str] = set()
+        self.catalog: InstrumentCatalog = InstrumentCatalog(
+            provider_id=PROVIDER_ID,
+            server_id=config.mt5_server or "default",
+            account_type=config.account_type,
+            revision=0,
+        )
+        self.metrics = FeederMetrics()
+        self.journal = OrderedJournal(
+            feed_id=config.feed_id,
+            stream_epoch=self.stream_epoch,
+            max_events_per_instrument=config.journal_max_per_instrument,
+            spool_path=config.journal_spool_path or None,
+        )
+        self.cursor_engine = TickCursorEngine(metrics=self.metrics)
+        self.ipc_owner: MT5IpcOwner | None = (
+            MT5IpcOwner(
+                adapter,
+                metrics=self.metrics,
+                on_recovered=self._on_ipc_recovered,
+            )
+            if config.use_ipc_owner_thread
+            else None
+        )
+
+        self._last_tick_sig: dict[str, tuple[Any, ...]] = {}
+        self._last_dom_sig: dict[str, tuple[Any, ...]] = {}
+        self._dom_symbols: set[str] = set()  # canonical symbols (V1) or broker_symbols
+        self._dom_broker_symbols: set[str] = set()  # exact broker symbols subscribed via market_book_add
+        self._dom_seq: dict[str, int] = {}
         self._stop_event = asyncio.Event()
 
+    def _on_ipc_recovered(self) -> None:
+        """Re-select catalog symbols and active DOM subscriptions ONCE after controlled IPC recovery."""
+        for broker_sym in list(self.catalog.by_broker_symbol.keys()):
+            with contextlib.suppress(Exception):
+                self.adapter.select_symbol(broker_sym)
+        for broker_sym in list(self._dom_broker_symbols):
+            with contextlib.suppress(Exception):
+                self.adapter.market_book_add(broker_sym)
+        self._last_tick_sig.clear()
+        self._last_dom_sig.clear()
+
+    def _list_raw_symbol_items(self) -> list[Any]:
+        fn = getattr(self.adapter, "list_available_symbol_infos", None)
+        if callable(fn):
+            infos = fn()
+            if infos:
+                return list(infos)
+        return list(self.adapter.list_available_symbols())
+
     def init_symbols(self) -> dict[str, str]:
-        """Auto-detect and select target + all available broker symbols in MT5 MarketWatch."""
-        available = self.adapter.list_available_symbols()
+        """Auto-detect and select target + all available broker symbols in MT5 MarketWatch.
+
+        Populates both `self.catalog` (preserving all raw broker symbols and collision report)
+        and `self.symbol_map` (deterministic V1 canonical -> broker_symbol alias map).
+        """
+        raw_items = self._list_raw_symbol_items()
+        available: list[str] = []
+        for item in raw_items:
+            if isinstance(item, str):
+                if item.strip():
+                    available.append(item.strip())
+            else:
+                name = getattr(item, "name", None) or (item.get("name") if isinstance(item, dict) else None)
+                if name and str(name).strip():
+                    available.append(str(name).strip())
+
         resolved = resolve_broker_symbols(
             available,
             targets=self.config.target_symbols,
@@ -347,30 +570,68 @@ class MT5MarketFeeder:
             extra_symbols=self.config.extra_symbols,
         )
         selected: dict[str, str] = {}
+        selected_broker_syms: set[str] = set()
+        subscription_failures: list[str] = []
+
         for canon, broker_sym in resolved.items():
             if self.adapter.select_symbol(broker_sym):
                 selected[canon] = broker_sym
+                selected_broker_syms.add(broker_sym)
+            else:
+                subscription_failures.append(broker_sym)
 
         if self.config.select_all_broker_symbols:
             for broker_sym in available:
-                if len(selected) >= self.config.max_auto_symbols:
-                    break
-                canon = normalize_broker_symbol(broker_sym, strip_suffixes=self.config.strip_suffixes)
-                if not canon or canon in selected:
+                if broker_sym in selected_broker_syms:
                     continue
+                if len(selected_broker_syms) >= self.config.max_auto_symbols:
+                    break
                 if self.adapter.select_symbol(broker_sym):
-                    selected[canon] = broker_sym
+                    selected_broker_syms.add(broker_sym)
+                    canon = normalize_broker_symbol(broker_sym, strip_suffixes=self.config.strip_suffixes)
+                    if canon and canon not in selected:
+                        selected[canon] = broker_sym
+                else:
+                    subscription_failures.append(broker_sym)
 
+        prev_catalog = self.catalog if self.catalog.revision > 0 else None
+        new_rev = (self.catalog.revision + 1) if prev_catalog is not None else 1
+        self.catalog = InstrumentCatalog.build(
+            raw_items,
+            provider_id=PROVIDER_ID,
+            server_id=self.config.mt5_server or "default",
+            account_type=self.config.account_type,
+            strip_suffixes=self.config.strip_suffixes,
+            selected_symbols=selected_broker_syms,
+            subscription_failures=subscription_failures,
+            revision=new_rev,
+            previous=prev_catalog,
+        )
         self.symbol_map = selected
+
+        self.metrics.set_gauge("catalog_raw_count", self.catalog.raw_count)
+        self.metrics.set_gauge("catalog_selected_count", self.catalog.selected_count)
+        self.metrics.set_gauge("catalog_collision_count", self.catalog.collision_count)
+        self.metrics.set_gauge("catalog_subscription_failed_count", len(self.catalog.subscription_failures))
+        self.metrics.set_gauge("ipc_state", "CONNECTED")
+
         logger.info(
-            "mt5_feeder: selected %d broker symbols (%s)",
-            len(selected),
+            "mt5_feeder: raw=%d selected=%d collisions=%d failed=%d (%s)",
+            self.catalog.raw_count,
+            self.catalog.selected_count,
+            self.catalog.collision_count,
+            len(self.catalog.subscription_failures),
             ", ".join(f"{c}->{b}" for c, b in sorted(selected.items())[:12]),
         )
         return selected
 
     def resolve_broker_symbol(self, canonical_or_raw: str) -> tuple[str, str | None]:
-        canon = normalize_broker_symbol(canonical_or_raw, strip_suffixes=self.config.strip_suffixes)
+        raw = str(canonical_or_raw or "").strip()
+        # Direct raw broker symbol match in catalog
+        rec = self.catalog.get_by_broker_symbol(raw)
+        if rec is not None:
+            return rec.canonical_symbol, rec.broker_symbol
+        canon = normalize_broker_symbol(raw, strip_suffixes=self.config.strip_suffixes)
         if canon in self.symbol_map:
             return canon, self.symbol_map[canon]
         # Try on-the-fly resolution if a symbol wasn't in the initial catalog
@@ -382,19 +643,109 @@ class MT5MarketFeeder:
             return canon, broker_sym
         return canon, None
 
+    async def _run_ipc_live(self, fn: Any) -> Any:
+        if self.ipc_owner is not None:
+            return await self.ipc_owner.submit_live(fn)
+        return fn()
+
+    async def _run_ipc_history(self, fn: Any, *, deadline_sec: float | None = None) -> Any:
+        d = deadline_sec if deadline_sec is not None else self.config.history_deadline_sec
+        if self.ipc_owner is not None:
+            return await self.ipc_owner.submit_history(fn, deadline_sec=d)
+        return fn()
+
+    def _subscribe_dom_idempotent(self, canon: str, broker_sym: str) -> bool:
+        """Idempotently subscribe to DOM for `broker_sym`. Calls market_book_add at most once."""
+        if broker_sym in self._dom_broker_symbols:
+            self._dom_symbols.add(canon)
+            self._last_dom_sig.pop(canon, None)
+            self._last_dom_sig.pop(broker_sym, None)
+            self._last_tick_sig.pop(canon, None)
+            return True
+        ok = bool(self.adapter.market_book_add(broker_sym))
+        if ok:
+            self._dom_broker_symbols.add(broker_sym)
+            self._dom_symbols.add(canon)
+            self._last_dom_sig.pop(canon, None)
+            self._last_dom_sig.pop(broker_sym, None)
+            self._last_tick_sig.pop(canon, None)
+        return ok
+
+    def _unsubscribe_dom_idempotent(self, canon: str, broker_sym: str | None) -> bool:
+        """Idempotently release DOM for `broker_sym`. Calls market_book_release at most once."""
+        self._dom_symbols.discard(canon)
+        self._last_dom_sig.pop(canon, None)
+        if broker_sym and broker_sym in self._dom_broker_symbols:
+            self._dom_broker_symbols.discard(broker_sym)
+            self._last_dom_sig.pop(broker_sym, None)
+            return bool(self.adapter.market_book_release(broker_sym))
+        return False
+
     async def handle_command(self, msg: dict[str, Any], send_fn: Any) -> None:
-        """Process a bidirectional command from the terminal backend."""
+        """Process a bidirectional command from the terminal backend (V1 + V2 compatible)."""
         msg_type = str(msg.get("type") or "").strip().lower()
+
+        # Protocol V2 control messages: ack, resume, rpc_request
+        if msg_type == "ack":
+            try:
+                ack_msg = validate_ack(msg)
+            except ProtocolValidationError:
+                return
+            if ack_msg["stream_epoch"] == self.stream_epoch:
+                self.journal.ack(ack_msg["instrument_id"], ack_msg["highest_contiguous_durable_seq"])
+            return
+
+        if msg_type == "resume":
+            try:
+                resume_msg = validate_resume(msg)
+            except ProtocolValidationError:
+                return
+            for cur in resume_msg["cursors"]:
+                inst_id = cur["instrument_id"]
+                after_seq = cur["after_seq"]
+                events, expired = self.journal.replay_from(inst_id, after_seq, max_items=self.config.batch_max_events)
+                if expired:
+                    await send_fn(
+                        build_gap(
+                            feed_id=self.config.feed_id,
+                            stream_epoch=self.stream_epoch,
+                            instrument_id=inst_id,
+                            from_seq=after_seq + 1,
+                            to_seq=events[0]["seq"] - 1 if events else None,
+                            reason="REPLAY_EXPIRED",
+                            recoverable=False,
+                        )
+                    )
+                if events:
+                    rec = self.catalog.entries.get(inst_id)
+                    broker_sym = rec.broker_symbol if rec else inst_id.rsplit(":", 1)[-1]
+                    await send_fn(
+                        build_tick_batch(
+                            feed_id=self.config.feed_id,
+                            stream_epoch=self.stream_epoch,
+                            instrument_id=inst_id,
+                            provider_id=PROVIDER_ID,
+                            broker_symbol=broker_sym,
+                            events=events,
+                        )
+                    )
+            return
+
+        if msg_type == "rpc_request":
+            await self._handle_rpc_request_v2(msg, send_fn)
+            return
+
+        # V1 commands (preserved 100% for backward compatibility)
         if msg_type == "get_quotes":
             req_id = str(msg.get("req_id") or "")
             raw_syms = msg.get("symbols") or []
             quotes: dict[str, dict[str, Any]] = {}
             if isinstance(raw_syms, list):
-                for raw_sym in raw_syms[:100]:
+                for raw_sym in raw_syms[:RPC_MAX_QUOTES]:
                     canon, broker_sym = self.resolve_broker_symbol(str(raw_sym))
                     if not broker_sym:
                         continue
-                    tick = self.adapter.get_tick(broker_sym)
+                    tick = await self._run_ipc_live(lambda b=broker_sym: self.adapter.get_tick(b))
                     if tick is None:
                         continue
                     bid = float(tick["bid"])
@@ -404,7 +755,7 @@ class MT5MarketFeeder:
                         "broker_symbol": broker_sym,
                         "bid": bid,
                         "ask": ask,
-                        "price": round((bid + ask) / 2.0, 5),
+                        "price": (bid + ask) / 2.0,
                         "last": float(tick["last"]),
                         "volume": float(tick["volume"]),
                         "time_msc": int(tick["time_msc"]),
@@ -423,7 +774,7 @@ class MT5MarketFeeder:
             req_id = str(msg.get("req_id") or "")
             raw_sym = str(msg.get("symbol") or "")
             timeframe = str(msg.get("timeframe") or "M15").upper()
-            limit = int(msg.get("limit") or 500)
+            limit = max(1, min(int(msg.get("limit") or 500), RPC_MAX_BARS))
             raw_before = msg.get("before_ts")
             before_ts = int(raw_before) if raw_before is not None and int(raw_before) > 0 else None
             canon, broker_sym = self.resolve_broker_symbol(raw_sym)
@@ -434,9 +785,13 @@ class MT5MarketFeeder:
             elif timeframe not in SUPPORTED_TIMEFRAMES:
                 error = f"unsupported_timeframe:{timeframe}"
             elif before_ts is not None:
-                bars = self.adapter.copy_rates(broker_sym, timeframe, limit=limit, before_ts=before_ts)
+                bars = await self._run_ipc_history(
+                    lambda b=broker_sym: self.adapter.copy_rates(b, timeframe, limit=limit, before_ts=before_ts)
+                )
             else:
-                bars = self.adapter.copy_rates(broker_sym, timeframe, limit=limit)
+                bars = await self._run_ipc_history(
+                    lambda b=broker_sym: self.adapter.copy_rates(b, timeframe, limit=limit)
+                )
             await send_fn(
                 {
                     "type": "bars_response",
@@ -453,14 +808,14 @@ class MT5MarketFeeder:
         elif msg_type == "get_ticks":
             req_id = str(msg.get("req_id") or "")
             raw_sym = str(msg.get("symbol") or "")
-            limit = int(msg.get("limit") or 300)
+            limit = max(1, min(int(msg.get("limit") or 300), RPC_MAX_TICKS))
             canon, broker_sym = self.resolve_broker_symbol(raw_sym)
             ticks: list[dict[str, Any]] = []
             error = ""
             if not broker_sym:
                 error = f"symbol_not_found:{canon}"
             else:
-                ticks = self.adapter.copy_ticks(broker_sym, limit=limit)
+                ticks = await self._run_ipc_history(lambda b=broker_sym: self.adapter.copy_ticks(b, limit=limit))
             await send_fn(
                 {
                     "type": "ticks_response",
@@ -477,28 +832,233 @@ class MT5MarketFeeder:
             raw_sym = str(msg.get("symbol") or "")
             canon, broker_sym = self.resolve_broker_symbol(raw_sym)
             if broker_sym:
-                if canon not in self._dom_symbols:
-                    self.adapter.market_book_add(broker_sym)
-                    self._dom_symbols.add(canon)
-                self._last_dom_sig.pop(canon, None)
-                self._last_tick_sig.pop(canon, None)
+                await self._run_ipc_live(lambda c=canon, b=broker_sym: self._subscribe_dom_idempotent(c, b))
         elif msg_type == "unsubscribe_dom":
             raw_sym = str(msg.get("symbol") or "")
             canon = normalize_broker_symbol(raw_sym, strip_suffixes=self.config.strip_suffixes)
-            subscribed = canon in self._dom_symbols
-            self._dom_symbols.discard(canon)
-            self._last_dom_sig.pop(canon, None)
             broker_sym = self.symbol_map.get(canon)
-            if broker_sym and subscribed:
-                self.adapter.market_book_release(broker_sym)
+            await self._run_ipc_live(lambda c=canon, b=broker_sym: self._unsubscribe_dom_idempotent(c, b))
         elif msg_type == "ping":
             await send_fn({"type": "pong", "ts_ms": int(time.time() * 1000)})
 
+    async def _handle_rpc_request_v2(self, msg: dict[str, Any], send_fn: Any) -> None:
+        req_id = str(msg.get("req_id") or "unknown")
+        method = str(msg.get("method") or "get_ticks")
+        inst_id = msg.get("instrument_id")
+        try:
+            req = validate_rpc_request(msg)
+        except ProtocolValidationError as exc:
+            if method not in ("get_quotes", "get_bars", "get_ticks", "subscribe_dom", "unsubscribe_dom"):
+                method = "get_ticks"
+            await send_fn(
+                build_rpc_response(
+                    feed_id=self.config.feed_id,
+                    stream_epoch=self.stream_epoch,
+                    req_id=req_id,
+                    method=method,
+                    instrument_id=inst_id if isinstance(inst_id, str) else None,
+                    status="error",
+                    error_code=exc.error_code,
+                )
+            )
+            return
+
+        method = req["method"]
+        inst_id = req.get("instrument_id")
+        params = req["params"]
+        deadline_ms = req.get("deadline_utc_ms")
+        deadline_sec = self.config.history_deadline_sec
+        if deadline_ms is not None:
+            rem = (deadline_ms - int(time.time() * 1000)) / 1000.0
+            if rem <= 0:
+                await send_fn(
+                    build_rpc_response(
+                        feed_id=self.config.feed_id,
+                        stream_epoch=self.stream_epoch,
+                        req_id=req["req_id"],
+                        method=method,
+                        instrument_id=inst_id,
+                        status="error",
+                        error_code="TIMEOUT",
+                    )
+                )
+                return
+            deadline_sec = min(deadline_sec, rem)
+
+        rec = self.catalog.entries.get(inst_id) if inst_id else None
+        broker_sym = rec.broker_symbol if rec else None
+        if broker_sym is None and inst_id:
+            _, broker_sym = self.resolve_broker_symbol(inst_id)
+
+        if method == "get_ticks":
+            if not broker_sym:
+                await send_fn(
+                    build_rpc_response(
+                        feed_id=self.config.feed_id,
+                        stream_epoch=self.stream_epoch,
+                        req_id=req["req_id"],
+                        method=method,
+                        instrument_id=inst_id,
+                        status="error",
+                        error_code="UNKNOWN_INSTRUMENT",
+                    )
+                )
+                return
+            limit = int(params.get("limit", 300))
+            bounded_fn = getattr(self.adapter, "copy_ticks_bounded", None)
+            if callable(bounded_fn):
+                res: HistoryFetchResult = await self._run_ipc_history(
+                    lambda b=broker_sym: bounded_fn(b, limit=limit, deadline_sec=deadline_sec, metrics=self.metrics),
+                    deadline_sec=deadline_sec,
+                )
+                status = "ok" if res.complete else ("incomplete" if res.ticks else "error")
+                await send_fn(
+                    build_rpc_response(
+                        feed_id=self.config.feed_id,
+                        stream_epoch=self.stream_epoch,
+                        req_id=req["req_id"],
+                        method=method,
+                        instrument_id=inst_id,
+                        status=status,
+                        data={"ticks": res.ticks, "windows_scanned": res.windows_scanned},
+                        error_code=res.error_code,
+                    )
+                )
+            else:
+                ticks = await self._run_ipc_history(
+                    lambda b=broker_sym: self.adapter.copy_ticks(b, limit=limit),
+                    deadline_sec=deadline_sec,
+                )
+                await send_fn(
+                    build_rpc_response(
+                        feed_id=self.config.feed_id,
+                        stream_epoch=self.stream_epoch,
+                        req_id=req["req_id"],
+                        method=method,
+                        instrument_id=inst_id,
+                        status="ok",
+                        data={"ticks": ticks},
+                        error_code=None,
+                    )
+                )
+            return
+
+        if method in ("subscribe_dom", "unsubscribe_dom"):
+            if not broker_sym:
+                await send_fn(
+                    build_rpc_response(
+                        feed_id=self.config.feed_id,
+                        stream_epoch=self.stream_epoch,
+                        req_id=req["req_id"],
+                        method=method,
+                        instrument_id=inst_id,
+                        status="error",
+                        error_code="UNKNOWN_INSTRUMENT",
+                    )
+                )
+                return
+            canon = rec.canonical_symbol if rec else normalize_broker_symbol(broker_sym, self.config.strip_suffixes)
+            if method == "subscribe_dom":
+                ok = await self._run_ipc_live(lambda c=canon, b=broker_sym: self._subscribe_dom_idempotent(c, b))
+            else:
+                ok = await self._run_ipc_live(lambda c=canon, b=broker_sym: self._unsubscribe_dom_idempotent(c, b))
+            await send_fn(
+                build_rpc_response(
+                    feed_id=self.config.feed_id,
+                    stream_epoch=self.stream_epoch,
+                    req_id=req["req_id"],
+                    method=method,
+                    instrument_id=inst_id,
+                    status="ok" if ok else "error",
+                    data={"subscribed": ok if method == "subscribe_dom" else False},
+                    error_code=None if ok else "IPC_UNAVAILABLE",
+                )
+            )
+            return
+
+        # get_bars / get_quotes
+        if method == "get_bars":
+            if not broker_sym:
+                await send_fn(
+                    build_rpc_response(
+                        feed_id=self.config.feed_id,
+                        stream_epoch=self.stream_epoch,
+                        req_id=req["req_id"],
+                        method=method,
+                        instrument_id=inst_id,
+                        status="error",
+                        error_code="UNKNOWN_INSTRUMENT",
+                    )
+                )
+                return
+            tf = str(params.get("timeframe", "M15")).upper()
+            limit = int(params.get("limit", 500))
+            before_ts = params.get("before_ts")
+            bars = await self._run_ipc_history(
+                lambda b=broker_sym: self.adapter.copy_rates(b, tf, limit=limit, before_ts=before_ts),
+                deadline_sec=deadline_sec,
+            )
+            await send_fn(
+                build_rpc_response(
+                    feed_id=self.config.feed_id,
+                    stream_epoch=self.stream_epoch,
+                    req_id=req["req_id"],
+                    method=method,
+                    instrument_id=inst_id,
+                    status="ok",
+                    data={"timeframe": tf, "bars": bars},
+                    error_code=None,
+                )
+            )
+            return
+
+        if method == "get_quotes":
+            ids = params.get("instrument_ids", params.get("symbols", []))
+            out_quotes: dict[str, Any] = {}
+            for target in ids[:RPC_MAX_QUOTES]:
+                r = self.catalog.entries.get(str(target))
+                bsym = r.broker_symbol if r else self.resolve_broker_symbol(str(target))[1]
+                if not bsym:
+                    continue
+                t = await self._run_ipc_live(lambda b=bsym: self.adapter.get_tick(b))
+                if t is not None:
+                    out_quotes[str(target)] = t
+            await send_fn(
+                build_rpc_response(
+                    feed_id=self.config.feed_id,
+                    stream_epoch=self.stream_epoch,
+                    req_id=req["req_id"],
+                    method=method,
+                    instrument_id=inst_id,
+                    status="ok",
+                    data={"quotes": out_quotes},
+                    error_code=None,
+                )
+            )
+
+    @staticmethod
+    def _dom_signature_v1(dom: dict[str, Any]) -> tuple[Any, ...]:
+        """Full signature across ALL transmitted DOM levels (never truncated to top 5)."""
+        bids = tuple((float(p), float(v)) for p, v in (dom.get("bids") or []))
+        asks = tuple((float(p), float(v)) for p, v in (dom.get("asks") or []))
+        return (str(dom["depth_mode"]), bids, asks)
+
+    @staticmethod
+    def _dom_signature_v2(dom: dict[str, Any]) -> tuple[Any, ...]:
+        """Full signature across ALL transmitted V2 DOM levels including book_type and nullable size."""
+        bids = tuple((lvl["price"], lvl["size"], lvl["book_type"]) for lvl in (dom.get("bids") or []))
+        asks = tuple((lvl["price"], lvl["size"], lvl["book_type"]) for lvl in (dom.get("asks") or []))
+        return (str(dom["depth_mode"]), bids, asks, tuple(dom.get("quality_flags") or ()))
+
     async def poll_once(self, send_fn: Any) -> int:
         """Poll all active symbols and immediately push any changed ticks and subscribed DOM snapshots."""
+        if self.config.is_v2_active:
+            return await self.poll_once_v2(send_fn)
+
+        t0 = time.monotonic()
         sent = 0
         for index, (canon, broker_sym) in enumerate(list(self.symbol_map.items())):
-            tick = self.adapter.get_tick(broker_sym)
+            tick = await self._run_ipc_live(lambda b=broker_sym: self.adapter.get_tick(b))
             if tick is not None:
                 sig = (
                     int(tick["time_msc"]),
@@ -506,6 +1066,7 @@ class MT5MarketFeeder:
                     float(tick["ask"]),
                     float(tick["last"]),
                     float(tick["volume"]),
+                    tick.get("flags"),
                 )
                 if self._last_tick_sig.get(canon) != sig:
                     await send_fn(
@@ -522,15 +1083,15 @@ class MT5MarketFeeder:
                             "instrument_type": INSTRUMENT_TYPE,
                         }
                     )
+                    # Commit dedup state ONLY after send_fn succeeds
                     self._last_tick_sig[canon] = sig
+                    self.metrics.inc("events_delivered")
                     sent += 1
 
             if canon in self._dom_symbols:
-                dom = self.adapter.get_dom_snapshot(broker_sym)
+                dom = await self._run_ipc_live(lambda b=broker_sym: self.adapter.get_dom_snapshot(b))
                 if dom is not None:
-                    top_b = tuple((float(p), float(v)) for p, v in (dom.get("bids") or [])[:10])
-                    top_a = tuple((float(p), float(v)) for p, v in (dom.get("asks") or [])[:10])
-                    dom_sig = (str(dom["depth_mode"]), top_b, top_a)
+                    dom_sig = self._dom_signature_v1(dom)
                     if self._last_dom_sig.get(canon) != dom_sig:
                         await send_fn(
                             {
@@ -549,11 +1110,186 @@ class MT5MarketFeeder:
                             }
                         )
                         self._last_dom_sig[canon] = dom_sig
+                        self.metrics.inc("dom_snapshots_sent")
                         sent += 1
             # A send may complete synchronously; yield periodically even on quiet markets.
             if index % 16 == 15:
                 await asyncio.sleep(0)
+
+        self.metrics.full_scan_ms.observe((time.monotonic() - t0) * 1000.0)
         return sent
+
+    async def poll_once_v2(self, send_fn: Any) -> int:
+        """Protocol V2 capture cycle: fast latest quote lane + CopyTicks cursor + ordered journal + full DOM."""
+        t0 = time.monotonic()
+        self.metrics.set_gauge("capture_state", "RUNNING")
+        sent = 0
+        copy_range_fn = getattr(self.adapter, "copy_ticks_range_raw", None)
+        get_raw_fn = getattr(self.adapter, "get_tick_raw", None)
+        get_dom_raw_fn = getattr(self.adapter, "get_dom_snapshot_raw", None)
+
+        records = list(self.catalog.entries.values())
+        if not records and self.symbol_map:
+            # Fallback if caller mutated symbol_map directly without init_symbols
+            self.catalog = InstrumentCatalog.build(
+                list(self.symbol_map.values()),
+                provider_id=PROVIDER_ID,
+                server_id=self.config.mt5_server or "default",
+                account_type=self.config.account_type,
+                strip_suffixes=self.config.strip_suffixes,
+                selected_symbols=list(self.symbol_map.values()),
+                revision=1,
+            )
+            records = list(self.catalog.entries.values())
+
+        for index, rec in enumerate(records):
+            inst_id = rec.instrument_id
+            broker_sym = rec.broker_symbol
+            cap_ms = int(time.time() * 1000)
+
+            # 1. Tick capture: prefer CopyTicks cursor lane when available, else fast latest quote lane
+            if callable(copy_range_fn):
+                start_dt = self.cursor_engine.suggested_overlap_start_utc(inst_id)
+                end_dt = datetime.now(UTC) + timedelta(seconds=1)
+                raw_rows = await self._run_ipc_live(lambda b=broker_sym, s=start_dt, e=end_dt: copy_range_fn(b, s, e))
+                if raw_rows:
+                    adv = self.cursor_engine.ingest_raw_ticks(
+                        inst_id,
+                        raw_rows,
+                        seq_allocator=self.journal.allocate_seq,
+                        capture_time_utc_ms=cap_ms,
+                    )
+                    for gap in adv.gaps:
+                        await send_fn(
+                            build_gap(
+                                feed_id=self.config.feed_id,
+                                stream_epoch=self.stream_epoch,
+                                instrument_id=inst_id,
+                                from_source_time_ms=gap.from_source_time_ms,
+                                to_source_time_ms=gap.to_source_time_ms,
+                                reason=gap.reason,
+                                recoverable=gap.recoverable,
+                                evidence=gap.evidence,
+                            )
+                        )
+                        sent += 1
+                    for ev in adv.accepted_events:
+                        self.journal.append(inst_id, ev, now_utc_ms=cap_ms)
+                        self.metrics.inc("events_durable")
+            elif callable(get_raw_fn):
+                raw_tick = await self._run_ipc_live(lambda b=broker_sym: get_raw_fn(b))
+                if raw_tick is not None:
+                    sig = (
+                        raw_tick.get("time_msc"),
+                        raw_tick.get("bid"),
+                        raw_tick.get("ask"),
+                        raw_tick.get("last_raw"),
+                        raw_tick.get("volume_integer"),
+                        raw_tick.get("volume_real"),
+                        raw_tick.get("flags"),
+                    )
+                    if self._last_tick_sig.get(inst_id) != sig:
+                        seq = self.journal.allocate_seq(inst_id)
+                        ev = normalize_raw_tick(
+                            seq=seq,
+                            capture_time_utc_ms=cap_ms,
+                            bid=raw_tick.get("bid"),
+                            ask=raw_tick.get("ask"),
+                            last=raw_tick.get("last_raw", raw_tick.get("last")),
+                            volume_integer=raw_tick.get("volume_integer"),
+                            volume_real=raw_tick.get("volume_real"),
+                            flags=raw_tick.get("flags"),
+                            source_time_ms_raw=raw_tick.get("time_msc"),
+                        )
+                        self.journal.append(inst_id, ev, now_utc_ms=cap_ms)
+                        self.metrics.inc("events_captured")
+                        self.metrics.inc("events_durable")
+                        self.metrics.mark_symbol_received(inst_id)
+                        self._last_tick_sig[inst_id] = sig
+
+            # Flush unacked journal events in bounded batches (ACK advances ONLY on receiver ack!)
+            unacked = self.journal.unacked_events(inst_id, max_items=self.config.batch_max_events)
+            if unacked:
+                batch_msg = build_tick_batch(
+                    feed_id=self.config.feed_id,
+                    stream_epoch=self.stream_epoch,
+                    instrument_id=inst_id,
+                    provider_id=PROVIDER_ID,
+                    broker_symbol=broker_sym,
+                    events=unacked,
+                )
+                send_t0 = time.monotonic()
+                await send_fn(batch_msg)
+                self.metrics.capture_to_send_ms.observe((time.monotonic() - send_t0) * 1000.0)
+                self.metrics.inc("events_delivered", len(unacked))
+                sent += 1
+
+            # 2. Subscribed DOM snapshot (full level signature, honest null L1 sizes)
+            if broker_sym in self._dom_broker_symbols or rec.canonical_symbol in self._dom_symbols:
+                dom_raw = (
+                    await self._run_ipc_live(lambda b=broker_sym: get_dom_raw_fn(b))
+                    if callable(get_dom_raw_fn)
+                    else None
+                )
+                if dom_raw is not None:
+                    dom_sig = self._dom_signature_v2(dom_raw)
+                    if self._last_dom_sig.get(inst_id) != dom_sig:
+                        dseq = self._dom_seq.get(inst_id, 0) + 1
+                        dom_msg = build_dom_snapshot(
+                            feed_id=self.config.feed_id,
+                            stream_epoch=self.stream_epoch,
+                            instrument_id=inst_id,
+                            provider_id=PROVIDER_ID,
+                            broker_symbol=broker_sym,
+                            seq=dseq,
+                            capture_time_utc_ms=dom_raw["capture_time_utc_ms"],
+                            source_time_ms_raw=dom_raw.get("source_time_ms_raw"),
+                            source_time_utc_ms=dom_raw.get("source_time_utc_ms"),
+                            depth_mode=dom_raw["depth_mode"],
+                            bids=dom_raw["bids"],
+                            asks=dom_raw["asks"],
+                            complete_snapshot=dom_raw.get("complete_snapshot", True),
+                            quality_flags=dom_raw.get("quality_flags", []),
+                        )
+                        await send_fn(dom_msg)
+                        self._dom_seq[inst_id] = dseq
+                        self._last_dom_sig[inst_id] = dom_sig
+                        self.metrics.inc("dom_snapshots_sent")
+                        sent += 1
+
+            if index % 16 == 15:
+                await asyncio.sleep(0)
+
+        q_depth, q_age = self.journal.queue_stats()
+        self.metrics.set_gauge("queue_depth", q_depth)
+        self.metrics.set_gauge("queue_oldest_age_ms", q_age)
+        self.metrics.full_scan_ms.observe((time.monotonic() - t0) * 1000.0)
+        return sent
+
+    def build_heartbeat_v2(self) -> dict[str, Any]:
+        q_depth, q_age = self.journal.queue_stats()
+        ipc_state = (
+            self.ipc_owner.ipc_state
+            if self.ipc_owner
+            else str(self.metrics.gauges.get("ipc_state", "CONNECTED"))
+        )
+        last_ipc = (
+            self.ipc_owner.last_successful_ipc_utc_ms
+            if self.ipc_owner
+            else self.metrics.gauges.get("last_successful_ipc_utc_ms")
+        )
+        return build_heartbeat(
+            feed_id=self.config.feed_id,
+            stream_epoch=self.stream_epoch,
+            capture_state=str(self.metrics.gauges.get("capture_state", "RUNNING")),
+            ipc_state=ipc_state,
+            catalog_count=self.catalog.raw_count,
+            last_successful_ipc_utc_ms=last_ipc,
+            queue_depth=q_depth,
+            queue_oldest_age_ms=q_age,
+            latest_acked_seq=self.journal.latest_global_acked_seq(),
+            metrics=self.metrics.snapshot(),
+        )
 
     async def run_forever(self) -> None:
         """Maintain a persistent WebSocket connection with exponential backoff and micro-loop streaming."""
@@ -575,22 +1311,47 @@ class MT5MarketFeeder:
                     backoff = self.config.reconnect_min_sec
                     self._last_tick_sig.clear()
                     self._last_dom_sig.clear()
-                    logger.info("mt5_feeder: connected to %s", self.config.ws_url)
+                    logger.info("mt5_feeder: connected to %s (v2=%s)", self.config.ws_url, self.config.is_v2_active)
 
                     async def _send(payload: dict[str, Any]) -> None:
-                        await ws.send(json.dumps(payload))
+                        if self.config.is_v2_active:
+                            await ws.send(dumps_strict(payload))
+                        else:
+                            await ws.send(json.dumps(payload, allow_nan=False))
 
-                    await _send(
-                        {
-                            "type": "hello",
-                            "provider": PROVIDER_ID,
-                            "instrument_type": INSTRUMENT_TYPE,
-                            "read_only": True,
-                            "symbols": sorted(self.symbol_map.keys()),
-                            "symbol_map": self.symbol_map,
-                            "ts_ms": int(time.time() * 1000),
-                        }
-                    )
+                    if self.config.is_v2_active:
+                        await _send(
+                            build_hello(
+                                feed_id=self.config.feed_id,
+                                stream_epoch=self.stream_epoch,
+                                catalog_revision=self.catalog.revision,
+                                implementation_version=self.config.implementation_version,
+                            )
+                        )
+                        snap = self.catalog.to_snapshot_payload()
+                        await _send(
+                            build_catalog_snapshot(
+                                feed_id=self.config.feed_id,
+                                stream_epoch=self.stream_epoch,
+                                catalog_revision=snap["catalog_revision"],
+                                entries=snap["entries"],
+                                collisions=snap["collisions"],
+                                subscription_failures=snap["subscription_failures"],
+                                discovered_new_symbols=snap["discovered_new_symbols"],
+                            )
+                        )
+                    else:
+                        await _send(
+                            {
+                                "type": "hello",
+                                "provider": PROVIDER_ID,
+                                "instrument_type": INSTRUMENT_TYPE,
+                                "read_only": True,
+                                "symbols": sorted(self.symbol_map.keys()),
+                                "symbol_map": self.symbol_map,
+                                "ts_ms": int(time.time() * 1000),
+                            }
+                        )
 
                     async def _reader() -> None:
                         async for raw in ws:
@@ -602,8 +1363,12 @@ class MT5MarketFeeder:
                                 await self.handle_command(data, _send)
 
                     async def _streamer() -> None:
+                        last_hb = time.monotonic()
                         while not self._stop_event.is_set():
                             await self.poll_once(_send)
+                            if self.config.is_v2_active and (time.monotonic() - last_hb) >= self.config.heartbeat_sec:
+                                await _send(self.build_heartbeat_v2())
+                                last_hb = time.monotonic()
                             await asyncio.sleep(poll_interval_sec)
 
                     reader_task = asyncio.create_task(_reader())
@@ -629,6 +1394,8 @@ class MT5MarketFeeder:
 
     def stop(self) -> None:
         self._stop_event.set()
+        if self.ipc_owner is not None:
+            self.ipc_owner.stop()
 
 
 def main() -> None:
@@ -653,6 +1420,7 @@ def main() -> None:
     try:
         loop.run_until_complete(feeder.run_forever())
     finally:
+        feeder.stop()
         adapter.shutdown()
         loop.close()
 

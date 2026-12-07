@@ -301,7 +301,13 @@ class MT5FeedManager:
                 raw_ts_ms = int(msg.get("time_msc") or 0)
             except (TypeError, ValueError):
                 return
-            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask and raw_ts_ms > 0 and math.isfinite(vol)):
+            if not (
+                math.isfinite(bid)
+                and math.isfinite(ask)
+                and 0 < bid <= ask
+                and raw_ts_ms > 0
+                and math.isfinite(vol)
+            ):
                 return
             eff_ask = ask
             self._active_symbols.add(canon)
@@ -325,6 +331,8 @@ class MT5FeedManager:
             if entry is not None:
                 entry["provider"] = PROVIDER_ID
                 entry["instrument_type"] = INSTRUMENT_TYPE
+                entry["source_time_ms_raw"] = raw_ts_ms
+                entry["received_time_utc_ms"] = now_ms
                 entry["is_delayed"] = not (0 <= age_ms <= 15_000)
                 entry["volume"] = max(0.0, vol)
                 entry["size_available"] = False
@@ -545,7 +553,6 @@ class MT5FeedManager:
 
         out: list[dict[str, Any]] = []
         prev_mid: float | None = None
-        now_ms = int(time.time() * 1000)
         for item in raw_ticks[-limit:]:
             if not isinstance(item, dict):
                 continue

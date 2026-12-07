@@ -1,0 +1,291 @@
+{
+  "valid": [
+    {
+      "name": "hello_v2",
+      "payload": {
+        "type": "hello",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "capabilities": ["tick_batch", "catalog_snapshot", "dom_snapshot", "bar_update", "replay", "rpc"],
+        "catalog_revision": 1,
+        "implementation_version": "git-sha-placeholder"
+      }
+    },
+    {
+      "name": "tick_batch_full_precision_and_zero_volume",
+      "payload": {
+        "type": "tick_batch",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "instrument_id": "mt5_exness:Exness-MT5Real:standard:EURUSDm",
+        "provider_id": "mt5_exness",
+        "broker_symbol": "EURUSDm",
+        "first_seq": 100,
+        "events": [
+          {
+            "seq": 100,
+            "source_time_ms_raw": 1700000000000,
+            "source_time_utc_ms": 1700000000000,
+            "capture_time_utc_ms": 1700000000002,
+            "bid": 1.0876543,
+            "ask": 1.0876689,
+            "last": null,
+            "last_raw": 0.0,
+            "volume_integer": 0,
+            "volume_real": 0.0,
+            "flags": 6,
+            "mid": 1.0876616,
+            "spread": 0.0000146,
+            "price_valid": true,
+            "quote_direction": null,
+            "trade_side": null,
+            "quality_flags": ["last_unavailable"],
+            "kind": "quote"
+          }
+        ]
+      }
+    },
+    {
+      "name": "catalog_snapshot_with_collision",
+      "payload": {
+        "type": "catalog_snapshot",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "catalog_revision": 1,
+        "entries": [
+          {
+            "instrument_id": "mt5_exness:Exness-MT5Real:standard:XAUUSDm",
+            "provider_id": "mt5_exness",
+            "broker_symbol": "XAUUSDm",
+            "canonical_symbol": "XAUUSD",
+            "server_id": "Exness-MT5Real",
+            "account_type": "standard",
+            "asset_class": "metal",
+            "digits": 3,
+            "point": 0.001,
+            "tick_size": 0.001,
+            "contract_size": 100.0,
+            "chart_mode": "BID",
+            "depth_available": false,
+            "session_timezone": null,
+            "subscription_delayed": false,
+            "selected": true
+          },
+          {
+            "instrument_id": "mt5_exness:Exness-MT5Real:standard:XAUUSDc",
+            "provider_id": "mt5_exness",
+            "broker_symbol": "XAUUSDc",
+            "canonical_symbol": "XAUUSD",
+            "server_id": "Exness-MT5Real",
+            "account_type": "standard",
+            "asset_class": "metal",
+            "digits": 3,
+            "point": 0.001,
+            "tick_size": 0.001,
+            "contract_size": 100.0,
+            "chart_mode": "BID",
+            "depth_available": false,
+            "session_timezone": null,
+            "subscription_delayed": false,
+            "selected": true
+          }
+        ],
+        "collisions": [
+          {
+            "canonical_symbol": "XAUUSD",
+            "broker_symbols": ["XAUUSDm", "XAUUSDc"],
+            "instrument_ids": [
+              "mt5_exness:Exness-MT5Real:standard:XAUUSDm",
+              "mt5_exness:Exness-MT5Real:standard:XAUUSDc"
+            ],
+            "chosen_broker_symbol": "XAUUSDm",
+            "reason": "multiple_raw_symbols_same_canonical_alias"
+          }
+        ],
+        "subscription_failures": [],
+        "discovered_new_symbols": []
+      }
+    },
+    {
+      "name": "dom_snapshot_l1_unknown_size",
+      "payload": {
+        "type": "dom_snapshot",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "instrument_id": "mt5_exness:Exness-MT5Real:standard:XAUUSDm",
+        "provider_id": "mt5_exness",
+        "broker_symbol": "XAUUSDm",
+        "seq": 10,
+        "capture_time_utc_ms": 1700000000100,
+        "source_time_ms_raw": 1700000000098,
+        "source_time_utc_ms": 1700000000098,
+        "depth_mode": "L1",
+        "bids": [{ "price": 2650.125, "size": null, "book_type": "l1_quote" }],
+        "asks": [{ "price": 2650.25, "size": null, "book_type": "l1_quote" }],
+        "complete_snapshot": true,
+        "quality_flags": ["size_unavailable"]
+      }
+    },
+    {
+      "name": "bar_update_authoritative",
+      "payload": {
+        "type": "bar_update",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "instrument_id": "mt5_exness:Exness-MT5Real:standard:XAUUSDm",
+        "provider_id": "mt5_exness",
+        "broker_symbol": "XAUUSDm",
+        "timeframe": "M1",
+        "open_time_utc_ms": 1700000000000,
+        "close_time_utc_ms": 1700000060000,
+        "chart_mode": "BID",
+        "open": 2650.1,
+        "high": 2651.2,
+        "low": 2649.8,
+        "close": 2650.9,
+        "tick_volume": 42,
+        "real_volume": null,
+        "revision": 1,
+        "final": true,
+        "authoritative": true,
+        "through_seq": 150,
+        "quality_flags": []
+      }
+    },
+    {
+      "name": "heartbeat_v2",
+      "payload": {
+        "type": "heartbeat",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "capture_state": "RUNNING",
+        "ipc_state": "CONNECTED",
+        "catalog_count": 358,
+        "last_successful_ipc_utc_ms": 1700000000500,
+        "queue_depth": 0,
+        "queue_oldest_age_ms": 0,
+        "latest_acked_seq": 150
+      }
+    },
+    {
+      "name": "ack_v2",
+      "payload": {
+        "type": "ack",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "instrument_id": "mt5_exness:Exness-MT5Real:standard:XAUUSDm",
+        "highest_contiguous_durable_seq": 150
+      }
+    },
+    {
+      "name": "resume_v2",
+      "payload": {
+        "type": "resume",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "cursors": [
+          {
+            "instrument_id": "mt5_exness:Exness-MT5Real:standard:XAUUSDm",
+            "after_seq": 150
+          }
+        ]
+      }
+    },
+    {
+      "name": "gap_v2",
+      "payload": {
+        "type": "gap",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "instrument_id": "mt5_exness:Exness-MT5Real:standard:XAUUSDm",
+        "from_seq": 151,
+        "to_seq": 155,
+        "from_source_time_ms": 1700000001000,
+        "to_source_time_ms": 1700000002000,
+        "reason": "ambiguous_overlap",
+        "recoverable": true
+      }
+    },
+    {
+      "name": "rpc_request_get_ticks",
+      "payload": {
+        "type": "rpc_request",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "req_id": "rpc-1",
+        "method": "get_ticks",
+        "instrument_id": "mt5_exness:Exness-MT5Real:standard:XAUUSDm",
+        "params": { "limit": 300 },
+        "deadline_utc_ms": 1700000005000
+      }
+    },
+    {
+      "name": "rpc_response_ok",
+      "payload": {
+        "type": "rpc_response",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "req_id": "rpc-1",
+        "method": "get_ticks",
+        "instrument_id": "mt5_exness:Exness-MT5Real:standard:XAUUSDm",
+        "status": "ok",
+        "data": { "ticks": [] },
+        "error_code": null
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "wrong_schema_version",
+      "payload": {
+        "type": "hello",
+        "schema_version": 1,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "capabilities": ["tick_batch"],
+        "catalog_revision": 1,
+        "implementation_version": "dev"
+      }
+    },
+    {
+      "name": "rpc_get_bars_limit_exceeds_2000",
+      "payload": {
+        "type": "rpc_request",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "req_id": "rpc-bad",
+        "method": "get_bars",
+        "instrument_id": "mt5_exness:default:standard:XAUUSDm",
+        "params": { "limit": 5000 },
+        "deadline_utc_ms": 1700000005000
+      }
+    },
+    {
+      "name": "rpc_error_without_error_code",
+      "payload": {
+        "type": "rpc_response",
+        "schema_version": 2,
+        "feed_id": "main-exness",
+        "stream_epoch": "epoch-0001",
+        "req_id": "rpc-err",
+        "method": "get_ticks",
+        "instrument_id": "mt5_exness:default:standard:XAUUSDm",
+        "status": "error",
+        "data": null,
+        "error_code": null
+      }
+    }
+  ]
+}
