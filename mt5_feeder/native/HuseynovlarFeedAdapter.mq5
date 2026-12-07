@@ -2,13 +2,14 @@
 //| HuseynovlarFeedAdapter.mq5                                       |
 //| READ-ONLY · ZERO DLL IMPORTS · WINE-COMPATIBLE · PROTOCOL V2     |
 //|                                                                  |
-//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.11)  |
+//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.12)  |
 //| - Strictly READ-ONLY: zero order/position/account mutations.     |
 //| - Pure non-blocking RFC 6455 WebSocket client over native MQL5   |
 //|   sockets (SocketCreate/Connect/TlsHandshake/Send/Read/Close).   |
-//| - Transactional cursor advancement: Prepare -> RingPush ->       |
-//|   Commit (never advances committed cursor on failed enqueue or   |
-//|   unconfirmed ambiguous_overlap / same_ms_saturation).           |
+//| - Monotonic sub-second NowUtcMs() calibration (eliminates        |
+//|   negative capture latency while preserving real clock skew).    |
+//| - Transactional cursor advancement with false-positive           |
+//|   ambiguous_overlap prevention for quiet/exotic symbols.         |
 //| - Four-stage watermarks: captured / queued / transmitted / acked |
 //|   with exact acked-only dirty checkpointing for crash safety.    |
 //| - Independent multi-chunk gap recovery cursor with separated     |
@@ -27,7 +28,7 @@
 //|   transport, scan duration, timer jitter, and polling lag.       |
 //+------------------------------------------------------------------+
 #property copyright "Huseynovlar Terminal"
-#property version   "2.11"
+#property version   "2.12"
 #property strict
 
 //--- Input parameters (read-only capture & local IPC knobs; NEVER hardcode secrets)
@@ -409,20 +410,66 @@ string Utf8Decode(const uchar &buf[], const int start, const int count)
 
 ulong NowUtcMs()
 {
-   static ulong s_base_sec = 0;
-   static ulong s_base_ms  = 0;
+   // v2.12: Calibrated monotonic-to-UTC clock.
+   // Eliminates the v2.11 bug where a second rollover after a pause reset sub-second ms to .000
+   // (causing false negative capture latencies like -641 ms vs MqlTick.time_msc).
+   static bool  s_initialized  = false;
+   static bool  s_tight_locked = false;
+   static ulong s_prev_sec     = 0;
+   static ulong s_prev_tick_ms = 0;
+   static long  s_utc_offset   = 0;
+   static ulong s_last_ret_ms  = 0;
+
    ulong gmt_sec = (ulong)TimeGMT();
    ulong tick_ms = GetTickCount64();
-   if(s_base_sec == 0 || gmt_sec != s_base_sec)
+
+   if(!s_initialized)
    {
-      s_base_sec = gmt_sec;
-      s_base_ms  = tick_ms;
-      return gmt_sec * 1000;
+      s_initialized  = true;
+      s_prev_sec     = gmt_sec;
+      s_prev_tick_ms = tick_ms;
+      s_utc_offset   = (long)(gmt_sec * 1000) - (long)tick_ms;
+      s_last_ret_ms  = (ulong)((long)tick_ms + s_utc_offset);
+      return s_last_ret_ms;
    }
-   ulong delta = tick_ms - s_base_ms;
-   if(delta > 999)
-      delta = 999;
-   return gmt_sec * 1000 + delta;
+
+   // Detect a tight 1-second boundary transition (within <= 50 ms of the exact .000 edge)
+   if(gmt_sec == s_prev_sec + 1 && tick_ms >= s_prev_tick_ms && (tick_ms - s_prev_tick_ms) <= 50)
+   {
+      s_utc_offset   = (long)(gmt_sec * 1000) - (long)tick_ms;
+      s_tight_locked = true;
+   }
+   else if(!s_tight_locked && gmt_sec > s_prev_sec)
+   {
+      // Coarse re-anchor until first tight boundary lock
+      long est_ms = (long)tick_ms + s_utc_offset;
+      long sec_lo = (long)(gmt_sec * 1000);
+      if(est_ms < sec_lo || est_ms > sec_lo + 1100)
+         s_utc_offset = sec_lo - (long)tick_ms;
+   }
+   else
+   {
+      // Guard against NTP step / Wine host suspend (> 1500 ms divergence from TimeGMT)
+      long est_ms = (long)tick_ms + s_utc_offset;
+      long sec_lo = (long)(gmt_sec * 1000);
+      if(est_ms < sec_lo - 500 || est_ms > sec_lo + 1500)
+      {
+         s_utc_offset   = sec_lo - (long)tick_ms;
+         s_tight_locked = false;
+      }
+   }
+
+   s_prev_sec     = gmt_sec;
+   s_prev_tick_ms = tick_ms;
+
+   long raw_utc = (long)tick_ms + s_utc_offset;
+   if(raw_utc < 0)
+      raw_utc = (long)(gmt_sec * 1000);
+   ulong ret_ms = (ulong)raw_utc;
+   if(ret_ms < s_last_ret_ms && (s_last_ret_ms - ret_ms) < 2000)
+      ret_ms = s_last_ret_ms;
+   s_last_ret_ms = ret_ms;
+   return ret_ms;
 }
 
 void EnsureScratchCapacity(const int needed)
@@ -1290,6 +1337,8 @@ bool WsFlushPartialTx()
 
 void WsBeginConnect()
 {
+   static uint s_connect_failures = 0;
+
    if(g_ws_state != WS_STATE_DISCONNECTED)
       return;
    if(GetTickCount64() < g_reconnect_due_ms)
@@ -1299,23 +1348,43 @@ void WsBeginConnect()
    g_socket = SocketCreate();
    if(g_socket == INVALID_HANDLE)
    {
+      int err = GetLastError();
+      s_connect_failures++;
+      if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
+         PrintFormat("HuseynovlarFeedAdapter v2.12: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
 
+   ResetLastError();
    if(!SocketConnect(g_socket, InpBridgeHost, (uint)InpBridgePort, 250))
    {
+      int err = GetLastError();
+      s_connect_failures++;
+      if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
+         PrintFormat("HuseynovlarFeedAdapter v2.12: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
 
    if(InpUseTLS)
    {
+      ResetLastError();
       if(!SocketTlsHandshake(g_socket, InpBridgeHost))
       {
+         int err = GetLastError();
+         s_connect_failures++;
+         if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
+            PrintFormat("HuseynovlarFeedAdapter v2.12: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
          WsDisconnect(true);
          return;
       }
+   }
+
+   if(s_connect_failures > 0)
+   {
+      PrintFormat("HuseynovlarFeedAdapter v2.12: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
+      s_connect_failures = 0;
    }
 
    uchar rnd[16];
@@ -2672,22 +2741,37 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
    {
       if(same_ms_cnt == 0 && newer_cnt > 0)
       {
-         g_cursors[idx].ambiguous_overlaps++;
-         if(!is_recovery)
+         // v2.12: Eliminate false-positive ambiguous_overlap deadlock on quiet/exotic pairs (USDINRm/USDLKRm/etc.):
+         // 1) If from_msc > base_time_msc, live_scan_floor_msc legitimately advanced across a quiet interval
+         //    so base_time_msc is NOT inside [from_msc, to_msc]; same_ms_cnt == 0 is expected!
+         // 2) If base_time_msc is older than 60s (broker tick buffer eviction / weekend quiet hours),
+         //    accept newer ticks and advance instead of deadlocking forever.
+         bool base_in_window = (from_msc <= base_time_msc);
+         bool base_aged_out  = ((long)now_utc_ms - base_time_msc) > 60000;
+         if(!base_in_window || base_aged_out)
          {
-            // v2.11: NEVER advance committed_time_msc past unconfirmed interval!
+            for(int k = 0; k < newer_cnt; k++)
+               g_scratch_accept_idx[accepted_cnt++] = g_scratch_newer_idx[k];
+         }
+         else
+         {
+            g_cursors[idx].ambiguous_overlaps++;
+            if(!is_recovery)
+            {
+               // True overlap ambiguity within active window: hold committed cursor and schedule recovery
+               OpenOrCoalesceGap(
+                  idx, "ambiguous_overlap", true, 0, 0,
+                  base_time_msc, g_scratch_ticks[g_scratch_newer_idx[0]].time_msc,
+                  true
+               );
+               return 0;
+            }
             OpenOrCoalesceGap(
                idx, "ambiguous_overlap", true, 0, 0,
                base_time_msc, g_scratch_ticks[g_scratch_newer_idx[0]].time_msc,
-               true
+               false
             );
-            return 0;
          }
-         OpenOrCoalesceGap(
-            idx, "ambiguous_overlap", true, 0, 0,
-            base_time_msc, g_scratch_ticks[g_scratch_newer_idx[0]].time_msc,
-            false
-         );
       }
       else if(same_ms_cnt > 0)
       {
@@ -3419,6 +3503,18 @@ int OnInit()
    InitCatalog();
    LoadCheckpoint();
 
+   PrintFormat(
+      "HuseynovlarFeedAdapter v2.12 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d",
+      InpBridgeHost,
+      InpBridgePort,
+      InpBridgePath,
+      InpUseTLS ? "true" : "false",
+      (StringLen(g_auth_token) > 0) ? "true" : "false",
+      g_symbol_count,
+      _Symbol,
+      MathMax(1, InpScanIntervalMs)
+   );
+
    WsBeginConnect();
    EventSetMillisecondTimer(MathMax(1, InpScanIntervalMs));
    return INIT_SUCCEEDED;
@@ -3533,6 +3629,14 @@ void OnTimer()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
+   PrintFormat(
+      "HuseynovlarFeedAdapter v2.12 OnDeinit: reason=%d symbols=%d sent=%I64u dropped=%I64u copyticks_err=%I64u",
+      reason,
+      g_symbol_count,
+      g_metrics.frames_sent,
+      g_metrics.frames_dropped,
+      g_metrics.copyticks_errors
+   );
    EventKillTimer();
    SaveCheckpoint(true);
 

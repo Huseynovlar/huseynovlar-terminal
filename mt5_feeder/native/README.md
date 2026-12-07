@@ -72,7 +72,7 @@ MT5 Native MQ5 (1 adapter for all 358+ symbols, zero DLLs)
 MT5 blocks `SocketConnect()` unless the destination host is explicitly allow-listed:
 
 - **Via MT5 GUI (`Tools → Options → Expert Advisors`):**
-  1. Enable **Allow algorithmic trading** (note: `HuseynovlarFeedAdapter.mq5` is strictly read-only and contains zero order APIs).
+  1. **No DLL imports and no Algo Trading required:** keep **Allow DLL imports** unchecked and **Allow Algo Trading** disabled (`AllowLiveTrading=0`). `HuseynovlarFeedAdapter.mq5` is strictly read-only and contains zero order/trading APIs.
   2. Check **Allow WebRequest for listed URL** and add:
      - `127.0.0.1`
      - `http://127.0.0.1`
@@ -149,3 +149,25 @@ MT5_FEEDER_CAPTURE_MODE=native
 ```
 
 To roll back immediately at any time without touching MT5, set `MT5_FEEDER_CAPTURE_MODE=python_v2` and restart the feeder.
+
+---
+
+## 4. v2.12 Production Diagnostics & Upgrade Checklist
+
+### What changed in v2.12
+- **Monotonic sub-second `NowUtcMs()` calibration:** Anchors `GetTickCount64()` to `TimeGMT()` only on tight `<= 50 ms` second boundary transitions, eliminating the v2.11 `.000` reset that produced false negative capture latencies (`-641 ms`) while preserving real host/broker clock skew.
+- **False-positive `ambiguous_overlap` elimination:** Quiet/exotic pairs (`USDINRm`, `USDLKRm`, `USDPKRm`, `DKKCZKm`) no longer deadlock in gap recovery when `live_scan_floor_msc` legitimately advances past `committed_time_msc` (`from_msc > base_time_msc`) or when `base_time_msc` ages out (`> 60 s`).
+- **Safe startup/socket/shutdown diagnostics (zero secret leakage):**
+  - `OnInit` logs `host`, `port`, `path`, `tls`, `token_loaded=true|false` (never prints the token value), `symbols`, `chart`, and `scan_ms`.
+  - `WsBeginConnect` logs throttled `SocketCreate` / `SocketConnect` / `SocketTlsHandshake` errors with `GetLastError()` (first failure and every 10th retry) and recovery notice on reconnect.
+  - `OnDeinit` logs `reason`, `symbols`, `sent`, `dropped`, and `copyticks_err`.
+
+### Post-Compile Verification (Experts Tab)
+1. Recompile `HuseynovlarFeedAdapter.mq5` with `MetaEditor64.exe` and verify `0 errors, 0 warnings`.
+2. Remove the old chart instance and attach the new `HuseynovlarFeedAdapter.ex5` (or restart MT5 inside `mt5-market-feeder`).
+3. Confirm in the MT5 **Experts** log:
+   - `HuseynovlarFeedAdapter v2.12 OnInit: host=127.0.0.1 port=18765 path=/native-ipc tls=false token_loaded=true ...`
+   - Zero recurring `SocketCreate` / `SocketConnect` errors.
+4. Confirm in `mt5-market-feeder` logs and `http://100.104.56.98:8001/api/v1/mt5-feed/status`:
+   - `connected: true`, `native_capture_lag` non-negative under normal NTP sync, `ambiguous_overlaps` not climbing on quiet pairs.
+
