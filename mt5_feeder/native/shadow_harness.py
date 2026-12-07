@@ -74,6 +74,10 @@ class ShadowComparisonReport:
     per_symbol: dict[str, SymbolParityReport] = field(default_factory=dict)
     python_capture_lag: LatencySummary = field(default_factory=LatencySummary)
     native_capture_lag: LatencySummary = field(default_factory=LatencySummary)
+    native_recovery_lag: LatencySummary = field(default_factory=LatencySummary)
+    paired_native_minus_python_ms: LatencySummary = field(default_factory=LatencySummary)
+    clock_skew: dict[str, Any] = field(default_factory=dict)
+    stage_latencies_ms: dict[str, LatencySummary] = field(default_factory=dict)
 
 
 def _norm_num_str(value: Any) -> str | None:
@@ -97,6 +101,8 @@ def _extract_tick_events(frames: Iterable[dict[str, Any]]) -> list[dict[str, Any
         if ftype == "tick_batch":
             sym = str(frame.get("broker_symbol") or frame.get("symbol") or "")
             inst_id = frame.get("instrument_id")
+            is_rec = bool(frame.get("is_recovery", False))
+            epoch = frame.get("stream_epoch")
             for ev in frame.get("events") or []:
                 if isinstance(ev, dict):
                     merged = dict(ev)
@@ -104,6 +110,10 @@ def _extract_tick_events(frames: Iterable[dict[str, Any]]) -> list[dict[str, Any
                         merged["broker_symbol"] = sym
                     if inst_id and not merged.get("instrument_id"):
                         merged["instrument_id"] = inst_id
+                    if is_rec and "is_recovery" not in merged:
+                        merged["is_recovery"] = True
+                    if epoch and "stream_epoch" not in merged:
+                        merged["stream_epoch"] = epoch
                     out.append(merged)
         elif ftype == "tick":
             data = frame.get("data") if isinstance(frame.get("data"), dict) else frame
@@ -157,9 +167,12 @@ def summarize_latencies(samples_ms: list[float]) -> LatencySummary:
     )
 
 
-def _collect_capture_lags(events: list[dict[str, Any]]) -> list[float]:
+def _collect_capture_lags(events: list[dict[str, Any]], *, recovery_only: bool = False) -> list[float]:
     lags: list[float] = []
     for ev in events:
+        is_rec = bool(ev.get("is_recovery", False))
+        if recovery_only != is_rec:
+            continue
         src = ev.get("source_time_utc_ms")
         cap = ev.get("capture_time_utc_ms")
         if src is not None and cap is not None:
@@ -170,11 +183,37 @@ def _collect_capture_lags(events: list[dict[str, Any]]) -> list[float]:
     return lags
 
 
+def _collect_stage_latencies(events: list[dict[str, Any]]) -> dict[str, LatencySummary]:
+    """Compute separate stage latencies (capture, serialization, ipc, journal, backend, wss, frontend)."""
+    stage_pairs: tuple[tuple[str, str, str], ...] = (
+        ("capture", "source_time_utc_ms", "capture_time_utc_ms"),
+        ("serialization", "capture_time_utc_ms", "serialized_time_utc_ms"),
+        ("ipc", "capture_time_utc_ms", "ipc_received_utc_ms"),
+        ("journal", "ipc_received_utc_ms", "journal_appended_utc_ms"),
+        ("backend", "ipc_received_utc_ms", "backend_received_utc_ms"),
+        ("wss", "backend_received_utc_ms", "wss_emitted_utc_ms"),
+        ("frontend", "wss_emitted_utc_ms", "frontend_received_utc_ms"),
+    )
+    buckets: dict[str, list[float]] = {name: [] for name, _, _ in stage_pairs}
+    for ev in events:
+        if ev.get("is_recovery"):
+            continue
+        for name, start_k, end_k in stage_pairs:
+            t0 = ev.get(start_k)
+            t1 = ev.get(end_k)
+            if t0 is not None and t1 is not None:
+                try:
+                    buckets[name].append(float(t1) - float(t0))
+                except (TypeError, ValueError):
+                    continue
+    return {name: summarize_latencies(vals) for name, vals in buckets.items() if vals}
+
+
 def compare_shadow_streams(
     python_frames: Iterable[dict[str, Any]],
     native_frames: Iterable[dict[str, Any]],
 ) -> ShadowComparisonReport:
-    """Compare Python V2 and Native MQL5 Shadow Protocol V2 streams with multiset & instrument_id parity."""
+    """Compare Python V2 and Native MQL5 Shadow Protocol V2 streams with multiset, paired latency & clock skew."""
     py_events = _extract_tick_events(python_frames)
     nat_events = _extract_tick_events(native_frames)
 
@@ -184,6 +223,8 @@ def compare_shadow_streams(
     nat_ms_mult: dict[str, Counter[int]] = defaultdict(Counter)
     py_inst_id: dict[str, str] = {}
     nat_inst_id: dict[str, str] = {}
+    py_cap_by_key: dict[TickTupleKey, list[float]] = defaultdict(list)
+    nat_cap_by_key: dict[TickTupleKey, list[float]] = defaultdict(list)
 
     for ev in py_events:
         key = _make_tick_key(ev)
@@ -192,6 +233,11 @@ def compare_shadow_streams(
             py_ms_mult[key.broker_symbol][key.source_time_ms_raw] += 1
         if ev.get("instrument_id") and key.broker_symbol not in py_inst_id:
             py_inst_id[key.broker_symbol] = str(ev["instrument_id"])
+        if not ev.get("is_recovery") and ev.get("capture_time_utc_ms") is not None:
+            try:
+                py_cap_by_key[key].append(float(ev["capture_time_utc_ms"]))
+            except (TypeError, ValueError):
+                pass
 
     for ev in nat_events:
         key = _make_tick_key(ev)
@@ -200,13 +246,45 @@ def compare_shadow_streams(
             nat_ms_mult[key.broker_symbol][key.source_time_ms_raw] += 1
         if ev.get("instrument_id") and key.broker_symbol not in nat_inst_id:
             nat_inst_id[key.broker_symbol] = str(ev["instrument_id"])
+        if not ev.get("is_recovery") and ev.get("capture_time_utc_ms") is not None:
+            try:
+                nat_cap_by_key[key].append(float(ev["capture_time_utc_ms"]))
+            except (TypeError, ValueError):
+                pass
+
+    # Paired tick-by-tick latency delta (native_capture - python_capture) on identical ticks
+    paired_deltas: list[float] = []
+    for key, py_caps in py_cap_by_key.items():
+        nat_caps = nat_cap_by_key.get(key)
+        if not nat_caps:
+            continue
+        for p_c, n_c in zip(py_caps, nat_caps, strict=False):
+            paired_deltas.append(n_c - p_c)
+
+    py_live_lags = _collect_capture_lags(py_events, recovery_only=False)
+    nat_live_lags = _collect_capture_lags(nat_events, recovery_only=False)
+    nat_rec_lags = _collect_capture_lags(nat_events, recovery_only=True)
+
+    py_lag_sum = summarize_latencies(py_live_lags)
+    nat_lag_sum = summarize_latencies(nat_live_lags)
+
+    clock_skew = {
+        "python_negative_samples": sum(1 for x in py_live_lags if x < 0),
+        "native_negative_samples": sum(1 for x in nat_live_lags if x < 0),
+        "python_min_ms": round(py_lag_sum.min_ms, 3) if py_lag_sum.min_ms is not None else None,
+        "native_min_ms": round(nat_lag_sum.min_ms, 3) if nat_lag_sum.min_ms is not None else None,
+    }
 
     all_symbols = sorted(set(py_by_sym.keys()) | set(nat_by_sym.keys()))
     report = ShadowComparisonReport(
         python_total_events=len(py_events),
         native_total_events=len(nat_events),
-        python_capture_lag=summarize_latencies(_collect_capture_lags(py_events)),
-        native_capture_lag=summarize_latencies(_collect_capture_lags(nat_events)),
+        python_capture_lag=py_lag_sum,
+        native_capture_lag=nat_lag_sum,
+        native_recovery_lag=summarize_latencies(nat_rec_lags),
+        paired_native_minus_python_ms=summarize_latencies(paired_deltas),
+        clock_skew=clock_skew,
+        stage_latencies_ms=_collect_stage_latencies(nat_events),
     )
 
     for sym in all_symbols:
@@ -239,6 +317,91 @@ def compare_shadow_streams(
         report.extra_in_native += extra
 
     return report
+
+
+def compare_against_mt5_reference(
+    reference_ticks: Iterable[dict[str, Any]],
+    python_frames: Iterable[dict[str, Any]],
+    native_frames: Iterable[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compare BOTH Python V2 and Native MQ5 streams against ground-truth MT5 CopyTicksRange history."""
+    ref_frames = [{"type": "tick", "data": dict(t)} for t in reference_ticks]
+    py_vs_ref = compare_shadow_streams(ref_frames, python_frames)
+    nat_vs_ref = compare_shadow_streams(ref_frames, native_frames)
+    ref_total = py_vs_ref.python_total_events
+    return {
+        "reference_total_ticks": ref_total,
+        "python_vs_reference": {
+            "matched": py_vs_ref.matched_events,
+            "missing": py_vs_ref.missing_in_native,
+            "extra": py_vs_ref.extra_in_native,
+            "parity_pct": round(100.0 * py_vs_ref.matched_events / ref_total, 4) if ref_total > 0 else 100.0,
+        },
+        "native_vs_reference": {
+            "matched": nat_vs_ref.matched_events,
+            "missing": nat_vs_ref.missing_in_native,
+            "extra": nat_vs_ref.extra_in_native,
+            "parity_pct": round(100.0 * nat_vs_ref.matched_events / ref_total, 4) if ref_total > 0 else 100.0,
+        },
+    }
+
+
+_SECRET_KEY_TOKENS = ("token", "secret", "password", "api_key", "authorization", "cookie")
+
+
+def _redact_secrets(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        out: dict[str, Any] = {}
+        for k, v in obj.items():
+            kl = str(k).lower()
+            if any(tok in kl for tok in _SECRET_KEY_TOKENS):
+                out[k] = "[REDACTED]"
+            else:
+                out[k] = _redact_secrets(v)
+        return out
+    if isinstance(obj, list):
+        return [_redact_secrets(x) for x in obj]
+    return obj
+
+
+class BoundedShadowLogger:
+    """Non-blocking bounded shadow stream logger (DISABLED by default, zero secrets)."""
+
+    def __init__(
+        self,
+        *,
+        enabled: bool = False,
+        output_path: str | Path | None = None,
+        max_records: int = 8192,
+    ) -> None:
+        from collections import deque
+
+        self.enabled = bool(enabled)
+        self._path = Path(output_path) if output_path else None
+        self._buf: deque[str] = deque(maxlen=max(64, int(max_records)))
+        self.dropped_records: int = 0
+        self.written_records: int = 0
+
+    def record(self, stream_name: str, frame: dict[str, Any]) -> bool:
+        if not self.enabled:
+            return False
+        if len(self._buf) == self._buf.maxlen:
+            self.dropped_records += 1
+        sanitized = _redact_secrets({"stream": stream_name, "frame": frame})
+        self._buf.append(json.dumps(sanitized, separators=(",", ":")))
+        return True
+
+    def flush(self) -> int:
+        if not self.enabled or not self._buf:
+            return 0
+        lines = list(self._buf)
+        self._buf.clear()
+        if self._path is not None:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            with self._path.open("a", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+        self.written_records += len(lines)
+        return len(lines)
 
 
 class LiveShadowComparator:

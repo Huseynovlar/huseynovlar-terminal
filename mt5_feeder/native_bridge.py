@@ -114,11 +114,15 @@ class ActiveSourceController:
         base_epoch: str,
         stale_sec: float = 10.0,
         failback_stable_sec: float = 5.0,
+        min_switch_interval_sec: float = 0.0,
+        max_unresolved_gaps_for_ready: int = 0,
     ) -> None:
         self.mode = mode
         self._base_epoch = base_epoch
         self._stale_sec = max(0.1, float(stale_sec))
         self._failback_stable_sec = max(0.0, float(failback_stable_sec))
+        self._min_switch_interval_sec = max(0.0, float(min_switch_interval_sec))
+        self._max_unresolved_gaps = max(0, int(max_unresolved_gaps_for_ready))
 
         self._epoch_gen = 0
         self.current_epoch: str = base_epoch
@@ -127,9 +131,11 @@ class ActiveSourceController:
         self.active_source: str = "python_fallback" if mode == "native" else "python_v2"
         self.failover_count: int = 0
         self.failback_count: int = 0
+        self.anti_flap_suppressed_count: int = 0
         self.filtered_duplicates_on_switch: int = 0
         self._watermarks: dict[str, InstrumentWatermark] = {}
         self._epoch_changed_pending: bool = False
+        self._last_switch_mono: float | None = None
 
     def watermark_for(self, instrument_id: str) -> InstrumentWatermark:
         wm = self._watermarks.get(instrument_id)
@@ -158,14 +164,15 @@ class ActiveSourceController:
         native_connected_since_mono: float | None,
         cursor_engine: TickCursorEngine,
         native_handshake_ready: bool = True,
+        native_unresolved_gaps: int = 0,
         now_mono: float | None = None,
     ) -> str | None:
         """Evaluate whether to transition between `native` and `python_fallback`.
 
-        Transition to `native` requires BOTH an active fresh connection AND completed
-        `hello` + `catalog_snapshot` handshake (`native_handshake_ready=True`).
-        Returns the transition name (`'failover_to_python'` or `'failback_to_native'`) if switched,
-        else `None`.
+        Transition to `native` requires:
+        - active fresh connection + completed `hello` + `catalog_snapshot` handshake (`native_handshake_ready=True`)
+        - `native_unresolved_gaps <= max_unresolved_gaps_for_ready`
+        - stability window (`failback_stable_sec`) and anti-flapping cooldown (`min_switch_interval_sec`).
         """
         if self.mode != "native":
             return None
@@ -180,13 +187,13 @@ class ActiveSourceController:
 
         if self.active_source == "native":
             if not native_fresh:
-                # Failover: Native MQ5 -> Python Capture
+                # Failover: Native MQ5 -> Python Capture (immediate safety; never suppressed by anti-flap)
                 self.reconcile_python_cursors(cursor_engine)
-                # TickCursorEngine is now seeded with exact watermarks; do not double-filter
                 for wm in self._watermarks.values():
                     wm.pending_switch_reconcile = False
                 self.active_source = "python_fallback"
                 self.failover_count += 1
+                self._last_switch_mono = now
                 self._rotate_epoch("py")
                 logger.warning(
                     "native_bridge: failover Native MQ5 -> Python Capture (epoch=%s, failovers=%d)",
@@ -200,14 +207,22 @@ class ActiveSourceController:
                 if (native_connected and native_handshake_ready and native_connected_since_mono is not None)
                 else -1.0
             )
-            if native_fresh and stable_elapsed >= self._failback_stable_sec:
-                # Failback: Python Capture -> Native MQ5
-                # Mark existing watermarks so overlapping first batch from Native is deduplicated once
+            gaps_ok = int(native_unresolved_gaps) <= self._max_unresolved_gaps
+            if native_fresh and gaps_ok and stable_elapsed >= self._failback_stable_sec:
+                # Anti-flapping hysteresis cooldown before returning to Native
+                if (
+                    self._min_switch_interval_sec > 0.0
+                    and self._last_switch_mono is not None
+                    and (now - self._last_switch_mono) < self._min_switch_interval_sec
+                ):
+                    self.anti_flap_suppressed_count += 1
+                    return None
                 for wm in self._watermarks.values():
                     if wm.last_time_msc is not None:
                         wm.pending_switch_reconcile = True
                 self.active_source = "native"
                 self.failback_count += 1
+                self._last_switch_mono = now
                 self._rotate_epoch("native")
                 logger.info(
                     "native_bridge: failback Python Capture -> Native MQ5 (epoch=%s, failbacks=%d)",

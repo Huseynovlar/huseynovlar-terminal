@@ -31,10 +31,12 @@ from typing import Any
 
 from .bars import AuthoritativeBarTracker, sanitize_copy_rates_v2
 from .capture import (
+    AdaptiveSymbolScheduler,
     HistoryFetchResult,
     MT5IpcOwner,
     TickCursorEngine,
     extract_raw_tick_dict,
+    extract_raw_ticks_fast,
     fetch_recent_ticks_bounded,
 )
 from .journal import OrderedJournal
@@ -464,7 +466,7 @@ class MT5ReadOnlyAdapter:
         rows = self._mt5.copy_ticks_range(broker_symbol, date_from, date_to, self._mt5.COPY_TICKS_ALL)
         if rows is None:
             return None
-        return [extract_raw_tick_dict(r) for r in rows]
+        return extract_raw_ticks_fast(rows)
 
     def copy_ticks_bounded(
         self,
@@ -632,6 +634,7 @@ class MT5MarketFeeder:
             spool_path=config.journal_spool_path or None,
         )
         self.cursor_engine = TickCursorEngine(metrics=self.metrics)
+        self.scheduler = AdaptiveSymbolScheduler()
         self.bar_tracker = AuthoritativeBarTracker(
             max_ipc_calls_per_cycle=config.bar_ipc_budget_per_cycle,
         )
@@ -1618,135 +1621,171 @@ class MT5MarketFeeder:
             )
             records = list(self.catalog.entries.values())
 
-        for index, rec in enumerate(records):
-            inst_id = rec.instrument_id
-            broker_sym = rec.broker_symbol
-            cap_ms = int(time.time() * 1000)
+        rec_by_id = {rec.instrument_id: rec for rec in records}
+        due_ids = self.scheduler.select_due([rec.instrument_id for rec in records], now_mono=mono)
+        due_records = [rec_by_id[iid] for iid in due_ids if iid in rec_by_id]
 
-            # 1. Tick capture: prefer CopyTicks cursor lane when available, else fast latest quote lane
+        # Batched single-threaded IPC capture (<=16 symbols per IPC hop; zero MT5 thread-safety assumptions)
+        ipc_chunk_size = 16
+        for chunk_start in range(0, len(due_records), ipc_chunk_size):
+            chunk = due_records[chunk_start : chunk_start + ipc_chunk_size]
+            end_dt = datetime.now(UTC) + timedelta(seconds=1)
+
             if callable(copy_range_fn):
-                start_dt = self.cursor_engine.suggested_overlap_start_utc(inst_id)
-                end_dt = datetime.now(UTC) + timedelta(seconds=1)
-                raw_rows = await self._run_ipc_live(lambda b=broker_sym, s=start_dt, e=end_dt: copy_range_fn(b, s, e))
-                if raw_rows:
-                    adv = self.cursor_engine.ingest_raw_ticks(
-                        inst_id,
-                        raw_rows,
-                        seq_allocator=self.journal.allocate_seq,
-                        capture_time_utc_ms=cap_ms,
-                    )
-                    for gap in adv.gaps:
-                        gap_msg = build_gap(
-                            feed_id=self.config.feed_id,
-                            stream_epoch=self.stream_epoch,
-                            instrument_id=inst_id,
-                            from_source_time_ms=gap.from_source_time_ms,
-                            to_source_time_ms=gap.to_source_time_ms,
-                            reason=gap.reason,
-                            recoverable=gap.recoverable,
-                            evidence=gap.evidence,
-                        )
-                        await send_fn(gap_msg)
-                        if self.shadow_reporter is not None:
-                            self.shadow_reporter.record_python_frame(gap_msg)
-                        sent += 1
-                    accepted = adv.accepted_events
-                    if self.source_controller is not None:
-                        accepted = self.source_controller.filter_and_record_events(
-                            inst_id, accepted, source=self.source_controller.active_source
-                        )
-                    for ev in accepted:
-                        seq = self.journal.append(inst_id, ev, now_utc_ms=cap_ms)
-                        if self.source_controller is not None:
-                            self.source_controller.record_published_seq(inst_id, seq)
-                        self.metrics.inc("events_durable")
-                    if accepted:
-                        self.bar_tracker.note_tick_activity(inst_id)
-            elif callable(get_raw_fn):
-                raw_tick = await self._run_ipc_live(lambda b=broker_sym: get_raw_fn(b))
-                if raw_tick is not None:
-                    sig = (
-                        raw_tick.get("time_msc"),
-                        raw_tick.get("bid"),
-                        raw_tick.get("ask"),
-                        raw_tick.get("last_raw"),
-                        raw_tick.get("volume_integer"),
-                        raw_tick.get("volume_real"),
-                        raw_tick.get("flags"),
-                    )
-                    if self._last_tick_sig.get(inst_id) != sig:
-                        seq = self.journal.allocate_seq(inst_id)
-                        ev = normalize_raw_tick(
-                            seq=seq,
+                reqs = [
+                    (rec, self.cursor_engine.suggested_overlap_start_utc(rec.instrument_id))
+                    for rec in chunk
+                ]
+
+                def _fetch_chunk(batch_reqs: list[tuple[Any, datetime]] = reqs, end: datetime = end_dt) -> list[tuple[Any, Any]]:
+                    return [(r, copy_range_fn(r.broker_symbol, start_dt, end)) for r, start_dt in batch_reqs]
+
+                chunk_results = await self._run_ipc_live(_fetch_chunk)
+                cap_ms = int(time.time() * 1000)
+
+                for rec, raw_rows in chunk_results or []:
+                    inst_id = rec.instrument_id
+                    broker_sym = rec.broker_symbol
+                    accepted_cnt = 0
+                    if raw_rows:
+                        adv = self.cursor_engine.ingest_raw_ticks(
+                            inst_id,
+                            raw_rows,
+                            seq_allocator=self.journal.allocate_seq,
                             capture_time_utc_ms=cap_ms,
-                            bid=raw_tick.get("bid"),
-                            ask=raw_tick.get("ask"),
-                            last=raw_tick.get("last_raw", raw_tick.get("last")),
-                            volume_integer=raw_tick.get("volume_integer"),
-                            volume_real=raw_tick.get("volume_real"),
-                            flags=raw_tick.get("flags"),
-                            source_time_ms_raw=raw_tick.get("time_msc"),
                         )
-                        filtered_single = (
-                            self.source_controller.filter_and_record_events(
-                                inst_id, [ev], source=self.source_controller.active_source
+                        for gap in adv.gaps:
+                            gap_msg = build_gap(
+                                feed_id=self.config.feed_id,
+                                stream_epoch=self.stream_epoch,
+                                instrument_id=inst_id,
+                                from_source_time_ms=gap.from_source_time_ms,
+                                to_source_time_ms=gap.to_source_time_ms,
+                                reason=gap.reason,
+                                recoverable=gap.recoverable,
+                                evidence=gap.evidence,
                             )
-                            if self.source_controller is not None
-                            else [ev]
-                        )
-                        if filtered_single:
-                            self.journal.append(inst_id, filtered_single[0], now_utc_ms=cap_ms)
-                            if self.source_controller is not None:
-                                self.source_controller.record_published_seq(inst_id, seq)
-                            self.metrics.inc("events_captured")
-                            self.metrics.inc("events_durable")
-                            self.metrics.mark_symbol_received(inst_id)
+                            await send_fn(gap_msg)
+                            if self.shadow_reporter is not None:
+                                self.shadow_reporter.record_python_frame(gap_msg)
+                            sent += 1
+                        accepted = adv.accepted_events
+                        if self.source_controller is not None:
+                            accepted = self.source_controller.filter_and_record_events(
+                                inst_id, accepted, source=self.source_controller.active_source
+                            )
+                        if accepted:
+                            seqs = self.journal.append_batch(inst_id, accepted, now_utc_ms=cap_ms)
+                            if self.source_controller is not None and seqs:
+                                self.source_controller.record_published_seq(inst_id, seqs[-1])
+                            self.metrics.inc("events_durable", len(accepted))
                             self.bar_tracker.note_tick_activity(inst_id)
-                        self._last_tick_sig[inst_id] = sig
+                            accepted_cnt = len(accepted)
+                    self.scheduler.record_poll(inst_id, accepted_cnt, now_mono=mono)
 
-            # Flush unacked journal events for this instrument (ACK advances ONLY on receiver ack!)
-            sent += await self._flush_unacked_journal_v2(
-                send_fn,
-                instrument_ids=[inst_id],
-                max_batches=1,
-                now_mono=mono,
-            )
+                    # Flush unacked journal events for this instrument (ACK advances ONLY on receiver ack!)
+                    sent += await self._flush_unacked_journal_v2(
+                        send_fn,
+                        instrument_ids=[inst_id],
+                        max_batches=1,
+                        now_mono=mono,
+                    )
+            elif callable(get_raw_fn):
+                def _fetch_raw_chunk(batch_recs: list[Any] = chunk) -> list[tuple[Any, Any]]:
+                    return [(r, get_raw_fn(r.broker_symbol)) for r in batch_recs]
 
-            # 2. Subscribed DOM snapshot (full level signature, honest null L1 sizes)
-            if broker_sym in self._dom_broker_symbols or rec.canonical_symbol in self._dom_symbols:
-                dom_raw = (
-                    await self._run_ipc_live(lambda b=broker_sym: get_dom_raw_fn(b))
-                    if callable(get_dom_raw_fn)
-                    else None
-                )
-                if dom_raw is not None:
-                    dom_sig = self._dom_signature_v2(dom_raw)
-                    if self._last_dom_sig.get(inst_id) != dom_sig:
-                        dseq = self._dom_seq.get(inst_id, 0) + 1
-                        dom_msg = build_dom_snapshot(
-                            feed_id=self.config.feed_id,
-                            stream_epoch=self.stream_epoch,
-                            instrument_id=inst_id,
-                            provider_id=PROVIDER_ID,
-                            broker_symbol=broker_sym,
-                            seq=dseq,
-                            capture_time_utc_ms=dom_raw["capture_time_utc_ms"],
-                            source_time_ms_raw=dom_raw.get("source_time_ms_raw"),
-                            source_time_utc_ms=dom_raw.get("source_time_utc_ms"),
-                            depth_mode=dom_raw["depth_mode"],
-                            bids=dom_raw["bids"],
-                            asks=dom_raw["asks"],
-                            complete_snapshot=dom_raw.get("complete_snapshot", True),
-                            quality_flags=dom_raw.get("quality_flags", []),
+                chunk_results = await self._run_ipc_live(_fetch_raw_chunk)
+                cap_ms = int(time.time() * 1000)
+
+                for rec, raw_tick in chunk_results or []:
+                    inst_id = rec.instrument_id
+                    accepted_cnt = 0
+                    if raw_tick is not None:
+                        sig = (
+                            raw_tick.get("time_msc"),
+                            raw_tick.get("bid"),
+                            raw_tick.get("ask"),
+                            raw_tick.get("last_raw"),
+                            raw_tick.get("volume_integer"),
+                            raw_tick.get("volume_real"),
+                            raw_tick.get("flags"),
                         )
-                        await send_fn(dom_msg)
-                        self._dom_seq[inst_id] = dseq
-                        self._last_dom_sig[inst_id] = dom_sig
-                        self.metrics.inc("dom_snapshots_sent")
-                        sent += 1
+                        if self._last_tick_sig.get(inst_id) != sig:
+                            seq = self.journal.allocate_seq(inst_id)
+                            ev = normalize_raw_tick(
+                                seq=seq,
+                                capture_time_utc_ms=cap_ms,
+                                bid=raw_tick.get("bid"),
+                                ask=raw_tick.get("ask"),
+                                last=raw_tick.get("last_raw", raw_tick.get("last")),
+                                volume_integer=raw_tick.get("volume_integer"),
+                                volume_real=raw_tick.get("volume_real"),
+                                flags=raw_tick.get("flags"),
+                                source_time_ms_raw=raw_tick.get("time_msc"),
+                            )
+                            filtered_single = (
+                                self.source_controller.filter_and_record_events(
+                                    inst_id, [ev], source=self.source_controller.active_source
+                                )
+                                if self.source_controller is not None
+                                else [ev]
+                            )
+                            if filtered_single:
+                                self.journal.append(inst_id, filtered_single[0], now_utc_ms=cap_ms)
+                                if self.source_controller is not None:
+                                    self.source_controller.record_published_seq(inst_id, seq)
+                                self.metrics.inc("events_captured")
+                                self.metrics.inc("events_durable")
+                                self.metrics.mark_symbol_received(inst_id)
+                                self.bar_tracker.note_tick_activity(inst_id)
+                                accepted_cnt = 1
+                            self._last_tick_sig[inst_id] = sig
+                    self.scheduler.record_poll(inst_id, accepted_cnt, now_mono=mono)
 
-            if index % 16 == 15:
-                await asyncio.sleep(0)
+                    sent += await self._flush_unacked_journal_v2(
+                        send_fn,
+                        instrument_ids=[inst_id],
+                        max_batches=1,
+                        now_mono=mono,
+                    )
+
+            # 2. Subscribed DOM snapshots for this chunk (full level signature, honest null L1 sizes)
+            for rec in chunk:
+                inst_id = rec.instrument_id
+                broker_sym = rec.broker_symbol
+                if broker_sym in self._dom_broker_symbols or rec.canonical_symbol in self._dom_symbols:
+                    dom_raw = (
+                        await self._run_ipc_live(lambda b=broker_sym: get_dom_raw_fn(b))
+                        if callable(get_dom_raw_fn)
+                        else None
+                    )
+                    if dom_raw is not None:
+                        dom_sig = self._dom_signature_v2(dom_raw)
+                        if self._last_dom_sig.get(inst_id) != dom_sig:
+                            dseq = self._dom_seq.get(inst_id, 0) + 1
+                            dom_msg = build_dom_snapshot(
+                                feed_id=self.config.feed_id,
+                                stream_epoch=self.stream_epoch,
+                                instrument_id=inst_id,
+                                provider_id=PROVIDER_ID,
+                                broker_symbol=broker_sym,
+                                seq=dseq,
+                                capture_time_utc_ms=dom_raw["capture_time_utc_ms"],
+                                source_time_ms_raw=dom_raw.get("source_time_ms_raw"),
+                                source_time_utc_ms=dom_raw.get("source_time_utc_ms"),
+                                depth_mode=dom_raw["depth_mode"],
+                                bids=dom_raw["bids"],
+                                asks=dom_raw["asks"],
+                                complete_snapshot=dom_raw.get("complete_snapshot", True),
+                                quality_flags=dom_raw.get("quality_flags", []),
+                            )
+                            await send_fn(dom_msg)
+                            self._dom_seq[inst_id] = dseq
+                            self._last_dom_sig[inst_id] = dom_sig
+                            self.metrics.inc("dom_snapshots_sent")
+                            sent += 1
+
+            await asyncio.sleep(0)
 
         # Flush any remaining unacked journal instruments (e.g., symbols not yet in catalog after failover)
         sent += await self._flush_unacked_journal_v2(send_fn, max_batches=64, now_mono=mono)

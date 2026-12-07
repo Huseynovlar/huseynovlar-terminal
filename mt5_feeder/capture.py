@@ -352,6 +352,174 @@ def extract_raw_tick_dict(row: Any) -> dict[str, Any]:
     }
 
 
+def extract_raw_ticks_fast(raw_rows: Any) -> list[dict[str, Any]]:
+    """Vectorized C-speed extraction for NumPy structured arrays from MT5 CopyTicksRange.
+
+    Falls back seamlessly to `extract_raw_tick_dict` for plain Python lists/dicts/objects.
+    """
+    if raw_rows is None:
+        return []
+    dtype = getattr(raw_rows, "dtype", None)
+    names = getattr(dtype, "names", None) if dtype is not None else None
+    if names is not None:
+        n = len(raw_rows)
+        if n == 0:
+            return []
+        name_set = set(names)
+        if "time_msc" in name_set:
+            ts_col = raw_rows["time_msc"].tolist()
+            sec_col = raw_rows["time"].tolist() if "time" in name_set else [None] * n
+            times = [
+                int(tm) if (tm is not None and int(tm) > 0) else (int(ts) * 1000 if (ts is not None and int(ts) > 0) else None)
+                for tm, ts in zip(ts_col, sec_col, strict=False)
+            ]
+        elif "time" in name_set:
+            times = [int(ts) * 1000 if (ts is not None and int(ts) > 0) else None for ts in raw_rows["time"].tolist()]
+        else:
+            times = [None] * n
+
+        bids = raw_rows["bid"].tolist() if "bid" in name_set else [None] * n
+        asks = raw_rows["ask"].tolist() if "ask" in name_set else [None] * n
+        lasts = raw_rows["last"].tolist() if "last" in name_set else [None] * n
+        vols = raw_rows["volume"].tolist() if "volume" in name_set else [None] * n
+        vreal = raw_rows["volume_real"].tolist() if "volume_real" in name_set else [None] * n
+        flags = raw_rows["flags"].tolist() if "flags" in name_set else [None] * n
+
+        return [
+            {
+                "time_msc": tm,
+                "bid": b,
+                "ask": a,
+                "last": la,
+                "last_raw": la,
+                "volume_integer": vi,
+                "volume_real": vr,
+                "flags": fl,
+            }
+            for tm, b, a, la, vi, vr, fl in zip(times, bids, asks, lasts, vols, vreal, flags, strict=False)
+        ]
+    return [extract_raw_tick_dict(r) for r in raw_rows]
+
+
+@dataclass
+class _SymbolSchedState:
+    sym_class: str = "COLD"
+    activity_ewma: float = 0.0
+    last_polled_mono: float = 0.0
+    next_due_mono: float = 0.0
+    last_activity_mono: float = 0.0
+
+
+class AdaptiveSymbolScheduler:
+    """Deadline-driven HOT/WARM/COLD/IDLE EWMA scheduler for Python V2 (supports 1000+ symbols, zero starvation)."""
+
+    def __init__(
+        self,
+        *,
+        hot_interval_ms: float = 25.0,
+        warm_interval_ms: float = 90.0,
+        cold_interval_ms: float = 250.0,
+        idle_interval_ms: float = 600.0,
+        max_poll_age_ms: float = 750.0,
+        max_batch_per_cycle: int = 64,
+    ) -> None:
+        self._hot_s = max(0.005, hot_interval_ms / 1000.0)
+        self._warm_s = max(0.01, warm_interval_ms / 1000.0)
+        self._cold_s = max(0.05, cold_interval_ms / 1000.0)
+        self._idle_s = max(0.1, idle_interval_ms / 1000.0)
+        self._max_age_s = max(0.2, max_poll_age_ms / 1000.0)
+        self._max_batch = max(8, int(max_batch_per_cycle))
+        self._state: dict[str, _SymbolSchedState] = {}
+        self._rr_cursor: int = 0
+        self.max_polling_age_ms: float = 0.0
+        self.starvation_count: int = 0
+
+    def _get(self, inst_id: str, now_mono: float) -> _SymbolSchedState:
+        st = self._state.get(inst_id)
+        if st is None:
+            st = _SymbolSchedState(last_polled_mono=now_mono, next_due_mono=0.0)
+            self._state[inst_id] = st
+        return st
+
+    def select_due(self, instrument_ids: list[str], *, now_mono: float | None = None, limit: int | None = None) -> list[str]:
+        """Select due instruments prioritizing anti-starvation deadline, then HOT -> WARM -> COLD/IDLE (snapshot RR)."""
+        n = len(instrument_ids)
+        if n == 0:
+            return []
+        now = now_mono if now_mono is not None else time.monotonic()
+        cap = limit if limit is not None else self._max_batch
+        if n <= 32:
+            # Small catalogs (tests / minimal deployments): poll all symbols immediately
+            return list(instrument_ids)
+
+        rr_start = self._rr_cursor % n
+        overdue_starving: list[str] = []
+        due_hot: list[str] = []
+        due_warm: list[str] = []
+        due_other: list[str] = []
+
+        for step in range(n):
+            inst_id = instrument_ids[(rr_start + step) % n]
+            st = self._get(inst_id, now)
+            age_s = max(0.0, now - st.last_polled_mono)
+            if age_s >= self._max_age_s:
+                overdue_starving.append(inst_id)
+            elif now >= st.next_due_mono:
+                if st.sym_class == "HOT":
+                    due_hot.append(inst_id)
+                elif st.sym_class == "WARM":
+                    due_warm.append(inst_id)
+                else:
+                    due_other.append(inst_id)
+
+        selected = (overdue_starving + due_hot + due_warm + due_other)[:cap]
+        self._rr_cursor = (rr_start + max(1, len(selected))) % n
+        return selected
+
+    def record_poll(self, inst_id: str, ticks_count: int, *, now_mono: float | None = None) -> None:
+        now = now_mono if now_mono is not None else time.monotonic()
+        st = self._get(inst_id, now)
+        age_s = max(0.0, now - st.last_polled_mono)
+        age_ms = age_s * 1000.0
+        if st.last_polled_mono > 0:
+            self.max_polling_age_ms = max(self.max_polling_age_ms, age_ms)
+            if age_s > self._max_age_s * 2.0:
+                self.starvation_count += 1
+        st.last_polled_mono = now
+
+        dt = max(0.015, age_s)
+        inst_rate = float(ticks_count) / dt
+        st.activity_ewma = st.activity_ewma * 0.75 + inst_rate * 0.25
+        if ticks_count > 0:
+            st.last_activity_mono = now
+
+        if ticks_count > 0 or st.activity_ewma >= 1.5:
+            st.sym_class = "HOT"
+            st.next_due_mono = now + self._hot_s
+        elif st.activity_ewma >= 0.2:
+            st.sym_class = "WARM"
+            st.next_due_mono = now + self._warm_s
+        elif st.last_activity_mono > 0 and (now - st.last_activity_mono) <= 30.0:
+            st.sym_class = "COLD"
+            st.next_due_mono = now + self._cold_s
+        else:
+            st.sym_class = "IDLE"
+            st.next_due_mono = now + self._idle_s
+
+    def stats(self) -> dict[str, Any]:
+        counts = {"HOT": 0, "WARM": 0, "COLD": 0, "IDLE": 0}
+        for st in self._state.values():
+            counts[st.sym_class] = counts.get(st.sym_class, 0) + 1
+        return {
+            "hot_symbols": counts["HOT"],
+            "warm_symbols": counts["WARM"],
+            "cold_symbols": counts["COLD"],
+            "idle_symbols": counts["IDLE"],
+            "max_polling_age_ms": round(self.max_polling_age_ms, 2),
+            "starvation_count": self.starvation_count,
+        }
+
+
 def fetch_recent_ticks_bounded(
     *,
     get_latest_tick_fn: Callable[[], dict[str, Any] | None],

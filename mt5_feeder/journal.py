@@ -107,6 +107,64 @@ class OrderedJournal:
                         os.fsync(fh.fileno())
             return seq
 
+    def append_batch(
+        self,
+        instrument_id: str,
+        events: list[dict[str, Any]],
+        *,
+        now_utc_ms: int | None = None,
+    ) -> list[int]:
+        """Append multiple ordered events for one instrument under a single lock & single spool write."""
+        if not events:
+            return []
+        ts = int(now_utc_ms if now_utc_ms is not None else time.time() * 1000)
+        seqs: list[int] = []
+        spool_lines: list[str] = []
+        with self._lock:
+            buf = self._buffers.get(instrument_id)
+            if buf is None:
+                buf = deque()
+                self._buffers[instrument_id] = buf
+            for event in events:
+                last_stored = buf[-1].seq if buf else 0
+                expected_seq = self._next_seq.get(instrument_id, 1)
+                ev_seq = event.get("seq")
+                if isinstance(ev_seq, int) and ev_seq > last_stored:
+                    seq = ev_seq
+                    if seq >= expected_seq:
+                        self._next_seq[instrument_id] = seq + 1
+                else:
+                    seq = max(expected_seq, last_stored + 1)
+                    self._next_seq[instrument_id] = seq + 1
+                    event = {**event, "seq": seq}
+                if len(buf) >= self._max_per_inst:
+                    evicted = buf.popleft()
+                    self._evicted_before_seq[instrument_id] = max(
+                        self._evicted_before_seq.get(instrument_id, 1),
+                        evicted.seq + 1,
+                    )
+                buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event))
+                seqs.append(seq)
+                if self._spool_path is not None:
+                    spool_lines.append(
+                        dumps_strict(
+                            {
+                                "feed_id": self.feed_id,
+                                "stream_epoch": self.stream_epoch,
+                                "instrument_id": instrument_id,
+                                "seq": seq,
+                                "event": event,
+                            }
+                        )
+                    )
+            if spool_lines and self._spool_path is not None:
+                with self._spool_path.open("a", encoding="utf-8") as fh:
+                    fh.write("\n".join(spool_lines) + "\n")
+                    if self._fsync_policy == "batch":
+                        fh.flush()
+                        os.fsync(fh.fileno())
+        return seqs
+
     def ack(self, instrument_id: str, highest_contiguous_durable_seq: int) -> int:
         """Advance delivery ACK cursor monotonically for `instrument_id`."""
         with self._lock:
