@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_operator_or_admin
+from app.core.deps import get_current_user, require_operator
 from app.db.models import MarketSelection, User, UserWatchlist
 from app.modules.research.cbar_service import (
     compute_portfolio_azn_attribution,
@@ -428,7 +428,7 @@ async def api_sofaz_gold(
 async def api_sofaz_gold_upsert(
     body: SofazSnapshotIn,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operator_or_admin),
+    current_user: User = Depends(require_operator),
 ) -> dict[str, Any]:
     await upsert_sofaz_snapshot(
         db,
