@@ -19,8 +19,8 @@ def test_native_shadow_disabled_by_default_and_read_only_source():
     assert NATIVE_SHADOW_ENABLED_BY_DEFAULT is False
     assert MQL5_SOURCE.is_file()
     src = MQL5_SOURCE.read_text(encoding="utf-8")
-    assert "EXPERIMENTAL" in src
-    assert "UNCOMPILED" in src
+    assert "READ-ONLY" in src
+    assert "PROTOCOL V2" in src
     assert "CopyTicksRange" in src
     assert "OnBookEvent" in src
     assert "MarketBookAdd" in src
