@@ -296,27 +296,27 @@ class MT5FeedManager:
                 return
             try:
                 bid = float(msg.get("bid") or 0.0)
-                ask = float(msg.get("ask") or bid)
-                vol = float(msg.get("volume") or 1.0)
-                raw_ts_ms = int(msg.get("time_msc") or now_ms)
+                ask = float(msg.get("ask") or 0.0)
+                vol = float(msg.get("volume") or 0.0)
+                raw_ts_ms = int(msg.get("time_msc") or 0)
             except (TypeError, ValueError):
                 return
-            if not (math.isfinite(bid) and bid > 0 and math.isfinite(ask)):
+            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask and raw_ts_ms > 0 and math.isfinite(vol)):
                 return
-            eff_ask = ask if ask >= bid else bid
+            eff_ask = ask
             self._active_symbols.add(canon)
-            # Normalize broker server timezone offset (e.g. UTC+2/UTC+3) to true UTC ms for live changed ticks
-            ts_ms = now_ms if (raw_ts_ms <= 0 or abs(now_ms - raw_ts_ms) > 600_000) else raw_ts_ms
-            if raw_ts_ms > 0 and abs(now_ms - raw_ts_ms) <= 600_000:
-                self._latency_ms = max(0, min(60_000, now_ms - raw_ts_ms))
+            # Preserve broker event time. Arrival time is a separate measurement.
+            ts_ms = raw_ts_ms
+            age_ms = now_ms - ts_ms
+            self._latency_ms = age_ms if 0 <= age_ms <= 600_000 else None
 
             # Zero 250ms artificial throttle: min_interval=0.0 pushes changed ticks immediately
             entry = market_ws_hub.record_tick(
                 canon,
                 bid,
                 eff_ask,
-                bid_size=max(0.0, vol),
-                ask_size=max(0.0, vol),
+                bid_size=0.0,
+                ask_size=0.0,
                 source=PROVIDER_ID,
                 min_interval=0.0,
                 ts_ms=ts_ms,
@@ -325,7 +325,9 @@ class MT5FeedManager:
             if entry is not None:
                 entry["provider"] = PROVIDER_ID
                 entry["instrument_type"] = INSTRUMENT_TYPE
-                entry["is_delayed"] = False
+                entry["is_delayed"] = not (0 <= age_ms <= 15_000)
+                entry["volume"] = max(0.0, vol)
+                entry["size_available"] = False
                 if msg.get("last") is not None:
                     with contextlib.suppress(TypeError, ValueError):
                         entry["last"] = float(msg["last"])
@@ -549,14 +551,14 @@ class MT5FeedManager:
                 continue
             try:
                 bid = float(item.get("bid") or 0.0)
-                ask = float(item.get("ask") or bid)
-                ts_ms = int(item.get("time_msc") or now_ms)
-                vol = float(item.get("volume") or 1.0)
+                ask = float(item.get("ask") or 0.0)
+                ts_ms = int(item.get("time_msc") or 0)
+                vol = float(item.get("volume") or 0.0)
             except (TypeError, ValueError):
                 continue
-            if bid <= 0:
+            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask and ts_ms > 0 and math.isfinite(vol)):
                 continue
-            eff_ask = ask if ask >= bid else bid
+            eff_ask = ask
             mid = round((bid + eff_ask) / 2.0, 5)
             side = "buy" if prev_mid is None or mid >= prev_mid else "sell"
             prev_mid = mid
