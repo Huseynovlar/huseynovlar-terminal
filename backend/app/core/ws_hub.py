@@ -6,32 +6,138 @@ import json
 import logging
 import time
 import uuid
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import WebSocket
 
+from app.core.config import get_settings
+from app.core.market_replay import BoundedReplayStore
 from app.core.orjson_response import orjson_dumps_str
 
 logger = logging.getLogger(__name__)
 
 REDIS_CHANNEL = "terminal:live"
+_DEFAULT_SEND_TIMEOUT_SEC = 2.0
+
+
+def _provider_matches(source: str, requested_provider: str) -> bool:
+    """Return True if an event's source matches a client's explicit provider filter."""
+    req = (requested_provider or "").strip().lower()
+    if not req or req == "auto":
+        return True
+    src = (source or "").strip().lower()
+    if not src:
+        return False
+    if req in ("mt5", "mt5_exness", "exness"):
+        return src == "mt5_exness"
+    if req in ("binance", "binance_vision", "binance_ws"):
+        return src in ("binance", "binance_vision", "binance_ws")
+    if req in ("okx", "okx_public"):
+        return src in ("okx", "okx_public")
+    if req in ("capital", "capital_com", "capitalcom"):
+        return src == "capital_com"
+    if req in ("tiingo", "tiingo_fx"):
+        return src in ("tiingo", "tiingo_fx")
+    if req in ("alpaca", "alpaca_iex"):
+        return src in ("alpaca", "alpaca_iex")
+    return src == req
+
+
+@dataclass
+class _ClientWriter:
+    """Isolated per-WebSocket bounded writer queue and dedicated single-sender task."""
+
+    ws: WebSocket
+    max_items: int = 1024
+    max_bytes: int = 4 * 1024 * 1024
+    send_timeout_sec: float = _DEFAULT_SEND_TIMEOUT_SEC
+    lane: str = "analytical"  # "analytical" (no silent drops; disconnect/resume on overflow) | "visual"
+    queue: asyncio.Queue[tuple[str, dict[str, Any], int] | None] = field(init=False)
+    queued_bytes: int = 0
+    overflowed: bool = False
+    closed: bool = False
+    task: asyncio.Task[None] | None = None
+    last_cursors: dict[str, int] = field(default_factory=dict)
+    dropped_visual_count: int = 0
+
+    def __post_init__(self) -> None:
+        self.queue = asyncio.Queue(maxsize=max(1, int(self.max_items)))
+
+    def enqueue(self, raw: str, payload: dict[str, Any]) -> bool:
+        """Non-blocking O(1) enqueue. Returns False on analytical overflow (caller disconnects client)."""
+        if self.closed or self.overflowed:
+            return False
+        raw_bytes = len(raw.encode("utf-8"))
+        # Enforce both item-count and byte budget
+        if self.queue.full() or (self.queued_bytes + raw_bytes) > self.max_bytes:
+            if self.lane == "visual":
+                # Latest-only coalescing permitted ONLY in explicitly declared visual lane
+                while not self.queue.empty() and (
+                    self.queue.full() or (self.queued_bytes + raw_bytes) > self.max_bytes
+                ):
+                    with contextlib.suppress(asyncio.QueueEmpty):
+                        old = self.queue.get_nowait()
+                        if old is not None:
+                            self.queued_bytes = max(0, self.queued_bytes - old[2])
+                            self.dropped_visual_count += 1
+                if self.queue.full() or (self.queued_bytes + raw_bytes) > self.max_bytes:
+                    self.dropped_visual_count += 1
+                    return True
+            else:
+                # Analytical lane: NEVER silently drop; mark overflow for explicit disconnect/resume
+                self.overflowed = True
+                return False
+
+        try:
+            self.queue.put_nowait((raw, payload, raw_bytes))
+            self.queued_bytes += raw_bytes
+            return True
+        except asyncio.QueueFull:
+            self.overflowed = True
+            return False
+
+    def close_queue(self) -> None:
+        self.closed = True
+        with contextlib.suppress(asyncio.QueueFull):
+            self.queue.put_nowait(None)
 
 
 class LiveWebSocketHub:
-    """Broadcasts live ticks, equity updates, trades, and alerts via Redis Pub/Sub with local fallback."""
+    """Broadcasts live ticks, equity updates, trades, and alerts via Redis Pub/Sub with local fallback.
+
+    WP3 Architecture (Master Spec Section 7):
+    - Single isolated bounded writer task/queue per WebSocket client (slow client never blocks
+      ingress, Redis publish, or other recipients).
+    - Analytical lane overflow triggers explicit disconnect/resume with cursor (no silent drops).
+    - Redis Pub/Sub remains ephemeral latest channel; optional bounded Replay store (Redis Streams +
+      in-memory ring fallback) behind `MARKET_REPLAY_ENABLED=false` by default.
+    - Full backwards compatibility for `/ws/account`, `entity.changed`, and multiplexed WS RPC.
+    """
 
     def __init__(self, channel: str = REDIS_CHANNEL) -> None:
         self._channel = channel
         self._instance_id = uuid.uuid4().hex[:12]
         self._connections: set[WebSocket] = set()
+        self._writers: dict[WebSocket, _ClientWriter] = {}
         self._conn_channels: dict[WebSocket, set[str]] = {}
         self._conn_market_symbols: dict[WebSocket, set[str]] = {}
+        self._conn_market_providers: dict[WebSocket, dict[str, str]] = {}
         self._lock = asyncio.Lock()
         self._redis: Any = None
+        self._redis_url: str = ""
         self._pubsub: Any = None
         self._listener_task: asyncio.Task[None] | None = None
         self._redis_connected = False
+        self._stop_redis = False
+        self.replay_store = BoundedReplayStore()
+        # Telemetry counters
+        self._overflow_disconnects: int = 0
+        self._send_timeouts: int = 0
+        self._total_enqueued: int = 0
+        self._redis_reconnects: int = 0
+        self._max_queue_depth_seen: int = 0
 
     @property
     def connection_count(self) -> int:
@@ -41,10 +147,39 @@ class LiveWebSocketHub:
     def redis_connected(self) -> bool:
         return self._redis_connected
 
+    def get_metrics(self) -> dict[str, Any]:
+        max_depth = 0
+        total_queued_bytes = 0
+        for writer in list(self._writers.values()):
+            qsize = writer.queue.qsize()
+            if qsize > max_depth:
+                max_depth = qsize
+            total_queued_bytes += writer.queued_bytes
+        return {
+            "connections": len(self._connections),
+            "active_writers": len(self._writers),
+            "redis_connected": self._redis_connected,
+            "redis_reconnects": self._redis_reconnects,
+            "current_max_queue_depth": max_depth,
+            "peak_queue_depth": max(self._max_queue_depth_seen, max_depth),
+            "total_queued_bytes": total_queued_bytes,
+            "overflow_disconnects": self._overflow_disconnects,
+            "send_timeouts": self._send_timeouts,
+            "total_enqueued": self._total_enqueued,
+            "replay": self.replay_store.get_metrics(),
+        }
+
     async def start_redis_bridge(self, redis_url: str) -> None:
         """Connect to Redis Pub/Sub channel `terminal:live` for multi-worker & worker->backend fanout."""
         if not redis_url or self._listener_task is not None:
             return
+        self._redis_url = redis_url
+        self._stop_redis = False
+        cfg = get_settings()
+        self.replay_store = BoundedReplayStore(
+            max_events_per_stream=cfg.market_replay_stream_maxlen,
+            retention_sec=cfg.market_replay_retention_sec,
+        )
         try:
             import redis.asyncio as aioredis
 
@@ -55,6 +190,8 @@ class LiveWebSocketHub:
             self._redis = client
             self._pubsub = pubsub
             self._redis_connected = True
+            if cfg.market_replay_enabled:
+                self.replay_store.attach_redis(client)
             self._listener_task = asyncio.create_task(self._listen_redis())
             logger.info("ws_hub: connected to Redis Pub/Sub channel %s", self._channel)
         except Exception as exc:
@@ -62,9 +199,11 @@ class LiveWebSocketHub:
             logger.warning("ws_hub: Redis unavailable (%s); falling back to local broadcast", exc)
 
     async def stop_redis_bridge(self) -> None:
+        self._stop_redis = True
         task = self._listener_task
         self._listener_task = None
         self._redis_connected = False
+        self.replay_store.attach_redis(None)
         if task is not None:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -79,30 +218,154 @@ class LiveWebSocketHub:
                 await self._redis.aclose()
             self._redis = None
 
+    async def _reconnect_redis_once(self) -> bool:
+        """Attempt a single Redis Pub/Sub reconnect after a dropped connection."""
+        if not self._redis_url or self._stop_redis:
+            return False
+        import redis.asyncio as aioredis
+
+        if self._pubsub is not None:
+            with contextlib.suppress(Exception):
+                await self._pubsub.close()
+            self._pubsub = None
+        if self._redis is not None:
+            with contextlib.suppress(Exception):
+                await self._redis.aclose()
+            self._redis = None
+
+        client = aioredis.from_url(self._redis_url, decode_responses=True, socket_connect_timeout=2.0)
+        await client.ping()
+        pubsub = client.pubsub()
+        await pubsub.subscribe(self._channel)
+        self._redis = client
+        self._pubsub = pubsub
+        self._redis_connected = True
+        self._redis_reconnects += 1
+        if get_settings().market_replay_enabled:
+            self.replay_store.attach_redis(client)
+        logger.info("ws_hub: reconnected to Redis Pub/Sub channel %s", self._channel)
+        return True
+
     async def _listen_redis(self) -> None:
-        assert self._pubsub is not None
-        try:
-            async for message in self._pubsub.listen():
-                if message.get("type") != "message":
-                    continue
-                raw = message.get("data")
-                if not isinstance(raw, str):
-                    continue
+        backoff = 1.0
+        while not self._stop_redis:
+            if self._pubsub is None:
                 try:
-                    envelope = json.loads(raw)
-                except json.JSONDecodeError:
+                    await asyncio.sleep(backoff)
+                    await self._reconnect_redis_once()
+                    backoff = 1.0
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    self._redis_connected = False
+                    backoff = min(15.0, backoff * 2.0)
+                    logger.debug("ws_hub: Redis reconnect attempt failed (%s)", exc)
                     continue
-                if envelope.get("_origin") == self._instance_id:
-                    continue
-                event_type = envelope.get("type")
-                data = envelope.get("data")
-                if isinstance(event_type, str) and isinstance(data, dict):
-                    await self._fanout_local({"type": event_type, "data": data})
+            try:
+                async for message in self._pubsub.listen():
+                    if message.get("type") != "message":
+                        continue
+                    raw = message.get("data")
+                    if not isinstance(raw, str):
+                        continue
+                    try:
+                        envelope = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    if envelope.get("_origin") == self._instance_id:
+                        continue
+                    event_type = envelope.get("type")
+                    data = envelope.get("data")
+                    if isinstance(event_type, str) and isinstance(data, dict):
+                        await self._fanout_local({"type": event_type, "data": data})
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self._redis_connected = False
+                self._pubsub = None
+                logger.warning("ws_hub: Redis listener disconnected (%s); will attempt reconnect", exc)
+                if not self._redis_url:
+                    break
+
+    async def _run_client_writer(self, writer: _ClientWriter) -> None:
+        """Dedicated single writer loop for one WebSocket connection."""
+        ws = writer.ws
+        try:
+            while not writer.closed:
+                item = await writer.queue.get()
+                if item is None:
+                    break
+                raw, payload, raw_bytes = item
+                writer.queued_bytes = max(0, writer.queued_bytes - raw_bytes)
+                try:
+                    send_text = getattr(ws, "send_text", None)
+                    if callable(send_text):
+                        await asyncio.wait_for(send_text(raw), timeout=writer.send_timeout_sec)
+                    else:
+                        await asyncio.wait_for(ws.send_json(payload), timeout=writer.send_timeout_sec)
+                    # Record delivered cursor for analytical resume if present
+                    data = payload.get("data")
+                    if isinstance(data, dict) and data.get("seq") is not None:
+                        prov = str(data.get("provider") or data.get("source") or "")
+                        inst = str(data.get("instrument_id") or data.get("symbol") or "")
+                        if prov and inst:
+                            with contextlib.suppress(TypeError, ValueError):
+                                writer.last_cursors[f"{prov}:{inst}"] = int(data["seq"])
+                except TimeoutError:
+                    self._send_timeouts += 1
+                    writer.closed = True
+                    with contextlib.suppress(Exception):
+                        await ws.close(code=1001, reason="slow_consumer_timeout")
+                    await self.disconnect(ws)
+                    break
+                except Exception:  # noqa: BLE001
+                    writer.closed = True
+                    with contextlib.suppress(Exception):
+                        await ws.close(code=1001)
+                    await self.disconnect(ws)
+                    break
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
-            self._redis_connected = False
-            logger.warning("ws_hub: Redis listener stopped (%s)", exc)
+
+    async def _disconnect_overflowed_client(self, writer: _ClientWriter) -> None:
+        """Explicitly notify and close an analytical client whose bounded queue overflowed."""
+        ws = writer.ws
+        self._overflow_disconnects += 1
+        overload_msg = {
+            "type": "overload",
+            "reason": "slow_consumer_queue_overflow",
+            "action": "disconnect_resume",
+            "cursors": dict(writer.last_cursors),
+        }
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(ws.send_json(overload_msg), timeout=0.5)
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(ws.close(code=1013, reason="slow_consumer_overflow"), timeout=0.5)
+        await self.disconnect(ws)
+
+    def _ensure_writer_locked(
+        self,
+        ws: WebSocket,
+        *,
+        max_items: int | None = None,
+        max_bytes: int | None = None,
+        lane: str = "analytical",
+        send_timeout_sec: float = _DEFAULT_SEND_TIMEOUT_SEC,
+    ) -> _ClientWriter:
+        writer = self._writers.get(ws)
+        if writer is not None and not writer.closed:
+            return writer
+        cfg = get_settings()
+        writer = _ClientWriter(
+            ws=ws,
+            max_items=max_items if max_items is not None else cfg.market_ws_client_queue_max_items,
+            max_bytes=max_bytes if max_bytes is not None else cfg.market_ws_client_queue_max_bytes,
+            send_timeout_sec=send_timeout_sec,
+            lane=lane,
+        )
+        writer.task = asyncio.create_task(self._run_client_writer(writer))
+        self._writers[ws] = writer
+        return writer
 
     async def connect(
         self,
@@ -111,6 +374,10 @@ class LiveWebSocketHub:
         send_welcome: bool = True,
         portfolio: dict[str, Any] | None = None,
         channels: set[str] | None = None,
+        lane: str = "analytical",
+        max_queue_items: int | None = None,
+        max_queue_bytes: int | None = None,
+        send_timeout_sec: float = _DEFAULT_SEND_TIMEOUT_SEC,
     ) -> bool:
         try:
             await ws.accept()
@@ -118,6 +385,13 @@ class LiveWebSocketHub:
             return False
         async with self._lock:
             self._connections.add(ws)
+            self._ensure_writer_locked(
+                ws,
+                max_items=max_queue_items,
+                max_bytes=max_queue_bytes,
+                lane=lane,
+                send_timeout_sec=send_timeout_sec,
+            )
             if channels is not None:
                 self._conn_channels[ws] = set(channels)
                 if "market" in channels:
@@ -137,13 +411,20 @@ class LiveWebSocketHub:
         return True
 
     async def disconnect(self, ws: WebSocket) -> None:
+        writer: _ClientWriter | None = None
         async with self._lock:
             self._connections.discard(ws)
             self._conn_channels.pop(ws, None)
             self._conn_market_symbols.pop(ws, None)
-            prov_map = getattr(self, "_conn_market_providers", None)
-            if prov_map is not None:
-                prov_map.pop(ws, None)
+            self._conn_market_providers.pop(ws, None)
+            writer = self._writers.pop(ws, None)
+        if writer is not None:
+            writer.close_queue()
+            task = writer.task
+            if task is not None and task is not asyncio.current_task() and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
 
     async def send_heartbeat(self, ws: WebSocket) -> bool:
         now = datetime.now(UTC)
@@ -256,7 +537,7 @@ class LiveWebSocketHub:
             await ws.send_json(reply)
 
     async def handle_client_message(self, ws: WebSocket, raw_text: str) -> None:
-        """Handle client ping frames and multiplexed RPC requests over WebSocket."""
+        """Handle client ping frames, subscriptions, replay resume, and multiplexed RPC requests."""
         text = raw_text.strip()
         if not text:
             return
@@ -285,6 +566,57 @@ class LiveWebSocketHub:
                 await ws.send_json(pong)
         elif msg_type == "rpc" and parsed is not None:
             asyncio.create_task(self._dispatch_rpc(ws, parsed))
+        elif msg_type == "resume" and parsed is not None:
+            cfg = get_settings()
+            if not cfg.market_replay_enabled:
+                with contextlib.suppress(Exception):
+                    await ws.send_json(
+                        {
+                            "type": "resume_response",
+                            "status": "disabled",
+                            "events": [],
+                            "expired": False,
+                        }
+                    )
+                return
+            provider_id = str(parsed.get("provider") or parsed.get("provider_id") or "mt5_exness").strip().lower()
+            instrument_id = str(parsed.get("instrument_id") or parsed.get("symbol") or "").strip()
+            try:
+                after_seq = int(parsed.get("after_seq", 0))
+                limit = max(1, min(int(parsed.get("limit", 500)), 2000))
+            except (TypeError, ValueError):
+                with contextlib.suppress(Exception):
+                    await ws.send_json(
+                        {
+                            "type": "resume_response",
+                            "status": "error",
+                            "error_code": "INVALID_REQUEST",
+                            "events": [],
+                        }
+                    )
+                return
+            epoch = str(parsed.get("stream_epoch") or "").strip() or None
+            res = await self.replay_store.read_since(
+                provider_id=provider_id,
+                instrument_id=instrument_id,
+                after_seq=after_seq,
+                stream_epoch=epoch,
+                limit=limit,
+            )
+            with contextlib.suppress(Exception):
+                await ws.send_json(
+                    {
+                        "type": "resume_response",
+                        "status": "expired" if res.expired else "ok",
+                        "error_code": res.error_code,
+                        "provider_id": provider_id,
+                        "instrument_id": instrument_id,
+                        "expired": res.expired,
+                        "oldest_seq": res.oldest_seq,
+                        "highest_seq": res.highest_seq,
+                        "events": res.events,
+                    }
+                )
         elif msg_type == "subscribe" and parsed is not None:
             from app.core.symbols import canonical_asset_code
 
@@ -294,7 +626,12 @@ class LiveWebSocketHub:
             sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
             has_provider_field = "provider" in parsed
             req_provider = str(parsed.get("provider") or "").strip().lower() if has_provider_field else ""
+            req_lane = str(parsed.get("lane") or "").strip().lower()
             async with self._lock:
+                if req_lane in ("analytical", "visual"):
+                    writer = self._writers.get(ws)
+                    if writer is not None:
+                        writer.lane = req_lane
                 if ch:
                     self._conn_channels.setdefault(ws, set()).add(ch)
                 for item in channels_list:
@@ -303,11 +640,7 @@ class LiveWebSocketHub:
                         self._conn_channels.setdefault(ws, set()).add(c)
                 if sym:
                     self._conn_market_symbols.setdefault(ws, set()).add(sym)
-                    prov_map = getattr(self, "_conn_market_providers", None)
-                    if prov_map is None:
-                        prov_map = {}
-                        self._conn_market_providers = prov_map
-                    ws_provs = prov_map.setdefault(ws, {})
+                    ws_provs = self._conn_market_providers.setdefault(ws, {})
                     if has_provider_field:
                         ws_provs[sym] = req_provider
                     else:
@@ -330,9 +663,8 @@ class LiveWebSocketHub:
             async with self._lock:
                 if sym and ws in self._conn_market_symbols:
                     self._conn_market_symbols[ws].discard(sym)
-                    prov_map = getattr(self, "_conn_market_providers", None)
-                    if prov_map is not None and ws in prov_map:
-                        prov_map[ws].pop(sym, None)
+                    if ws in self._conn_market_providers:
+                        self._conn_market_providers[ws].pop(sym, None)
                     still_subscribed = any(sym in syms for syms in self._conn_market_symbols.values())
                 if not sym and ch and ws in self._conn_channels:
                     self._conn_channels[ws].discard(ch)
@@ -397,18 +729,17 @@ class LiveWebSocketHub:
         pref = provider_prefix.strip().lower()
         if not sym or not pref:
             return False
-        prov_map = getattr(self, "_conn_market_providers", None) or {}
         for ws, syms in self._conn_market_symbols.items():
             if sym not in syms:
                 continue
-            req = str((prov_map.get(ws) or {}).get(sym) or "").strip().lower()
+            req = str((self._conn_market_providers.get(ws) or {}).get(sym) or "").strip().lower()
             if req.startswith(pref):
                 return True
         return False
 
     @staticmethod
     def _event_channel(event_type: str) -> str:
-        if event_type in ("tick", "orderbook", "bar_update", "liquidation", "macro_quotes"):
+        if event_type in ("tick", "tick_batch", "orderbook", "bar_update", "liquidation", "macro_quotes"):
             return "market"
         if event_type in ("breaking_news", "calendar_alert"):
             return "news"
@@ -425,7 +756,7 @@ class LiveWebSocketHub:
         evt_ch = self._event_channel(event_type)
         if channels is not None and evt_ch not in channels:
             return False
-        if event_type in ("tick", "orderbook", "bar_update", "liquidation"):
+        if event_type in ("tick", "tick_batch", "orderbook", "bar_update", "liquidation"):
             # Strictly deliver ONLY to clients explicitly subscribed to this symbol (zero all-market flood on /ws/live)
             syms = self._conn_market_symbols.get(ws)
             if not syms:
@@ -433,52 +764,80 @@ class LiveWebSocketHub:
             ev_sym = str(data.get("symbol") or data.get("asset_code") or "").strip().upper()
             if not ev_sym or ev_sym not in syms:
                 return False
+            ev_src = str(data.get("provider") or data.get("source") or "")
             # Strictly isolate MT5 trading bridge ticks (`mt5_live`) from /ws/market views
             # (charts/DOM/ticks must use only Read-Only mt5_exness feeder or direct market WS)
-            if channels is not None and str(data.get("source") or "") == "mt5_live":
+            if channels is not None and ev_src == "mt5_live":
+                return False
+            # Explicit provider isolation: if client pinned a specific provider for this symbol,
+            # never deliver unrelated provider events.
+            req_provider = (self._conn_market_providers.get(ws) or {}).get(ev_sym, "")
+            if req_provider and req_provider != "auto" and not _provider_matches(ev_src, req_provider):
                 return False
         return True
 
     async def _fanout_local(self, payload: dict[str, Any]) -> None:
         event_type = str(payload.get("type") or "")
         data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+        overflowed_writers: list[_ClientWriter] = []
+        legacy_targets: list[WebSocket] = []
+
         async with self._lock:
             targets = [ws for ws in self._connections if self._should_deliver(ws, event_type, data)]
-        if not targets:
-            return
-        # Serialize payload ONCE via orjson for all recipients instead of N times
-        raw = orjson_dumps_str(payload)
-        dead: list[WebSocket] = []
-
-        async def _send_one(ws: WebSocket) -> None:
-            try:
-                send_text = getattr(ws, "send_text", None)
-                if callable(send_text):
-                    await asyncio.wait_for(send_text(raw), timeout=2.0)
+            if not targets:
+                return
+            # Serialize payload ONCE via orjson for all recipients
+            raw = orjson_dumps_str(payload)
+            for ws in targets:
+                writer = self._writers.get(ws)
+                if writer is not None:
+                    ok = writer.enqueue(raw, payload)
+                    self._total_enqueued += 1
+                    qsize = writer.queue.qsize()
+                    if qsize > self._max_queue_depth_seen:
+                        self._max_queue_depth_seen = qsize
+                    if not ok:
+                        overflowed_writers.append(writer)
                 else:
-                    await asyncio.wait_for(ws.send_json(payload), timeout=2.0)
-            except Exception:
-                dead.append(ws)
-                with contextlib.suppress(Exception):
-                    await ws.close(code=1001)
+                    # Compatibility path for tests inserting mock sockets directly into `_connections`
+                    legacy_targets.append(ws)
 
-        if len(targets) == 1:
-            await _send_one(targets[0])
-        else:
-            await asyncio.gather(*(_send_one(ws) for ws in targets), return_exceptions=True)
+        # Disconnect overflowed analytical clients asynchronously (never block ingress)
+        for writer in overflowed_writers:
+            asyncio.create_task(self._disconnect_overflowed_client(writer))
 
-        if dead:
-            async with self._lock:
-                prov_map = getattr(self, "_conn_market_providers", None)
-                for ws in dead:
-                    self._connections.discard(ws)
-                    self._conn_channels.pop(ws, None)
-                    self._conn_market_symbols.pop(ws, None)
-                    if prov_map is not None:
-                        prov_map.pop(ws, None)
+        # Yield one event-loop turn so ready fast writers drain immediately without ever awaiting slow clients
+        if targets and not legacy_targets:
+            await asyncio.sleep(0)
+
+        if legacy_targets:
+            dead: list[WebSocket] = []
+
+            async def _send_legacy(ws: WebSocket) -> None:
+                try:
+                    send_text = getattr(ws, "send_text", None)
+                    if callable(send_text):
+                        await asyncio.wait_for(send_text(raw), timeout=_DEFAULT_SEND_TIMEOUT_SEC)
+                    else:
+                        await asyncio.wait_for(ws.send_json(payload), timeout=_DEFAULT_SEND_TIMEOUT_SEC)
+                except Exception:
+                    dead.append(ws)
+                    with contextlib.suppress(Exception):
+                        await ws.close(code=1001)
+
+            await asyncio.gather(*(_send_legacy(ws) for ws in legacy_targets), return_exceptions=True)
+            if dead:
+                async with self._lock:
+                    for ws in dead:
+                        self._connections.discard(ws)
+                        self._conn_channels.pop(ws, None)
+                        self._conn_market_symbols.pop(ws, None)
+                        self._conn_market_providers.pop(ws, None)
 
     async def broadcast(self, event_type: str, data: dict[str, Any]) -> None:
         payload = {"type": event_type, "data": data}
+        # Local fanout is non-blocking (bounded per-client queue enqueue) so slow clients
+        # NEVER delay Redis publish or ingress!
         await self._fanout_local(payload)
 
         if self._redis is not None and self._redis_connected:

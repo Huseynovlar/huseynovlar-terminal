@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -14,6 +15,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -427,6 +429,65 @@ class MarketBar(Base):
     low: Mapped[float] = mapped_column(Float, nullable=False)
     close: Mapped[float] = mapped_column(Float, nullable=False)
     volume: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+
+class MarketInstrumentV2(Base):
+    """Provider-aware instrument identity registry (Master Spec Section 8, WP3).
+
+    Additive V2 table; legacy `market_bars` remains untouched. Identity incorporates
+    (provider_id, server_id, account_type, broker_symbol) so providers and symbol
+    variants never collide.
+    """
+
+    __tablename__ = "market_instrument_v2"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider_id",
+            "server_id",
+            "account_type",
+            "broker_symbol",
+            name="uq_market_instrument_v2_identity",
+        ),
+    )
+
+    instrument_id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    provider_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    server_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    account_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    broker_symbol: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_symbol: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
+class MarketBarV2(Base):
+    """Provider-isolated, high-precision OHLCV bars keyed by (instrument_id, timeframe, bar_open_ms).
+
+    Uses Numeric(24, 10) for exact source precision, separates tick_volume from real_volume,
+    and tracks revision / final / authoritative flags for reconciliation.
+    """
+
+    __tablename__ = "market_bar_v2"
+
+    instrument_id: Mapped[str] = mapped_column(
+        String(160),
+        ForeignKey("market_instrument_v2.instrument_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    timeframe: Mapped[str] = mapped_column(String(16), primary_key=True)
+    bar_open_ms: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    open: Mapped[Decimal] = mapped_column(Numeric(24, 10), nullable=False)
+    high: Mapped[Decimal] = mapped_column(Numeric(24, 10), nullable=False)
+    low: Mapped[Decimal] = mapped_column(Numeric(24, 10), nullable=False)
+    close: Mapped[Decimal] = mapped_column(Numeric(24, 10), nullable=False)
+    tick_volume: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    real_volume: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
+    revision: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    final: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    authoritative: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class CapitalEpicMap(Base):

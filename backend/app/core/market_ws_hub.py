@@ -207,9 +207,43 @@ def _estimate_half_spread(sym: str, price: float) -> float:
     return max(0.01, round(price * 0.0001, 4))
 
 
+SYMBOL_STATUS_TRANSPORT_DOWN = "TRANSPORT_DOWN"
+SYMBOL_STATUS_IPC_DOWN = "IPC_DOWN"
+SYMBOL_STATUS_UNKNOWN = "UNKNOWN"
+SYMBOL_STATUS_LIVE = "LIVE"
+SYMBOL_STATUS_STALE = "STALE"
+SYMBOL_STATUS_CLOSED = "CLOSED"
+SYMBOL_STATUS_DELAYED = "DELAYED"
+
+_MIN_VALID_EPOCH_MS = 946_684_800_000  # 2000-01-01T00:00:00Z
+_MAX_FUTURE_SKEW_MS = 60_000  # 60s clock skew tolerance
+_TICK_FLAG_BUY = 32
+_TICK_FLAG_SELL = 64
+
+
+def _normalize_provider_key(provider: str | None) -> str:
+    p = (provider or "").strip().lower()
+    if p in ("mt5", "mt5_exness", "exness"):
+        return "mt5_exness"
+    if p in ("binance", "binance_vision", "binance_ws"):
+        return "binance_vision"
+    if p in ("okx", "okx_public"):
+        return "okx_public"
+    if p in ("capital", "capital_com", "capitalcom"):
+        return "capital_com"
+    if p in ("tiingo", "tiingo_fx"):
+        return "tiingo_fx"
+    if p in ("alpaca", "alpaca_iex"):
+        return "alpaca_iex"
+    return p
+
+
 class ServerMarketWsHub:
     """Subscription-aware multi-asset real-time WebSocket & on-demand market hub:
     - Streams ONLY symbols with active /ws/market subscribers (zero all-market flood)
+    - Provider-isolated state & rings keyed by `(provider_id, instrument_id)` (WP3)
+    - Monotonic latest guard (backfill/replay never rolls back fresher state)
+    - Separate `quote_direction` vs confirmed `trade_side`, truthful per-symbol statuses
     - Binance Vision WS (:443) + OKX Public WS (:443) + Futures Liquidations -> Crypto (ticks, L2 DOM, liquidations)
     - iTick Free WS (`wss://api-free.itick.org/forex`) -> Gold, Silver, Forex, Commodities (env-configured)
     - Tiingo FX WS (`wss://api.tiingo.com/fx`) -> In-memory live Forex Top-of-Book quotes ONLY (never archived to DB)
@@ -219,6 +253,7 @@ class ServerMarketWsHub:
 
     _MAX_SYMBOL_CACHE = 512
     _MAX_EMIT_CACHE = 1024
+    _MAX_PROVIDER_KEYS = 2048
     _EMIT_TTL_SEC = 600.0
     _TICK_STATE_TTL_SEC = 3600.0
     _ORDERBOOK_TTL_SEC = 600.0
@@ -236,6 +271,15 @@ class ServerMarketWsHub:
         self._orderbook_updated_at: dict[str, float] = {}
         self._writer_prio: dict[str, tuple[int, float]] = {}
         self._pending_outlier: dict[str, tuple[float, int]] = {}
+        # WP3: Provider-isolated state keyed strictly by (provider_id, instrument_id)
+        self._provider_tick_rings: dict[tuple[str, str], deque[dict[str, Any]]] = {}
+        self._provider_latest: dict[tuple[str, str], dict[str, Any]] = {}
+        self._provider_latest_watermark: dict[tuple[str, str], tuple[str, int | None, int | None]] = {}
+        self._provider_prev_mid: dict[tuple[str, str], float] = {}
+        self._provider_orderbook: dict[tuple[str, str], dict[str, Any]] = {}
+        self._provider_orderbook_updated_at: dict[tuple[str, str], float] = {}
+        self._provider_last_mono: dict[tuple[str, str], float] = {}
+        self._provider_canon_to_inst: dict[tuple[str, str], str] = {}
         self._last_prune_at: float = 0.0
         self._tiingo_key: str = ""
         self._tiingo_fx_ws_url: str = TIINGO_FX_WS_URL
@@ -251,6 +295,26 @@ class ServerMarketWsHub:
         self._okx_public_ws_url: str = OKX_PUBLIC_WS_URL
         self._finnhub_key: str = ""
         self._provider_telemetry: dict[str, dict[str, Any]] = {}
+
+    def reset_provider_state_for_tests(self) -> None:
+        """Clear provider-isolated and legacy caches for deterministic unit tests."""
+        self._provider_tick_rings.clear()
+        self._provider_latest.clear()
+        self._provider_latest_watermark.clear()
+        self._provider_prev_mid.clear()
+        self._provider_orderbook.clear()
+        self._provider_orderbook_updated_at.clear()
+        self._provider_last_mono.clear()
+        self._provider_canon_to_inst.clear()
+        self._tick_ring.clear()
+        self._orderbook_cache.clear()
+        self._orderbook_updated_at.clear()
+        self._prev_mid.clear()
+        self._last_live_tick_at.clear()
+        self._writer_prio.clear()
+        self._pending_outlier.clear()
+        self._last_emit.clear()
+        self._last_ring.clear()
 
     def prune_caches(self, now_mono: float | None = None) -> int:
         """Evict expired/unsubscribed entries and enforce bounded max sizes without touching active/MT5 symbols."""
@@ -422,18 +486,69 @@ class ServerMarketWsHub:
             return 5
         return 9
 
+    def _is_older_than_watermark(
+        self,
+        key: tuple[str, str],
+        *,
+        stream_epoch: str,
+        seq: int | None,
+        source_time_ms: int | None,
+        is_replay: bool,
+    ) -> bool:
+        """Return True if an incoming event must NOT roll back the latest state for `(provider_id, instrument_id)`."""
+        cur = self._provider_latest_watermark.get(key)
+        if cur is None:
+            return False
+        cur_epoch, cur_seq, cur_src_ms = cur
+        if is_replay:
+            # Replay/backfill NEVER rolls back fresher live state
+            if (
+                stream_epoch
+                and cur_epoch
+                and stream_epoch == cur_epoch
+                and seq is not None
+                and cur_seq is not None
+                and seq <= cur_seq
+            ):
+                return True
+            if source_time_ms is not None and cur_src_ms is not None and source_time_ms <= cur_src_ms:
+                return True
+            # Even if timestamps are missing on replay, do not overwrite an existing live watermark
+            if cur_src_ms is not None:
+                return True
+        if stream_epoch and cur_epoch and stream_epoch == cur_epoch:
+            if seq is not None and cur_seq is not None and seq < cur_seq:
+                return True
+        elif seq is None and source_time_ms is not None and cur_src_ms is not None and source_time_ms < cur_src_ms:
+            return True
+        return False
+
     def record_tick(
         self,
         symbol: str,
         bid: float,
         ask: float,
         *,
-        bid_size: float = 1.0,
-        ask_size: float = 1.0,
+        bid_size: float | None = 1.0,
+        ask_size: float | None = 1.0,
         source: str = "live",
         min_interval: float = 0.22,
         ts_ms: int | None = None,
         instrument_type: str | None = None,
+        instrument_id: str | None = None,
+        stream_epoch: str = "",
+        seq: int | None = None,
+        is_replay: bool = False,
+        trade_side: str | None = None,
+        flags: int | None = None,
+        last: float | None = None,
+        last_raw: float | None = None,
+        volume_integer: int | None = None,
+        volume_real: float | None = None,
+        quality_flags: list[str] | None = None,
+        size_available: bool | None = None,
+        source_time_utc_ms: int | None = None,
+        received_time_utc_ms: int | None = None,
     ) -> dict[str, Any] | None:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if not canon or bid <= 0:
@@ -441,10 +556,132 @@ class ServerMarketWsHub:
         eff_ask = ask if ask >= bid else bid
         now_mono = time.monotonic()
 
-        mid = (bid + eff_ask) / 2.0
-        prev = self._prev_mid.get(canon)
+        prov_key = _normalize_provider_key(source) or "live"
+        inst_key = (instrument_id or canon).strip() or canon
+        state_key = (prov_key, inst_key)
 
-        # Sticky Primary Provider & Outlier Guard (15s sticky window: backup providers never overwrite active primary)
+        mid = (bid + eff_ask) / 2.0
+        received_ms = int(received_time_utc_ms) if received_time_utc_ms else int(time.time() * 1000)
+
+        # Preserve raw source timestamp without ever fabricating `now()` on missing/invalid timestamps
+        raw_src_ms: int | None = int(ts_ms) if ts_ms is not None and int(ts_ms) > 0 else None
+        qflags = list(quality_flags or [])
+        timestamp_valid = False
+        if raw_src_ms is not None:
+            if _MIN_VALID_EPOCH_MS <= raw_src_ms <= (received_ms + _MAX_FUTURE_SKEW_MS):
+                timestamp_valid = True
+            else:
+                if "invalid_timestamp" not in qflags:
+                    qflags.append("invalid_timestamp")
+        else:
+            if "missing_timestamp" not in qflags:
+                qflags.append("missing_timestamp")
+
+        eff_src_utc_ms = (
+            source_time_utc_ms
+            if source_time_utc_ms is not None
+            else (raw_src_ms if timestamp_valid else None)
+        )
+        age_ms = (received_ms - eff_src_utc_ms) if eff_src_utc_ms is not None else None
+        latency_est = age_ms if (age_ms is not None and 0 <= age_ms <= 600_000) else None
+        is_stale = bool((not timestamp_valid) or (age_ms is not None and age_ms > 15_000))
+        is_delayed = bool(source in ("stooq_live", "history_seed", "cache") or not timestamp_valid)
+
+        # Derive quote_direction strictly from this provider's previous mid (never cross-provider!)
+        prov_prev = self._provider_prev_mid.get(state_key)
+        if prov_prev is None:
+            quote_direction: str | None = None
+        elif mid > prov_prev:
+            quote_direction = "up"
+        elif mid < prov_prev:
+            quote_direction = "down"
+        else:
+            quote_direction = "unchanged"
+
+        # Confirmed trade_side ONLY from explicit parameter or broker trade flags (NEVER inferred from mid)
+        confirmed_trade_side: str | None = trade_side if trade_side in ("buy", "sell") else None
+        if confirmed_trade_side is None and flags is not None:
+            has_buy = bool(int(flags) & _TICK_FLAG_BUY)
+            has_sell = bool(int(flags) & _TICK_FLAG_SELL)
+            if has_buy and not has_sell:
+                confirmed_trade_side = "buy"
+            elif has_sell and not has_buy:
+                confirmed_trade_side = "sell"
+
+        # Legacy V1 `side` preserved for backwards compatibility with existing V1 consumers
+        legacy_side = confirmed_trade_side or ("sell" if quote_direction == "down" else "buy")
+
+        # Truthful sizes: never fabricate 1.0 when size_available is explicitly False
+        eff_bid_size = None if size_available is False else bid_size
+        eff_ask_size = None if size_available is False else ask_size
+
+        older_than_latest = self._is_older_than_watermark(
+            state_key,
+            stream_epoch=stream_epoch,
+            seq=seq,
+            source_time_ms=raw_src_ms,
+            is_replay=is_replay,
+        )
+
+        entry: dict[str, Any] = {
+            "ts_ms": raw_src_ms if raw_src_ms is not None else received_ms,
+            "symbol": canon,
+            "instrument_id": inst_key,
+            "bid": bid,
+            "ask": eff_ask,
+            "price": mid,
+            "bid_size": eff_bid_size,
+            "ask_size": eff_ask_size,
+            "size_available": size_available if size_available is not None else (eff_bid_size is not None),
+            "side": legacy_side,
+            "quote_direction": quote_direction,
+            "trade_side": confirmed_trade_side,
+            "source": source,
+            "provider": source,
+            "provider_id": prov_key,
+            "instrument_type": instrument_type or classify_instrument_type(canon),
+            "source_timestamp": raw_src_ms,
+            "source_time_ms_raw": raw_src_ms,
+            "source_time_utc_ms": eff_src_utc_ms,
+            "received_timestamp": received_ms,
+            "received_time_utc_ms": received_ms,
+            "timestamp_valid": timestamp_valid,
+            "is_delayed": is_delayed,
+            "is_stale": is_stale,
+            "is_replay": is_replay,
+            "quality_flags": qflags,
+        }
+        if stream_epoch:
+            entry["stream_epoch"] = stream_epoch
+        if seq is not None:
+            entry["seq"] = int(seq)
+        if flags is not None:
+            entry["flags"] = int(flags)
+        if last is not None:
+            entry["last"] = last
+        if last_raw is not None:
+            entry["last_raw"] = last_raw
+        if volume_integer is not None:
+            entry["volume_integer"] = int(volume_integer)
+        if volume_real is not None:
+            entry["volume_real"] = float(volume_real)
+
+        # Always update provider-isolated ring & latest (respecting monotonic latest guard)
+        if source != "mt5_live":
+            prov_ring = self._provider_tick_rings.get(state_key)
+            if prov_ring is None:
+                prov_ring = deque(maxlen=500)
+                self._provider_tick_rings[state_key] = prov_ring
+            prov_ring.append(entry)
+            self._provider_canon_to_inst[(prov_key, canon)] = inst_key
+            self._provider_last_mono[state_key] = now_mono
+            if not older_than_latest:
+                self._provider_latest[state_key] = entry
+                self._provider_latest_watermark[state_key] = (stream_epoch, seq, raw_src_ms)
+                self._provider_prev_mid[state_key] = mid
+
+        # Auto/Legacy canonical ring & sticky primary logic (never rolls back on replay/older events)
+        prev = self._prev_mid.get(canon)
         if source != "mt5_live":
             prio = self._source_priority(source)
             primary_map: dict[str, tuple[int, float]] = getattr(self, "_writer_prio", {})
@@ -461,7 +698,7 @@ class ServerMarketWsHub:
             outlier_map: dict[str, tuple[float, int]] = getattr(self, "_pending_outlier", {})
             if not hasattr(self, "_pending_outlier"):
                 self._pending_outlier = outlier_map
-            if prev is not None and prev > 0 and prio > 1:
+            if not older_than_latest and prev is not None and prev > 0 and prio > 1:
                 jump = abs(mid - prev) / prev
                 if jump > 0.15:
                     pending = outlier_map.get(canon)
@@ -478,59 +715,26 @@ class ServerMarketWsHub:
                     return None
                 self._last_ring[canon] = now_mono
 
-            if (
-                last_prio_entry is None
-                or prio <= last_prio_entry[0]
-                or (now_mono - last_prio_entry[1]) >= 15.0
-            ):
-                primary_map[canon] = (prio, now_mono)
-            self._last_live_tick_at[canon] = now_mono
-            self._prev_mid[canon] = mid
-        elif min_interval > 0:
-            if now_mono - self._last_ring.get(f"mt5:{canon}", 0.0) < min_interval:
-                return None
-            self._last_ring[f"mt5:{canon}"] = now_mono
-
-        prev_for_side = prev if prev is not None else mid
-        if source == "mt5_live":
-            mt5_prev_map: dict[str, float] = getattr(self, "_mt5_live_prev_mid", {})
-            if not hasattr(self, "_mt5_live_prev_mid"):
-                self._mt5_live_prev_mid = mt5_prev_map
-            mt5_prev = mt5_prev_map.get(canon)
-            prev_for_side = mt5_prev if mt5_prev is not None else mid
-            mt5_prev_map[canon] = mid
-        side = "buy" if mid >= prev_for_side else "sell"
-
-        received_ms = int(time.time() * 1000)
-        source_ms = int(ts_ms) if ts_ms and ts_ms > 0 else received_ms
-        latency_est = max(0, received_ms - source_ms) if ts_ms and ts_ms > 0 else None
-        is_delayed = bool(source in ("stooq_live", "history_seed", "cache"))
-        if source != "mt5_live":
+            if not older_than_latest:
+                if (
+                    last_prio_entry is None
+                    or prio <= last_prio_entry[0]
+                    or (now_mono - last_prio_entry[1]) >= 15.0
+                ):
+                    primary_map[canon] = (prio, now_mono)
+                self._last_live_tick_at[canon] = now_mono
+                self._prev_mid[canon] = mid
             self._update_provider_telemetry(source, got_message=True, latency_ms=latency_est)
-
-        entry = {
-            "ts_ms": source_ms,
-            "symbol": canon,
-            "bid": bid,
-            "ask": eff_ask,
-            "price": round(mid, 5),
-            "bid_size": bid_size,
-            "ask_size": ask_size,
-            "side": side,
-            "source": source,
-            "provider": source,
-            "instrument_type": instrument_type or classify_instrument_type(canon),
-            "source_timestamp": source_ms,
-            "received_timestamp": received_ms,
-            "is_delayed": is_delayed,
-        }
-        if source != "mt5_live":
             buf = self._tick_ring.get(canon)
             if buf is None:
                 buf = deque(maxlen=500)
                 self._tick_ring[canon] = buf
             buf.append(entry)
         else:
+            if min_interval > 0:
+                if now_mono - self._last_ring.get(f"mt5:{canon}", 0.0) < min_interval:
+                    return None
+                self._last_ring[f"mt5:{canon}"] = now_mono
             mt5_rings: dict[str, deque[dict[str, Any]]] = getattr(self, "_mt5_live_tick_ring", {})
             if not hasattr(self, "_mt5_live_tick_ring"):
                 self._mt5_live_tick_ring = mt5_rings
@@ -546,8 +750,104 @@ class ServerMarketWsHub:
         self._maybe_prune_caches(now_mono)
         return entry
 
-    def get_recent_ticks(self, symbol: str, limit: int = 160) -> list[dict[str, Any]]:
+    def get_latest_quote(
+        self,
+        provider_id: str,
+        instrument_or_symbol: str,
+    ) -> dict[str, Any] | None:
+        """Return monotonic latest tick for an explicit `(provider_id, instrument_id)` without cross-provider bleed."""
+        prov_key = _normalize_provider_key(provider_id)
+        if not prov_key:
+            return None
+        raw = instrument_or_symbol.strip()
+        if (prov_key, raw) in self._provider_latest:
+            return self._provider_latest[(prov_key, raw)]
+        canon = canonical_asset_code(raw) or raw.upper()
+        inst_id = self._provider_canon_to_inst.get((prov_key, canon), canon)
+        return self._provider_latest.get((prov_key, inst_id))
+
+    def get_symbol_status(
+        self,
+        provider_id: str,
+        instrument_or_symbol: str,
+        *,
+        transport_up: bool = True,
+        ipc_up: bool = True,
+        stale_sec: int = 15,
+        market_closed: bool = False,
+        now_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Compute honest per-symbol status separating transport, IPC, timestamp validity, and market freshness."""
+        cur_ms = int(now_ms) if now_ms is not None else int(time.time() * 1000)
+        latest = self.get_latest_quote(provider_id, instrument_or_symbol)
+
+        if not transport_up:
+            transport_state = SYMBOL_STATUS_TRANSPORT_DOWN
+        elif not ipc_up:
+            transport_state = SYMBOL_STATUS_IPC_DOWN
+        else:
+            transport_state = "UP"
+
+        if latest is None:
+            market_state = SYMBOL_STATUS_CLOSED if market_closed else SYMBOL_STATUS_UNKNOWN
+            effective = transport_state if transport_state != "UP" else market_state
+            return {
+                "status": effective,
+                "transport_status": transport_state,
+                "market_status": market_state,
+                "last_source_time_ms": None,
+                "last_received_time_ms": None,
+                "age_ms": None,
+                "timestamp_valid": False,
+            }
+
+        ts_valid = bool(latest.get("timestamp_valid", False))
+        src_ms = latest.get("source_time_ms_raw")
+        rx_ms = latest.get("received_time_utc_ms")
+        age_ms = (cur_ms - int(src_ms)) if (ts_valid and src_ms is not None) else None
+
+        if not ts_valid:
+            market_state = SYMBOL_STATUS_STALE
+        elif market_closed:
+            market_state = SYMBOL_STATUS_CLOSED
+        elif age_ms is not None and age_ms > max(3, int(stale_sec)) * 1000:
+            market_state = SYMBOL_STATUS_STALE
+        elif latest.get("is_delayed"):
+            market_state = SYMBOL_STATUS_DELAYED
+        else:
+            market_state = SYMBOL_STATUS_LIVE
+
+        effective = transport_state if transport_state != "UP" else market_state
+        return {
+            "status": effective,
+            "transport_status": transport_state,
+            "market_status": market_state,
+            "last_source_time_ms": src_ms,
+            "last_received_time_ms": rx_ms,
+            "age_ms": age_ms,
+            "timestamp_valid": ts_valid,
+        }
+
+    def get_recent_ticks(
+        self,
+        symbol: str,
+        limit: int = 160,
+        *,
+        provider: str | None = None,
+        instrument_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Provider-first tick history query (filters by provider BEFORE applying limit)."""
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
+        prov_key = _normalize_provider_key(provider)
+        if prov_key and prov_key != "auto":
+            inst = (instrument_id or "").strip()
+            if inst and (prov_key, inst) in self._provider_tick_rings:
+                return list(self._provider_tick_rings[(prov_key, inst)])[-limit:]
+            mapped_inst = self._provider_canon_to_inst.get((prov_key, canon), canon)
+            buf = self._provider_tick_rings.get((prov_key, mapped_inst))
+            if not buf:
+                return []
+            return list(buf)[-limit:]
         buf = self._tick_ring.get(canon)
         if not buf:
             return []
@@ -573,14 +873,40 @@ class ServerMarketWsHub:
         ts = mt5_last.get(canon)
         return bool(ts is not None and (now_mono - ts) <= max_age_sec)
 
-    def get_latest_orderbook(self, symbol: str) -> dict[str, Any] | None:
+    def get_latest_orderbook(
+        self,
+        symbol: str,
+        *,
+        provider: str | None = None,
+        instrument_id: str | None = None,
+    ) -> dict[str, Any] | None:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
+        prov_key = _normalize_provider_key(provider)
+        if prov_key and prov_key != "auto":
+            inst = (instrument_id or "").strip()
+            if inst and (prov_key, inst) in self._provider_orderbook:
+                return self._provider_orderbook[(prov_key, inst)]
+            mapped_inst = self._provider_canon_to_inst.get((prov_key, canon), canon)
+            return self._provider_orderbook.get((prov_key, mapped_inst))
         return self._orderbook_cache.get(canon)
 
-    def set_orderbook(self, symbol: str, payload: dict[str, Any]) -> None:
+    def set_orderbook(
+        self,
+        symbol: str,
+        payload: dict[str, Any],
+        *,
+        provider: str | None = None,
+        instrument_id: str | None = None,
+    ) -> None:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if canon:
             now_mono = time.monotonic()
+            prov_key = _normalize_provider_key(provider or str(payload.get("provider") or payload.get("source") or ""))
+            inst_key = (instrument_id or str(payload.get("instrument_id") or "") or canon).strip() or canon
+            if prov_key:
+                self._provider_orderbook[(prov_key, inst_key)] = payload
+                self._provider_orderbook_updated_at[(prov_key, inst_key)] = now_mono
+                self._provider_canon_to_inst[(prov_key, canon)] = inst_key
             self._orderbook_cache[canon] = payload
             self._orderbook_updated_at[canon] = now_mono
             self._maybe_prune_caches(now_mono)

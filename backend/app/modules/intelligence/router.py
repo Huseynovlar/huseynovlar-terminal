@@ -2427,10 +2427,10 @@ async def _fetch_yahoo_treemap_quotes(
             )
             for tu, val in ext_quotes.items():
                 if val.get("price") is not None:
-                    # Prefer local D1 period change if external returned 0.0 on multi-day period
+                    # Distinguish genuine 0.0% change from missing (None): only fall back when change_pct is None
                     existing = quotes.get(tu)
-                    if existing and norm_period != "1D" and float(val.get("change_pct") or 0.0) == 0.0:
-                        quotes[tu] = {**val, "change_pct": existing["change_pct"]}
+                    if existing and norm_period != "1D" and val.get("change_pct") is None:
+                        quotes[tu] = {**val, "change_pct": existing.get("change_pct")}
                     else:
                         quotes[tu] = val
         except TimeoutError:
@@ -2442,7 +2442,7 @@ async def _fetch_yahoo_treemap_quotes(
         except Exception:  # noqa: BLE001
             pass
 
-    # 3. Enrich crypto tickers directly from Binance 24hr snapshot if 1D or missing (bounded 2.0s)
+    # 3. Enrich crypto tickers directly from Binance 24hr snapshot ONLY when price or change_pct is genuinely missing
     if any(t.upper().endswith("-USD") or t.upper().endswith("USD") for t in tickers):
         try:
             b_map = await asyncio.wait_for(_fetch_binance_24h_map(), timeout=2.0)
@@ -2452,13 +2452,14 @@ async def _fetch_yahoo_treemap_quotes(
             tu = t.upper()
             cur = quotes.get(tu) or {}
             b = b_map.get(tu) or b_map.get(tu.replace("-USD", "USD"))
-            if b and (not cur.get("price") or (norm_period == "1D" and float(cur.get("change_pct") or 0.0) == 0.0)):
+            if b and (cur.get("price") is None or (norm_period == "1D" and cur.get("change_pct") is None)):
                 quotes[tu] = {
                     **cur,
                     "name": cur.get("name") or tu.replace("-USD", ""),
                     "price": b["price"],
                     "change_pct": b["change_pct"] if norm_period == "1D" else cur.get("change_pct", b["change_pct"]),
-                    "volume": cur.get("volume") or b["volume"],
+                    "volume": cur.get("volume") if cur.get("volume") is not None else b["volume"],
+                    "source": "binance_24h",
                     "live": True,
                 }
 
@@ -2469,7 +2470,7 @@ async def _fetch_yahoo_treemap_quotes(
         for t in tickers:
             tu = t.upper()
             cur = quotes.get(tu) or {}
-            if cur.get("price") and float(cur.get("change_pct") or 0.0) != 0.0:
+            if cur.get("price") is not None and cur.get("change_pct") is not None:
                 continue
             canon = canonical_asset_code(tu)
             ticks = market_ws_hub.get_recent_ticks(canon, limit=2)
@@ -2477,15 +2478,16 @@ async def _fetch_yahoo_treemap_quotes(
                 last_t = ticks[-1]
                 px = float(last_t.get("price") or last_t.get("bid") or 0.0)
                 if px > 0:
-                    chg = float(cur.get("change_pct") or last_t.get("change_pct") or 0.0)
+                    raw_chg = cur.get("change_pct") if cur.get("change_pct") is not None else last_t.get("change_pct")
                     quotes[tu] = {
                         **cur,
                         "name": cur.get("name") or canon,
-                        "price": px,
-                        "change_pct": round(chg, 2),
+                        "price": cur.get("price") if cur.get("price") is not None else px,
+                        "change_pct": round(float(raw_chg), 2) if raw_chg is not None else None,
+                        "source": cur.get("source") or last_t.get("source"),
                         "live": True,
                     }
-            elif stale and tu in stale and not cur.get("price"):
+            elif stale and tu in stale and cur.get("price") is None:
                 quotes[tu] = {**{k: v for k, v in stale[tu].items() if k != "_local_d1"}, "live": False}
     except Exception:  # noqa: BLE001
         pass
@@ -2539,17 +2541,20 @@ async def refresh_treemap_universe(
             mcap = q.get("market_cap")
             vol = q.get("volume")
             canon = canonical_asset_code(ticker)
+            raw_chg = q.get("change_pct")
             items.append(
                 {
                     "ticker": ticker,
                     "canonical_symbol": canon,
                     "name": q.get("name") or ticker,
                     "price": q.get("price"),
-                    "change_pct": q.get("change_pct") if q.get("change_pct") is not None else 0.0,
+                    "change_pct": raw_chg,
+                    "change_pct_missing": raw_chg is None,
                     "market_cap": mcap,
                     "volume": vol,
                     "weight": round(mcap / 1e9, 2) if mcap else max(10.0, 100.0 - idx * 5.0),
                     "live": is_live,
+                    "source": q.get("source"),
                     "logo_url": f"/api/v1/assets/logo/{canon}",
                 }
             )

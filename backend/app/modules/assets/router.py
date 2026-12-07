@@ -955,6 +955,7 @@ async def list_market_tickers(
 
         stats_24h = await _fetch_batch_24h_stats(page_syms, settings)
         now_utc = datetime.now(UTC)
+        now_ms = int(now_utc.timestamp() * 1000)
         out_tickers: list[dict[str, Any]] = []
         for idx, r in enumerate(rows):
             canon = canonical_asset_code(r.symbol) or r.symbol.upper()
@@ -965,6 +966,26 @@ async def list_market_tickers(
             ask = float(last_tick.get("ask") or 0.0) if isinstance(last_tick, dict) else 0.0
             spread_bps = round(((ask - bid) / ((ask + bid) / 2)) * 10_000, 2) if bid > 0 and ask >= bid else None
             st24 = stats_24h.get(canon) or stats_24h.get(r.symbol.upper()) or {}
+            tick_price = last_tick.get("price") if isinstance(last_tick, dict) else None
+            price_val = tick_price if tick_price is not None else st24.get("price")
+            price_source = (
+                (last_tick.get("source") if isinstance(last_tick, dict) else None)
+                if tick_price is not None
+                else st24.get("ws_source")
+            )
+            stats_source = st24.get("ws_source")
+            # Avoid silently presenting another provider's 24h change as same-source MT5 change
+            same_source_stats = (not price_source) or (not stats_source) or (price_source == stats_source)
+            tick_src_ts = (
+                (last_tick.get("source_time_ms_raw") or last_tick.get("ts_ms"))
+                if isinstance(last_tick, dict)
+                else None
+            )
+            quote_age_ms = (
+                max(0, now_ms - int(tick_src_ts))
+                if isinstance(tick_src_ts, int) and tick_src_ts > 0
+                else None
+            )
             out_tickers.append(
                 {
                     "id": page.offset + idx + 1,
@@ -976,14 +997,17 @@ async def list_market_tickers(
                     "logo_url": f"/api/v1/assets/logo/{r.symbol}",
                     "broker_symbols": build_ticker_broker_symbols(r.symbol, r.asset_class),
                     "news_keywords": build_ticker_news_keywords(r.symbol, r.name, r.asset_class, r.exchange),
-                    "price": (last_tick.get("price") if isinstance(last_tick, dict) else None) or st24.get("price"),
-                    "change_pct_24h": st24.get("change_pct_24h"),
-                    "high_24h": st24.get("high_24h"),
-                    "low_24h": st24.get("low_24h"),
-                    "volume_24h": st24.get("volume_24h"),
+                    "price": price_val,
+                    "price_source": price_source,
+                    "stats_source": stats_source,
+                    "same_source_stats": same_source_stats,
+                    "change_pct_24h": st24.get("change_pct_24h") if same_source_stats else None,
+                    "high_24h": st24.get("high_24h") if same_source_stats else None,
+                    "low_24h": st24.get("low_24h") if same_source_stats else None,
+                    "volume_24h": st24.get("volume_24h") if same_source_stats else None,
                     "spread_bps": spread_bps,
-                    "ws_source": (last_tick.get("source") if isinstance(last_tick, dict) else None)
-                    or st24.get("ws_source"),
+                    "quote_age_ms": quote_age_ms,
+                    "ws_source": price_source or stats_source,
                     "market_session": _compute_market_session(r.symbol, r.asset_class, now_utc),
                 }
             )

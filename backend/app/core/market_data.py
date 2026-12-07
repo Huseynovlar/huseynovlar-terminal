@@ -1665,7 +1665,12 @@ async def fetch_chart_with_fallback(
             "frankfurter": _try_frankfurter,
         }
         first_fn = preferred_map.get(pref)
-        chain = [first_fn, *[fn for fn in default_chain if fn is not first_fn]] if first_fn else default_chain
+        explicit_provider = bool(pref and pref != "auto")
+        if explicit_provider:
+            # Strict provider isolation (WP3 / A06): explicit provider MUST NOT silently fall back to another source.
+            chain = [first_fn] if first_fn is not None else []
+        else:
+            chain = [first_fn, *[fn for fn in default_chain if fn is not first_fn]] if first_fn else default_chain
 
         for fn in chain:
             try:
@@ -1674,7 +1679,10 @@ async def fetch_chart_with_fallback(
                 logger.debug("market_data provider %s failed for %s: %s", fn.__name__, yahoo_sym, exc)
                 continue
             if res and res.get("bars"):
-                cleaned = sanitize_ohlc_bars(res["bars"])[-1000:]
+                cleaned = sanitize_ohlc_bars(res["bars"])
+                if before_ts is not None:
+                    cleaned = [b for b in cleaned if int(b["time"]) < int(before_ts)]
+                cleaned = cleaned[-1000:]
                 if cleaned:
                     res["bars"] = cleaned
                     res["price"] = cleaned[-1]["close"]
@@ -1796,6 +1804,10 @@ def list_chart_providers_for_symbol(symbol: str, settings: Any | None = None) ->
         "status": mt5_status,
         "reason": mt5_reason,
         "instrument_type": "broker_cfd",
+        "transport_status": mt5_st.get("transport_status"),
+        "ipc_state": mt5_st.get("ipc_state"),
+        "fresh": bool(mt5_st.get("fresh", False)),
+        "protocol_version": int(mt5_st.get("protocol_version") or 1),
     }
 
     # Always keep Auto first, MT5 Exness second

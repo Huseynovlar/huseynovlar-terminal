@@ -168,6 +168,9 @@ INDEX_MIGRATIONS: list[tuple[str, str, str]] = [
     ("ix_user_sessions_user_revoked_expires", "user_sessions", "user_id, revoked, expires_at"),
     ("ix_pending_commands_account_consumed_created", "pending_commands", "account_id, consumed, created_at"),
     ("ix_market_bars_sym_tf_time_desc", "market_bars", "symbol, timeframe, bar_time DESC"),
+    ("ix_market_instrument_v2_prov_canon", "market_instrument_v2", "provider_id, canonical_symbol"),
+    ("ix_market_bar_v2_inst_tf_open_desc", "market_bar_v2", "instrument_id, timeframe, bar_open_ms DESC"),
+    ("ix_market_bar_v2_inst_tf_rev", "market_bar_v2", "instrument_id, timeframe, revision DESC"),
     ("ix_news_items_published_at_desc", "news_items", "published_at DESC"),
     ("ix_economic_events_event_time_desc", "economic_events", "event_time DESC"),
 ]

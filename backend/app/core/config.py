@@ -253,6 +253,20 @@ class Settings(BaseSettings):
     mt5_feeder_strip_suffixes: str = Field(default="m,c", alias="MT5_FEEDER_STRIP_SUFFIXES")
     mt5_feeder_stale_sec: int = Field(default=15, alias="MT5_FEEDER_STALE_SEC")
 
+    # Market Data Engine V2 feature flags (MUST default to False for 100% prod backwards compatibility)
+    market_data_v2_enabled: bool = Field(default=False, alias="MARKET_DATA_V2_ENABLED")
+    market_replay_enabled: bool = Field(default=False, alias="MARKET_REPLAY_ENABLED")
+    market_provider_storage_v2: bool = Field(default=False, alias="MARKET_PROVIDER_STORAGE_V2")
+
+    # Bounded flow-control & replay retention knobs (Master Spec Section 7)
+    market_max_frame_bytes: int = Field(default=4 * 1024 * 1024, alias="MARKET_MAX_FRAME_BYTES")
+    market_ws_client_queue_max_items: int = Field(default=1024, alias="MARKET_WS_CLIENT_QUEUE_MAX_ITEMS")
+    market_ws_client_queue_max_bytes: int = Field(
+        default=4 * 1024 * 1024, alias="MARKET_WS_CLIENT_QUEUE_MAX_BYTES"
+    )
+    market_replay_stream_maxlen: int = Field(default=5000, alias="MARKET_REPLAY_STREAM_MAXLEN")
+    market_replay_retention_sec: int = Field(default=1800, alias="MARKET_REPLAY_RETENTION_SEC")
+
     # Institutional, Macro, Calendar & BMAP providers (loaded from /etc/huseynovlar/config.env)
     fred_api_key: str = Field(default="", alias="FRED_API_KEY")
     eia_api_key: str = Field(default="", alias="EIA_API_KEY")
@@ -467,6 +481,15 @@ class Settings(BaseSettings):
             if stale_mt5 is not None:
                 with contextlib.suppress(ValueError):
                     self.mt5_feeder_stale_sec = max(3, int(stale_mt5.strip()))
+
+            for env_flag, attr_flag in (
+                ("MARKET_DATA_V2_ENABLED", "market_data_v2_enabled"),
+                ("MARKET_REPLAY_ENABLED", "market_replay_enabled"),
+                ("MARKET_PROVIDER_STORAGE_V2", "market_provider_storage_v2"),
+            ):
+                raw_flag = etc_values.get(env_flag)
+                if raw_flag is not None:
+                    setattr(self, attr_flag, raw_flag.strip().lower() in ("1", "true", "yes", "on"))
 
         # Normalize bare hostnames in ITICK_FX_WS_URL (e.g. `api-free.itick.org` -> `wss://.../forex` + `https://...`)
         self.itick_fx_ws_url, self.itick_rest_base = normalize_itick_urls(

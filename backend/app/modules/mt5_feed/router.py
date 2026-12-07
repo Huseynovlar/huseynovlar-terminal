@@ -1,4 +1,16 @@
-"""Protected WebSocket ingest & bidirectional RPC bridge for Read-Only MT5 Market Data Feeder."""
+"""Protected WebSocket ingest & bidirectional RPC bridge for Read-Only MT5 Market Data Feeder.
+
+WP3 Protocol V2 + V1 compatibility invariants (Master Spec Sections 4, 7, 8, 10):
+- Constant-time API key verification (`hmac.compare_digest` over UTF-8 bytes).
+- Strict frame byte cap (`MAX_FRAME_BYTES = 4 MiB`) and non-finite JSON rejection BEFORE allocation.
+- Explicit V2 handshake (`hello` -> `hello_ack`) with negotiated capabilities & resume cursors,
+  and explicit fallback to V1 mode when feeder speaks V1 (never silently claiming V2 quality).
+- Per-`feed_id` epoch fencing guard: stale/retired `stream_epoch` producers are rejected.
+- Idempotent batch ingest keyed by `(feed_id, stream_epoch, instrument_id, seq)` with durable `ack`.
+- Strict separation of `source_time` and `received_time` (invalid/old timestamps never rewritten to `now()`).
+- Bounded RPC limits (`bars <= 2000`, `ticks <= 1000`, `quotes <= 100`) with explicit `INVALID_REQUEST`.
+- Accurate transport / IPC / quote telemetry and latency percentiles (p50/p95/p99/p99.9).
+"""
 
 from __future__ import annotations
 
@@ -10,6 +22,8 @@ import logging
 import math
 import time
 import uuid
+from collections import deque
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
@@ -17,10 +31,14 @@ from sqlalchemy import select
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_session_factory
-from app.core.market_ws_hub import market_ws_hub
+from app.core.market_ws_hub import (
+    SYMBOL_STATUS_IPC_DOWN,
+    SYMBOL_STATUS_TRANSPORT_DOWN,
+    market_ws_hub,
+)
 from app.core.symbols import canonical_asset_code
 from app.core.ws_hub import ws_hub
-from app.db.models import MarketBar
+from app.db.models import MarketBar, MarketBarV2, MarketInstrumentV2
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +47,99 @@ router = APIRouter(tags=["mt5-feed"])
 PROVIDER_ID = "mt5_exness"
 INSTRUMENT_TYPE = "broker_cfd"
 SUPPORTED_TIMEFRAMES = {"M1", "M5", "M15", "M30", "H1", "H4", "D1"}
+
+MAX_FRAME_BYTES = 4 * 1024 * 1024  # 4 MiB
+MAX_BATCH_EVENTS = 512
+RPC_MAX_BARS = 2000
+RPC_MAX_TICKS = 1000
+RPC_MAX_QUOTES = 100
+
+SUPPORTED_V2_CAPABILITIES: tuple[str, ...] = (
+    "tick_batch",
+    "catalog_snapshot",
+    "dom_snapshot",
+    "bar_update",
+    "heartbeat",
+    "ack",
+    "resume",
+    "gap",
+    "replay",
+    "rpc",
+)
+
+_MIN_VALID_EPOCH_MS = 946_684_800_000  # 2000-01-01T00:00:00Z
+_MAX_FUTURE_SKEW_MS = 60_000  # 60s
+_TICK_FLAG_BUY = 32
+_TICK_FLAG_SELL = 64
+
+
+class RPCValidationError(ValueError):
+    """Raised when an RPC request violates strict typed bounds."""
+
+    def __init__(self, message: str, *, error_code: str = "INVALID_REQUEST") -> None:
+        super().__init__(message)
+        self.error_code = error_code
+
+
+def _reject_nonfinite_json(token: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant rejected: {token}")
+
+
+def parse_ws_frame_strict(raw: str | bytes, *, max_bytes: int | None = None) -> dict[str, Any]:
+    """Validate frame byte cap and reject NaN/Infinity before allocating parsed objects."""
+    cap = max_bytes if max_bytes is not None else int(get_settings().market_max_frame_bytes or MAX_FRAME_BYTES)
+    if isinstance(raw, bytes):
+        if len(raw) > cap:
+            raise RPCValidationError(f"Frame size {len(raw)} exceeds limit {cap}", error_code="OVERLOADED")
+        text = raw.decode("utf-8")
+    else:
+        raw_len = len(raw.encode("utf-8"))
+        if raw_len > cap:
+            raise RPCValidationError(f"Frame size {raw_len} exceeds limit {cap}", error_code="OVERLOADED")
+        text = raw
+    data = json.loads(text, parse_constant=_reject_nonfinite_json)
+    if not isinstance(data, dict):
+        raise RPCValidationError("WebSocket frame root must be a JSON object")
+    return data
+
+
+def validate_rpc_limit(raw_limit: Any, *, maximum: int, field_name: str = "limit") -> int:
+    """Strictly validate an RPC limit parameter; rejects bools, floats, non-numeric, <=0, or >maximum."""
+    if isinstance(raw_limit, bool) or not isinstance(raw_limit, int):
+        raise RPCValidationError(f"{field_name} must be an integer in 1..{maximum}", error_code="INVALID_REQUEST")
+    if raw_limit < 1 or raw_limit > maximum:
+        raise RPCValidationError(
+            f"{field_name}={raw_limit} out of bounds (allowed 1..{maximum})",
+            error_code="INVALID_REQUEST",
+        )
+    return raw_limit
+
+
+def _compute_percentiles(samples: list[float]) -> dict[str, float | int | None]:
+    if not samples:
+        return {
+            "p50_ms": None,
+            "p95_ms": None,
+            "p99_ms": None,
+            "p99_9_ms": None,
+            "max_ms": None,
+            "samples": 0,
+        }
+    ordered = sorted(samples)
+    n = len(ordered)
+
+    def _pct(q: float) -> float:
+        idx = min(n - 1, max(0, int(math.ceil(q * n)) - 1))
+        return round(ordered[idx], 2)
+
+    return {
+        "p50_ms": _pct(0.50),
+        "p95_ms": _pct(0.95),
+        "p99_ms": _pct(0.99),
+        "p99_9_ms": _pct(0.999),
+        "max_ms": round(ordered[-1], 2),
+        "samples": n,
+    }
 
 
 def _verify_feeder_auth(ws: WebSocket, settings: Settings) -> bool:
@@ -47,7 +158,7 @@ def _verify_feeder_auth(ws: WebSocket, settings: Settings) -> bool:
 
     if not candidate:
         return False
-    return hmac.compare_digest(candidate, expected)
+    return hmac.compare_digest(candidate.encode("utf-8"), expected.encode("utf-8"))
 
 
 def _normalize_bars_from_feeder(raw_bars: list[Any]) -> list[dict[str, Any]]:
@@ -60,6 +171,8 @@ def _normalize_bars_from_feeder(raw_bars: list[Any]) -> list[dict[str, Any]]:
             continue
         raw_ts = item.get("time_utc_ms")
         if raw_ts is None:
+            raw_ts = item.get("open_time_utc_ms")
+        if raw_ts is None:
             raw_ts = item.get("time")
         if raw_ts is None:
             continue
@@ -70,7 +183,7 @@ def _normalize_bars_from_feeder(raw_bars: list[Any]) -> list[dict[str, Any]]:
             h = float(item["high"])
             lo = float(item["low"])
             c = float(item["close"])
-            vol = float(item.get("volume", 0.0) or 0.0)
+            vol = float(item.get("tick_volume") if item.get("tick_volume") is not None else (item.get("volume") or 0.0))
         except (KeyError, TypeError, ValueError):
             continue
         if ts_sec <= 0 or not all(math.isfinite(x) and x > 0 for x in (o, h, lo, c)):
@@ -137,8 +250,106 @@ async def _persist_bars_to_db(symbol: str, timeframe: str, bars: list[dict[str, 
         logger.debug("mt5_feed: skipped market_bars persistence for %s/%s: %s", symbol, timeframe, exc)
 
 
+async def _persist_instrument_v2(entry: dict[str, Any]) -> None:
+    """Upsert a provider-scoped instrument into `market_instrument_v2` when MARKET_PROVIDER_STORAGE_V2=true."""
+    if not get_settings().market_provider_storage_v2:
+        return
+    try:
+        factory = get_session_factory()
+        async with factory() as db:
+            iid = str(entry["instrument_id"])
+            existing = await db.get(MarketInstrumentV2, iid)
+            meta = {
+                k: v
+                for k, v in entry.items()
+                if k not in ("instrument_id", "provider_id", "server_id", "account_type", "broker_symbol")
+            }
+            if existing is not None:
+                existing.canonical_symbol = str(entry.get("canonical_symbol") or existing.canonical_symbol)
+                existing.metadata_json = meta
+            else:
+                db.add(
+                    MarketInstrumentV2(
+                        instrument_id=iid,
+                        provider_id=str(entry.get("provider_id") or PROVIDER_ID),
+                        server_id=str(entry.get("server_id") or "default"),
+                        account_type=str(entry.get("account_type") or "standard"),
+                        broker_symbol=str(entry.get("broker_symbol") or ""),
+                        canonical_symbol=str(entry.get("canonical_symbol") or ""),
+                        metadata_json=meta,
+                    )
+                )
+            await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("mt5_feed: skipped market_instrument_v2 upsert: %s", exc)
+
+
+async def _persist_bar_v2(msg: dict[str, Any]) -> None:
+    """Upsert an authoritative/provisional V2 bar into `market_bar_v2` when MARKET_PROVIDER_STORAGE_V2=true."""
+    if not get_settings().market_provider_storage_v2:
+        return
+    try:
+        factory = get_session_factory()
+        async with factory() as db:
+            iid = str(msg["instrument_id"])
+            tf = str(msg["timeframe"]).upper()
+            bar_open_ms = int(msg["open_time_utc_ms"])
+            # Ensure parent instrument exists
+            inst = await db.get(MarketInstrumentV2, iid)
+            if inst is None:
+                db.add(
+                    MarketInstrumentV2(
+                        instrument_id=iid,
+                        provider_id=str(msg.get("provider_id") or PROVIDER_ID),
+                        server_id="default",
+                        account_type="standard",
+                        broker_symbol=str(msg.get("broker_symbol") or iid),
+                        canonical_symbol=canonical_asset_code(str(msg.get("broker_symbol") or "")) or "",
+                        metadata_json={"chart_mode": msg.get("chart_mode")},
+                    )
+                )
+                await db.flush()
+            existing = await db.get(MarketBarV2, (iid, tf, bar_open_ms))
+            rev = int(msg.get("revision") or 0)
+            if existing is not None:
+                if rev >= int(existing.revision):
+                    existing.open = Decimal(str(msg["open"]))
+                    existing.high = Decimal(str(msg["high"]))
+                    existing.low = Decimal(str(msg["low"]))
+                    existing.close = Decimal(str(msg["close"]))
+                    existing.tick_volume = int(msg["tick_volume"]) if msg.get("tick_volume") is not None else None
+                    existing.real_volume = (
+                        Decimal(str(msg["real_volume"])) if msg.get("real_volume") is not None else None
+                    )
+                    existing.revision = rev
+                    existing.final = bool(msg.get("final", False))
+                    existing.authoritative = bool(msg.get("authoritative", False))
+            else:
+                db.add(
+                    MarketBarV2(
+                        instrument_id=iid,
+                        timeframe=tf,
+                        bar_open_ms=bar_open_ms,
+                        open=Decimal(str(msg["open"])),
+                        high=Decimal(str(msg["high"])),
+                        low=Decimal(str(msg["low"])),
+                        close=Decimal(str(msg["close"])),
+                        tick_volume=int(msg["tick_volume"]) if msg.get("tick_volume") is not None else None,
+                        real_volume=(
+                            Decimal(str(msg["real_volume"])) if msg.get("real_volume") is not None else None
+                        ),
+                        revision=rev,
+                        final=bool(msg.get("final", False)),
+                        authoritative=bool(msg.get("authoritative", False)),
+                    )
+                )
+            await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("mt5_feed: skipped market_bar_v2 upsert: %s", exc)
+
+
 class MT5FeedManager:
-    """Manages the active Read-Only MT5 Feeder WebSocket session, telemetry, and RPC futures."""
+    """Manages the active Read-Only MT5 Feeder WebSocket session, V2 fencing/ACK, telemetry, and RPC futures."""
 
     def __init__(self) -> None:
         self._ws: WebSocket | None = None
@@ -152,6 +363,35 @@ class MT5FeedManager:
         self._subscribed_dom: set[str] = set()
         self._reconnect_count: int = 0
         self._ever_connected: bool = False
+
+        # WP3 Protocol V2 state: handshake, epoch fencing, idempotent ACK, catalog, telemetry
+        self._protocol_version: int = 1
+        self._negotiated_capabilities: list[str] = []
+        self._active_feed_id: str | None = None
+        self._active_stream_epoch: str | None = None
+        self._active_epochs: dict[str, str] = {}  # feed_id -> current stream_epoch
+        self._fenced_epochs: dict[str, set[str]] = {}  # feed_id -> retired stream_epochs
+        self._durable_acked_seq: dict[tuple[str, str, str], int] = {}  # (feed_id, epoch, inst_id) -> seq
+        self._pending_ooo_seqs: dict[tuple[str, str, str], set[int]] = {}
+        self._catalog_by_id: dict[str, dict[str, Any]] = {}
+        self._catalog_by_canon: dict[str, dict[str, Any]] = {}
+        self._catalog_revision: int = 0
+
+        # Heartbeat / IPC telemetry (strictly separated from per-symbol quote freshness)
+        self._capture_state: str = "unknown"
+        self._ipc_state: str = "unknown"
+        self._last_successful_ipc_utc_ms: int | None = None
+        self._feeder_queue_depth: int = 0
+        self._feeder_queue_oldest_age_ms: int = 0
+
+        # Metrics & latency histograms (bounded deque for p50/p95/p99/p99.9)
+        self._fenced_epoch_rejects: int = 0
+        self._duplicate_events_count: int = 0
+        self._gaps_reported_count: int = 0
+        self._rejected_frames_count: int = 0
+        self._ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
+        self._source_age_samples_ms: deque[float] = deque(maxlen=10_000)
+        self._msg_timestamps_mono: deque[float] = deque(maxlen=2000)
 
     def reset_for_tests(self) -> None:
         self._ws = None
@@ -167,6 +407,29 @@ class MT5FeedManager:
         self._subscribed_dom.clear()
         self._reconnect_count = 0
         self._ever_connected = False
+        self._protocol_version = 1
+        self._negotiated_capabilities.clear()
+        self._active_feed_id = None
+        self._active_stream_epoch = None
+        self._active_epochs.clear()
+        self._fenced_epochs.clear()
+        self._durable_acked_seq.clear()
+        self._pending_ooo_seqs.clear()
+        self._catalog_by_id.clear()
+        self._catalog_by_canon.clear()
+        self._catalog_revision = 0
+        self._capture_state = "unknown"
+        self._ipc_state = "unknown"
+        self._last_successful_ipc_utc_ms = None
+        self._feeder_queue_depth = 0
+        self._feeder_queue_oldest_age_ms = 0
+        self._fenced_epoch_rejects = 0
+        self._duplicate_events_count = 0
+        self._gaps_reported_count = 0
+        self._rejected_frames_count = 0
+        self._ingest_latency_samples_ms.clear()
+        self._source_age_samples_ms.clear()
+        self._msg_timestamps_mono.clear()
 
     def is_connected(self) -> bool:
         return self._ws is not None
@@ -189,16 +452,34 @@ class MT5FeedManager:
             return "L1"
         return "L1" if self.is_connected() else "none"
 
+    def _measured_msg_per_sec(self) -> float:
+        now_mono = time.monotonic()
+        cutoff = now_mono - 10.0
+        while self._msg_timestamps_mono and self._msg_timestamps_mono[0] < cutoff:
+            self._msg_timestamps_mono.popleft()
+        if not self._msg_timestamps_mono:
+            return 0.0
+        span = max(1.0, min(10.0, now_mono - self._msg_timestamps_mono[0]))
+        return round(len(self._msg_timestamps_mono) / span, 2)
+
     def get_status(self, settings: Settings | None = None) -> dict[str, Any]:
         cfg = settings or get_settings()
         configured = bool((cfg.mt5_feeder_api_key or "").strip() or cfg.mt5_feeder_enabled)
         connected = self.is_connected()
         if connected:
             prov_status = "connected"
+            transport_status = "UP"
         elif configured:
             prov_status = "waiting"
+            transport_status = SYMBOL_STATUS_TRANSPORT_DOWN
         else:
             prov_status = "unconfigured"
+            transport_status = SYMBOL_STATUS_TRANSPORT_DOWN
+
+        ipc_up = connected and self._ipc_state not in ("down", "error", "disconnected", SYMBOL_STATUS_IPC_DOWN)
+        ingest_pct = _compute_percentiles(list(self._ingest_latency_samples_ms))
+        source_age_pct = _compute_percentiles(list(self._source_age_samples_ms))
+
         return {
             "provider": PROVIDER_ID,
             "instrument_type": INSTRUMENT_TYPE,
@@ -206,11 +487,37 @@ class MT5FeedManager:
             "connected": connected,
             "fresh": self.is_fresh(cfg.mt5_feeder_stale_sec),
             "provider_status": prov_status,
+            "transport_status": transport_status,
+            "ipc_state": self._ipc_state if connected else SYMBOL_STATUS_TRANSPORT_DOWN,
+            "ipc_up": ipc_up,
+            "capture_state": self._capture_state,
+            "protocol_version": self._protocol_version,
+            "negotiated_capabilities": list(self._negotiated_capabilities),
+            "feed_id": self._active_feed_id,
+            "stream_epoch": self._active_stream_epoch,
             "active_symbols_count": len(self._active_symbols),
             "active_symbols": sorted(self._active_symbols),
+            "catalog_revision": self._catalog_revision,
             "dom_mode": self.get_dom_mode(),
             "latency_ms": self._latency_ms,
+            "latency_p50_ms": ingest_pct["p50_ms"],
+            "latency_p95_ms": ingest_pct["p95_ms"],
+            "latency_p99_ms": ingest_pct["p99_ms"],
+            "latency_p99_9_ms": ingest_pct["p99_9_ms"],
+            "latency_max_ms": ingest_pct["max_ms"],
+            "latency_samples": ingest_pct["samples"],
+            "source_age_p50_ms": source_age_pct["p50_ms"],
+            "source_age_p95_ms": source_age_pct["p95_ms"],
+            "source_age_p99_ms": source_age_pct["p99_ms"],
+            "msg_per_sec": self._measured_msg_per_sec(),
             "last_message_at": self._last_message_at,
+            "last_successful_ipc_utc_ms": self._last_successful_ipc_utc_ms,
+            "queue_depth": self._feeder_queue_depth,
+            "queue_oldest_age_ms": self._feeder_queue_oldest_age_ms,
+            "fenced_epoch_rejects": self._fenced_epoch_rejects,
+            "duplicate_events": self._duplicate_events_count,
+            "gaps_reported": self._gaps_reported_count,
+            "rejected_frames": self._rejected_frames_count,
             "connected_at": self._connected_at,
             "reconnect_count": self._reconnect_count,
         }
@@ -236,6 +543,7 @@ class MT5FeedManager:
         async with self._lock:
             if self._ws is ws:
                 self._ws = None
+                self._ipc_state = "disconnected"
                 market_ws_hub._update_provider_telemetry(PROVIDER_ID, status="waiting", inc_reconnect=True)
                 for req_id, fut in list(self._pending_rpc.items()):
                     if not fut.done():
@@ -257,8 +565,9 @@ class MT5FeedManager:
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
         if not canon:
             return
+        already = canon in self._subscribed_dom
         self._subscribed_dom.add(canon)
-        if self._ws is not None:
+        if not already and self._ws is not None:
             await self._send_json({"type": "subscribe_dom", "symbol": canon})
 
     async def unsubscribe_dom(self, symbol: str) -> None:
@@ -267,155 +576,668 @@ class MT5FeedManager:
             return
         if ws_hub.has_market_subscriber(canon):
             return
+        if canon not in self._subscribed_dom:
+            return
         self._subscribed_dom.discard(canon)
         if self._ws is not None:
             await self._send_json({"type": "unsubscribe_dom", "symbol": canon})
 
-    async def handle_message(self, msg: dict[str, Any]) -> None:
+    def _activate_epoch_lease(self, feed_id: str, stream_epoch: str) -> None:
+        """Advance the active fencing epoch for `feed_id` and fence all prior epochs."""
+        prev = self._active_epochs.get(feed_id)
+        if prev is not None and prev != stream_epoch:
+            fenced = self._fenced_epochs.setdefault(feed_id, set())
+            fenced.add(prev)
+            if len(fenced) > 256:
+                fenced.pop()
+        self._active_epochs[feed_id] = stream_epoch
+        self._active_feed_id = feed_id
+        self._active_stream_epoch = stream_epoch
+
+    def _check_epoch_fence(self, feed_id: str, stream_epoch: str) -> bool:
+        """Return True if `(feed_id, stream_epoch)` holds the active lease; False if fenced/stale."""
+        if not feed_id or not stream_epoch:
+            self._fenced_epoch_rejects += 1
+            return False
+        fenced = self._fenced_epochs.get(feed_id)
+        if fenced and stream_epoch in fenced:
+            self._fenced_epoch_rejects += 1
+            return False
+        active = self._active_epochs.get(feed_id)
+        if active is None:
+            self._activate_epoch_lease(feed_id, stream_epoch)
+            return True
+        if active != stream_epoch:
+            self._fenced_epoch_rejects += 1
+            return False
+        return True
+
+    def _advance_durable_ack(self, feed_id: str, stream_epoch: str, instrument_id: str, seq: int) -> tuple[bool, int]:
+        """Track idempotent sequence ingestion and contiguous durable watermark.
+
+        Returns `(accepted_as_new, highest_contiguous_durable_seq)`.
+        """
+        key = (feed_id, stream_epoch, instrument_id)
+        highest = self._durable_acked_seq.get(key)
+        if highest is not None and seq <= highest:
+            self._duplicate_events_count += 1
+            return False, highest
+
+        ooo = self._pending_ooo_seqs.setdefault(key, set())
+        if seq in ooo:
+            self._duplicate_events_count += 1
+            return False, highest if highest is not None else 0
+
+        if highest is None:
+            # First sequence observed for this (feed_id, epoch, instrument_id)
+            self._durable_acked_seq[key] = seq
+            return True, seq
+
+        if seq == highest + 1:
+            highest = seq
+            while (highest + 1) in ooo:
+                ooo.discard(highest + 1)
+                highest += 1
+            self._durable_acked_seq[key] = highest
+            return True, highest
+
+        # Out-of-order future seq (gap between highest and seq): buffer seq without advancing contiguous ACK
+        self._gaps_reported_count += 1
+        if len(ooo) < 4096:
+            ooo.add(seq)
+        return True, highest
+
+    def get_durable_ack_seq(self, feed_id: str, stream_epoch: str, instrument_id: str) -> int | None:
+        return self._durable_acked_seq.get((feed_id, stream_epoch, instrument_id))
+
+    async def handle_message(self, msg: dict[str, Any]) -> dict[str, Any] | None:
         now_ms = int(time.time() * 1000)
         self._last_message_at = now_ms
+        self._msg_timestamps_mono.append(time.monotonic())
         msg_type = str(msg.get("type") or "").strip().lower()
 
         if msg_type == "hello":
-            raw_syms = msg.get("symbols") or []
-            if isinstance(raw_syms, list):
-                self._active_symbols = {
-                    canonical_asset_code(str(s)) or str(s).strip().upper() for s in raw_syms if str(s).strip()
-                }
-            market_ws_hub._update_provider_telemetry(PROVIDER_ID, status="connected", got_message=True)
-            return
+            return await self._handle_hello(msg, now_ms)
 
         if msg_type == "ping":
             await self._send_json({"type": "pong", "ts_ms": now_ms})
-            return
+            return None
 
+        # --- Protocol V2 messages ---
+        if msg_type == "tick_batch":
+            return await self._handle_v2_tick_batch(msg, now_ms)
+
+        if msg_type == "catalog_snapshot":
+            return await self._handle_v2_catalog_snapshot(msg)
+
+        if msg_type == "dom_snapshot":
+            return await self._handle_v2_dom_snapshot(msg, now_ms)
+
+        if msg_type == "bar_update":
+            return await self._handle_v2_bar_update(msg)
+
+        if msg_type == "heartbeat":
+            return self._handle_v2_heartbeat(msg)
+
+        if msg_type == "gap":
+            return self._handle_v2_gap(msg)
+
+        if msg_type == "rpc_response":
+            req_id = str(msg.get("req_id") or "")
+            fut = self._pending_rpc.pop(req_id, None)
+            if fut is not None and not fut.done():
+                fut.set_result(msg)
+            return None
+
+        # --- Legacy Protocol V1 compatibility messages ---
         if msg_type == "tick":
-            raw_sym = str(msg.get("symbol") or "").strip()
-            canon = canonical_asset_code(raw_sym) or raw_sym.upper()
-            if not canon:
-                return
-            try:
-                bid = float(msg.get("bid") or 0.0)
-                ask = float(msg.get("ask") or 0.0)
-                vol = float(msg.get("volume") or 0.0)
-                raw_ts_ms = int(msg.get("time_msc") or 0)
-            except (TypeError, ValueError):
-                return
-            if not (
-                math.isfinite(bid)
-                and math.isfinite(ask)
-                and 0 < bid <= ask
-                and raw_ts_ms > 0
-                and math.isfinite(vol)
-            ):
-                return
-            eff_ask = ask
-            self._active_symbols.add(canon)
-            # Preserve broker event time. Arrival time is a separate measurement.
-            ts_ms = raw_ts_ms
-            age_ms = now_ms - ts_ms
-            self._latency_ms = age_ms if 0 <= age_ms <= 600_000 else None
-
-            # Zero 250ms artificial throttle: min_interval=0.0 pushes changed ticks immediately
-            entry = market_ws_hub.record_tick(
-                canon,
-                bid,
-                eff_ask,
-                bid_size=0.0,
-                ask_size=0.0,
-                source=PROVIDER_ID,
-                min_interval=0.0,
-                ts_ms=ts_ms,
-                instrument_type=INSTRUMENT_TYPE,
-            )
-            if entry is not None:
-                entry["provider"] = PROVIDER_ID
-                entry["instrument_type"] = INSTRUMENT_TYPE
-                entry["source_time_ms_raw"] = raw_ts_ms
-                entry["received_time_utc_ms"] = now_ms
-                entry["is_delayed"] = not (0 <= age_ms <= 15_000)
-                entry["volume"] = max(0.0, vol)
-                entry["size_available"] = False
-                if msg.get("last") is not None:
-                    with contextlib.suppress(TypeError, ValueError):
-                        entry["last"] = float(msg["last"])
-                if ws_hub.has_market_subscriber(canon):
-                    await ws_hub.broadcast("tick", entry)
-            return
+            await self._handle_v1_tick(msg, now_ms)
+            return None
 
         if msg_type == "dom":
-            raw_sym = str(msg.get("symbol") or "").strip()
-            canon = canonical_asset_code(raw_sym) or raw_sym.upper()
-            if not canon:
-                return
-            depth_mode = str(msg.get("depth_mode") or "L1").upper()
-            if depth_mode not in ("L1", "L2"):
-                depth_mode = "L1"
-            raw_bids = msg.get("bids") or []
-            raw_asks = msg.get("asks") or []
-            bids: list[list[float]] = []
-            asks: list[list[float]] = []
-            for row in raw_bids[:10]:
-                if isinstance(row, list | tuple) and len(row) >= 2:
-                    with contextlib.suppress(TypeError, ValueError):
-                        p, q = float(row[0]), float(row[1])
-                        if p > 0 and q >= 0:
-                            bids.append([p, q])
-            for row in raw_asks[:10]:
-                if isinstance(row, list | tuple) and len(row) >= 2:
-                    with contextlib.suppress(TypeError, ValueError):
-                        p, q = float(row[0]), float(row[1])
-                        if p > 0 and q >= 0:
-                            asks.append([p, q])
-            if not bids and not asks:
-                return
-
-            best_bid = float(msg.get("best_bid") or (bids[0][0] if bids else 0.0))
-            best_ask = float(msg.get("best_ask") or (asks[0][0] if asks else best_bid))
-            spread = float(msg.get("spread") if msg.get("spread") is not None else max(0.0, best_ask - best_bid))
-            ts_ms = int(msg.get("ts_ms") or now_ms)
-            self._dom_modes_by_symbol[canon] = depth_mode
-            self._active_symbols.add(canon)
-
-            ob_payload = {
-                "symbol": canon,
-                "bids": bids,
-                "asks": asks,
-                "best_bid": best_bid,
-                "best_ask": best_ask,
-                "spread": round(spread, 6),
-                "depth_mode": depth_mode,
-                "source": PROVIDER_ID,
-                "provider": PROVIDER_ID,
-                "instrument_type": INSTRUMENT_TYPE,
-                "is_delayed": False,
-                "ts_ms": ts_ms,
-            }
-            market_ws_hub.set_orderbook(canon, ob_payload)
-            market_ws_hub._update_provider_telemetry(PROVIDER_ID, got_message=True, latency_ms=self._latency_ms)
-            if canon in self._subscribed_dom or ws_hub.has_market_subscriber(canon):
-                await ws_hub.broadcast("orderbook", ob_payload)
-            return
+            await self._handle_v1_dom(msg, now_ms)
+            return None
 
         if msg_type in ("bars_response", "ticks_response", "quotes_response"):
             req_id = str(msg.get("req_id") or "")
             fut = self._pending_rpc.pop(req_id, None)
             if fut is not None and not fut.done():
                 fut.set_result(msg)
+            return None
+        return None
+
+    async def _handle_hello(self, msg: dict[str, Any], now_ms: int) -> dict[str, Any]:
+        schema_ver = msg.get("schema_version")
+        if schema_ver == 2:
+            feed_id = str(msg.get("feed_id") or "").strip()
+            stream_epoch = str(msg.get("stream_epoch") or "").strip()
+            caps_raw = msg.get("capabilities")
+            if not feed_id or not stream_epoch or not isinstance(caps_raw, list):
+                self._rejected_frames_count += 1
+                err = {"type": "error", "error_code": "INVALID_REQUEST", "detail": "invalid_v2_hello"}
+                await self._send_json(err)
+                return err
+
+            self._activate_epoch_lease(feed_id, stream_epoch)
+            self._protocol_version = 2
+            self._negotiated_capabilities = [
+                c for c in caps_raw if isinstance(c, str) and c in SUPPORTED_V2_CAPABILITIES
+            ]
+            with contextlib.suppress(TypeError, ValueError):
+                self._catalog_revision = max(0, int(msg.get("catalog_revision") or 0))
+
+            # Collect durable resume cursors for this (feed_id, stream_epoch)
+            resume_cursors = [
+                {"instrument_id": inst_id, "after_seq": seq}
+                for (fid, ep, inst_id), seq in self._durable_acked_seq.items()
+                if fid == feed_id and ep == stream_epoch
+            ]
+            market_ws_hub._update_provider_telemetry(PROVIDER_ID, status="connected", got_message=True)
+            ack = {
+                "type": "hello_ack",
+                "schema_version": 2,
+                "negotiated_version": 2,
+                "feed_id": feed_id,
+                "stream_epoch": stream_epoch,
+                "capabilities": self._negotiated_capabilities,
+                "resume_cursors": resume_cursors,
+                "server_time_utc_ms": now_ms,
+            }
+            await self._send_json(ack)
+            return ack
+
+        # Explicit fallback to V1 compatibility mode (never claim V2 quality)
+        self._protocol_version = 1
+        self._negotiated_capabilities = []
+        raw_syms = msg.get("symbols") or []
+        if isinstance(raw_syms, list):
+            self._active_symbols = {
+                canonical_asset_code(str(s)) or str(s).strip().upper() for s in raw_syms if str(s).strip()
+            }
+        market_ws_hub._update_provider_telemetry(PROVIDER_ID, status="connected", got_message=True)
+        return {"type": "hello_ack", "negotiated_version": 1, "mode": "v1_compat"}
+
+    async def _handle_v2_tick_batch(self, msg: dict[str, Any], now_ms: int) -> dict[str, Any] | None:
+        feed_id = str(msg.get("feed_id") or "").strip()
+        stream_epoch = str(msg.get("stream_epoch") or "").strip()
+        if not self._check_epoch_fence(feed_id, stream_epoch):
+            err = {
+                "type": "error",
+                "error_code": "FENCED_EPOCH",
+                "feed_id": feed_id,
+                "stream_epoch": stream_epoch,
+            }
+            await self._send_json(err)
+            return err
+
+        instrument_id = str(msg.get("instrument_id") or "").strip()
+        provider_id = str(msg.get("provider_id") or PROVIDER_ID).strip() or PROVIDER_ID
+        broker_symbol = str(msg.get("broker_symbol") or "").strip()
+        events = msg.get("events")
+        if not instrument_id or not isinstance(events, list) or not events:
+            self._rejected_frames_count += 1
+            return None
+        if len(events) > MAX_BATCH_EVENTS:
+            self._rejected_frames_count += 1
+            err = {"type": "error", "error_code": "OVERLOADED", "detail": f"batch exceeds {MAX_BATCH_EVENTS}"}
+            await self._send_json(err)
+            return err
+
+        cat_entry = self._catalog_by_id.get(instrument_id)
+        canon = (
+            str(cat_entry.get("canonical_symbol") or "")
+            if cat_entry
+            else (canonical_asset_code(broker_symbol) or broker_symbol.upper())
+        )
+        if not canon:
+            canon = instrument_id.split(":")[-1].upper()
+        self._active_symbols.add(canon)
+
+        cfg = get_settings()
+        is_replay_batch = bool(msg.get("is_replay", False))
+        highest_acked = self._durable_acked_seq.get((feed_id, stream_epoch, instrument_id), 0)
+
+        for ev in events:
+            if not isinstance(ev, dict):
+                continue
+            try:
+                seq = int(ev["seq"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            accepted, highest_acked = self._advance_durable_ack(feed_id, stream_epoch, instrument_id, seq)
+            if not accepted:
+                # Duplicate seq: idempotent no-op (still ACK highest contiguous seq below)
+                continue
+
+            bid_raw = ev.get("bid")
+            ask_raw = ev.get("ask")
+            try:
+                bid = float(bid_raw) if bid_raw is not None else 0.0
+                ask = float(ask_raw) if ask_raw is not None else 0.0
+            except (TypeError, ValueError):
+                continue
+            if not (math.isfinite(bid) and math.isfinite(ask) and bid > 0 and ask >= bid):
+                continue
+
+            raw_ts_ms = ev.get("source_time_ms_raw")
+            src_utc_ms = ev.get("source_time_utc_ms")
+            cap_ms = ev.get("capture_time_utc_ms")
+            ts_for_record: int | None = None
+            if raw_ts_ms is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    ts_for_record = int(raw_ts_ms)
+            src_utc_int: int | None = None
+            if src_utc_ms is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    src_utc_int = int(src_utc_ms)
+
+            if cap_ms is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    ingest_delta = float(now_ms - int(cap_ms))
+                    if -60_000.0 <= ingest_delta <= 600_000.0:
+                        self._ingest_latency_samples_ms.append(max(0.0, ingest_delta))
+
+            if src_utc_int is not None and _MIN_VALID_EPOCH_MS <= src_utc_int <= (now_ms + _MAX_FUTURE_SKEW_MS):
+                age_ms = now_ms - src_utc_int
+                self._latency_ms = age_ms if 0 <= age_ms <= 600_000 else None
+                if 0 <= age_ms <= 600_000:
+                    self._source_age_samples_ms.append(float(age_ms))
+
+            flags_int: int | None = None
+            if ev.get("flags") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    flags_int = int(ev["flags"])
+
+            vol_int: int | None = None
+            if ev.get("volume_integer") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    vol_int = int(ev["volume_integer"])
+            vol_real: float | None = None
+            if ev.get("volume_real") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    vr = float(ev["volume_real"])
+                    if math.isfinite(vr) and vr >= 0:
+                        vol_real = vr
+
+            last_val: float | None = None
+            if ev.get("last") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    lv = float(ev["last"])
+                    if math.isfinite(lv):
+                        last_val = lv
+            last_raw_val: float | None = None
+            if ev.get("last_raw") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    lrv = float(ev["last_raw"])
+                    if math.isfinite(lrv):
+                        last_raw_val = lrv
+
+            qflags = [str(f) for f in (ev.get("quality_flags") or []) if isinstance(f, str)]
+            entry = market_ws_hub.record_tick(
+                canon,
+                bid,
+                ask,
+                bid_size=None,
+                ask_size=None,
+                source=provider_id,
+                min_interval=0.0,
+                ts_ms=ts_for_record,
+                instrument_type=INSTRUMENT_TYPE,
+                instrument_id=instrument_id,
+                stream_epoch=stream_epoch,
+                seq=seq,
+                is_replay=is_replay_batch,
+                trade_side=ev.get("trade_side"),
+                flags=flags_int,
+                last=last_val,
+                last_raw=last_raw_val,
+                volume_integer=vol_int,
+                volume_real=vol_real,
+                quality_flags=qflags,
+                size_available=False,
+                source_time_utc_ms=src_utc_int,
+                received_time_utc_ms=now_ms,
+            )
+            if entry is not None:
+                entry["broker_symbol"] = broker_symbol
+                if cfg.market_replay_enabled:
+                    await ws_hub.replay_store.append_event(
+                        provider_id=provider_id,
+                        instrument_id=instrument_id,
+                        feed_id=feed_id,
+                        stream_epoch=stream_epoch,
+                        seq=seq,
+                        event_type="tick",
+                        payload=entry,
+                    )
+                if ws_hub.has_market_subscriber(canon):
+                    await ws_hub.broadcast("tick", entry)
+
+        ack = {
+            "type": "ack",
+            "schema_version": 2,
+            "feed_id": feed_id,
+            "stream_epoch": stream_epoch,
+            "instrument_id": instrument_id,
+            "highest_contiguous_durable_seq": highest_acked,
+        }
+        await self._send_json(ack)
+        return ack
+
+    async def _handle_v2_catalog_snapshot(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+        feed_id = str(msg.get("feed_id") or "").strip()
+        stream_epoch = str(msg.get("stream_epoch") or "").strip()
+        if not self._check_epoch_fence(feed_id, stream_epoch):
+            return {"type": "error", "error_code": "FENCED_EPOCH"}
+        entries = msg.get("entries")
+        if not isinstance(entries, list):
+            return None
+        with contextlib.suppress(TypeError, ValueError):
+            self._catalog_revision = max(0, int(msg.get("catalog_revision") or 0))
+        for item in entries:
+            if not isinstance(item, dict) or not item.get("instrument_id"):
+                continue
+            iid = str(item["instrument_id"])
+            canon = str(item.get("canonical_symbol") or "").strip().upper()
+            self._catalog_by_id[iid] = item
+            if canon:
+                self._catalog_by_canon[canon] = item
+                self._active_symbols.add(canon)
+            await _persist_instrument_v2(item)
+        return {"type": "catalog_ack", "catalog_revision": self._catalog_revision, "count": len(entries)}
+
+    async def _handle_v2_dom_snapshot(self, msg: dict[str, Any], now_ms: int) -> dict[str, Any] | None:
+        feed_id = str(msg.get("feed_id") or "").strip()
+        stream_epoch = str(msg.get("stream_epoch") or "").strip()
+        if not self._check_epoch_fence(feed_id, stream_epoch):
+            return {"type": "error", "error_code": "FENCED_EPOCH"}
+        instrument_id = str(msg.get("instrument_id") or "").strip()
+        provider_id = str(msg.get("provider_id") or PROVIDER_ID).strip() or PROVIDER_ID
+        broker_symbol = str(msg.get("broker_symbol") or "").strip()
+        cat_entry = self._catalog_by_id.get(instrument_id)
+        canon = (
+            str(cat_entry.get("canonical_symbol") or "")
+            if cat_entry
+            else (canonical_asset_code(broker_symbol) or broker_symbol.upper())
+        )
+        if not canon:
+            return None
+        depth_mode = str(msg.get("depth_mode") or "L1").upper()
+        if depth_mode not in ("L1", "L2"):
+            depth_mode = "L1"
+        raw_bids = msg.get("bids") or []
+        raw_asks = msg.get("asks") or []
+        bids_v2: list[dict[str, Any]] = []
+        asks_v2: list[dict[str, Any]] = []
+        bids_legacy: list[list[float | None]] = []
+        asks_legacy: list[list[float | None]] = []
+        for lvl in raw_bids:
+            if isinstance(lvl, dict):
+                p = lvl.get("price")
+                sz = lvl.get("size")
+                if isinstance(p, int | float) and math.isfinite(float(p)) and float(p) > 0:
+                    clean_sz = (
+                        float(sz)
+                        if (isinstance(sz, int | float) and math.isfinite(float(sz)) and float(sz) >= 0)
+                        else None
+                    )
+                    btype = str(lvl.get("book_type") or "unknown")
+                    bids_v2.append({"price": float(p), "size": clean_sz, "book_type": btype})
+                    bids_legacy.append([float(p), clean_sz])
+        for lvl in raw_asks:
+            if isinstance(lvl, dict):
+                p = lvl.get("price")
+                sz = lvl.get("size")
+                if isinstance(p, int | float) and math.isfinite(float(p)) and float(p) > 0:
+                    clean_sz = (
+                        float(sz)
+                        if (isinstance(sz, int | float) and math.isfinite(float(sz)) and float(sz) >= 0)
+                        else None
+                    )
+                    btype = str(lvl.get("book_type") or "unknown")
+                    asks_v2.append({"price": float(p), "size": clean_sz, "book_type": btype})
+                    asks_legacy.append([float(p), clean_sz])
+        if not bids_v2 and not asks_v2:
+            return None
+
+        best_bid = bids_v2[0]["price"] if bids_v2 else None
+        best_ask = asks_v2[0]["price"] if asks_v2 else None
+        spread = (
+            (best_ask - best_bid)
+            if (best_bid is not None and best_ask is not None and best_ask >= best_bid)
+            else None
+        )
+        src_ts = msg.get("source_time_utc_ms") or msg.get("source_time_ms_raw")
+        cap_ts = msg.get("capture_time_utc_ms") or now_ms
+        self._dom_modes_by_symbol[canon] = depth_mode
+        self._active_symbols.add(canon)
+
+        ob_payload = {
+            "symbol": canon,
+            "instrument_id": instrument_id,
+            "broker_symbol": broker_symbol,
+            "seq": msg.get("seq"),
+            "bids": bids_legacy,
+            "asks": asks_legacy,
+            "bids_v2": bids_v2,
+            "asks_v2": asks_v2,
+            "best_bid": best_bid,
+            "best_ask": best_ask,
+            "spread": spread,
+            "depth_mode": depth_mode,
+            "complete_snapshot": bool(msg.get("complete_snapshot", True)),
+            "quality_flags": list(msg.get("quality_flags") or []),
+            "source": provider_id,
+            "provider": provider_id,
+            "instrument_type": INSTRUMENT_TYPE,
+            "source_time_ms_raw": msg.get("source_time_ms_raw"),
+            "capture_time_utc_ms": cap_ts,
+            "received_time_utc_ms": now_ms,
+            "ts_ms": int(src_ts) if src_ts is not None else int(cap_ts),
+        }
+        market_ws_hub.set_orderbook(canon, ob_payload, provider=provider_id, instrument_id=instrument_id)
+        market_ws_hub._update_provider_telemetry(provider_id, got_message=True, latency_ms=self._latency_ms)
+        if canon in self._subscribed_dom or ws_hub.has_market_subscriber(canon):
+            await ws_hub.broadcast("orderbook", ob_payload)
+        return ob_payload
+
+    async def _handle_v2_bar_update(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+        feed_id = str(msg.get("feed_id") or "").strip()
+        stream_epoch = str(msg.get("stream_epoch") or "").strip()
+        if not self._check_epoch_fence(feed_id, stream_epoch):
+            return {"type": "error", "error_code": "FENCED_EPOCH"}
+        instrument_id = str(msg.get("instrument_id") or "").strip()
+        broker_symbol = str(msg.get("broker_symbol") or "").strip()
+        cat_entry = self._catalog_by_id.get(instrument_id)
+        canon = (
+            str(cat_entry.get("canonical_symbol") or "")
+            if cat_entry
+            else (canonical_asset_code(broker_symbol) or broker_symbol.upper())
+        )
+        if not canon:
+            return None
+        await _persist_bar_v2(msg)
+        bar_payload = {
+            **msg,
+            "symbol": canon,
+            "source": str(msg.get("provider_id") or PROVIDER_ID),
+            "provider": str(msg.get("provider_id") or PROVIDER_ID),
+        }
+        if ws_hub.has_market_subscriber(canon):
+            await ws_hub.broadcast("bar_update", bar_payload)
+        return bar_payload
+
+    def _handle_v2_heartbeat(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+        feed_id = str(msg.get("feed_id") or "").strip()
+        stream_epoch = str(msg.get("stream_epoch") or "").strip()
+        if not self._check_epoch_fence(feed_id, stream_epoch):
+            return {"type": "error", "error_code": "FENCED_EPOCH"}
+        self._capture_state = str(msg.get("capture_state") or "unknown")
+        self._ipc_state = str(msg.get("ipc_state") or "unknown")
+        if msg.get("last_successful_ipc_utc_ms") is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                self._last_successful_ipc_utc_ms = int(msg["last_successful_ipc_utc_ms"])
+        with contextlib.suppress(TypeError, ValueError):
+            self._feeder_queue_depth = max(0, int(msg.get("queue_depth") or 0))
+        with contextlib.suppress(TypeError, ValueError):
+            self._feeder_queue_oldest_age_ms = max(0, int(msg.get("queue_oldest_age_ms") or 0))
+        return None
+
+    def _handle_v2_gap(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+        feed_id = str(msg.get("feed_id") or "").strip()
+        stream_epoch = str(msg.get("stream_epoch") or "").strip()
+        if not self._check_epoch_fence(feed_id, stream_epoch):
+            return {"type": "error", "error_code": "FENCED_EPOCH"}
+        self._gaps_reported_count += 1
+        logger.warning(
+            "mt5_feed: gap reported inst=%s reason=%s recoverable=%s seq=%s..%s",
+            msg.get("instrument_id"),
+            msg.get("reason"),
+            msg.get("recoverable"),
+            msg.get("from_seq"),
+            msg.get("to_seq"),
+        )
+        return None
+
+    async def _handle_v1_tick(self, msg: dict[str, Any], now_ms: int) -> None:
+        raw_sym = str(msg.get("symbol") or "").strip()
+        canon = canonical_asset_code(raw_sym) or raw_sym.upper()
+        if not canon:
             return
+        try:
+            bid = float(msg.get("bid") or 0.0)
+            ask = float(msg.get("ask") or 0.0)
+            vol = float(msg.get("volume") or 0.0)
+            raw_ts_ms = int(msg.get("time_msc") or 0)
+        except (TypeError, ValueError):
+            return
+        if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask and math.isfinite(vol)):
+            return
+
+        self._active_symbols.add(canon)
+        # Preserve broker event time strictly; NEVER rewrite invalid/old timestamps to now()!
+        ts_valid = _MIN_VALID_EPOCH_MS <= raw_ts_ms <= (now_ms + _MAX_FUTURE_SKEW_MS)
+        age_ms = (now_ms - raw_ts_ms) if ts_valid else None
+        if age_ms is not None and 0 <= age_ms <= 600_000:
+            self._latency_ms = age_ms
+            self._source_age_samples_ms.append(float(age_ms))
+        else:
+            self._latency_ms = None
+
+        flags_int: int | None = None
+        if msg.get("flags") is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                flags_int = int(msg["flags"])
+
+        last_val: float | None = None
+        if msg.get("last") is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                lv = float(msg["last"])
+                if math.isfinite(lv) and lv > 0:
+                    last_val = lv
+
+        entry = market_ws_hub.record_tick(
+            canon,
+            bid,
+            ask,
+            bid_size=None,
+            ask_size=None,
+            source=PROVIDER_ID,
+            min_interval=0.0,
+            ts_ms=raw_ts_ms if raw_ts_ms > 0 else None,
+            instrument_type=INSTRUMENT_TYPE,
+            flags=flags_int,
+            last=last_val,
+            size_available=False,
+            received_time_utc_ms=now_ms,
+        )
+        if entry is not None:
+            entry["provider"] = PROVIDER_ID
+            entry["instrument_type"] = INSTRUMENT_TYPE
+            entry["source_time_ms_raw"] = raw_ts_ms if raw_ts_ms > 0 else None
+            entry["received_time_utc_ms"] = now_ms
+            entry["is_delayed"] = (not ts_valid) or (age_ms is None) or not (0 <= age_ms <= 15_000)
+            entry["volume"] = max(0.0, vol)
+            entry["size_available"] = False
+            if ws_hub.has_market_subscriber(canon):
+                await ws_hub.broadcast("tick", entry)
+
+    async def _handle_v1_dom(self, msg: dict[str, Any], now_ms: int) -> None:
+        raw_sym = str(msg.get("symbol") or "").strip()
+        canon = canonical_asset_code(raw_sym) or raw_sym.upper()
+        if not canon:
+            return
+        depth_mode = str(msg.get("depth_mode") or "L1").upper()
+        if depth_mode not in ("L1", "L2"):
+            depth_mode = "L1"
+        raw_bids = msg.get("bids") or []
+        raw_asks = msg.get("asks") or []
+        bids: list[list[float | None]] = []
+        asks: list[list[float | None]] = []
+        for row in raw_bids[:20]:
+            if isinstance(row, list | tuple) and len(row) >= 2:
+                with contextlib.suppress(TypeError, ValueError):
+                    p = float(row[0])
+                    q = float(row[1]) if row[1] is not None else None
+                    if math.isfinite(p) and p > 0 and (q is None or (math.isfinite(q) and q >= 0)):
+                        bids.append([p, q])
+        for row in raw_asks[:20]:
+            if isinstance(row, list | tuple) and len(row) >= 2:
+                with contextlib.suppress(TypeError, ValueError):
+                    p = float(row[0])
+                    q = float(row[1]) if row[1] is not None else None
+                    if math.isfinite(p) and p > 0 and (q is None or (math.isfinite(q) and q >= 0)):
+                        asks.append([p, q])
+        if not bids and not asks:
+            return
+
+        best_bid = float(msg.get("best_bid") or (bids[0][0] if bids else 0.0))
+        best_ask = float(msg.get("best_ask") or (asks[0][0] if asks else best_bid))
+        spread = float(msg.get("spread") if msg.get("spread") is not None else max(0.0, best_ask - best_bid))
+        raw_ts = msg.get("ts_ms")
+        ts_ms = int(raw_ts) if isinstance(raw_ts, int) and raw_ts > 0 else now_ms
+        self._dom_modes_by_symbol[canon] = depth_mode
+        self._active_symbols.add(canon)
+
+        ob_payload = {
+            "symbol": canon,
+            "bids": bids,
+            "asks": asks,
+            "best_bid": best_bid,
+            "best_ask": best_ask,
+            "spread": spread,
+            "depth_mode": depth_mode,
+            "source": PROVIDER_ID,
+            "provider": PROVIDER_ID,
+            "instrument_type": INSTRUMENT_TYPE,
+            "is_delayed": False,
+            "ts_ms": ts_ms,
+            "received_time_utc_ms": now_ms,
+        }
+        market_ws_hub.set_orderbook(canon, ob_payload, provider=PROVIDER_ID)
+        market_ws_hub._update_provider_telemetry(PROVIDER_ID, got_message=True, latency_ms=self._latency_ms)
+        if canon in self._subscribed_dom or ws_hub.has_market_subscriber(canon):
+            await ws_hub.broadcast("orderbook", ob_payload)
 
     async def request_quotes(
         self,
         symbols: list[str],
         timeout: float = 3.0,
     ) -> dict[str, dict[str, Any]]:
+        if not isinstance(symbols, list):
+            raise RPCValidationError("symbols must be a list", error_code="INVALID_REQUEST")
+        if len(symbols) > RPC_MAX_QUOTES:
+            raise RPCValidationError(
+                f"get_quotes supports at most {RPC_MAX_QUOTES} symbols",
+                error_code="INVALID_REQUEST",
+            )
         if self._ws is None or not symbols:
             return {}
         canon_list = list(
             dict.fromkeys(
-                (canonical_asset_code(s) or s.strip().upper()) for s in symbols if s and s.strip()
+                (canonical_asset_code(s) or s.strip().upper()) for s in symbols if isinstance(s, str) and s.strip()
             )
-        )[:100]
+        )
         if not canon_list:
             return {}
 
@@ -434,29 +1256,40 @@ class MT5FeedManager:
             return {}
 
         raw_quotes = resp.get("quotes") if isinstance(resp, dict) else None
+        if raw_quotes is None and isinstance(resp, dict) and isinstance(resp.get("data"), dict):
+            raw_quotes = resp["data"].get("quotes")
         if not isinstance(raw_quotes, dict):
             return {}
         out: dict[str, dict[str, Any]] = {}
+        now_ms = int(time.time() * 1000)
         for sym, q in raw_quotes.items():
             if not isinstance(q, dict):
                 continue
-            bid = float(q.get("bid") or 0.0)
-            ask = float(q.get("ask") or bid)
-            if bid <= 0:
+            try:
+                bid = float(q.get("bid") or 0.0)
+                ask = float(q.get("ask") or 0.0)
+            except (TypeError, ValueError):
                 continue
-            eff_ask = ask if ask >= bid else bid
+            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
+                continue
+            raw_ts = q.get("time_msc") or q.get("source_time_ms_raw")
+            ts_int = int(raw_ts) if isinstance(raw_ts, int) and raw_ts > 0 else None
+            ts_valid = bool(ts_int is not None and _MIN_VALID_EPOCH_MS <= ts_int <= (now_ms + _MAX_FUTURE_SKEW_MS))
             canon = canonical_asset_code(sym) or sym.strip().upper()
             out[canon] = {
                 "symbol": canon,
                 "bid": bid,
-                "ask": eff_ask,
-                "price": float(q.get("price") or round((bid + eff_ask) / 2.0, 5)),
+                "ask": ask,
+                "price": float(q.get("price") or ((bid + ask) / 2.0)),
                 "volume": float(q.get("volume") or 0.0),
-                "ts_ms": int(q.get("time_msc") or int(time.time() * 1000)),
+                "ts_ms": ts_int,
+                "source_time_ms_raw": ts_int,
+                "received_time_utc_ms": now_ms,
+                "timestamp_valid": ts_valid,
                 "source": PROVIDER_ID,
                 "provider": PROVIDER_ID,
                 "instrument_type": INSTRUMENT_TYPE,
-                "live": True,
+                "live": ts_valid and (now_ms - int(ts_int or 0)) <= 15_000,
             }
         return out
 
@@ -470,6 +1303,9 @@ class MT5FeedManager:
         before_ts: int | None = None,
         persist_db: bool = True,
     ) -> list[dict[str, Any]] | None:
+        validated_limit = validate_rpc_limit(limit, maximum=RPC_MAX_BARS, field_name="limit")
+        if before_ts is not None and (isinstance(before_ts, bool) or not isinstance(before_ts, int) or before_ts <= 0):
+            raise RPCValidationError("before_ts must be a positive integer", error_code="INVALID_REQUEST")
         if self._ws is None:
             return None
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
@@ -486,10 +1322,10 @@ class MT5FeedManager:
             "req_id": req_id,
             "symbol": canon,
             "timeframe": tf,
-            "limit": max(1, min(int(limit), 2000)),
+            "limit": validated_limit,
         }
-        if before_ts is not None and int(before_ts) > 0:
-            rpc_payload["before_ts"] = int(before_ts)
+        if before_ts is not None:
+            rpc_payload["before_ts"] = before_ts
         try:
             sent = await self._send_json(rpc_payload)
             if not sent:
@@ -500,12 +1336,16 @@ class MT5FeedManager:
             self._pending_rpc.pop(req_id, None)
             return None
 
-        if not isinstance(resp, dict) or resp.get("error"):
+        if not isinstance(resp, dict) or resp.get("error") or resp.get("status") == "error":
             return None
         raw_bars = resp.get("bars")
+        if raw_bars is None and isinstance(resp.get("data"), dict):
+            raw_bars = resp["data"].get("bars")
         if not isinstance(raw_bars, list) or not raw_bars:
             return None
         bars = _normalize_bars_from_feeder(raw_bars)
+        if before_ts is not None:
+            bars = [b for b in bars if int(b["time"]) < before_ts]
         if not bars:
             return None
         if persist_db:
@@ -518,6 +1358,7 @@ class MT5FeedManager:
         limit: int = 300,
         timeout: float = 5.0,
     ) -> list[dict[str, Any]] | None:
+        validated_limit = validate_rpc_limit(limit, maximum=RPC_MAX_TICKS, field_name="limit")
         if self._ws is None:
             return None
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
@@ -534,7 +1375,7 @@ class MT5FeedManager:
                     "type": "get_ticks",
                     "req_id": req_id,
                     "symbol": canon,
-                    "limit": max(1, min(int(limit), 1000)),
+                    "limit": validated_limit,
                 }
             )
             if not sent:
@@ -545,43 +1386,72 @@ class MT5FeedManager:
             self._pending_rpc.pop(req_id, None)
             return None
 
-        if not isinstance(resp, dict) or resp.get("error"):
+        if not isinstance(resp, dict) or resp.get("error") or resp.get("status") == "error":
             return None
         raw_ticks = resp.get("ticks")
+        if raw_ticks is None and isinstance(resp.get("data"), dict):
+            raw_ticks = resp["data"].get("ticks")
         if not isinstance(raw_ticks, list) or not raw_ticks:
             return None
 
         out: list[dict[str, Any]] = []
         prev_mid: float | None = None
-        for item in raw_ticks[-limit:]:
+        now_ms = int(time.time() * 1000)
+        for item in raw_ticks[-validated_limit:]:
             if not isinstance(item, dict):
                 continue
             try:
                 bid = float(item.get("bid") or 0.0)
                 ask = float(item.get("ask") or 0.0)
-                ts_ms = int(item.get("time_msc") or 0)
-                vol = float(item.get("volume") or 0.0)
+                ts_ms = int(item.get("time_msc") or item.get("source_time_ms_raw") or 0)
+                vol = float(item.get("volume") or item.get("volume_real") or 0.0)
             except (TypeError, ValueError):
                 continue
             if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask and ts_ms > 0 and math.isfinite(vol)):
                 continue
-            eff_ask = ask
-            mid = round((bid + eff_ask) / 2.0, 5)
-            side = "buy" if prev_mid is None or mid >= prev_mid else "sell"
+            mid = (bid + ask) / 2.0
+            if prev_mid is None:
+                quote_dir: str | None = None
+            elif mid > prev_mid:
+                quote_dir = "up"
+            elif mid < prev_mid:
+                quote_dir = "down"
+            else:
+                quote_dir = "unchanged"
             prev_mid = mid
+
+            flags_int: int | None = None
+            if item.get("flags") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    flags_int = int(item["flags"])
+            trade_side: str | None = None
+            if flags_int is not None:
+                has_buy = bool(flags_int & _TICK_FLAG_BUY)
+                has_sell = bool(flags_int & _TICK_FLAG_SELL)
+                if has_buy and not has_sell:
+                    trade_side = "buy"
+                elif has_sell and not has_buy:
+                    trade_side = "sell"
+
+            ts_valid = _MIN_VALID_EPOCH_MS <= ts_ms <= (now_ms + _MAX_FUTURE_SKEW_MS)
             out.append(
                 {
                     "ts_ms": ts_ms,
+                    "source_time_ms_raw": ts_ms,
+                    "received_time_utc_ms": now_ms,
+                    "timestamp_valid": ts_valid,
                     "symbol": canon,
                     "bid": bid,
-                    "ask": eff_ask,
+                    "ask": ask,
                     "price": mid,
                     "volume": max(0.0, vol),
-                    "side": side,
+                    "side": trade_side or ("sell" if quote_dir == "down" else "buy"),
+                    "quote_direction": quote_dir,
+                    "trade_side": trade_side,
                     "source": PROVIDER_ID,
                     "provider": PROVIDER_ID,
                     "instrument_type": INSTRUMENT_TYPE,
-                    "is_delayed": False,
+                    "is_delayed": not ts_valid,
                 }
             )
         return out or None
@@ -644,15 +1514,21 @@ async def websocket_mt5_feed(
         return
     await mt5_feed_manager.register(ws)
     logger.info("mt5_feed: Read-Only MT5 Market Data Feeder connected")
+    max_frame_bytes = int(settings.market_max_frame_bytes or MAX_FRAME_BYTES)
     try:
         while True:
             raw = await ws.receive_text()
             try:
-                data = json.loads(raw)
-            except json.JSONDecodeError:
+                data = parse_ws_frame_strict(raw, max_bytes=max_frame_bytes)
+            except RPCValidationError as exc:
+                mt5_feed_manager._rejected_frames_count += 1
+                with contextlib.suppress(Exception):
+                    await ws.send_json({"type": "error", "error_code": exc.error_code, "detail": str(exc)})
                 continue
-            if isinstance(data, dict):
-                await mt5_feed_manager.handle_message(data)
+            except (ValueError, json.JSONDecodeError):
+                mt5_feed_manager._rejected_frames_count += 1
+                continue
+            await mt5_feed_manager.handle_message(data)
     except WebSocketDisconnect:
         logger.info("mt5_feed: Read-Only MT5 Market Data Feeder disconnected")
     except Exception as exc:  # noqa: BLE001
