@@ -22,6 +22,7 @@ import math
 import os
 import random
 import signal
+import socket
 import sys
 import time
 import uuid
@@ -690,6 +691,7 @@ class MT5MarketFeeder:
         )
 
         self._last_tick_sig: dict[str, tuple[Any, ...]] = {}
+        self._last_active_tick_sig: dict[str, tuple[Any, ...]] = {}
         self._last_dom_sig: dict[str, tuple[Any, ...]] = {}
         self._dom_symbols: set[str] = set()  # canonical symbols (V1) or broker_symbols
         self._dom_broker_symbols: set[str] = set()  # exact broker symbols subscribed via market_book_add
@@ -698,6 +700,7 @@ class MT5MarketFeeder:
         self._active_subscriptions: dict[str, float] = {}  # instrument_id or canonical -> expiry_mono
         self._last_native_active_sync: frozenset[str] = frozenset()
         self._stop_event = asyncio.Event()
+        self._urgent_flush_event = asyncio.Event()
 
         # Local Native MQL5 WebSocket IPC Bridge (enabled ONLY in 'native' or 'native_shadow' modes)
         self.source_controller: ActiveSourceController | None = None
@@ -841,6 +844,7 @@ class MT5MarketFeeder:
                 self.metrics.mark_symbol_received(inst_id)
             # Keep AuthoritativeBarTracker aware of ticking instruments in Native Mode
             self.bar_tracker.note_tick_activity(inst_id)
+            self._urgent_flush_event.set()
         elif msg_type == "dom_snapshot":
             inst_id = str(frame.get("instrument_id") or "")
             if inst_id:
@@ -849,6 +853,7 @@ class MT5MarketFeeder:
                     "feed_id": self.config.feed_id,
                     "stream_epoch": self.stream_epoch,
                 }
+                self._urgent_flush_event.set()
         elif msg_type == "catalog_snapshot":
             self._pending_native_catalog = {
                 **frame,
@@ -898,6 +903,7 @@ class MT5MarketFeeder:
             with contextlib.suppress(Exception):
                 self.adapter.market_book_add(broker_sym)
         self._last_tick_sig.clear()
+        self._last_active_tick_sig.clear()
         self._last_dom_sig.clear()
         self.bar_tracker.mark_reconnect()
 
@@ -1599,10 +1605,10 @@ class MT5MarketFeeder:
         asks = tuple((lvl["price"], lvl["size"], lvl["book_type"]) for lvl in (dom.get("asks") or []))
         return (str(dom["depth_mode"]), bids, asks, tuple(dom.get("quality_flags") or ()))
 
-    async def poll_once(self, send_fn: Any) -> int:
+    async def poll_once(self, send_fn: Any, *, include_bars: bool = True) -> int:
         """Poll all active symbols and immediately push any changed ticks and subscribed DOM snapshots."""
         if self.config.is_v2_active:
-            return await self.poll_once_v2(send_fn)
+            return await self.poll_once_v2(send_fn, include_bars=include_bars)
 
         t0 = time.monotonic()
         sent = 0
@@ -1822,12 +1828,61 @@ class MT5MarketFeeder:
         cap_ms = int(time.time() * 1000)
 
         if callable(copy_range_fn):
+            use_active_precheck = bool(
+                getattr(self.adapter, "supports_tick_change_precheck", False)
+                and callable(get_raw_fn)
+            )
+            cur = self.cursor_engine._cursors.get(inst_id)
+            cursor_initialized = cur is not None and cur.last_committed_time_msc is not None
             start_dt = self.cursor_engine.suggested_overlap_start_utc(inst_id)
             end_dt = datetime.now(UTC) + timedelta(seconds=1)
-            raw_rows = await self._run_ipc_active(
-                lambda b=broker_sym, s=start_dt, e=end_dt: copy_range_fn(b, s, e)
-            )
+
+            def _fetch_active(
+                b: str = broker_sym,
+                s: datetime = start_dt,
+                e: datetime = end_dt,
+                do_precheck: bool = bool(use_active_precheck and cursor_initialized),
+            ) -> tuple[bool, Any, tuple[Any, ...] | None]:
+                prev_sig = self._last_active_tick_sig.get(inst_id)
+                probe_sig: tuple[Any, ...] | None = None
+                if do_precheck and prev_sig is not None:
+                    probe = get_raw_fn(b)
+                    if probe is not None:
+                        probe_sig = (
+                            probe.get("time_msc"),
+                            probe.get("bid"),
+                            probe.get("ask"),
+                            probe.get("last_raw", probe.get("last")),
+                            probe.get("volume_real"),
+                            probe.get("flags"),
+                        )
+                        if prev_sig == probe_sig:
+                            return True, None, probe_sig
+                rows = copy_range_fn(b, s, e)
+                new_sig: tuple[Any, ...] | None = probe_sig
+                if use_active_precheck and rows:
+                    last_r = rows[-1]
+                    new_sig = (
+                        last_r.get("time_msc"),
+                        last_r.get("bid"),
+                        last_r.get("ask"),
+                        last_r.get("last_raw", last_r.get("last")),
+                        last_r.get("volume_real"),
+                        last_r.get("flags"),
+                    )
+                return False, rows, new_sig
+
+            active_res = await self._run_ipc_active(_fetch_active)
+            skipped_unchanged = False
+            raw_rows: Any = None
+            new_active_sig: tuple[Any, ...] | None = None
+            if isinstance(active_res, tuple) and len(active_res) == 3:
+                skipped_unchanged, raw_rows, new_active_sig = active_res
             cap_ms = int(time.time() * 1000)
+            if skipped_unchanged:
+                self.metrics.inc("active_copyticks_skipped_unchanged")
+            elif new_active_sig is not None:
+                self._last_active_tick_sig[inst_id] = new_active_sig
             if raw_rows:
                 adv = self.cursor_engine.ingest_raw_ticks(
                     inst_id,
@@ -2016,7 +2071,13 @@ class MT5MarketFeeder:
             self.ipc_owner.set_next_active_deadline(self.active_scheduler.next_deadline_mono())
         return sent
 
-    async def poll_once_v2(self, send_fn: Any, *, now_mono: float | None = None) -> int:
+    async def poll_once_v2(
+        self,
+        send_fn: Any,
+        *,
+        now_mono: float | None = None,
+        include_bars: bool = True,
+    ) -> int:
         """Protocol V2 capture cycle: independent ACTIVE Hot Lane interleaved with background scan + DOM + bars."""
         t0 = time.monotonic()
         mono = now_mono if now_mono is not None else t0
@@ -2043,7 +2104,8 @@ class MT5MarketFeeder:
                 self.metrics.inc("native_primary_python_poll_skipped")
                 sent += await self._flush_native_control_frames_v2(send_fn, max_frames=256)
                 sent += await self._flush_unacked_journal_v2(send_fn, max_batches=256, now_mono=mono)
-                sent += await self.poll_authoritative_bars_v2(send_fn, now_mono=mono)
+                if include_bars:
+                    sent += await self.poll_authoritative_bars_v2(send_fn, now_mono=mono)
 
                 q_depth, q_age = self.journal.queue_stats()
                 self.metrics.set_gauge("queue_depth", q_depth)
@@ -2290,7 +2352,8 @@ class MT5MarketFeeder:
         sent += await self._flush_unacked_journal_v2(send_fn, max_batches=64, now_mono=mono)
 
         # 3. Bounded authoritative OHLCV bar_update reconciliation (CopyRates)
-        sent += await self.poll_authoritative_bars_v2(send_fn, now_mono=mono)
+        if include_bars:
+            sent += await self.poll_authoritative_bars_v2(send_fn, now_mono=mono)
 
         # Final ACTIVE check if bar polling pushed past an active deadline
         if active_ids:
@@ -2385,6 +2448,24 @@ class MT5MarketFeeder:
             metrics=self.metrics.snapshot(),
         )
 
+    async def _run_urgent_flusher(self, send_fn: Any) -> None:
+        """Event-driven immediate push loop: wakes instantly on native tick/DOM arrival."""
+        while not self._stop_event.is_set():
+            await self._urgent_flush_event.wait()
+            self._urgent_flush_event.clear()
+            if self._stop_event.is_set():
+                break
+            if not self.config.is_v2_active:
+                continue
+            if (
+                self.config.capture_mode == "native"
+                and self.source_controller is not None
+                and self.source_controller.active_source != "native"
+            ):
+                continue
+            await self._flush_native_control_frames_v2(send_fn, max_frames=256)
+            await self._flush_unacked_journal_v2(send_fn, max_batches=256)
+
     async def run_forever(self) -> None:
         """Maintain a persistent WebSocket connection with exponential backoff and micro-loop streaming."""
         import websockets
@@ -2405,9 +2486,17 @@ class MT5MarketFeeder:
                         ping_interval=self.config.heartbeat_sec,
                         ping_timeout=self.config.heartbeat_sec,
                         max_size=4 * 1024 * 1024,
+                        compression=None,
                     ) as ws:
+                        with contextlib.suppress(Exception):
+                            transport = getattr(ws, "transport", None)
+                            sock = transport.get_extra_info("socket") if transport is not None else None
+                            if sock is not None:
+                                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
                         backoff = self.config.reconnect_min_sec
                         self._last_tick_sig.clear()
+                        self._last_active_tick_sig.clear()
                         self._last_dom_sig.clear()
                         self._inflight_sent.clear()
                         self.bar_tracker.mark_reconnect()
@@ -2418,11 +2507,20 @@ class MT5MarketFeeder:
                             self.config.capture_mode,
                         )
 
-                        async def _send(payload: dict[str, Any]) -> None:
-                            if self.config.is_v2_active:
-                                await ws.send(dumps_strict(payload))
-                            else:
-                                await ws.send(json.dumps(payload, allow_nan=False))
+                        send_lock = asyncio.Lock()
+
+                        async def _send(
+                            payload: dict[str, Any],
+                            _lock: asyncio.Lock = send_lock,
+                            _ws: Any = ws,
+                        ) -> None:
+                            raw = (
+                                dumps_strict(payload)
+                                if self.config.is_v2_active
+                                else json.dumps(payload, allow_nan=False)
+                            )
+                            async with _lock:
+                                await _ws.send(raw)
 
                         if self.config.is_v2_active:
                             await _send(
@@ -2500,12 +2598,26 @@ class MT5MarketFeeder:
                                     _rpc_tasks.add(t)
                                     t.add_done_callback(_rpc_tasks.discard)
 
+                        async def _urgent_flusher(_send_cb: Any = _send) -> None:
+                            await self._run_urgent_flusher(_send_cb)
+
+                        async def _bars_poller(_send_cb: Any = _send) -> None:
+                            while not self._stop_event.is_set():
+                                try:
+                                    if self.config.is_v2_active:
+                                        await self.poll_authoritative_bars_v2(_send_cb)
+                                except asyncio.CancelledError:
+                                    raise
+                                except Exception as exc:  # noqa: BLE001
+                                    logger.warning("mt5_feeder: background bars poller error (%s)", exc)
+                                await asyncio.sleep(0.25)
+
                         async def _streamer() -> None:
                             last_hb = time.monotonic()
                             last_cp = last_hb
                             while not self._stop_event.is_set():
                                 cycle_start = time.monotonic()
-                                await self.poll_once(_send)
+                                await self.poll_once(_send, include_bars=False)
                                 now_m = time.monotonic()
                                 if self.config.is_v2_active and (now_m - last_hb) >= self.config.heartbeat_sec:
                                     await _send(self.build_heartbeat_v2())
@@ -2530,8 +2642,12 @@ class MT5MarketFeeder:
 
                         reader_task = asyncio.create_task(_reader())
                         streamer_task = asyncio.create_task(_streamer())
+                        active_tasks: set[asyncio.Task[Any]] = {reader_task, streamer_task}
+                        if self.config.is_v2_active:
+                            active_tasks.add(asyncio.create_task(_urgent_flusher()))
+                            active_tasks.add(asyncio.create_task(_bars_poller()))
                         done, pending = await asyncio.wait(
-                            {reader_task, streamer_task},
+                            active_tasks,
                             return_when=asyncio.FIRST_COMPLETED,
                         )
                         for task in (*pending, *list(rpc_tasks)):
@@ -2559,7 +2675,7 @@ class MT5MarketFeeder:
                             break
                         if self.config.is_v2_active:
                             with contextlib.suppress(Exception):
-                                await self.poll_once(_offline_noop_send)
+                                await self.poll_once(_offline_noop_send, include_bars=False)
                         with contextlib.suppress(TimeoutError):
                             await asyncio.wait_for(
                                 self._stop_event.wait(),
@@ -2574,6 +2690,7 @@ class MT5MarketFeeder:
 
     def stop(self) -> None:
         self._stop_event.set()
+        self._urgent_flush_event.set()
         if self.ipc_owner is not None:
             self.ipc_owner.stop()
 

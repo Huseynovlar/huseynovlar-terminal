@@ -531,3 +531,236 @@ async def test_bounded_redis_publish_queue_counts_drops_explicitly() -> None:
     metrics = hub.get_metrics()
     assert metrics["redis_publish_queue_depth"] == 4
     assert metrics["redis_publish_dropped"] == 2
+
+
+# ---------------------------------------------------------------------------
+# 7. Event-Driven Urgent Flush: Native Frame Pushes to WS in < 20ms
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_native_urgent_flush_event_pushes_under_20ms_despite_long_poll_ms() -> None:
+    class _DummyAdapter:
+        def list_available_symbols(self) -> list[str]:
+            return ["XAUUSDm"]
+
+        def select_symbol(self, _sym: str) -> bool:
+            return True
+
+    cfg = FeederConfig(
+        ws_url="ws://127.0.0.1:8001/ws/mt5-feed",
+        api_key="test-key",
+        extra_symbols=["XAUUSDm"],
+        poll_ms=5000,  # Intentionally huge poll_ms to prove _urgent_flusher bypasses streamer sleep
+        capture_mode="native",
+        market_data_v2_enabled=True,
+        use_ipc_owner_thread=False,
+    )
+    feeder = MT5MarketFeeder(cfg, adapter=_DummyAdapter())
+    feeder.init_symbols()
+    assert feeder.source_controller is not None
+    feeder.source_controller.active_source = "native"
+    feeder.native_bridge = None
+
+    sent: list[dict[str, Any]] = []
+    sent_ev = asyncio.Event()
+
+    async def _send(msg: dict[str, Any]) -> None:
+        sent.append(msg)
+        if msg.get("type") == "tick_batch":
+            sent_ev.set()
+
+    flusher_task = asyncio.create_task(feeder._run_urgent_flusher(_send))
+    try:
+        # Let flusher park on _urgent_flush_event.wait()
+        await asyncio.sleep(0)
+        from mt5_feeder.protocol import normalize_raw_tick
+
+        inst_id = next(iter(feeder.catalog.entries.keys()))
+        now_ms = int(time.time() * 1000)
+        ev = normalize_raw_tick(
+            seq=1,
+            capture_time_utc_ms=now_ms,
+            bid=2755.10,
+            ask=2755.30,
+            last=0.0,
+            volume_integer=0,
+            volume_real=0.0,
+            flags=6,
+            source_time_ms_raw=now_ms,
+        )
+        t0 = time.monotonic()
+        await feeder._on_native_frame(
+            {
+                "type": "tick_batch",
+                "schema_version": 2,
+                "feed_id": cfg.feed_id,
+                "stream_epoch": feeder.stream_epoch,
+                "instrument_id": inst_id,
+                "provider_id": "mt5_exness",
+                "broker_symbol": "XAUUSDm",
+                "events": [ev],
+            }
+        )
+        await asyncio.wait_for(sent_ev.wait(), timeout=0.5)
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        assert elapsed_ms < 20.0
+        assert any(m.get("type") == "tick_batch" for m in sent)
+    finally:
+        feeder.stop()
+        flusher_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await flusher_task
+
+
+# ---------------------------------------------------------------------------
+# 8. Active Fast-Lane Precheck Skips CopyTicksRange When Unchanged
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_active_fast_lane_skips_copyticks_when_tick_unchanged() -> None:
+    now_ms = int(time.time() * 1000)
+
+    class _PrecheckAdapter:
+        supports_tick_change_precheck: bool = True
+
+        def __init__(self) -> None:
+            self.copy_calls = 0
+            self.raw_calls = 0
+            first_tick: dict[str, Any] = {
+                "time_msc": now_ms,
+                "bid": 2750.0,
+                "ask": 2750.2,
+                "last_raw": 0.0,
+                "volume_integer": 0,
+                "volume_real": 0.0,
+                "flags": 6,
+            }
+            self.history: list[dict[str, Any]] = [first_tick]
+
+        def list_available_symbols(self) -> list[str]:
+            return ["XAUUSDm"]
+
+        def select_symbol(self, _sym: str) -> bool:
+            return True
+
+        def get_tick_raw(self, _sym: str) -> dict[str, Any]:
+            self.raw_calls += 1
+            return dict(self.history[-1])
+
+        def copy_ticks_range_raw(self, _sym: str, _start: Any, _end: Any) -> list[dict[str, Any]]:
+            self.copy_calls += 1
+            return [dict(r) for r in self.history]
+
+    cfg = FeederConfig(
+        ws_url="ws://127.0.0.1:8001/ws/mt5-feed",
+        api_key="test-key",
+        extra_symbols=["XAUUSDm"],
+        capture_mode="python_v2",
+        market_data_v2_enabled=True,
+        use_ipc_owner_thread=False,
+    )
+    adapter = _PrecheckAdapter()
+    feeder = MT5MarketFeeder(cfg, adapter=adapter)
+    feeder.init_symbols()
+    rec = next(iter(feeder.catalog.entries.values()))
+
+    sent: list[dict[str, Any]] = []
+
+    async def _send(msg: dict[str, Any]) -> None:
+        sent.append(msg)
+
+    # 1st poll: cursor not initialized yet -> must call CopyTicksRange to initialize cursor & journal
+    await feeder._poll_single_active_record_v2(
+        rec,
+        _send,
+        copy_range_fn=adapter.copy_ticks_range_raw,
+        get_raw_fn=adapter.get_tick_raw,
+        get_dom_raw_fn=None,
+    )
+    assert adapter.copy_calls == 1
+    assert len(sent) == 1
+    assert sent[0]["events"][0]["seq"] == 1
+
+    # 2nd poll: tick unchanged -> precheck hits get_tick_raw and skips CopyTicksRange!
+    await feeder._poll_single_active_record_v2(
+        rec,
+        _send,
+        copy_range_fn=adapter.copy_ticks_range_raw,
+        get_raw_fn=adapter.get_tick_raw,
+        get_dom_raw_fn=None,
+    )
+    assert adapter.raw_calls == 1
+    assert adapter.copy_calls == 1
+    assert feeder.metrics.snapshot()["counters"].get("active_copyticks_skipped_unchanged") == 1
+
+    # 3rd poll: bid/time_msc changes -> precheck detects change and runs CopyTicksRange, advancing seq to 2
+    adapter.history.append(
+        {
+            "time_msc": now_ms + 15,
+            "bid": 2750.5,
+            "ask": 2750.7,
+            "last_raw": 0.0,
+            "volume_integer": 0,
+            "volume_real": 0.0,
+            "flags": 6,
+        }
+    )
+    await feeder._poll_single_active_record_v2(
+        rec,
+        _send,
+        copy_range_fn=adapter.copy_ticks_range_raw,
+        get_raw_fn=adapter.get_tick_raw,
+        get_dom_raw_fn=None,
+    )
+    assert adapter.raw_calls == 2
+    assert adapter.copy_calls == 2
+    assert len(sent) == 2
+    assert sent[1]["events"][-1]["seq"] == 2
+
+
+# ---------------------------------------------------------------------------
+# 9. Redis E2E Hop Latency Metric in ws_hub.get_metrics()
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_ws_hub_exports_redis_e2e_hop_ms_metric() -> None:
+    bus = _FakeRedisBus()
+    ingest_hub = LiveWebSocketHub(channel="terminal:live:hop")
+    backend_hub = LiveWebSocketHub(channel="terminal:live:hop")
+
+    await ingest_hub.start_redis_bridge("redis://inmemory", redis_client=bus)
+    await backend_hub.start_redis_bridge("redis://inmemory", redis_client=bus)
+
+    try:
+        now_ms = int(time.time() * 1000)
+        await ingest_hub.publish_market_event(
+            "tick",
+            {
+                "symbol": "XAUUSD",
+                "bid": 2760.0,
+                "ask": 2760.2,
+                "provider": "mt5_exness",
+                "source": "mt5_exness",
+                "ts_ms": now_ms,
+                "seq": 1,
+            },
+            symbol="XAUUSD",
+        )
+
+        for _ in range(40):
+            if backend_hub.get_metrics()["redis_e2e_hop_ms"]["samples"] >= 1:
+                break
+            await asyncio.sleep(0.01)
+
+        hop = backend_hub.get_metrics()["redis_e2e_hop_ms"]
+        assert hop["samples"] >= 1
+        assert hop["last"] is not None and hop["last"] >= 0.0
+        assert hop["p50"] is not None and hop["p50"] >= 0.0
+        assert hop["p95"] is not None and hop["p95"] >= 0.0
+        assert hop["p99"] is not None and hop["p99"] >= 0.0
+    finally:
+        await ingest_hub.stop_redis_bridge()
+        await backend_hub.stop_redis_bridge()

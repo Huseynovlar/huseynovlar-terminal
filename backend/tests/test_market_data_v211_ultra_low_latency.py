@@ -52,7 +52,7 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     src = MQ5_PATH.read_text(encoding="utf-8")
 
     # Version & read-only / zero-DLL invariants
-    assert '#property version   "2.12"' in src
+    assert '#property version   "2.13"' in src
     assert "#property strict" in src
     assert "#import" not in src
     assert "OrderSend" not in src
@@ -61,6 +61,17 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     assert "bool base_in_window = (from_msc <= base_time_msc);" in src
     assert "bool base_aged_out" in src
     assert "token_loaded=%s" in src
+    # v2.13 fixes: OnTick bounded non-blocking flush (<=300us, SocketIsWritable) & 5ms pinned_active cadence
+    assert "#define PINNED_ACTIVE_POLL_INTERVAL_MS 5" in src
+    assert "#define ONTICK_FLUSH_BUDGET_US    300" in src
+    assert "#define ONTICK_FLUSH_MAX_FRAMES   2" in src
+    assert "HuseynovlarFeedAdapter v2.13 OnInit:" in src
+    assert "HuseynovlarFeedAdapter v2.13 OnDeinit:" in src
+    ontick_match = re.search(r"void OnTick\(\)\s*\{.*?\n\}", src, re.DOTALL)
+    assert ontick_match is not None
+    ontick_body = ontick_match.group(0)
+    assert "SocketIsWritable(g_socket)" in ontick_body
+    assert "DrainTransportBounded(ONTICK_FLUSH_BUDGET_US, ONTICK_FLUSH_MAX_FRAMES)" in ontick_body
 
     # Snapshot Round Robin (no quadratic skip bug mutating rr_index inside + step loop)
     assert "int rr_start  = g_recovery_rr_index % g_symbol_count;" in src

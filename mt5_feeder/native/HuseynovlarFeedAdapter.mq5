@@ -2,7 +2,7 @@
 //| HuseynovlarFeedAdapter.mq5                                       |
 //| READ-ONLY · ZERO DLL IMPORTS · WINE-COMPATIBLE · PROTOCOL V2     |
 //|                                                                  |
-//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.12)  |
+//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.13)  |
 //| - Strictly READ-ONLY: zero order/position/account mutations.     |
 //| - Pure non-blocking RFC 6455 WebSocket client over native MQL5   |
 //|   sockets (SocketCreate/Connect/TlsHandshake/Send/Read/Close).   |
@@ -24,11 +24,13 @@
 //| - Interleaved transport drain (pre / mid / post capture) and     |
 //|   peek-before-pop in-flight frame safety across partial sends    |
 //|   and disconnects.                                               |
+//| - Event-driven bounded non-blocking OnTick flush (<=300us) &     |
+//|   5ms pinned_active cadence for instant chart smoothness.        |
 //| - Separate latency telemetry for live capture, recovery,         |
 //|   transport, scan duration, timer jitter, and polling lag.       |
 //+------------------------------------------------------------------+
 #property copyright "Huseynovlar Terminal"
-#property version   "2.12"
+#property version   "2.13"
 #property strict
 
 //--- Input parameters (read-only capture & local IPC knobs; NEVER hardcode secrets)
@@ -83,6 +85,9 @@ input bool   InpEnableFastQuoteLane     = false;        // Additive Fast Quote L
 #define MAX_PENDING_GAPS          64
 #define GAP_EMIT_COOLDOWN_MS      5000
 #define SYMBOL_MAX_POLL_AGE_MS    750
+#define PINNED_ACTIVE_POLL_INTERVAL_MS 5
+#define ONTICK_FLUSH_BUDGET_US    300
+#define ONTICK_FLUSH_MAX_FRAMES   2
 #define HOT_POLL_INTERVAL_MS      20
 #define WARM_POLL_INTERVAL_MS     80
 #define COLD_POLL_INTERVAL_MS     250
@@ -1351,7 +1356,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.12: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.13: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1362,7 +1367,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.12: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.13: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1375,7 +1380,7 @@ void WsBeginConnect()
          int err = GetLastError();
          s_connect_failures++;
          if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-            PrintFormat("HuseynovlarFeedAdapter v2.12: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
+            PrintFormat("HuseynovlarFeedAdapter v2.13: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
          WsDisconnect(true);
          return;
       }
@@ -1383,7 +1388,7 @@ void WsBeginConnect()
 
    if(s_connect_failures > 0)
    {
-      PrintFormat("HuseynovlarFeedAdapter v2.12: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
+      PrintFormat("HuseynovlarFeedAdapter v2.13: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
       s_connect_failures = 0;
    }
 
@@ -3029,7 +3034,13 @@ void UpdateSymbolClassAndDue(const int idx, const int got_ticks, const ulong age
    g_cursors[idx].activity_ewma = g_cursors[idx].activity_ewma * 0.75 + inst_rate * 0.25;
 
    ulong interval_ms = IDLE_POLL_INTERVAL_MS;
-   if(g_cursors[idx].pinned_active || got_ticks > 0 || g_cursors[idx].activity_ewma >= 1.5)
+   if(g_cursors[idx].pinned_active)
+   {
+      g_cursors[idx].sym_class = SYM_CLASS_HOT;
+      g_cursors[idx].is_active = true;
+      interval_ms = PINNED_ACTIVE_POLL_INTERVAL_MS;
+   }
+   else if(got_ticks > 0 || g_cursors[idx].activity_ewma >= 1.5)
    {
       g_cursors[idx].sym_class = SYM_CLASS_HOT;
       g_cursors[idx].is_active = true;
@@ -3099,6 +3110,11 @@ void PollSingleScheduledSymbol(const int idx, const ulong now_tick_ms, const ulo
    bool dummy_end = false;
    int got = PollSymbolTransactional(idx, false, dummy_end);
    UpdateSymbolClassAndDue(idx, got, age_ms, now_tick_ms, now_utc_ms);
+   if(got > 0 && g_cursors[idx].pinned_active && g_ws_state == WS_STATE_OPEN &&
+      g_socket != INVALID_HANDLE && SocketIsWritable(g_socket))
+   {
+      DrainTransportBounded(ONTICK_FLUSH_BUDGET_US, ONTICK_FLUSH_MAX_FRAMES);
+   }
 }
 
 void RunFairCaptureInterleaved(const ulong now_tick_ms, const ulong now_utc_ms, const ulong cycle_deadline_us)
@@ -3504,7 +3520,7 @@ int OnInit()
    LoadCheckpoint();
 
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.12 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d",
+      "HuseynovlarFeedAdapter v2.13 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d pinned_ms=%d ontick_flush_us=%d",
       InpBridgeHost,
       InpBridgePort,
       InpBridgePath,
@@ -3512,7 +3528,9 @@ int OnInit()
       (StringLen(g_auth_token) > 0) ? "true" : "false",
       g_symbol_count,
       _Symbol,
-      MathMax(1, InpScanIntervalMs)
+      MathMax(1, InpScanIntervalMs),
+      PINNED_ACTIVE_POLL_INTERVAL_MS,
+      ONTICK_FLUSH_BUDGET_US
    );
 
    WsBeginConnect();
@@ -3521,9 +3539,10 @@ int OnInit()
 }
 
 //+------------------------------------------------------------------+
-//| OnTick — Lightweight Event-Driven Capture for Chart Symbol        |
-//| Uses bounded CopyTicksRange into ring buffer ONLY; zero blocking  |
-//| network I/O (drained asynchronously by OnTimer).                  |
+//| OnTick — Event-Driven Capture & Bounded Non-Blocking Flush (v2.13)|
+//| Uses bounded CopyTicksRange + <=300us non-blocking flush (1-2     |
+//| frames) ONLY when SocketIsWritable(g_socket) so live ticks never  |
+//| wait for the next OnTimer() tick.                                 |
 //+------------------------------------------------------------------+
 void OnTick()
 {
@@ -3539,12 +3558,14 @@ void OnTick()
       ulong now_tick_ms = GetTickCount64();
       g_cursors[idx].last_activity_ms = NowUtcMs();
       g_cursors[idx].last_polled_ms   = now_tick_ms;
-      g_cursors[idx].next_due_ms      = now_tick_ms + HOT_POLL_INTERVAL_MS;
+      g_cursors[idx].next_due_ms      = now_tick_ms + (g_cursors[idx].pinned_active ? PINNED_ACTIVE_POLL_INTERVAL_MS : HOT_POLL_INTERVAL_MS);
+      if(g_socket != INVALID_HANDLE && SocketIsWritable(g_socket))
+         DrainTransportBounded(ONTICK_FLUSH_BUDGET_US, ONTICK_FLUSH_MAX_FRAMES);
    }
 }
 
 //+------------------------------------------------------------------+
-//| OnTimer — Unified Adaptive Cycle Deadline (v2.11)                 |
+//| OnTimer — Unified Adaptive Cycle Deadline (v2.13)                 |
 //+------------------------------------------------------------------+
 void OnTimer()
 {
@@ -3630,7 +3651,7 @@ void OnTimer()
 void OnDeinit(const int reason)
 {
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.12 OnDeinit: reason=%d symbols=%d sent=%I64u dropped=%I64u copyticks_err=%I64u",
+      "HuseynovlarFeedAdapter v2.13 OnDeinit: reason=%d symbols=%d sent=%I64u dropped=%I64u copyticks_err=%I64u",
       reason,
       g_symbol_count,
       g_metrics.frames_sent,

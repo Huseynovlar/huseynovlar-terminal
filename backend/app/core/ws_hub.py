@@ -150,6 +150,7 @@ class LiveWebSocketHub:
         self._redis_publish_batches: int = 0
         self._redis_publish_peak_depth: int = 0
         self._redis_publish_latency_ms: deque[float] = deque(maxlen=1024)
+        self._redis_e2e_hop_ms: deque[float] = deque(maxlen=1024)
         self._redis_remote_cache_synced: int = 0
 
     @property
@@ -216,6 +217,11 @@ class LiveWebSocketHub:
         pub_p50 = round(pub_lat[len(pub_lat) // 2], 3) if pub_lat else None
         pub_p95 = round(pub_lat[min(len(pub_lat) - 1, int(len(pub_lat) * 0.95))], 3) if pub_lat else None
         pub_p99 = round(pub_lat[min(len(pub_lat) - 1, int(len(pub_lat) * 0.99))], 3) if pub_lat else None
+        hop_lat = sorted(self._redis_e2e_hop_ms)
+        hop_p50 = round(hop_lat[len(hop_lat) // 2], 3) if hop_lat else None
+        hop_p95 = round(hop_lat[min(len(hop_lat) - 1, int(len(hop_lat) * 0.95))], 3) if hop_lat else None
+        hop_p99 = round(hop_lat[min(len(hop_lat) - 1, int(len(hop_lat) * 0.99))], 3) if hop_lat else None
+        hop_last = round(self._redis_e2e_hop_ms[-1], 3) if self._redis_e2e_hop_ms else None
         return {
             "connections": len(self._connections),
             "active_writers": len(self._writers),
@@ -231,6 +237,13 @@ class LiveWebSocketHub:
             "redis_publish_p50_ms": pub_p50,
             "redis_publish_p95_ms": pub_p95,
             "redis_publish_p99_ms": pub_p99,
+            "redis_e2e_hop_ms": {
+                "samples": len(hop_lat),
+                "last": hop_last,
+                "p50": hop_p50,
+                "p95": hop_p95,
+                "p99": hop_p99,
+            },
             "redis_remote_cache_synced": self._redis_remote_cache_synced,
             "current_max_queue_depth": max_depth,
             "peak_queue_depth": max(self._max_queue_depth_seen, max_depth),
@@ -491,6 +504,10 @@ class LiveWebSocketHub:
                         continue
                     if envelope.get("_origin") == self._instance_id:
                         continue
+                    pub_ts_ms = envelope.get("pub_ts_ms")
+                    if isinstance(pub_ts_ms, (int, float)) and pub_ts_ms > 0:
+                        hop_ms = max(0.0, (time.time() * 1000.0) - float(pub_ts_ms))
+                        self._redis_e2e_hop_ms.append(hop_ms)
                     event_type = envelope.get("type")
                     data = envelope.get("data")
                     if isinstance(event_type, str) and isinstance(data, dict):
@@ -1219,7 +1236,12 @@ class LiveWebSocketHub:
         - Local WS fanout is skipped when no local subscriber exists, avoiding unnecessary serialization.
         """
         if self._redis is not None and self._redis_connected:
-            envelope = {"type": event_type, "data": data, "_origin": self._instance_id}
+            envelope = {
+                "type": event_type,
+                "data": data,
+                "_origin": self._instance_id,
+                "pub_ts_ms": int(time.time() * 1000),
+            }
             self._enqueue_redis_publish(orjson_dumps_str(envelope))
 
         if self._connections and (not symbol or self.has_market_subscriber(symbol)):
@@ -1233,7 +1255,12 @@ class LiveWebSocketHub:
             await self._fanout_local(payload)
 
         if self._redis is not None and self._redis_connected:
-            envelope = {"type": event_type, "data": data, "_origin": self._instance_id}
+            envelope = {
+                "type": event_type,
+                "data": data,
+                "_origin": self._instance_id,
+                "pub_ts_ms": int(time.time() * 1000),
+            }
             raw_envelope = orjson_dumps_str(envelope)
             if event_type in ("tick", "tick_batch", "orderbook", "bar_update"):
                 # Bounded pipelined publisher queue: zero unbounded task spawning, zero silent drops
