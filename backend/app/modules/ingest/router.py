@@ -1255,6 +1255,9 @@ async def _auth_mt5_ws_account(ws: WebSocket, db: AsyncSession) -> TradingAccoun
     ).scalar_one_or_none()
 
 
+_active_ingest_ws: dict[str, WebSocket] = {}
+
+
 @router.websocket("/ws")
 async def ingest_ws_stream(ws: WebSocket) -> None:
     """Persistent real-time WebSocket stream for MT5 ExnessPanelBridge.mq5 v2.33 (wss://)."""
@@ -1280,10 +1283,18 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
         return
 
     acc_id = account.id
+    previous_ws = _active_ingest_ws.get(acc_id)
+    if previous_ws is not None and previous_ws is not ws:
+        with contextlib.suppress(Exception):
+            await previous_ws.close(code=status.WS_1000_NORMAL_CLOSURE, reason="Superseded by new connection")
+
     try:
         await ws.accept()
+        _active_ingest_ws[acc_id] = ws
         await ws.send_text(json.dumps({"type": "welcome", "account_id": acc_id, "bridge_min_ver": "2.33"}))
     except (WebSocketDisconnect, RuntimeError):
+        if _active_ingest_ws.get(acc_id) is ws:
+            _active_ingest_ws.pop(acc_id, None)
         return
 
     try:
@@ -1371,3 +1382,6 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
                 await ws.send_text(json.dumps({"type": "error", "frame": mtype, "detail": str(frame_exc)[:200]}))
     except WebSocketDisconnect:
         pass
+    finally:
+        if _active_ingest_ws.get(acc_id) is ws:
+            _active_ingest_ws.pop(acc_id, None)

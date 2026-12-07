@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -49,6 +50,58 @@ from app.modules.wiki.router import router as wiki_router
 logger = logging.getLogger(__name__)
 SLOW_ENDPOINT_WARN_MS = 300.0
 
+_SENSITIVE_QUERY_RE = re.compile(
+    r"([?&](?:api_key|token|access_token|drop_token|refresh_token|secret|password|key)=)([^&\s\"']+)",
+    re.IGNORECASE,
+)
+_SENSITIVE_HEADER_RE = re.compile(
+    r"((?:Authorization:\s*Bearer|X-Account-Api-Key:|X-Drop-Token:)\s*)([^\s,\"']+)",
+    re.IGNORECASE,
+)
+_REDACTED = "***REDACTED***"
+
+
+def redact_sensitive_text(text: str) -> str:
+    """Mask sensitive query parameters (api_key, token, etc.) and auth headers in log text."""
+    if not text:
+        return text
+    masked = _SENSITIVE_QUERY_RE.sub(rf"\1{_REDACTED}", text)
+    masked = _SENSITIVE_HEADER_RE.sub(rf"\1{_REDACTED}", masked)
+    return masked
+
+
+class SecretQueryRedactionFilter(logging.Filter):
+    """Logging filter that redacts API keys & tokens in uvicorn access logs and app logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = redact_sensitive_text(record.msg)
+        args = record.args
+        if isinstance(args, tuple):
+            record.args = tuple(
+                redact_sensitive_text(a) if isinstance(a, str) else a for a in args
+            )
+        elif isinstance(args, dict):
+            record.args = {
+                k: (redact_sensitive_text(v) if isinstance(v, str) else v)
+                for k, v in args.items()
+            }
+        elif isinstance(args, str):
+            record.args = redact_sensitive_text(args)
+        return True
+
+
+def install_secret_log_redaction() -> None:
+    """Attach SecretQueryRedactionFilter idempotently to uvicorn and root loggers + handlers."""
+    target_names = ("", "uvicorn", "uvicorn.access", "uvicorn.error")
+    for name in target_names:
+        target_logger = logging.getLogger(name)
+        if not any(isinstance(f, SecretQueryRedactionFilter) for f in target_logger.filters):
+            target_logger.addFilter(SecretQueryRedactionFilter())
+        for handler in target_logger.handlers:
+            if not any(isinstance(f, SecretQueryRedactionFilter) for f in handler.filters):
+                handler.addFilter(SecretQueryRedactionFilter())
+
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
@@ -57,6 +110,7 @@ async def _lifespan(_app: FastAPI):
 
     from app.modules.analytics.external_sync_service import run_hourly_external_sync_loop
 
+    install_secret_log_redaction()
     settings = get_settings()
     settings.validate_production_secrets()
     ext_sync_stop = asyncio.Event()
@@ -105,6 +159,7 @@ async def _lifespan(_app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    install_secret_log_redaction()
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,

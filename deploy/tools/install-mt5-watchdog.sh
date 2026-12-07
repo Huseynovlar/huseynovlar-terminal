@@ -12,10 +12,12 @@ sudo chmod +x "${INSTALL_DIR}/mt5-watchdog.py"
 if [[ ! -f /etc/huseynovlar/watchdog.env ]]; then
   sudo mkdir -p /etc/huseynovlar
   cat <<'EOF' | sudo tee /etc/huseynovlar/watchdog.env >/dev/null
-TERMINAL_API_URL=https://terminal.huseynovlar.org/api/v1
+# For NetBird private ingest use: TERMINAL_API_URL=http://100.104.56.98:8000/api/v1
+TERMINAL_API_URL=http://100.104.56.98:8000/api/v1
 TERMINAL_RO_TOKEN=PASTE_YOUR_HTRO_READ_ONLY_TOKEN
 WATCHDOG_THRESHOLD_SEC=180
 WATCHDOG_POLL_SEC=60
+WATCHDOG_STALE_STRIKES=2
 EOF
   sudo chmod 600 /etc/huseynovlar/watchdog.env
 fi

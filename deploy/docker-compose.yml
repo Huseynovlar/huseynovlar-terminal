@@ -5,6 +5,7 @@
 #
 # Network policy:
 #   - `frontend` binds ONLY to 127.0.0.1:${FRONTEND_LOCAL_PORT:-18443}:8080 (proxied by existing NetBird Caddy; 0 public ports).
+#   - `backend` binds ONLY to ${BACKEND_PRIVATE_BIND_IP}:8000:8000 (NetBird private IP, e.g. 100.104.56.98; never 0.0.0.0; no fallback).
 #   - `panel_internal` is isolated (no internet).
 #   - `exness_mt5_ingest` is a shared internal Docker network for zero-latency MT5 Bridge EA traffic (<1ms).
 #   - `panel_docker_proxy` isolates `docker-socket-proxy` from every service except `backend`.
@@ -48,6 +49,8 @@ services:
     <<: *hardening
     image: huseynovlar-terminal-backend:${IMAGE_TAG:-latest}
     container_name: terminal-backend
+    ports:
+      - "${BACKEND_PRIVATE_BIND_IP:?BACKEND_PRIVATE_BIND_IP required}:8000:8000"
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--loop", "uvloop", "--http", "httptools", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"]
     env_file:
       - path: /etc/huseynovlar/config.env

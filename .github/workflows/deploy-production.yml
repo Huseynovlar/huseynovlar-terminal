@@ -87,6 +87,7 @@ jobs:
           docker save "huseynovlar-terminal-backend:$TAG" -o bundle/backend.tar
           docker save "huseynovlar-terminal-frontend:$TAG" -o bundle/frontend.tar
           cp deploy/docker-compose.yml bundle/docker-compose.yml
+          cp deploy/scripts/deploy.sh bundle/deploy.sh
           cp -r config bundle/config
           cp -r mql5 bundle/mql5
           tar -czf release.tgz -C bundle .
