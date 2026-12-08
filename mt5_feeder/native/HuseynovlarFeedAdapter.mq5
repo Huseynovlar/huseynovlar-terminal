@@ -205,6 +205,7 @@ struct SymbolCursor
    // Per-symbol counters
    ulong          ticks_captured;
    ulong          ambiguous_overlaps;
+   long           last_overlap_gap_msc;   // base ms for which an overlap gap was already reported (no re-open)
 };
 
 //--- Bounded latency sample window (honest p50 / p95 / p99 / p99.9 / max)
@@ -1578,8 +1579,9 @@ void OpenOrCoalesceGap(const int idx,
 
    // Rate-limited, deduplicated emission over the DEDICATED control lane (never tick ring!)
    ulong now_ms = GetTickCount64();
-   bool may_emit = (g_cursors[idx].gap_state == GAP_STATE_OPEN_UNNOTIFIED) ||
-                   (now_ms - g_cursors[idx].gap_last_emitted_ms >= GAP_EMIT_COOLDOWN_MS);
+   // v2.15: emit ONCE per opened gap (retry only while the frame has not been enqueued). The old 5s
+   // cooldown re-emitted the identical NOTIFIED/RECOVERING gap to the backend, inflating gap counters.
+   bool may_emit = (g_cursors[idx].gap_state == GAP_STATE_OPEN_UNNOTIFIED);
    if(may_emit && g_ws_state == WS_STATE_OPEN)
    {
       string fseq_s = (g_cursors[idx].gap_coalesced_from_seq > 0) ? StringFormat("%I64u", g_cursors[idx].gap_coalesced_from_seq) : "null";
@@ -2295,6 +2297,7 @@ bool AddSymbolToCatalog(const string sym)
    g_cursors[idx].fast_quote_time_msc = 0;
 
    ClearGapState(idx);
+   g_cursors[idx].last_overlap_gap_msc = 0;
    g_cursors[idx].ticks_captured      = 0;
    g_cursors[idx].ambiguous_overlaps  = 0;
 
@@ -2655,6 +2658,45 @@ string FormatTickEventV2(const MqlTick &tk,
 }
 
 //+------------------------------------------------------------------+
+//| v2.15: Re-anchor the same-ms overlap cursor on what the broker     |
+//| buffer returns NOW (signatures + count + hash). Used when delivered|
+//| ticks of the base ms are present by count but differ in content    |
+//| (broker revision) or when the count shrank and the loss was        |
+//| already reported. Prevents the same ms from re-opening a gap on    |
+//| every poll (Gap Storm) while never advancing past missing data.    |
+//+------------------------------------------------------------------+
+void ResyncSameMsCursor(const int idx, const bool is_recovery, const int same_ms_cnt, const int digits,
+                        int &base_ms_count, ulong &base_ms_hash)
+{
+   int  n = MathMin(base_ms_count, same_ms_cnt);
+   ulong h = 1469598103934665603ULL;
+   for(int k = 0; k < n; k++)
+   {
+      MqlTick tk = g_scratch_ticks[g_scratch_same_idx[k]];
+      if(k < MAX_SAME_MS_SIGS)
+      {
+         if(is_recovery)
+            g_cursors[idx].rec_cursor_ms_sigs[k] = BuildTickSig(tk, digits);
+         else
+            g_cursors[idx].committed_ms_sigs[k]  = BuildTickSig(tk, digits);
+      }
+      h = HashCombine64(h, BuildTickSigHash(tk));
+   }
+   base_ms_count = n;
+   base_ms_hash  = h;
+   if(is_recovery)
+   {
+      g_cursors[idx].rec_cursor_ms_count = n;
+      g_cursors[idx].rec_cursor_ms_hash  = h;
+   }
+   else
+   {
+      g_cursors[idx].committed_ms_count  = n;
+      g_cursors[idx].committed_ms_hash   = h;
+   }
+}
+
+//+------------------------------------------------------------------+
 //| Transactional Bounded CopyTicksRange (v2.11)                      |
 //| - Reuses global g_scratch_ticks[] (zero hot-loop allocation)      |
 //| - Separates rec_scan_floor_msc from actual rec_cursor_time_msc    |
@@ -2761,11 +2803,23 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
          if(base_in_window && !base_aged_out && !is_recovery)
          {
             g_cursors[idx].ambiguous_overlaps++;
-            OpenOrCoalesceGap(
+            // Report a missing base tick ONCE per base ms; never re-open the same gap on later polls.
+            if(g_cursors[idx].last_overlap_gap_msc != base_time_msc)
+            {
+               g_cursors[idx].last_overlap_gap_msc = base_time_msc;
+               OpenOrCoalesceGap(
                idx, "ambiguous_overlap", false, 0, 0,
                base_time_msc, g_scratch_ticks[g_scratch_newer_idx[0]].time_msc,
                false
-            );
+               );
+            }
+            else
+               g_metrics.gaps_coalesced++;
+            // cursor now sits on a ms the broker no longer returns: re-anchor to avoid re-detection
+            base_ms_count = 0;
+            base_ms_hash  = 0;
+            g_cursors[idx].committed_ms_count = 0;
+            g_cursors[idx].committed_ms_hash  = 0;
          }
          for(int k = 0; k < newer_cnt; k++)
             g_scratch_accept_idx[accepted_cnt++] = g_scratch_newer_idx[k];
@@ -2808,9 +2862,15 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
          else
          {
             g_cursors[idx].ambiguous_overlaps++;
-            if(!is_recovery)
+            // Delivered ticks of the base ms are MISSING from the broker buffer only if the count shrank.
+            // Same count with different content is a broker revision: nothing is lost and a recovery
+            // re-read would return the identical data (futile), so it must not open a gap.
+            bool ticks_missing = (same_ms_cnt < base_ms_count);
+            bool already_reported = (g_cursors[idx].last_overlap_gap_msc == base_time_msc);
+            if(!is_recovery && ticks_missing && !already_reported)
             {
-               // Hold committed cursor once and schedule bounded recovery
+               g_cursors[idx].last_overlap_gap_msc = base_time_msc;
+               // Real loss: hold committed cursor once and schedule bounded recovery
                OpenOrCoalesceGap(
                   idx, "ambiguous_overlap", true, 0, 0,
                   base_time_msc,
@@ -2819,12 +2879,14 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
                );
                return 0;
             }
-            // Already in recovery for this exact millisecond: accept remaining same-ms ticks (if any)
-            // and never spin infinitely on a broker-revised same-ms tick.
+            if(!is_recovery && ticks_missing)
+               g_metrics.gaps_coalesced++;   // same gap seen again: coalesced, not a new gap
+            // Re-anchor the cursor on current broker data and accept the remaining same-ms/newer ticks.
+            ResyncSameMsCursor(idx, is_recovery, same_ms_cnt, digits, base_ms_count, base_ms_hash);
             int start_k = MathMin(base_ms_count, same_ms_cnt);
             for(int k = start_k; k < same_ms_cnt; k++)
                g_scratch_accept_idx[accepted_cnt++] = g_scratch_same_idx[k];
-            if(accepted_cnt == 0 && newer_cnt == 0 && to_msc >= target_end)
+            if(accepted_cnt == 0 && newer_cnt == 0 && is_recovery && to_msc >= target_end)
             {
                out_reached_end = true;
                return 0;
@@ -2943,6 +3005,11 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
    }
    else
    {
+      // A notified, non-recovery gap is closed once the live cursor moved beyond it, so a LATER
+      // distinct gap is counted as new while a repeat of the same one never is.
+      if(g_cursors[idx].gap_state == GAP_STATE_NOTIFIED && !g_cursors[idx].needs_gap_recovery &&
+         staged_time_msc > g_cursors[idx].gap_coalesced_to_ms)
+         ClearGapState(idx);
       g_cursors[idx].committed_time_msc = staged_time_msc;
       g_cursors[idx].committed_ms_count = staged_ms_count;
       g_cursors[idx].committed_ms_hash  = staged_ms_hash;

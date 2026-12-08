@@ -648,6 +648,13 @@ class MT5ReadOnlyAdapter:
         }
 
 
+def _is_connection_error(exc: BaseException) -> bool:
+    """True for socket/websocket-level failures (incl. websockets ConnectionClosed, close code 1012)."""
+    if isinstance(exc, (ConnectionError, OSError, EOFError)):
+        return True
+    return any(c.__name__ in {"ConnectionClosed", "ConnectionClosedError", "ConnectionClosedOK"} for c in type(exc).__mro__)
+
+
 class MT5MarketFeeder:
     """Persistent WebSocket client streaming live MT5 ticks & handling bidirectional RPC requests."""
 
@@ -711,6 +718,10 @@ class MT5MarketFeeder:
         self._native_outbound_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=4096)
         self._pending_native_dom: dict[str, dict[str, Any]] = {}
         self._pending_native_gaps: deque[dict[str, Any]] = deque(maxlen=1024)
+        # Serializes native control-frame flushes: the streamer (poll_once_v2) and the urgent flusher both
+        # flush; unserialized peek->await send->popleft raced (IndexError: pop from an empty deque,
+        # duplicate or lost gap frames) and killed the whole connection task group.
+        self._native_flush_lock = asyncio.Lock()
         self._pending_native_catalog: dict[str, Any] | None = None
         self._inflight_sent: dict[str, tuple[int, float]] = {}
         if config.is_native_bridge_enabled:
@@ -1688,6 +1699,10 @@ class MT5MarketFeeder:
         return sent
 
     async def _flush_native_control_frames_v2(self, send_fn: Any, *, max_frames: int = 256) -> int:
+        async with self._native_flush_lock:
+            return await self._flush_native_control_frames_v2_locked(send_fn, max_frames=max_frames)
+
+    async def _flush_native_control_frames_v2_locked(self, send_fn: Any, *, max_frames: int = 256) -> int:
         """Reliably flush pending native catalog, DOM, and gap frames; remove ONLY after send_fn succeeds."""
         sent = 0
 
@@ -1731,7 +1746,9 @@ class MT5MarketFeeder:
                 else gap_frame
             )
             await send_fn(wire_gap)
-            self._pending_native_gaps.popleft()
+            # Remove only the frame we actually sent (queue may have been purged/replaced during the await).
+            if self._pending_native_gaps and self._pending_native_gaps[0] is gap_frame:
+                self._pending_native_gaps.popleft()
             sent += 1
 
         # 4. Any remaining items in _native_outbound_queue matching current epoch
@@ -2609,6 +2626,10 @@ class MT5MarketFeeder:
                                 except asyncio.CancelledError:
                                     raise
                                 except Exception as exc:  # noqa: BLE001
+                                    if _is_connection_error(exc):
+                                        # Socket is gone (e.g. 1012 service restart): fail the connection so the
+                                        # supervisor loop reconnects, instead of spinning on a dead socket.
+                                        raise
                                     logger.warning("mt5_feeder: background bars poller error (%s)", exc)
                                 await asyncio.sleep(0.25)
 
@@ -2646,17 +2667,23 @@ class MT5MarketFeeder:
                         if self.config.is_v2_active:
                             active_tasks.add(asyncio.create_task(_urgent_flusher()))
                             active_tasks.add(asyncio.create_task(_bars_poller()))
-                        done, pending = await asyncio.wait(
-                            active_tasks,
-                            return_when=asyncio.FIRST_COMPLETED,
-                        )
-                        for task in (*pending, *list(rpc_tasks)):
-                            task.cancel()
-                            with contextlib.suppress(asyncio.CancelledError):
-                                await task
+                        try:
+                            done, _pending = await asyncio.wait(
+                                active_tasks,
+                                return_when=asyncio.FIRST_COMPLETED,
+                            )
+                        finally:
+                            # Always (also on shutdown/cancel/error) cancel and DRAIN every task of this
+                            # connection, retrieving exceptions, so no stale task keeps using a dead socket.
+                            leftovers = [t for t in (*active_tasks, *rpc_tasks) if not t.done()]
+                            for task in leftovers:
+                                task.cancel()
+                            await asyncio.gather(*active_tasks, *rpc_tasks, return_exceptions=True)
                         for task in done:
-                            if task.exception() is not None:
-                                raise task.exception()
+                            if not task.cancelled() and task.exception() is not None:
+                                raise task.exception()  # type: ignore[misc]
+                        # A task finished without error (e.g. reader saw clean close): reconnect.
+                        raise ConnectionError("mt5_feeder: websocket session ended")
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:  # noqa: BLE001
