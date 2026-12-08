@@ -11,6 +11,7 @@ set -euo pipefail
 CONTAINER="${GITHUB_RUNNER_CONTAINER:-github-runner}"
 MODE="${1:---status}"
 SOCK_OPT="${2:-keep}"
+RUNNER_DNS="${RUNNER_DNS:-1.1.1.1,8.8.8.8}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRYPOINT_SRC="${SCRIPT_DIR}/../github-runner/entrypoint.sh"
 ENTRYPOINT_HOST="/opt/huseynovlar-terminal/github-runner-entrypoint.sh"
@@ -27,6 +28,7 @@ case "$MODE" in
 Status: {{.State.Status}}
 RestartPolicy: {{.HostConfig.RestartPolicy.Name}}
 Privileged: {{.HostConfig.Privileged}}
+Dns: {{json .HostConfig.Dns}}
 Entrypoint: {{json .Config.Entrypoint}}
 Cmd: {{json .Config.Cmd}}
 User: {{.Config.User}}
@@ -62,16 +64,19 @@ Networks: {{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'
     install -m 0755 "$ENTRYPOINT_SRC" "$ENTRYPOINT_HOST"
 
     # Extract full container spec via python3 (stdlib only) to recreate cleanly without losing registration
-    python3 - "$CONTAINER" "$ENTRYPOINT_HOST" "$SOCK_OPT" << 'PYEOF'
+    python3 - "$CONTAINER" "$ENTRYPOINT_HOST" "$SOCK_OPT" "$RUNNER_DNS" << 'PYEOF'
 import json, subprocess, sys
 
-cname, ep_host, sock_opt = sys.argv[1], sys.argv[2], sys.argv[3]
+cname, ep_host, sock_opt, dns_csv = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 info = json.loads(subprocess.check_output(["docker", "inspect", cname], text=True))[0]
 cfg = info["Config"]
 hc = info["HostConfig"]
 nets = list((info.get("NetworkSettings", {}).get("Networks") or {}).keys())
 
 cmd = ["docker", "run", "-d", "--name", cname, "--restart", "unless-stopped"]
+dns_servers = [d.strip() for d in dns_csv.split(",") if d.strip()] or list(hc.get("Dns") or [])
+for d in dns_servers:
+    cmd += ["--dns", d]
 if cfg.get("User"):
     cmd += ["--user", cfg["User"]]
 if cfg.get("WorkingDir"):
@@ -82,7 +87,10 @@ for grp in (hc.get("GroupAdd") or []):
     if sock_opt == "--hybrid-no-docker-sock" and str(grp).lower() in ("docker", "999", "998"):
         continue
     cmd += ["--group-add", grp]
-for e in (cfg.get("Env") or []):
+envs = list(cfg.get("Env") or [])
+if not any(e.startswith("RUNNER_ALLOW_RUNASROOT=") for e in envs):
+    envs.append("RUNNER_ALLOW_RUNASROOT=1")
+for e in envs:
     cmd += ["-e", e]
 has_sock = False
 for m in (info.get("Mounts") or []):

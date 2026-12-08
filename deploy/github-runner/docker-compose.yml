@@ -1,0 +1,30 @@
+# Persistent Docker Compose configuration for self-hosted `github-runner` on MAIN.
+#
+# Defaults to hardened `hybrid` mode (no Docker socket mounted), with configurable DNS
+# (defaulting to 1.1.1.1 / 8.8.8.8 verified on MAIN) and RUNNER_ALLOW_RUNASROOT=1.
+# For `self-hosted` fallback builds, uncomment the /var/run/docker.sock mount.
+services:
+  github-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${GITHUB_RUNNER_IMAGE:-huseynovlar-github-runner:latest}
+    container_name: github-runner
+    restart: unless-stopped
+    dns:
+      - ${RUNNER_DNS_PRIMARY:-1.1.1.1}
+      - ${RUNNER_DNS_SECONDARY:-8.8.8.8}
+    environment:
+      RUNNER_ALLOW_RUNASROOT: "1"
+      RUNNER_WORKDIR: ${RUNNER_WORKDIR:-/actions-runner}
+    volumes:
+      - ${RUNNER_DATA_DIR:-/opt/github-runner}:/actions-runner
+      # Uncomment ONLY when switching CI_RUNNER_MODE=self-hosted for local Docker builds:
+      # - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - panel_egress
+
+networks:
+  panel_egress:
+    external: true
+    name: ${RUNNER_DOCKER_NETWORK:-huseynovlar-terminal_panel_egress}
