@@ -112,6 +112,32 @@ jobs:
             echo "ERROR: docker-compose.yml must fail when BACKEND_PRIVATE_BIND_IP is unset" >&2
             exit 1
           fi
+          # Verify selective tag resolution: IMAGE_TAG must never leak into services with explicit component tags,
+          # and every local-only app image MUST enforce pull_policy: never.
+          IMAGE_TAG="new9999999999" \
+          BACKEND_IMAGE_TAG="be1111111111" \
+          FRONTEND_IMAGE_TAG="fe2222222222" \
+          MARKET_INGEST_IMAGE_TAG="in3333333333" \
+            docker compose -f deploy/docker-compose.yml config --format json | python3 -c '
+          import json, sys
+          cfg = json.load(sys.stdin)
+          svcs = cfg.get("services") or {}
+          exp = {
+              "frontend": "huseynovlar-terminal-frontend:fe2222222222",
+              "backend": "huseynovlar-terminal-backend:be1111111111",
+              "worker": "huseynovlar-terminal-backend:be1111111111",
+              "freellmapi": "huseynovlar-terminal-backend:be1111111111",
+              "market-ingest": "huseynovlar-terminal-backend:in3333333333",
+          }
+          for s, img in exp.items():
+              sc = svcs.get(s) or {}
+              actual_img = sc.get("image")
+              actual_pp = sc.get("pull_policy")
+              if actual_img != img:
+                  raise SystemExit(f"ERROR: selective compose image mismatch for {s}: {actual_img!r} != {img!r}")
+              if actual_pp != "never":
+                  raise SystemExit(f"ERROR: service {s} must set pull_policy=never, got {actual_pp!r}")
+          '
           echo "tag=${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
           echo "commit_epoch=$(git show -s --format=%ct HEAD)" >> "$GITHUB_OUTPUT"
           echo "pipeline_start=$(date -u +%s)" >> "$GITHUB_OUTPUT"

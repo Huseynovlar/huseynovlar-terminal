@@ -238,12 +238,49 @@ validate_private_bind_ip() {
   fi
 }
 
-PREV="$(cat "$BASE/current_tag" 2>/dev/null || true)"
-PREV_BACKEND_TAG="$(cat "$BASE/backend_tag" 2>/dev/null || echo "$PREV")"
-PREV_FRONTEND_TAG="$(cat "$BASE/frontend_tag" 2>/dev/null || echo "$PREV")"
+read_tag_file() {
+  local file="$1" val=""
+  [ -f "$file" ] || return 0
+  val="$(tr -d '[:space:]' < "$file" 2>/dev/null || true)"
+  printf '%s' "$val"
+}
+
+resolve_existing_image_tag() {
+  local repo="$1" container="$2" primary="$3" fallback="$4"
+  if [ -n "$primary" ] && docker image inspect "${repo}:${primary}" >/dev/null 2>&1; then
+    printf '%s' "$primary"
+    return 0
+  fi
+  if [ -n "$container" ]; then
+    local cimg ctag
+    cimg="$(docker inspect --format='{{.Config.Image}}' "$container" 2>/dev/null || true)"
+    case "$cimg" in
+      "${repo}:"*)
+        ctag="${cimg#${repo}:}"
+        if [ -n "$ctag" ] && docker image inspect "${repo}:${ctag}" >/dev/null 2>&1; then
+          printf '%s' "$ctag"
+          return 0
+        fi
+        ;;
+    esac
+  fi
+  if [ -n "$fallback" ] && docker image inspect "${repo}:${fallback}" >/dev/null 2>&1; then
+    printf '%s' "$fallback"
+    return 0
+  fi
+  return 0
+}
+
+PREV="$(read_tag_file "$BASE/current_tag")"
+RAW_PREV_BACKEND_TAG="$(read_tag_file "$BASE/backend_tag")"
+RAW_PREV_FRONTEND_TAG="$(read_tag_file "$BASE/frontend_tag")"
 MARKET_INGEST_TAG_FILE="$BASE/market_ingest_tag"
 MARKET_INGEST_HASH_FILE="$BASE/market_ingest.sha256"
-PREV_INGEST_TAG="$(cat "$MARKET_INGEST_TAG_FILE" 2>/dev/null || echo "$PREV_BACKEND_TAG")"
+RAW_PREV_INGEST_TAG="$(read_tag_file "$MARKET_INGEST_TAG_FILE")"
+
+PREV_BACKEND_TAG="$(resolve_existing_image_tag "huseynovlar-terminal-backend" "terminal-backend" "$RAW_PREV_BACKEND_TAG" "$PREV")"
+PREV_FRONTEND_TAG="$(resolve_existing_image_tag "huseynovlar-terminal-frontend" "terminal-frontend" "$RAW_PREV_FRONTEND_TAG" "$PREV")"
+PREV_INGEST_TAG="$(resolve_existing_image_tag "huseynovlar-terminal-backend" "terminal-market-ingest" "$RAW_PREV_INGEST_TAG" "$PREV_BACKEND_TAG")"
 
 # ---------------------------------------------------------------------------
 # 1. Load selective Docker images (.tar.gz or .tar) & resolve component tags
@@ -312,6 +349,11 @@ if [ -f "$TMP/market_ingest.sha256" ] && [ -f "$MARKET_INGEST_HASH_FILE" ] && [ 
   fi
 fi
 
+[ -n "$INGEST_TAG" ] && docker image inspect "huseynovlar-terminal-backend:$INGEST_TAG" >/dev/null || {
+  echo "ERROR: Market-ingest image huseynovlar-terminal-backend:$INGEST_TAG not found locally." >&2
+  exit 1
+}
+
 dc_tags() {
   local base_tag="$1" be_tag="$2" fe_tag="$3" ing_tag="$4"; shift 4
   local -a compose_files=(-f "$BASE/docker-compose.yml")
@@ -326,6 +368,57 @@ dc_tags() {
     "${compose_files[@]}" "$@"
 }
 
+validate_resolved_compose_images() {
+  local rendered_file="$TMP/rendered-compose.json"
+  if ! dc_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" config --format json > "$rendered_file"; then
+    echo "ERROR: docker compose config --format json failed." >&2
+    return 1
+  fi
+  local resolved_list
+  if ! resolved_list="$(python3 - "$rendered_file" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" "$TAG" "$MANIFEST_BE_BUILT" "$MANIFEST_FE_BUILT" "$PREV_BACKEND_TAG" "$PREV_FRONTEND_TAG" << 'PYEOF'
+import json, sys
+
+rendered_path, be_tag, fe_tag, ing_tag, rel_tag, be_built, fe_built, prev_be, prev_fe = sys.argv[1:10]
+with open(rendered_path, encoding="utf-8") as fh:
+    cfg = json.load(fh)
+services = cfg.get("services") or {}
+expected = {
+    "frontend": f"huseynovlar-terminal-frontend:{fe_tag}",
+    "backend": f"huseynovlar-terminal-backend:{be_tag}",
+    "worker": f"huseynovlar-terminal-backend:{be_tag}",
+    "freellmapi": f"huseynovlar-terminal-backend:{be_tag}",
+    "market-ingest": f"huseynovlar-terminal-backend:{ing_tag}",
+}
+for svc, exp_img in expected.items():
+    svc_cfg = services.get(svc)
+    if not isinstance(svc_cfg, dict):
+        raise SystemExit(f"ERROR: Missing required service {svc!r} in rendered compose config")
+    actual_img = str(svc_cfg.get("image") or "")
+    if actual_img != exp_img:
+        raise SystemExit(f"ERROR: Compose service {svc!r} resolved to {actual_img!r}, expected {exp_img!r}")
+    if svc in ("backend", "worker", "freellmapi") and be_built == "0" and rel_tag != prev_be and actual_img.endswith(f":{rel_tag}"):
+        raise SystemExit(f"ERROR: Unbuilt release tag {rel_tag!r} leaked into {svc!r} image ({actual_img!r})")
+    if svc == "frontend" and fe_built == "0" and rel_tag != prev_fe and actual_img.endswith(f":{rel_tag}"):
+        raise SystemExit(f"ERROR: Unbuilt release tag {rel_tag!r} leaked into frontend image ({actual_img!r})")
+    print(f"{svc}={actual_img}")
+PYEOF
+  )"; then
+    return 1
+  fi
+  local line svc img
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    svc="${line%%=*}"
+    img="${line#*=}"
+    if ! docker image inspect "$img" >/dev/null 2>&1; then
+      echo "ERROR: Resolved local image for service '$svc' ($img) does not exist in Docker daemon." >&2
+      return 1
+    fi
+  done <<< "$resolved_list"
+  echo "Verified resolved compose images: backend=$BACKEND_TAG frontend=$FRONTEND_TAG market-ingest=$INGEST_TAG"
+  return 0
+}
+
 # ---------------------------------------------------------------------------
 # 2. Validate NetBird private bind IP & new Docker Compose BEFORE touching live state
 # ---------------------------------------------------------------------------
@@ -334,15 +427,19 @@ FRONTEND_LOCAL_PORT="$(read_env_var FRONTEND_LOCAL_PORT "$BASE/.env")"
 FRONTEND_LOCAL_PORT="${FRONTEND_LOCAL_PORT:-18443}"
 validate_private_bind_ip "$BIND_IP"
 
+COMPOSE_CHANGED=1
 if [ -f "$BASE/docker-compose.yml" ]; then
   cp "$BASE/docker-compose.yml" "$TMP/prev-docker-compose.yml"
+  if [ -f "$TMP/docker-compose.yml" ] && cmp -s "$TMP/prev-docker-compose.yml" "$TMP/docker-compose.yml"; then
+    COMPOSE_CHANGED=0
+  fi
 fi
 if [ -f "$TMP/docker-compose.yml" ]; then
   cp "$TMP/docker-compose.yml" "$BASE/docker-compose.yml"
 fi
 
-if ! dc_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" config >/dev/null; then
-  echo "ERROR: New docker-compose.yml failed validation; restoring previous compose." >&2
+if ! validate_resolved_compose_images; then
+  echo "ERROR: New docker-compose.yml or resolved image tags failed pre-flight validation; restoring previous compose." >&2
   [ -f "$TMP/prev-docker-compose.yml" ] && cp "$TMP/prev-docker-compose.yml" "$BASE/docker-compose.yml"
   exit 1
 fi
@@ -481,15 +578,53 @@ rollback_deploy() {
   if [ -f "$TMP/prev-docker-compose.yml" ]; then
     cp "$TMP/prev-docker-compose.yml" "$BASE/docker-compose.yml"
   fi
-  if [ -n "$PREV" ]; then
-    echo "Rolling back stack to prev=$PREV (backend=$PREV_BACKEND_TAG frontend=$PREV_FRONTEND_TAG ingest=$PREV_INGEST_TAG)" >&2
-    dc_tags "$PREV" "$PREV_BACKEND_TAG" "$PREV_FRONTEND_TAG" "$PREV_INGEST_TAG" \
-      up -d --remove-orphans --wait --wait-timeout 150 || true
+  if [ -n "$PREV_BACKEND_TAG" ] && [ -n "$PREV_FRONTEND_TAG" ] && [ -n "$PREV_INGEST_TAG" ]; then
+    echo "Rolling back stack to prev=${PREV:-$PREV_BACKEND_TAG} (backend=$PREV_BACKEND_TAG frontend=$PREV_FRONTEND_TAG ingest=$PREV_INGEST_TAG)" >&2
+    dc_tags "${PREV:-$PREV_BACKEND_TAG}" "$PREV_BACKEND_TAG" "$PREV_FRONTEND_TAG" "$PREV_INGEST_TAG" \
+      up -d --no-build --remove-orphans --wait --wait-timeout 150 || true
   fi
   if [ "$PROXY_WAS_ACTIVE" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
     echo "Restoring temporary $PROXY_SOCKET after rollback" >&2
     run_privileged systemctl start "$PROXY_SOCKET" || true
   fi
+}
+
+stack_running_on_resolved_images() {
+  local cname expected_img actual_status actual_img
+  for pair in \
+    "terminal-frontend=huseynovlar-terminal-frontend:${FRONTEND_TAG}" \
+    "terminal-backend=huseynovlar-terminal-backend:${BACKEND_TAG}" \
+    "terminal-worker=huseynovlar-terminal-backend:${BACKEND_TAG}" \
+    "terminal-freellmapi=huseynovlar-terminal-backend:${BACKEND_TAG}" \
+    "terminal-market-ingest=huseynovlar-terminal-backend:${INGEST_TAG}" \
+    "terminal-postgres=" \
+    "terminal-redis=" \
+    "terminal-docker-proxy="; do
+    cname="${pair%%=*}"
+    expected_img="${pair#*=}"
+    actual_status="$(docker inspect --format='{{.State.Status}}' "$cname" 2>/dev/null || echo missing)"
+    if [ "$actual_status" != "running" ]; then
+      return 1
+    fi
+    if [ -n "$expected_img" ]; then
+      actual_img="$(docker inspect --format='{{.Config.Image}}' "$cname" 2>/dev/null || true)"
+      if [ "$actual_img" != "$expected_img" ]; then
+        return 1
+      fi
+    fi
+  done
+  return 0
+}
+
+apply_compose_stack() {
+  if [ "$MANIFEST_BE_BUILT" = "0" ] && [ "$MANIFEST_FE_BUILT" = "0" ] && \
+     [ "$BACKEND_TAG" = "$PREV_BACKEND_TAG" ] && [ "$FRONTEND_TAG" = "$PREV_FRONTEND_TAG" ] && \
+     [ "$INGEST_TAG" = "$PREV_INGEST_TAG" ] && [ "$COMPOSE_CHANGED" -eq 0 ] && \
+     stack_running_on_resolved_images; then
+    echo "INFO: No app images or compose definition changed and all stack containers are running on verified tags; skipping docker compose up (zero container restarts)."
+    return 0
+  fi
+  dc_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" up -d --no-build --remove-orphans --wait --wait-timeout 150
 }
 
 atomic_write() {
@@ -499,7 +634,7 @@ atomic_write() {
   mv -f "$tmpf" "$dest"
 }
 
-if dc_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" up -d --remove-orphans --wait --wait-timeout 150 && verify_private_ingest; then
+if apply_compose_stack && verify_private_ingest; then
   atomic_write "$BASE/previous_tag" "$PREV"
   atomic_write "$BASE/current_tag" "$TAG"
   atomic_write "$BASE/backend_tag" "$BACKEND_TAG"

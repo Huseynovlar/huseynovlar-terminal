@@ -1,0 +1,585 @@
+"""Selective Deploy (force_full_build=false) end-to-end verification tests.
+
+Exercises the real `deploy/scripts/deploy.sh` and `deploy/docker-compose.yml` against a deterministic
+mock `docker`/`curl`/`ip`/`ss` harness covering:
+- feeder-only (`be_built=0, fe_built=0`): zero container restarts, existing tags reused;
+- backend-only (`be_built=1, fe_built=0`): frontend reused, market-ingest kept on unchanged hash;
+- frontend-only (`be_built=0, fe_built=1`): backend & market-ingest reused;
+- full build (`be_built=1, fe_built=1`): both images loaded & digest-verified;
+- repeated deploy + missing state-file recovery via running container inspection;
+- automatic rollback on failed healthcheck;
+- pre-flight failure BEFORE `docker compose up` when a local image is missing;
+- `docker-compose.yml` selective tag isolation & `pull_policy: never` enforcement.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import stat
+import subprocess
+import tarfile
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEPLOY_SH = REPO_ROOT / "deploy" / "scripts" / "deploy.sh"
+COMPOSE_YML = REPO_ROOT / "deploy" / "docker-compose.yml"
+WORKFLOW_YML = REPO_ROOT / ".github" / "workflows" / "deploy-production.yml"
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _make_fake_bin(bin_dir: Path, state_file: Path, log_file: Path, *, fail_healthz: bool = False) -> None:
+    bin_dir.mkdir(parents=True, exist_ok=True)
+
+    # Mock `docker` supporting: load, image inspect, inspect (container), network inspect/create, compose config/up/logs
+    docker_script = f"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+
+STATE = Path({str(state_file)!r})
+LOG = Path({str(log_file)!r})
+
+def load_state():
+    return json.loads(STATE.read_text(encoding="utf-8"))
+
+def save_state(st):
+    STATE.write_text(json.dumps(st, indent=2), encoding="utf-8")
+
+def log_cmd(entry):
+    with LOG.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry) + "\\n")
+
+args = sys.argv[1:]
+if not args:
+    sys.exit(1)
+
+if args[0] == "load":
+    tar_path = None
+    if "-i" in args:
+        tar_path = args[args.index("-i") + 1]
+        raw = Path(tar_path).read_bytes()
+    else:
+        raw = sys.stdin.buffer.read()
+    meta = json.loads(raw.decode("utf-8"))
+    st = load_state()
+    st["images"][meta["ref"]] = meta["digest"]
+    save_state(st)
+    log_cmd({{"cmd": "docker_load", "ref": meta["ref"], "digest": meta["digest"]}})
+    sys.exit(0)
+
+if args[0] == "image" and len(args) >= 3 and args[1] == "inspect":
+    fmt = None
+    ref = None
+    for a in args[2:]:
+        if a.startswith("--format="):
+            fmt = a.split("=", 1)[1]
+        elif not a.startswith("-"):
+            ref = a
+    st = load_state()
+    if ref not in st["images"]:
+        sys.stderr.write(f"Error: No such image: {{ref}}\\n")
+        sys.exit(1)
+    if fmt == "{{{{.Id}}}}":
+        print(st["images"][ref])
+    else:
+        print(json.dumps([{{"Id": st["images"][ref]}}]))
+    sys.exit(0)
+
+if args[0] == "images":
+    sys.exit(0)
+
+if args[0] == "inspect":
+    fmt = ""
+    target = args[-1]
+    for a in args[1:]:
+        if a.startswith("--format="):
+            fmt = a.split("=", 1)[1]
+    st = load_state()
+    c = st["containers"].get(target)
+    if c is None:
+        sys.exit(1)
+    if "Config.Image" in fmt:
+        print(c["image"])
+    elif "State.Health" in fmt:
+        print(c.get("health", c["status"]))
+    elif "State.Status" in fmt:
+        print(c["status"])
+    else:
+        print(json.dumps([c]))
+    sys.exit(0)
+
+if args[0] == "network":
+    sys.exit(0)
+
+if args[0] == "compose":
+    env_tags = {{
+        "IMAGE_TAG": os.environ.get("IMAGE_TAG", ""),
+        "BACKEND_IMAGE_TAG": os.environ.get("BACKEND_IMAGE_TAG", ""),
+        "FRONTEND_IMAGE_TAG": os.environ.get("FRONTEND_IMAGE_TAG", ""),
+        "MARKET_INGEST_IMAGE_TAG": os.environ.get("MARKET_INGEST_IMAGE_TAG", ""),
+    }}
+    be = env_tags["BACKEND_IMAGE_TAG"] or env_tags["IMAGE_TAG"] or "latest"
+    fe = env_tags["FRONTEND_IMAGE_TAG"] or env_tags["IMAGE_TAG"] or "latest"
+    ing = env_tags["MARKET_INGEST_IMAGE_TAG"] or env_tags["BACKEND_IMAGE_TAG"] or env_tags["IMAGE_TAG"] or "latest"
+    resolved = {{
+        "frontend": f"huseynovlar-terminal-frontend:{{fe}}",
+        "backend": f"huseynovlar-terminal-backend:{{be}}",
+        "worker": f"huseynovlar-terminal-backend:{{be}}",
+        "freellmapi": f"huseynovlar-terminal-backend:{{be}}",
+        "market-ingest": f"huseynovlar-terminal-backend:{{ing}}",
+    }}
+    if "config" in args:
+        if "--format" in args and "json" in args:
+            out = {{
+                "services": {{
+                    svc: {{"image": img, "pull_policy": "never"}}
+                    for svc, img in resolved.items()
+                }}
+            }}
+            print(json.dumps(out))
+        sys.exit(0)
+    if "up" in args:
+        st = load_state()
+        for svc, img in resolved.items():
+            if img not in st["images"]:
+                sys.stderr.write(f"ERROR: pull_policy=never and local image missing: {{img}}\\n")
+                sys.exit(1)
+        recreated = []
+        cmap = {{
+            "frontend": "terminal-frontend",
+            "backend": "terminal-backend",
+            "worker": "terminal-worker",
+            "freellmapi": "terminal-freellmapi",
+            "market-ingest": "terminal-market-ingest",
+        }}
+        for svc, cname in cmap.items():
+            prev_img = st["containers"].get(cname, {{}}).get("image")
+            if prev_img != resolved[svc]:
+                recreated.append(cname)
+                st["containers"][cname] = {{"status": "running", "health": "healthy", "image": resolved[svc]}}
+        save_state(st)
+        log_cmd({{"cmd": "compose_up", "env": env_tags, "resolved": resolved, "recreated": recreated, "args": args}})
+        sys.exit(0)
+    if "logs" in args:
+        sys.exit(0)
+sys.exit(0)
+"""
+    docker_bin = bin_dir / "docker"
+    docker_bin.write_text(docker_script, encoding="utf-8")
+    docker_bin.chmod(0o755)
+
+    curl_rc = "1" if fail_healthz else "0"
+    curl_bin = bin_dir / "curl"
+    curl_bin.write_text(
+        f"#!/usr/bin/env bash\n"
+        f"if [ {curl_rc} -ne 0 ]; then exit 1; fi\n"
+        f"printf '{{\"connected\":true}}\\n'\n",
+        encoding="utf-8",
+    )
+    curl_bin.chmod(0o755)
+
+    ip_bin = bin_dir / "ip"
+    ip_bin.write_text(
+        "#!/usr/bin/env bash\necho '2: wt0    inet 100.104.165.77/16 scope global wt0'\n",
+        encoding="utf-8",
+    )
+    ip_bin.chmod(0o755)
+
+    ss_bin = bin_dir / "ss"
+    ss_bin.write_text(
+        "#!/usr/bin/env bash\n"
+        "echo 'LISTEN 0 2048 100.104.165.77:8000 0.0.0.0:*'\n"
+        "echo 'LISTEN 0 2048 100.104.165.77:8001 0.0.0.0:*'\n",
+        encoding="utf-8",
+    )
+    ss_bin.chmod(0o755)
+
+
+def _build_release_tgz(
+    *,
+    tag: str,
+    commit_sha: str,
+    commit_epoch: int,
+    deploy_script_bytes: bytes,
+    compose_bytes: bytes,
+    be_built: bool,
+    fe_built: bool,
+    include_feeder: bool = False,
+    market_ingest_hash: str = "ingesthash-v1\n",
+) -> bytes:
+    files: dict[str, bytes] = {
+        "docker-compose.yml": compose_bytes,
+        "deploy.sh": deploy_script_bytes,
+        "market_ingest.sha256": market_ingest_hash.encode("utf-8"),
+    }
+    be_digest = None
+    fe_digest = None
+    if be_built:
+        be_digest = "sha256:" + _sha256_bytes(f"be:{tag}".encode())
+        files["backend.tar"] = json.dumps(
+            {"ref": f"huseynovlar-terminal-backend:{tag}", "digest": be_digest}
+        ).encode("utf-8")
+    if fe_built:
+        fe_digest = "sha256:" + _sha256_bytes(f"fe:{tag}".encode())
+        files["frontend.tar"] = json.dumps(
+            {"ref": f"huseynovlar-terminal-frontend:{tag}", "digest": fe_digest}
+        ).encode("utf-8")
+
+    deploy_sha = _sha256_bytes(deploy_script_bytes)
+    manifest = {
+        "tag": tag,
+        "commit_sha": commit_sha,
+        "commit_epoch": commit_epoch,
+        "force_deploy": False,
+        "deploy_script_sha256": deploy_sha,
+        "components": {
+            "backend": {"built": be_built, "digest": be_digest},
+            "frontend": {"built": fe_built, "digest": fe_digest},
+            "mt5_feeder": {"included": include_feeder},
+        },
+    }
+    files["release-manifest.json"] = json.dumps(manifest, indent=2).encode("utf-8")
+
+    if include_feeder:
+        files["deploy-feeder.sh"] = (
+            b"#!/usr/bin/env bash\necho \"FEEDER_DEPLOYED:$3\"\n"
+        )
+        files["mt5_feeder.commit_sha"] = f"{commit_sha}\n".encode()
+        files["mt5_feeder.sha256"] = f"{_sha256_bytes(b'feeder-py')}  ./feeder.py\n".encode()
+
+    sums_lines = [f"{_sha256_bytes(files[name])}  {name}" for name in sorted(files.keys())]
+    files["SHA256SUMS"] = ("\n".join(sums_lines) + "\n").encode("utf-8")
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for name, data in files.items():
+            ti = tarfile.TarInfo(name=name)
+            ti.size = len(data)
+            ti.mode = 0o644
+            tf.addfile(ti, io.BytesIO(data))
+        if include_feeder:
+            dir_ti = tarfile.TarInfo(name="mt5_feeder")
+            dir_ti.type = tarfile.DIRTYPE
+            dir_ti.mode = 0o755
+            tf.addfile(dir_ti)
+            f_data = b"feeder-py"
+            f_ti = tarfile.TarInfo(name="mt5_feeder/feeder.py")
+            f_ti.size = len(f_data)
+            f_ti.mode = 0o644
+            tf.addfile(f_ti, io.BytesIO(f_data))
+    return buf.getvalue()
+
+
+def _setup_vps_harness(tmp_path: Path, *, fail_healthz: bool = False) -> dict[str, Any]:
+    base_dir = tmp_path / "opt_terminal"
+    base_dir.mkdir(parents=True)
+    (base_dir / ".env").write_text(
+        "BACKEND_PRIVATE_BIND_IP=100.104.165.77\nFRONTEND_LOCAL_PORT=18443\n",
+        encoding="utf-8",
+    )
+    compose_bytes = COMPOSE_YML.read_bytes()
+    (base_dir / "docker-compose.yml").write_bytes(compose_bytes)
+
+    prev_tag = "aaaa11111111"
+    (base_dir / "current_tag").write_text(f"{prev_tag}\n", encoding="utf-8")
+    (base_dir / "backend_tag").write_text(f"{prev_tag}\n", encoding="utf-8")
+    (base_dir / "frontend_tag").write_text(f"{prev_tag}\n", encoding="utf-8")
+    (base_dir / "market_ingest_tag").write_text(f"{prev_tag}\n", encoding="utf-8")
+    (base_dir / "market_ingest.sha256").write_text("ingesthash-v1\n", encoding="utf-8")
+    (base_dir / "current_commit_epoch").write_text("1700000000\n", encoding="utf-8")
+
+    state_file = tmp_path / "docker_state.json"
+    log_file = tmp_path / "docker_log.jsonl"
+    state = {
+        "images": {
+            f"huseynovlar-terminal-backend:{prev_tag}": "sha256:" + "1" * 64,
+            f"huseynovlar-terminal-frontend:{prev_tag}": "sha256:" + "2" * 64,
+        },
+        "containers": {
+            "terminal-frontend": {
+                "status": "running",
+                "health": "healthy",
+                "image": f"huseynovlar-terminal-frontend:{prev_tag}",
+            },
+            "terminal-backend": {
+                "status": "running",
+                "health": "healthy",
+                "image": f"huseynovlar-terminal-backend:{prev_tag}",
+            },
+            "terminal-worker": {
+                "status": "running",
+                "health": "healthy",
+                "image": f"huseynovlar-terminal-backend:{prev_tag}",
+            },
+            "terminal-freellmapi": {
+                "status": "running",
+                "health": "healthy",
+                "image": f"huseynovlar-terminal-backend:{prev_tag}",
+            },
+            "terminal-market-ingest": {
+                "status": "running",
+                "health": "healthy",
+                "image": f"huseynovlar-terminal-backend:{prev_tag}",
+            },
+            "terminal-postgres": {"status": "running", "health": "healthy", "image": "postgres:16-alpine"},
+            "terminal-redis": {"status": "running", "health": "healthy", "image": "redis:7-alpine"},
+            "terminal-docker-proxy": {
+                "status": "running",
+                "health": "healthy",
+                "image": "tecnativa/docker-socket-proxy:0.3.0",
+            },
+        },
+    }
+    state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+    bin_dir = tmp_path / "bin"
+    _make_fake_bin(bin_dir, state_file, log_file, fail_healthz=fail_healthz)
+
+    # Point BASE in a temp copy of deploy.sh to base_dir without altering repo deploy.sh
+    test_deploy = tmp_path / "deploy.sh"
+    src = DEPLOY_SH.read_text(encoding="utf-8")
+    assert "BASE=/opt/huseynovlar-terminal" in src
+    patched = src.replace("BASE=/opt/huseynovlar-terminal", f"BASE={base_dir}", 1)
+    test_deploy.write_text(patched, encoding="utf-8")
+    test_deploy.chmod(stat.S_IRWXU)
+
+    return {
+        "base_dir": base_dir,
+        "bin_dir": bin_dir,
+        "state_file": state_file,
+        "log_file": log_file,
+        "deploy_sh": test_deploy,
+        "deploy_bytes": patched.encode("utf-8"),
+        "compose_bytes": compose_bytes,
+        "prev_tag": prev_tag,
+    }
+
+
+def _run_deploy(harness: dict[str, Any], tag: str, tgz: bytes) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    env["PATH"] = f"{harness['bin_dir']}:{env.get('PATH', '')}"
+    env["SSH_ORIGINAL_COMMAND"] = tag
+    return subprocess.run(
+        ["bash", str(harness["deploy_sh"])],
+        input=tgz,
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+
+
+def _read_logs(log_file: Path) -> list[dict[str, Any]]:
+    if not log_file.is_file():
+        return []
+    return [json.loads(ln) for ln in log_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+
+def test_compose_and_workflow_selective_tag_isolation_and_pull_policy() -> None:
+    # 1. Bash syntax check on deploy.sh
+    res = subprocess.run(["bash", "-n", str(DEPLOY_SH)], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr
+
+    # 2. Parse docker-compose.yml and verify every local-only service has pull_policy: never
+    compose_cfg = yaml.safe_load(COMPOSE_YML.read_text(encoding="utf-8"))
+    svcs = compose_cfg["services"]
+    for svc in ("frontend", "backend", "market-ingest", "worker", "freellmapi"):
+        assert svcs[svc].get("pull_policy") == "never", f"{svc} must set pull_policy: never"
+    assert "${FRONTEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}" in svcs["frontend"]["image"]
+    assert "${BACKEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}" in svcs["backend"]["image"]
+    assert "${MARKET_INGEST_IMAGE_TAG:-${BACKEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}}" in svcs["market-ingest"]["image"]
+
+    # 3. Parse workflow YAML cleanly and verify selective compose check gate exists
+    wf_text = WORKFLOW_YML.read_text(encoding="utf-8")
+    yaml.safe_load(wf_text)
+    assert "pull_policy" in wf_text
+    assert "BACKEND_IMAGE_TAG=" in wf_text
+    assert "FRONTEND_IMAGE_TAG=" in wf_text
+
+
+def test_selective_deploy_feeder_only_zero_restarts(tmp_path: Path) -> None:
+    h = _setup_vps_harness(tmp_path)
+    tag = "bbbb22222222"
+    tgz = _build_release_tgz(
+        tag=tag,
+        commit_sha=tag + "0" * 28,
+        commit_epoch=1700000100,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=False,
+        fe_built=False,
+        include_feeder=True,
+    )
+    proc = _run_deploy(h, tag, tgz)
+    assert proc.returncode == 0, proc.stderr.decode()
+    out = proc.stdout.decode()
+    assert "skipping docker compose up (zero container restarts)" in out
+    assert f"FEEDER_DEPLOYED:{tag}" in out
+
+    # Zero `docker compose up` invocations and zero container recreations!
+    logs = _read_logs(h["log_file"])
+    assert [e for e in logs if e["cmd"] == "compose_up"] == []
+    assert (h["base_dir"] / "current_tag").read_text().strip() == tag
+    assert (h["base_dir"] / "backend_tag").read_text().strip() == h["prev_tag"]
+    assert (h["base_dir"] / "frontend_tag").read_text().strip() == h["prev_tag"]
+    assert (h["base_dir"] / "market_ingest_tag").read_text().strip() == h["prev_tag"]
+
+
+def test_selective_deploy_backend_only_keeps_frontend_and_unchanged_ingest(tmp_path: Path) -> None:
+    h = _setup_vps_harness(tmp_path)
+    tag = "cccc33333333"
+    tgz = _build_release_tgz(
+        tag=tag,
+        commit_sha=tag + "0" * 28,
+        commit_epoch=1700000200,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=True,
+        fe_built=False,
+        market_ingest_hash="ingesthash-v1\n",  # unchanged -> keep market-ingest on prev_tag
+    )
+    proc = _run_deploy(h, tag, tgz)
+    assert proc.returncode == 0, proc.stderr.decode()
+    logs = _read_logs(h["log_file"])
+    ups = [e for e in logs if e["cmd"] == "compose_up"]
+    assert len(ups) == 1
+    assert ups[0]["resolved"]["backend"] == f"huseynovlar-terminal-backend:{tag}"
+    assert ups[0]["resolved"]["frontend"] == f"huseynovlar-terminal-frontend:{h['prev_tag']}"
+    assert ups[0]["resolved"]["market-ingest"] == f"huseynovlar-terminal-backend:{h['prev_tag']}"
+    # Frontend & market-ingest MUST NOT be recreated!
+    assert "terminal-frontend" not in ups[0]["recreated"]
+    assert "terminal-market-ingest" not in ups[0]["recreated"]
+    assert set(ups[0]["recreated"]) == {"terminal-backend", "terminal-worker", "terminal-freellmapi"}
+    assert (h["base_dir"] / "backend_tag").read_text().strip() == tag
+    assert (h["base_dir"] / "frontend_tag").read_text().strip() == h["prev_tag"]
+    assert (h["base_dir"] / "market_ingest_tag").read_text().strip() == h["prev_tag"]
+
+
+def test_selective_deploy_frontend_only_keeps_backend_and_ingest(tmp_path: Path) -> None:
+    h = _setup_vps_harness(tmp_path)
+    tag = "dddd44444444"
+    tgz = _build_release_tgz(
+        tag=tag,
+        commit_sha=tag + "0" * 28,
+        commit_epoch=1700000300,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=False,
+        fe_built=True,
+    )
+    proc = _run_deploy(h, tag, tgz)
+    assert proc.returncode == 0, proc.stderr.decode()
+    logs = _read_logs(h["log_file"])
+    ups = [e for e in logs if e["cmd"] == "compose_up"]
+    assert len(ups) == 1
+    assert ups[0]["resolved"]["frontend"] == f"huseynovlar-terminal-frontend:{tag}"
+    assert ups[0]["resolved"]["backend"] == f"huseynovlar-terminal-backend:{h['prev_tag']}"
+    assert ups[0]["resolved"]["market-ingest"] == f"huseynovlar-terminal-backend:{h['prev_tag']}"
+    # Only terminal-frontend recreated; backend/worker/freellmapi/market-ingest untouched!
+    assert ups[0]["recreated"] == ["terminal-frontend"]
+    assert (h["base_dir"] / "frontend_tag").read_text().strip() == tag
+    assert (h["base_dir"] / "backend_tag").read_text().strip() == h["prev_tag"]
+
+
+def test_selective_deploy_full_build_and_repeated_deploy_with_missing_tag_files(tmp_path: Path) -> None:
+    h = _setup_vps_harness(tmp_path)
+    tag1 = "eeee55555555"
+    tgz1 = _build_release_tgz(
+        tag=tag1,
+        commit_sha=tag1 + "0" * 28,
+        commit_epoch=1700000400,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=True,
+        fe_built=True,
+        market_ingest_hash="ingesthash-v2\n",
+    )
+    p1 = _run_deploy(h, tag1, tgz1)
+    assert p1.returncode == 0, p1.stderr.decode()
+    assert (h["base_dir"] / "backend_tag").read_text().strip() == tag1
+    assert (h["base_dir"] / "frontend_tag").read_text().strip() == tag1
+    assert (h["base_dir"] / "market_ingest_tag").read_text().strip() == tag1
+
+    # Delete tag files to simulate legacy host state, then run a repeated selective deploy (feeder-only)
+    (h["base_dir"] / "backend_tag").unlink()
+    (h["base_dir"] / "frontend_tag").unlink()
+    (h["base_dir"] / "market_ingest_tag").unlink()
+    tag2 = "ffff66666666"
+    tgz2 = _build_release_tgz(
+        tag=tag2,
+        commit_sha=tag2 + "0" * 28,
+        commit_epoch=1700000500,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=False,
+        fe_built=False,
+        include_feeder=True,
+        market_ingest_hash="ingesthash-v2\n",
+    )
+    p2 = _run_deploy(h, tag2, tgz2)
+    assert p2.returncode == 0, p2.stderr.decode()
+    # Recovered active tags from running containers and skipped compose up!
+    assert "skipping docker compose up (zero container restarts)" in p2.stdout.decode()
+    assert (h["base_dir"] / "backend_tag").read_text().strip() == tag1
+    assert (h["base_dir"] / "frontend_tag").read_text().strip() == tag1
+    assert (h["base_dir"] / "market_ingest_tag").read_text().strip() == tag1
+
+
+def test_selective_deploy_rollback_on_healthcheck_failure(tmp_path: Path) -> None:
+    h = _setup_vps_harness(tmp_path, fail_healthz=True)
+    tag = "777788889999"
+    tgz = _build_release_tgz(
+        tag=tag,
+        commit_sha=tag + "0" * 28,
+        commit_epoch=1700000600,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=True,
+        fe_built=False,
+    )
+    proc = _run_deploy(h, tag, tgz)
+    assert proc.returncode == 1
+    assert "initiating automatic rollback" in proc.stderr.decode()
+
+    logs = _read_logs(h["log_file"])
+    ups = [e for e in logs if e["cmd"] == "compose_up"]
+    assert len(ups) == 2  # initial up + rollback up
+    # Rollback MUST restore exact previous verified local tags!
+    assert ups[1]["resolved"]["backend"] == f"huseynovlar-terminal-backend:{h['prev_tag']}"
+    assert ups[1]["resolved"]["frontend"] == f"huseynovlar-terminal-frontend:{h['prev_tag']}"
+    assert ups[1]["resolved"]["market-ingest"] == f"huseynovlar-terminal-backend:{h['prev_tag']}"
+    # State files NOT overwritten on failed deploy
+    assert (h["base_dir"] / "current_tag").read_text().strip() == h["prev_tag"]
+    assert (h["base_dir"] / "backend_tag").read_text().strip() == h["prev_tag"]
+
+
+def test_selective_deploy_aborts_before_compose_up_if_local_image_missing(tmp_path: Path) -> None:
+    h = _setup_vps_harness(tmp_path)
+    # Remove local frontend image so fe_built=0 cannot resolve any valid local frontend tag
+    st = json.loads(h["state_file"].read_text(encoding="utf-8"))
+    st["images"].pop(f"huseynovlar-terminal-frontend:{h['prev_tag']}")
+    h["state_file"].write_text(json.dumps(st), encoding="utf-8")
+
+    tag = "88889999aaaa"
+    tgz = _build_release_tgz(
+        tag=tag,
+        commit_sha=tag + "0" * 28,
+        commit_epoch=1700000700,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=False,
+        fe_built=False,
+    )
+    proc = _run_deploy(h, tag, tgz)
+    assert proc.returncode == 1
+    assert "not found locally" in proc.stderr.decode()
+    # Zero `docker compose up` calls executed!
+    logs = _read_logs(h["log_file"])
+    assert [e for e in logs if e["cmd"] == "compose_up"] == []
