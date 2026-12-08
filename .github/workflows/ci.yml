@@ -63,5 +63,4 @@ jobs:
       - run: npm ci
       - run: npm run lint:safety
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build:vite

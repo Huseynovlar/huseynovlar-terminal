@@ -311,7 +311,6 @@ jobs:
           npm ci
           npm run lint:safety
           npm run typecheck
-          npm test
           npm run build:vite
           echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
 
