@@ -52,7 +52,7 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     src = MQ5_PATH.read_text(encoding="utf-8")
 
     # Version & read-only / zero-DLL invariants
-    assert '#property version   "2.17"' in src
+    assert '#property version   "2.18"' in src
     assert "#property strict" in src
     assert "#import" not in src
     assert "OrderSend" not in src
@@ -66,8 +66,8 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     assert "#define PINNED_ACTIVE_POLL_INTERVAL_MS 5" in src
     assert "#define ONTICK_FLUSH_BUDGET_US    300" in src
     assert "#define ONTICK_FLUSH_MAX_FRAMES   2" in src
-    assert "HuseynovlarFeedAdapter v2.16 OnInit:" in src
-    assert "HuseynovlarFeedAdapter v2.16 OnDeinit:" in src
+    assert "HuseynovlarFeedAdapter v2.18 OnInit:" in src
+    assert "HuseynovlarFeedAdapter v2.18 OnDeinit:" in src
     assert "g_metrics.frames_transmitted" in src
     assert "g_metrics.frames_dropped_overflow" in src
     assert "g_metrics.frames_sent" not in src

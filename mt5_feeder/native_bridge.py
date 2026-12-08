@@ -19,6 +19,7 @@ import logging
 import re
 import socket
 import time
+import zlib
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -43,6 +44,25 @@ logger = logging.getLogger("mt5_feeder.native_bridge")
 ALLOWED_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
+def _percentile_summary(samples: list[float]) -> dict[str, Any]:
+    if not samples:
+        return {"samples": 0, "p50": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0}
+    ordered = sorted(samples)
+    n = len(ordered)
+
+    def _pct(p: float) -> float:
+        idx = min(n - 1, max(0, int((p / 100.0) * (n - 1))))
+        return round(float(ordered[idx]), 3)
+
+    return {
+        "samples": n,
+        "p50": _pct(50.0),
+        "p95": _pct(95.0),
+        "p99": _pct(99.0),
+        "max": round(float(ordered[-1]), 3),
+    }
+
+
 @dataclass
 class NativeBridgeConfig:
     host: str = "127.0.0.1"
@@ -54,6 +74,9 @@ class NativeBridgeConfig:
     failback_stable_sec: float = 5.0
     shadow_log_path: str = ""
     max_frame_bytes: int = MAX_FRAME_BYTES
+    pipeline_workers: int = 32
+    max_inflight_frames: int = 256
+    max_inflight_bytes: int = 4 * 1024 * 1024
 
     def __post_init__(self) -> None:
         h = (self.host or "127.0.0.1").strip().lower()
@@ -71,6 +94,9 @@ class NativeBridgeConfig:
         self.path = p
         self.stale_sec = max(0.2, float(self.stale_sec))
         self.failback_stable_sec = max(0.0, float(self.failback_stable_sec))
+        self.pipeline_workers = max(1, min(64, int(self.pipeline_workers)))
+        self.max_inflight_frames = max(1, int(self.max_inflight_frames))
+        self.max_inflight_bytes = max(64 * 1024, int(self.max_inflight_bytes))
 
 
 @dataclass
@@ -287,12 +313,11 @@ class ActiveSourceController:
         instrument_id: str,
         snap: tuple[int | None, list[tuple[Any, ...]], bool, int],
     ) -> None:
-        """Restore watermark state after a rejected/rolled-back durable append so retries are never misclassified."""
+        """Restore per-instrument watermark state after a rolled-back durable append without clobbering other instruments."""
         wm = self.watermark_for(instrument_id)
         wm.last_time_msc = snap[0]
         wm.last_ms_identities = list(snap[1])
         wm.pending_switch_reconcile = snap[2]
-        self.filtered_duplicates_on_switch = snap[3]
 
     def filter_and_record_events(
         self,
@@ -387,6 +412,9 @@ class NativeIpcBridge:
         self._on_frame = on_frame
         self._server: Any = None
         self._active_ws: Any = None
+        self._active_conn_id: int = 0
+        self._next_conn_id: int = 0
+        self._active_drain_event: asyncio.Event | None = None
         self._send_lock = asyncio.Lock()
         self._bound_port: int = config.port
 
@@ -413,6 +441,19 @@ class NativeIpcBridge:
         self.auth_failures: int = 0
         self.acks_sent: int = 0
         self.resumes_sent: int = 0
+        self.inflight_frames: int = 0
+        self.inflight_frames_max: int = 0
+        self.inflight_bytes: int = 0
+        self.inflight_bytes_max: int = 0
+        self.inflight_backpressure_rejects: int = 0
+        self._durable_ack_wait_ms_samples: deque[float] = deque(maxlen=1024)
+        self.durable_ack_wait_ms_last: float = 0.0
+        self.durable_ack_wait_ms_max: float = 0.0
+        self.disconnect_count: int = 0
+        self.last_disconnect_code: int | None = None
+        self.last_disconnect_reason: str | None = None
+        self.disconnect_reasons: dict[str, int] = {}
+        self._last_bp_log_mono: float = 0.0
         self.recent_frames: deque[dict[str, Any]] = deque(maxlen=64)
 
         self._shadow_path = Path(config.shadow_log_path) if config.shadow_log_path else None
@@ -433,6 +474,31 @@ class NativeIpcBridge:
             return False
         limit = stale_sec if stale_sec is not None else self.config.stale_sec
         return (time.monotonic() - self.last_activity_mono) <= limit
+
+    def diagnostic_snapshot(self) -> dict[str, Any]:
+        """Return bounded telemetry for pipelining, durable ACK wait, and WebSocket disconnects."""
+        return {
+            "connected": self.connected,
+            "handshake_ready": self.handshake_ready,
+            "frames_received": self.frames_received,
+            "frames_rejected": self.frames_rejected,
+            "acks_sent": self.acks_sent,
+            "resumes_sent": self.resumes_sent,
+            "inflight_frames": self.inflight_frames,
+            "inflight_frames_max": self.inflight_frames_max,
+            "inflight_bytes": self.inflight_bytes,
+            "inflight_bytes_max": self.inflight_bytes_max,
+            "inflight_backpressure_rejects": self.inflight_backpressure_rejects,
+            "durable_ack_wait_ms": {
+                **_percentile_summary(list(self._durable_ack_wait_ms_samples)),
+                "last": self.durable_ack_wait_ms_last,
+                "max_all_time": self.durable_ack_wait_ms_max,
+            },
+            "disconnect_count": self.disconnect_count,
+            "last_disconnect_code": self.last_disconnect_code,
+            "last_disconnect_reason": self.last_disconnect_reason,
+            "disconnect_reasons": dict(self.disconnect_reasons),
+        }
 
     def _process_request(self, connection: Any, request: Any) -> Any:
         """Authenticate local WebSocket upgrade in constant time and verify path."""
@@ -464,6 +530,7 @@ class NativeIpcBridge:
             compression=None,
             process_request=self._process_request,
             max_size=self.config.max_frame_bytes,
+            max_queue=max(64, self.config.max_inflight_frames),
             ping_interval=20.0,
             ping_timeout=20.0,
         )
@@ -566,11 +633,45 @@ class NativeIpcBridge:
             self._native_ooo_intervals.pop(key, None)
         return highest if highest is not None else 0
 
+    @staticmethod
+    def _extract_close_info(websocket: Any, exc: Exception | None) -> tuple[int | None, str]:
+        """Extract real RFC 6455 close code and reason from WebSocket exception or connection state."""
+        code: int | None = None
+        reason: str = ""
+        if exc is not None:
+            for attr in ("rcvd", "sent"):
+                frame = getattr(exc, attr, None)
+                if frame is not None:
+                    c = getattr(frame, "code", None)
+                    r = getattr(frame, "reason", None)
+                    if isinstance(c, int):
+                        code = c
+                        reason = str(r or "")
+                        break
+            if code is None:
+                c = getattr(exc, "code", None)
+                if isinstance(c, int):
+                    code = c
+                    reason = str(getattr(exc, "reason", "") or "")
+        if code is None:
+            ws_code = getattr(websocket, "close_code", None)
+            if isinstance(ws_code, int):
+                code = ws_code
+                reason = str(getattr(websocket, "close_reason", "") or "")
+        if not reason and exc is not None:
+            reason = f"{type(exc).__name__}: {exc}"
+        return code, (reason or "normal_eof")
+
     async def _handle_connection(self, websocket: Any) -> None:
-        # Close any superseded connection so only one MQ5 adapter session is active at a time
-        if self._active_ws is not None and self._active_ws is not websocket:
+        # Close any superseded connection and wait briefly for its in-flight durable commits to drain
+        prev_ws = self._active_ws
+        prev_drain = self._active_drain_event
+        if prev_ws is not None and prev_ws is not websocket:
             with contextlib.suppress(Exception):
-                await self._active_ws.close(code=1000, reason="superseded")
+                await prev_ws.close(code=1000, reason="superseded")
+            if prev_drain is not None and not prev_drain.is_set():
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(prev_drain.wait(), timeout=2.0)
 
         with contextlib.suppress(Exception):
             transport = getattr(websocket, "transport", None)
@@ -578,7 +679,16 @@ class NativeIpcBridge:
             if sock is not None:
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
+        self._next_conn_id += 1
+        conn_id = self._next_conn_id
+        conn_closed = False
+        drain_done = asyncio.Event()
+        conn_send_lock = asyncio.Lock()
+
         self._active_ws = websocket
+        self._active_conn_id = conn_id
+        self._active_drain_event = drain_done
+        self._send_lock = conn_send_lock
         self.connected = True
         self.hello_received = False
         self.catalog_received = False
@@ -586,7 +696,67 @@ class NativeIpcBridge:
         now_mono = time.monotonic()
         self.connected_since_mono = now_mono
         self.last_activity_mono = now_mono
-        logger.info("native_bridge: MQL5 native adapter connected (awaiting hello+catalog handshake)")
+        logger.info("native_bridge: MQL5 native adapter connected (conn_id=%d, awaiting hello+catalog handshake)", conn_id)
+
+        worker_count = self.config.pipeline_workers
+        shard_queues: list[asyncio.Queue[tuple[dict[str, Any], int, float] | None]] = [
+            asyncio.Queue(maxsize=self.config.max_inflight_frames) for _ in range(worker_count)
+        ]
+
+        async def _tick_worker(q: asyncio.Queue[tuple[dict[str, Any], int, float] | None]) -> None:
+            while True:
+                item = await q.get()
+                if item is None:
+                    q.task_done()
+                    return
+                frame, frame_bytes, enqueued_mono = item
+                durable_accepted = True
+                try:
+                    if self._on_frame is not None:
+                        try:
+                            res = self._on_frame(frame)
+                            if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                                res = await res
+                            if res is False:
+                                durable_accepted = False
+                        except Exception as exc:  # noqa: BLE001
+                            durable_accepted = False
+                            logger.warning("native_bridge: on_frame failed; withholding native ACK (%s)", exc)
+
+                    if durable_accepted:
+                        inst_id = frame["instrument_id"]
+                        stream_epoch = frame["stream_epoch"]
+                        feed_id = frame["feed_id"]
+                        key = (stream_epoch, inst_id)
+                        highest = self._advance_native_contiguous_ack(key, frame["events"])
+                        wait_ms = (time.monotonic() - enqueued_mono) * 1000.0
+                        self.durable_ack_wait_ms_last = round(wait_ms, 3)
+                        if wait_ms > self.durable_ack_wait_ms_max:
+                            self.durable_ack_wait_ms_max = round(wait_ms, 3)
+                        self._durable_ack_wait_ms_samples.append(wait_ms)
+                        # Strictly guard ACK send to THIS connection only (zero cross-connection stale ACK)
+                        if not conn_closed and self._active_ws is websocket and self._active_conn_id == conn_id:
+                            ack_msg = build_ack(
+                                feed_id=feed_id,
+                                stream_epoch=stream_epoch,
+                                instrument_id=inst_id,
+                                highest_contiguous_durable_seq=highest,
+                            )
+                            ack_raw = dumps_strict(ack_msg)
+                            try:
+                                async with conn_send_lock:
+                                    if not conn_closed and self._active_ws is websocket and self._active_conn_id == conn_id:
+                                        await websocket.send(ack_raw)
+                                        self.acks_sent += 1
+                            except Exception as exc:  # noqa: BLE001
+                                logger.debug("native_bridge: failed sending durable ACK (conn_id=%d): %s", conn_id, exc)
+                finally:
+                    self.inflight_frames = max(0, self.inflight_frames - 1)
+                    self.inflight_bytes = max(0, self.inflight_bytes - frame_bytes)
+                    q.task_done()
+
+        worker_tasks = [asyncio.create_task(_tick_worker(q)) for q in shard_queues]
+        close_exc: Exception | None = None
 
         try:
             async for raw in websocket:
@@ -607,6 +777,40 @@ class NativeIpcBridge:
                 feed_id = frame["feed_id"]
                 stream_epoch = frame["stream_epoch"]
 
+                if msg_type == "tick_batch":
+                    # Pipelined durable commit: never block WebSocket reader (Ping/Pong/control stay instant),
+                    # while preserving strict per-instrument FIFO ordering and bounded frame+byte memory.
+                    frame_bytes = len(raw.encode("utf-8")) if isinstance(raw, str) else len(raw)
+                    if (
+                        (self.inflight_frames + 1) > self.config.max_inflight_frames
+                        or (self.inflight_bytes + frame_bytes) > self.config.max_inflight_bytes
+                    ):
+                        self.inflight_backpressure_rejects += 1
+                        now_m = time.monotonic()
+                        if (now_m - self._last_bp_log_mono) >= 10.0:
+                            self._last_bp_log_mono = now_m
+                            logger.warning(
+                                "native_bridge: in-flight pipeline cap reached (frames=%d/%d, bytes=%d/%d); "
+                                "withholding native ACK without blocking control plane",
+                                self.inflight_frames,
+                                self.config.max_inflight_frames,
+                                self.inflight_bytes,
+                                self.config.max_inflight_bytes,
+                            )
+                        continue
+                    inst_id = str(frame["instrument_id"])
+                    shard_idx = zlib.crc32(inst_id.encode("utf-8")) % worker_count
+                    self.inflight_frames += 1
+                    self.inflight_bytes += frame_bytes
+                    if self.inflight_frames > self.inflight_frames_max:
+                        self.inflight_frames_max = self.inflight_frames
+                    if self.inflight_bytes > self.inflight_bytes_max:
+                        self.inflight_bytes_max = self.inflight_bytes
+                    shard_queues[shard_idx].put_nowait((frame, frame_bytes, time.monotonic()))
+                    continue
+
+                # Control messages (hello, catalog_snapshot, heartbeat, dom_snapshot, gap) ALWAYS execute
+                # immediately inline — never blocked behind tick_batch durable fsync queues.
                 if msg_type == "hello":
                     self.native_feed_id = feed_id
                     self.native_stream_epoch = stream_epoch
@@ -637,7 +841,7 @@ class NativeIpcBridge:
                             "server_time_utc_ms": int(time.time() * 1000),
                         }
                     )
-                    async with self._send_lock:
+                    async with conn_send_lock:
                         await websocket.send(hello_ack_raw)
                     if resume_cursors:
                         resume_raw = dumps_strict(
@@ -647,7 +851,7 @@ class NativeIpcBridge:
                                 cursors=resume_cursors,
                             )
                         )
-                        async with self._send_lock:
+                        async with conn_send_lock:
                             await websocket.send(resume_raw)
                         self.resumes_sent += 1
 
@@ -656,45 +860,49 @@ class NativeIpcBridge:
                     if self.hello_received and self.handshake_completed_since_mono is None:
                         self.handshake_completed_since_mono = time.monotonic()
                         logger.info(
-                            "native_bridge: MQL5 handshake complete (hello+catalog, entries=%d)",
+                            "native_bridge: MQL5 handshake complete (conn_id=%d, hello+catalog, entries=%d)",
+                            conn_id,
                             len(frame.get("entries") or []),
                         )
 
                 elif msg_type == "heartbeat" and isinstance(frame.get("metrics"), dict):
                     self.last_heartbeat_metrics = dict(frame["metrics"])
 
-                # Forward to feeder callback (active publish or shadow comparison).
-                # Native IPC ACK is sent ONLY after guaranteed durable acceptance into the journal.
-                durable_accepted = True
                 if self._on_frame is not None:
                     try:
                         res = self._on_frame(frame)
                         if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
-                            res = await res
-                        if res is False:
-                            durable_accepted = False
+                            await res
                     except Exception as exc:  # noqa: BLE001
-                        durable_accepted = False
-                        logger.warning("native_bridge: on_frame failed; withholding native ACK (%s)", exc)
-
-                # Send contiguous durable ACK back to MQ5 for tick_batch ONLY when durably accepted
-                if msg_type == "tick_batch" and durable_accepted:
-                    inst_id = frame["instrument_id"]
-                    key = (stream_epoch, inst_id)
-                    highest = self._advance_native_contiguous_ack(key, frame["events"])
-                    ack_msg = build_ack(
-                        feed_id=feed_id,
-                        stream_epoch=stream_epoch,
-                        instrument_id=inst_id,
-                        highest_contiguous_durable_seq=highest,
-                    )
-                    ack_raw = dumps_strict(ack_msg)
-                    async with self._send_lock:
-                        await websocket.send(ack_raw)
-                    self.acks_sent += 1
+                        logger.warning("native_bridge: control on_frame failed (%s)", exc)
         except Exception as exc:  # noqa: BLE001
-            logger.debug("native_bridge: connection closed (%s)", exc)
+            close_exc = exc
         finally:
+            conn_closed = True
+            close_code, close_reason = self._extract_close_info(websocket, close_exc)
+            self.disconnect_count += 1
+            self.last_disconnect_code = close_code
+            self.last_disconnect_reason = close_reason
+            reason_key = f"{close_code if close_code is not None else 'none'}:{close_reason[:80]}"
+            self.disconnect_reasons[reason_key] = self.disconnect_reasons.get(reason_key, 0) + 1
+
+            # Drop unstarted items from the closed socket while allowing already-started durable commits
+            # inside worker tasks to finish cleanly (zero abandoned fsync, zero leaked inflight counters).
+            for q in shard_queues:
+                while True:
+                    try:
+                        dropped = q.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                    if dropped is not None:
+                        _, dropped_bytes, _ = dropped
+                        self.inflight_frames = max(0, self.inflight_frames - 1)
+                        self.inflight_bytes = max(0, self.inflight_bytes - dropped_bytes)
+                    q.task_done()
+                q.put_nowait(None)
+
+            await asyncio.gather(*worker_tasks, return_exceptions=True)
+
             if self._active_ws is websocket:
                 self._active_ws = None
                 self.connected = False
@@ -702,4 +910,13 @@ class NativeIpcBridge:
                 self.hello_received = False
                 self.catalog_received = False
                 self.handshake_completed_since_mono = None
-                logger.info("native_bridge: MQL5 native adapter disconnected")
+            drain_done.set()
+
+            log_fn = logger.info if close_code in (1000, 1001) else logger.warning
+            log_fn(
+                "native_bridge: MQL5 native adapter disconnected (conn_id=%d, code=%s, reason=%s, inflight=%d)",
+                conn_id,
+                close_code,
+                close_reason,
+                self.inflight_frames,
+            )

@@ -2,7 +2,7 @@
 //| HuseynovlarFeedAdapter.mq5                                       |
 //| READ-ONLY · ZERO DLL IMPORTS · WINE-COMPATIBLE · PROTOCOL V2     |
 //|                                                                  |
-//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.17)  |
+//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.18)  |
 //| - Strictly READ-ONLY: zero order/position/account mutations.     |
 //| - Pure non-blocking RFC 6455 WebSocket client over native MQL5   |
 //|   sockets (SocketCreate/Connect/TlsHandshake/Send/Read/Close).   |
@@ -32,7 +32,7 @@
 //|   transport, scan duration, timer jitter, and polling lag.       |
 //+------------------------------------------------------------------+
 #property copyright "Huseynovlar Terminal"
-#property version   "2.17"
+#property version   "2.18"
 #property strict
 
 //--- Input parameters (read-only capture & local IPC knobs; NEVER hardcode secrets)
@@ -1407,7 +1407,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.16: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.18: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1418,7 +1418,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.16: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.18: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1431,7 +1431,7 @@ void WsBeginConnect()
          int err = GetLastError();
          s_connect_failures++;
          if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-            PrintFormat("HuseynovlarFeedAdapter v2.16: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
+            PrintFormat("HuseynovlarFeedAdapter v2.18: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
          WsDisconnect(true);
          return;
       }
@@ -1439,7 +1439,7 @@ void WsBeginConnect()
 
    if(s_connect_failures > 0)
    {
-      PrintFormat("HuseynovlarFeedAdapter v2.16: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
+      PrintFormat("HuseynovlarFeedAdapter v2.18: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
       s_connect_failures = 0;
    }
 
@@ -2031,7 +2031,7 @@ void EnqueueHelloAndCatalog()
       "{\"type\":\"hello\",\"schema_version\":2,\"feed_id\":\"%s\","
       "\"stream_epoch\":\"%s\","
       "\"capabilities\":[\"tick_batch\",\"catalog_snapshot\",\"dom_snapshot\",\"heartbeat\",\"ack\",\"resume\",\"gap\"],"
-      "\"catalog_revision\":%d,\"implementation_version\":\"mql5-native-2.16.0\"}",
+      "\"catalog_revision\":%d,\"implementation_version\":\"mql5-native-2.18.0\"}",
       JsonEscape(InpFeedId),
       JsonEscape(g_stream_epoch),
       g_catalog_revision
@@ -3062,7 +3062,7 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
                {
                   g_cursors[idx].last_overlap_gap_msc = base_time_msc;
                   PrintFormat(
-                     "HuseynovlarFeedAdapter v2.16: same_ms_signature_mismatch sym=%s ms=%I64d base_cnt=%d curr_cnt=%d orig_sig=%s curr_sig=%s",
+                     "HuseynovlarFeedAdapter v2.18: same_ms_signature_mismatch sym=%s ms=%I64d base_cnt=%d curr_cnt=%d orig_sig=%s curr_sig=%s",
                      g_cursors[idx].broker_symbol, base_time_msc, base_ms_count, same_ms_cnt, preserved_orig_sig, curr_first_sig
                   );
                   OpenOrCoalesceGap(
@@ -3825,7 +3825,7 @@ int OnInit()
    LoadCheckpoint();
 
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.16 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d pinned_ms=%d ontick_flush_us=%d",
+      "HuseynovlarFeedAdapter v2.18 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d pinned_ms=%d ontick_flush_us=%d",
       InpBridgeHost,
       InpBridgePort,
       InpBridgePath,
@@ -3844,7 +3844,7 @@ int OnInit()
 }
 
 //+------------------------------------------------------------------+
-//| OnTick — Event-Driven Capture & Bounded Non-Blocking Flush (v2.16)|
+//| OnTick — Event-Driven Capture & Bounded Non-Blocking Flush (v2.18)|
 //| Uses bounded CopyTicksRange + <=300us non-blocking flush (1-2     |
 //| frames) ONLY when SocketIsWritable(g_socket) so live ticks never  |
 //| wait for the next OnTimer() tick.                                 |
@@ -3870,7 +3870,7 @@ void OnTick()
 }
 
 //+------------------------------------------------------------------+
-//| OnTimer — Unified Adaptive Cycle Deadline (v2.16)                 |
+//| OnTimer — Unified Adaptive Cycle Deadline (v2.18)                 |
 //+------------------------------------------------------------------+
 void OnTimer()
 {
@@ -3960,7 +3960,7 @@ void OnTimer()
 void OnDeinit(const int reason)
 {
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.16 OnDeinit: reason=%d symbols=%d transmitted=%I64u dropped_overflow=%I64u copyticks_err=%I64u",
+      "HuseynovlarFeedAdapter v2.18 OnDeinit: reason=%d symbols=%d transmitted=%I64u dropped_overflow=%I64u copyticks_err=%I64u",
       reason,
       g_symbol_count,
       g_metrics.frames_transmitted,
