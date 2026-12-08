@@ -15,6 +15,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from mt5_feeder.feeder import FeederConfig, MT5MarketFeeder  # noqa: E402
+
 from tests.test_mt5_native_bridge import _FailoverStubAdapter  # noqa: E402
 
 
@@ -99,6 +100,10 @@ async def test_reconnects_after_1012_and_cleans_old_tasks() -> None:
             run.cancel()
             await asyncio.gather(run, return_exceptions=True)
         await asyncio.sleep(0.1)
-        leaked = [t for t in asyncio.all_tasks() if t not in before and not t.done() and t is not asyncio.current_task()]
+        leaked = [
+            t
+            for t in asyncio.all_tasks()
+            if t not in before and not t.done() and t is not asyncio.current_task()
+        ]
         # websockets server internals may remain; no feeder coroutine may.
         assert not [t for t in leaked if "mt5_feeder" in repr(t.get_coro())]
