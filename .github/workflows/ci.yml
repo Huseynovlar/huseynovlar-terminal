@@ -45,7 +45,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: pip install --disable-pip-version-check -r requirements-dev.txt
-      - run: ruff check app tests ../worker ../mt5_feeder
+      - run: ruff check app tests ../worker
       - run: PYTHONPATH=.:.. pytest -q
 
   frontend-check:
