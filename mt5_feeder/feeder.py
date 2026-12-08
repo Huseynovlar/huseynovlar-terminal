@@ -734,6 +734,9 @@ class MT5MarketFeeder:
         # flush; unserialized peek->await send->popleft raced (IndexError: pop from an empty deque,
         # duplicate or lost gap frames) and killed the whole connection task group.
         self._native_flush_lock = asyncio.Lock()
+        self._live_flush_lock = asyncio.Lock()
+        self._replay_flush_lock = asyncio.Lock()
+        self._live_bg_rr_idx: int = 0
         self._pending_native_catalog: dict[str, Any] | None = None
         self._inflight_sent: dict[str, tuple[int, float]] = {}
         # Replay lane exponential backoff & idempotent unrecoverable-gap notification state
@@ -893,10 +896,18 @@ class MT5MarketFeeder:
                     self._native_seq_ledger.commit(ledger_key, fresh)
                     return True
                 cap_ms = int(time.time() * 1000)
+                is_replay_frame = bool(
+                    frame.get("is_recovery") or frame.get("is_retransmit") or frame.get("is_replay")
+                )
                 # Strip native-local seq so OrderedJournal allocates contiguous monotonic seq atomically.
                 # Durable group-commit fsync runs outside the event loop before Native IPC ACK is permitted.
                 staged = [{k: v for k, v in ev.items() if k != "seq"} for ev in filtered]
-                seqs = await self.journal.append_batch_durable_async(inst_id, staged, now_utc_ms=cap_ms)
+                seqs = await self.journal.append_batch_durable_async(
+                    inst_id,
+                    staged,
+                    now_utc_ms=cap_ms,
+                    is_replay=is_replay_frame,
+                )
                 if not seqs:
                     # Durable persistence failed (EIO / ENOSPC): roll back watermark; ledger untouched so the
                     # MQ5 retransmission of the same original seq is processed (never misclassified duplicate).
@@ -1107,6 +1118,8 @@ class MT5MarketFeeder:
         if not raw:
             return ""
         if raw in self.catalog.entries:
+            return raw
+        if raw.count(":") >= 2:
             return raw
         rec = self.catalog.get_by_broker_symbol(raw)
         if rec is not None:
@@ -1855,6 +1868,14 @@ class MT5MarketFeeder:
 
         return sent
 
+    def _active_priority_instrument_ids(self) -> set[str]:
+        active_ids: set[str] = set(self._active_subscriptions.keys())
+        if self._dom_symbols or self._dom_broker_symbols:
+            for iid, rec in self.catalog.entries.items():
+                if rec.canonical_symbol in self._dom_symbols or rec.broker_symbol in self._dom_broker_symbols:
+                    active_ids.add(iid)
+        return active_ids
+
     async def _flush_live_journal_v2(
         self,
         send_fn: Any,
@@ -1863,24 +1884,50 @@ class MT5MarketFeeder:
         max_batches: int = 256,
         now_mono: float | None = None,
     ) -> int:
-        """Flush strictly fresh LIVE ticks (`seq > max(live_sent_seq, resolved_seq)`) with zero HOL blocking.
+        """Flush strictly fresh LIVE ticks (`seq > max(live_sent_seq, resolved_seq)` and `not is_replay`).
 
-        Prioritizes active subscribed instruments first and NEVER mixes Replay ticks into a LIVE batch.
+        Serialized via `_live_flush_lock` to eliminate concurrent duplicate sends between
+        `_run_urgent_flusher` and `_streamer`. Prioritizes active instruments with bounded
+        mid-loop preemption and round-robin background fairness (zero starvation).
         """
+        async with self._live_flush_lock:
+            return await self._flush_live_journal_v2_locked(
+                send_fn,
+                instrument_ids=instrument_ids,
+                max_batches=max_batches,
+                now_mono=now_mono,
+            )
+
+    async def _flush_live_journal_v2_locked(
+        self,
+        send_fn: Any,
+        *,
+        instrument_ids: list[str] | None = None,
+        max_batches: int = 256,
+        now_mono: float | None = None,
+    ) -> int:
         mono = now_mono if now_mono is not None else time.monotonic()
         targets = instrument_ids if instrument_ids is not None else self.journal.instruments_with_live_pending()
         if not targets:
             return 0
-        if instrument_ids is None and len(targets) > 1 and self._active_subscriptions:
-            active_keys = set(self._active_subscriptions.keys())
-            targets = sorted(targets, key=lambda iid: (0 if iid in active_keys else 1))
-        sent = 0
-        for inst_id in targets:
-            if sent >= max_batches:
-                break
+
+        active_keys = self._active_priority_instrument_ids() if instrument_ids is None else set()
+        if instrument_ids is None and active_keys:
+            active_targets = [iid for iid in targets if iid in active_keys]
+            bg_targets = [iid for iid in targets if iid not in active_keys]
+        else:
+            active_targets = []
+            bg_targets = list(targets)
+
+        if instrument_ids is None and len(bg_targets) > 1:
+            start = self._live_bg_rr_idx % len(bg_targets)
+            bg_targets = bg_targets[start:] + bg_targets[:start]
+            self._live_bg_rr_idx = (start + 1) % len(bg_targets)
+
+        async def _send_one_live(inst_id: str) -> bool:
             fresh = self.journal.live_events(inst_id, max_items=self.config.batch_max_events)
             if not fresh:
-                continue
+                return False
             top_seq = int(fresh[-1]["seq"])
             rec = self.catalog.entries.get(inst_id)
             broker_sym = rec.broker_symbol if rec is not None else inst_id.rsplit(":", 1)[-1]
@@ -1906,7 +1953,36 @@ class MT5MarketFeeder:
             self.metrics.inc("live_batches_sent")
             self.metrics.inc("live_events_sent", len(fresh))
             self.metrics.inc("events_delivered", len(fresh))
-            sent += 1
+            return True
+
+        sent = 0
+        for inst_id in active_targets:
+            if sent >= max_batches:
+                return sent
+            if await _send_one_live(inst_id):
+                sent += 1
+
+        # Interleave bounded active preemption while draining background batches so active symbols
+        # never sit behind a large background wave and background symbols never starve.
+        preempt_cap = max(1, max_batches // 2)
+        preempt_used = 0
+        bg_since_check = 0
+        for inst_id in bg_targets:
+            if sent >= max_batches:
+                break
+            if active_keys and bg_since_check >= 4 and preempt_used < preempt_cap:
+                bg_since_check = 0
+                for aid in active_keys:
+                    if sent >= max_batches or preempt_used >= preempt_cap:
+                        break
+                    if self.journal.has_live_pending(aid) and await _send_one_live(aid):
+                        sent += 1
+                        preempt_used += 1
+                if sent >= max_batches:
+                    break
+            if await _send_one_live(inst_id):
+                sent += 1
+                bg_since_check += 1
         return sent
 
     async def _flush_replay_journal_v2(
@@ -1919,8 +1995,28 @@ class MT5MarketFeeder:
         now_mono: float | None = None,
         force_replay: bool = False,
     ) -> int:
-        """Flush unacked Replay ticks with guaranteed bounded budget, exponential backoff,
+        """Flush unacked Replay/Recovery/RTX ticks with guaranteed bounded budget, exponential backoff,
         disk-verified unrecoverable gap reporting, and strict `is_replay=True` labeling."""
+        async with self._replay_flush_lock:
+            return await self._flush_replay_journal_v2_locked(
+                send_fn,
+                instrument_ids=instrument_ids,
+                max_batches=max_batches,
+                time_budget_ms=time_budget_ms,
+                now_mono=now_mono,
+                force_replay=force_replay,
+            )
+
+    async def _flush_replay_journal_v2_locked(
+        self,
+        send_fn: Any,
+        *,
+        instrument_ids: list[str] | None = None,
+        max_batches: int = 8,
+        time_budget_ms: float = 15.0,
+        now_mono: float | None = None,
+        force_replay: bool = False,
+    ) -> int:
         mono = now_mono if now_mono is not None else time.monotonic()
         deadline = time.monotonic() + max(0.001, float(time_budget_ms) / 1000.0)
         base_retry = max(0.0, float(self.config.unacked_retry_sec))
@@ -1938,6 +2034,38 @@ class MT5MarketFeeder:
                 break
             if sent > 0 and time.monotonic() >= deadline:
                 break
+
+            # Brand-new Recovery/RTX records (`is_replay=True` never sent yet) bypass the retry backoff
+            # for their first transmission without resending any in-flight LIVE events.
+            if not force_replay and self.journal.has_unsent_replay_only(inst_id):
+                fresh_replay = self.journal.replay_only_events(inst_id, max_items=self.config.batch_max_events)
+                if fresh_replay:
+                    top_seq = int(fresh_replay[-1]["seq"])
+                    rec = self.catalog.entries.get(inst_id)
+                    broker_sym = rec.broker_symbol if rec is not None else inst_id.rsplit(":", 1)[-1]
+                    batch_msg = build_tick_batch(
+                        feed_id=self.config.feed_id,
+                        stream_epoch=self.stream_epoch,
+                        instrument_id=inst_id,
+                        provider_id=PROVIDER_ID,
+                        broker_symbol=broker_sym,
+                        events=fresh_replay,
+                        is_replay=True,
+                    )
+                    await send_fn(batch_msg)
+                    self.journal.mark_replay_only_sent(inst_id, top_seq)
+                    prev_inf = self._inflight_sent.get(inst_id)
+                    if prev_inf is None or top_seq > prev_inf[0]:
+                        self._inflight_sent[inst_id] = (top_seq, mono)
+                    if self.shadow_reporter is not None:
+                        self.shadow_reporter.record_python_frame(batch_msg)
+                    elif self.shadow_comparator is not None:
+                        self.shadow_comparator.record_python_frame(batch_msg)
+                    self.metrics.inc("replay_batches_sent")
+                    self.metrics.inc("replay_events_sent", len(fresh_replay))
+                    self.metrics.inc("events_delivered", len(fresh_replay))
+                    sent += 1
+                    continue
 
             # Respect exponential retry backoff unless force_replay=True
             prev_inflight = self._inflight_sent.get(inst_id)
@@ -1999,6 +2127,7 @@ class MT5MarketFeeder:
                     is_replay=True,
                 )
                 await send_fn(batch_msg)
+                self.journal.mark_replay_only_sent(inst_id, top_seq)
                 self._inflight_sent[inst_id] = (top_seq, mono)
                 attempts = (backoff_state[0] + 1) if backoff_state is not None else 1
                 delay = min(30.0, max(base_retry, 0.25) * (2 ** min(attempts - 1, 4)))
@@ -2025,16 +2154,40 @@ class MT5MarketFeeder:
         replay_max_batches: int = 8,
         replay_time_budget_ms: float = 15.0,
     ) -> int:
-        """Flush LIVE lane first (zero HOL blocking), then bounded Replay lane."""
+        """Flush LIVE lane first (zero HOL blocking), then bounded Replay lane.
+
+        Cold-epoch safety: if an instrument has `resolved_seq == 0` and carried-over/recovered
+        replay-only events (e.g. immediately after `rotate_epoch`), flush that replay prefix
+        first so Market Ingest initializes its epoch watermark at the earliest seq instead of
+        falsely ACKing past unsent carried-over sequences.
+        """
         mono = now_mono if now_mono is not None else time.monotonic()
         sent = 0
         if not force_replay:
-            sent += await self._flush_live_journal_v2(
-                send_fn,
-                instrument_ids=instrument_ids,
-                max_batches=max_batches,
-                now_mono=mono,
-            )
+            cold_replay_ids = [
+                iid
+                for iid in (
+                    instrument_ids if instrument_ids is not None else self.journal.instruments_with_replay_pending()
+                )
+                if self.journal.resolved_seq(iid) == 0 and self.journal.has_unsent_replay_only(iid)
+            ]
+            if cold_replay_ids:
+                sent += await self._flush_replay_journal_v2(
+                    send_fn,
+                    instrument_ids=cold_replay_ids,
+                    max_batches=min(max_batches, replay_max_batches),
+                    time_budget_ms=replay_time_budget_ms,
+                    now_mono=mono,
+                    force_replay=False,
+                )
+            rem_live = max(0, max_batches - sent)
+            if rem_live > 0:
+                sent += await self._flush_live_journal_v2(
+                    send_fn,
+                    instrument_ids=instrument_ids,
+                    max_batches=rem_live,
+                    now_mono=mono,
+                )
         rem_budget = max(0, max_batches - sent)
         if rem_budget > 0:
             rep_cap = rem_budget if force_replay else min(rem_budget, replay_max_batches)
@@ -2813,8 +2966,9 @@ class MT5MarketFeeder:
                 and self.source_controller.active_source != "native"
             ):
                 continue
-            await self._flush_native_control_frames_v2(send_fn, max_frames=256)
             await self._flush_live_journal_v2(send_fn, max_batches=256)
+            await self._flush_native_control_frames_v2(send_fn, max_frames=256)
+            await self._flush_replay_journal_v2(send_fn, max_batches=8, time_budget_ms=10.0)
 
     async def run_forever(self) -> None:
         """Maintain a persistent WebSocket connection with exponential backoff and micro-loop streaming."""

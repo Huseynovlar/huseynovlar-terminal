@@ -67,6 +67,7 @@ class JournalRecord:
     seq: int
     enqueued_utc_ms: int
     event: dict[str, Any]
+    is_replay: bool = False
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,9 @@ class OrderedJournal:
         self._acked_seq: dict[str, int] = {}  # actually delivered & durably confirmed
         self._resolved_seq: dict[str, int] = {}  # delivered OR explicitly declared unrecoverable gap
         self._live_sent_seq: dict[str, int] = {}  # highest seq dispatched on LIVE lane
+        self._live_pending_max_seq: dict[str, int] = {}  # highest non-replay seq buffered
+        self._replay_only_max_seq: dict[str, int] = {}  # highest replay/recovery-only seq buffered
+        self._replay_only_sent_seq: dict[str, int] = {}  # highest replay/recovery-only seq sent at least once
         self._evicted_before_seq: dict[str, int] = {}  # lowest seq still guaranteed in RAM
         self._buffers: dict[str, deque[JournalRecord]] = {}
         self._missing_ranges: dict[str, list[tuple[int, int]]] = {}
@@ -738,14 +742,37 @@ class OrderedJournal:
                 )
             self.stream_epoch = new_epoch
             if carry_over_unacked:
-                # Re-expose any unacked events for immediate delivery under the new epoch
-                for inst_id in list(self._next_seq.keys()):
-                    self._live_sent_seq[inst_id] = self._resolved_seq.get(inst_id, 0)
+                # Carry over unacked events from the previous epoch strictly via the Replay lane
+                # (`is_replay=True`) so pre-transition events never pollute LIVE latency metrics,
+                # while newly arriving events in the new epoch flow immediately on the LIVE lane.
+                for inst_id, next_s in self._next_seq.items():
+                    latest = max(0, next_s - 1)
+                    if latest > self._live_sent_seq.get(inst_id, 0):
+                        self._live_sent_seq[inst_id] = latest
+                    resolved = self._resolved_seq.get(inst_id, 0)
+                    if latest > resolved:
+                        buf = self._buffers.get(inst_id)
+                        if buf:
+                            self._buffers[inst_id] = deque(
+                                JournalRecord(
+                                    seq=r.seq,
+                                    enqueued_utc_ms=r.enqueued_utc_ms,
+                                    event=r.event,
+                                    is_replay=(True if r.seq > resolved else r.is_replay),
+                                )
+                                for r in buf
+                            )
+                        if latest > self._replay_only_max_seq.get(inst_id, 0):
+                            self._replay_only_max_seq[inst_id] = latest
+                self._replay_only_sent_seq.clear()
             else:
                 self._next_seq.clear()
                 self._acked_seq.clear()
                 self._resolved_seq.clear()
                 self._live_sent_seq.clear()
+                self._live_pending_max_seq.clear()
+                self._replay_only_max_seq.clear()
+                self._replay_only_sent_seq.clear()
                 self._evicted_before_seq.clear()
                 self._buffers.clear()
                 self._missing_ranges.clear()
@@ -867,7 +894,9 @@ class OrderedJournal:
                                     evicted.seq + 1,
                                 )
                             enq_ts = int(ev.get("capture_time_utc_ms") or now_ms)
-                            buf.append(JournalRecord(seq=seq, enqueued_utc_ms=enq_ts, event=ev))
+                            buf.append(JournalRecord(seq=seq, enqueued_utc_ms=enq_ts, event=ev, is_replay=True))
+                            if seq > self._replay_only_max_seq.get(inst_id, 0):
+                                self._replay_only_max_seq[inst_id] = seq
                             self._recompute_inst_stats_locked(inst_id)
                             recovered += 1
             except OSError as exc:
@@ -1008,7 +1037,14 @@ class OrderedJournal:
             self._next_seq[instrument_id] = seq + 1
             return seq
 
-    def append(self, instrument_id: str, event: dict[str, Any], *, now_utc_ms: int | None = None) -> int:
+    def append(
+        self,
+        instrument_id: str,
+        event: dict[str, Any],
+        *,
+        now_utc_ms: int | None = None,
+        is_replay: bool = False,
+    ) -> int:
         """Append an event atomically, preserving pre-allocated monotonic `seq` or assigning the next one."""
         ts = int(now_utc_ms if now_utc_ms is not None else time.time() * 1000)
         spool_line: str | None = None
@@ -1039,7 +1075,12 @@ class OrderedJournal:
                     evicted.seq + 1,
                 )
 
-            buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event))
+            buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event, is_replay=is_replay))
+            if is_replay:
+                if seq > self._replay_only_max_seq.get(instrument_id, 0):
+                    self._replay_only_max_seq[instrument_id] = seq
+            elif seq > self._live_pending_max_seq.get(instrument_id, 0):
+                self._live_pending_max_seq[instrument_id] = seq
             if seq > self._active_seg_max_seq.get(instrument_id, 0):
                 self._active_seg_max_seq[instrument_id] = seq
 
@@ -1070,7 +1111,12 @@ class OrderedJournal:
     # delivered, ACKed, or counted. Rollback only returns the reserved seq range.
     # ------------------------------------------------------------------
     def _reserve_durable_locked(
-        self, instrument_id: str, events: list[dict[str, Any]], ts: int
+        self,
+        instrument_id: str,
+        events: list[dict[str, Any]],
+        ts: int,
+        *,
+        is_replay: bool = False,
     ) -> tuple[list[JournalRecord], list[str], int | None, int]:
         buf = self._buffers.get(instrument_id)
         last_stored = buf[-1].seq if buf else 0
@@ -1089,7 +1135,7 @@ class OrderedJournal:
                 self._next_seq[instrument_id] = seq + 1
                 event = {**event, "seq": seq}
             last_stored = seq
-            records.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event))
+            records.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event, is_replay=is_replay))
             if self._spool_path is not None:
                 spool_lines.append(
                     dumps_strict(
@@ -1123,6 +1169,11 @@ class OrderedJournal:
         for rec in records:
             buf.append(rec)
             seqs.append(rec.seq)
+            if rec.is_replay:
+                if rec.seq > self._replay_only_max_seq.get(instrument_id, 0):
+                    self._replay_only_max_seq[instrument_id] = rec.seq
+            elif rec.seq > self._live_pending_max_seq.get(instrument_id, 0):
+                self._live_pending_max_seq[instrument_id] = rec.seq
             if rec.seq > self._active_seg_max_seq.get(instrument_id, 0):
                 self._active_seg_max_seq[instrument_id] = rec.seq
         if seqs:
@@ -1140,14 +1191,19 @@ class OrderedJournal:
         return seqs
 
     def _append_batch_durable_sync(
-        self, instrument_id: str, events: list[dict[str, Any]], ts: int
+        self,
+        instrument_id: str,
+        events: list[dict[str, Any]],
+        ts: int,
+        *,
+        is_replay: bool = False,
     ) -> list[int]:
         with self._get_durable_inst_lock(instrument_id):
             with self._lock:
                 if not self.can_accept_durable():
                     return []
                 records, spool_lines, prev_next_seq, reserved_next = self._reserve_durable_locked(
-                    instrument_id, events, ts
+                    instrument_id, events, ts, is_replay=is_replay
                 )
             if spool_lines and not self._commit_durable_lines(spool_lines):
                 with self._lock:
@@ -1163,6 +1219,7 @@ class OrderedJournal:
         *,
         now_utc_ms: int | None = None,
         require_durable: bool = False,
+        is_replay: bool = False,
     ) -> list[int]:
         """Append multiple ordered events for one instrument under a single lock.
 
@@ -1175,7 +1232,7 @@ class OrderedJournal:
             return []
         ts = int(now_utc_ms if now_utc_ms is not None else time.time() * 1000)
         if require_durable:
-            return self._append_batch_durable_sync(instrument_id, events, ts)
+            return self._append_batch_durable_sync(instrument_id, events, ts, is_replay=is_replay)
         seqs: list[int] = []
         spool_lines: list[str] = []
         prev_next_seq: int | None = None
@@ -1221,9 +1278,14 @@ class OrderedJournal:
                             self._evicted_before_seq.get(instrument_id, 1),
                             evicted.seq + 1,
                         )
-                    buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event))
+                    buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event, is_replay=is_replay))
                     appended_cnt += 1
                     seqs.append(seq)
+                    if is_replay:
+                        if seq > self._replay_only_max_seq.get(instrument_id, 0):
+                            self._replay_only_max_seq[instrument_id] = seq
+                    elif seq > self._live_pending_max_seq.get(instrument_id, 0):
+                        self._live_pending_max_seq[instrument_id] = seq
                     if seq > self._active_seg_max_seq.get(instrument_id, 0):
                         self._active_seg_max_seq[instrument_id] = seq
                     if self._spool_path is not None:
@@ -1295,6 +1357,7 @@ class OrderedJournal:
         events: list[dict[str, Any]],
         *,
         now_utc_ms: int | None = None,
+        is_replay: bool = False,
     ) -> list[int]:
         """Async durable append that awaits group-commit fsync via asyncio.Future (zero thread-pool blocking).
 
@@ -1308,7 +1371,7 @@ class OrderedJournal:
             if not self.can_accept_durable():
                 return []
             records, spool_lines, prev_next_seq, reserved_next = self._reserve_durable_locked(
-                instrument_id, events, ts
+                instrument_id, events, ts, is_replay=is_replay
             )
         if spool_lines:
             persisted = await self._commit_durable_lines_async(spool_lines)
@@ -1349,8 +1412,11 @@ class OrderedJournal:
             prev_res = self._resolved_seq.get(instrument_id, 0)
             if resolv > prev_res:
                 self._resolved_seq[instrument_id] = resolv
-            if self._live_sent_seq.get(instrument_id, 0) < self._resolved_seq.get(instrument_id, 0):
-                self._live_sent_seq[instrument_id] = self._resolved_seq[instrument_id]
+            cur_res = self._resolved_seq.get(instrument_id, 0)
+            if self._live_sent_seq.get(instrument_id, 0) < cur_res:
+                self._live_sent_seq[instrument_id] = cur_res
+            if self._replay_only_sent_seq.get(instrument_id, 0) < cur_res:
+                self._replay_only_sent_seq[instrument_id] = cur_res
             self._prune_acked_ram_locked(instrument_id)
             self._recompute_inst_stats_locked(instrument_id)
             out_resolved = self._resolved_seq.get(instrument_id, 0)
@@ -1387,30 +1453,76 @@ class OrderedJournal:
     # Separated LIVE vs Replay Cursors (Zero Head-of-Line Blocking)
     # ------------------------------------------------------------------
     def live_events(self, instrument_id: str, *, max_items: int = 128) -> list[dict[str, Any]]:
-        """Return strictly fresh events (`seq > max(live_sent_seq, resolved_seq)`) for immediate LIVE delivery.
+        """Return strictly fresh non-replay events (`seq > max(live_sent_seq, resolved_seq)` and `not is_replay`).
 
-        NEVER returns older unacked replay events, preventing head-of-line blocking.
+        NEVER returns older unacked replay events or Recovery/RTX records, preventing HOL blocking
+        and LIVE latency contamination.
         """
         with self._lock:
             floor = max(
                 self._live_sent_seq.get(instrument_id, 0),
                 self._resolved_seq.get(instrument_id, 0),
             )
+            if self._live_pending_max_seq.get(instrument_id, 0) <= floor:
+                return []
             buf = self._buffers.get(instrument_id)
             if not buf or buf[-1].seq <= floor:
                 return []
             out: list[dict[str, Any]] = []
             for rec in buf:
-                if rec.seq > floor:
+                if rec.seq > floor and not rec.is_replay:
                     out.append(rec.event)
                     if len(out) >= max_items:
                         break
             return out
 
+    def has_live_pending(self, instrument_id: str) -> bool:
+        """O(1) check whether `instrument_id` has unsent LIVE (`is_replay=False`) events."""
+        with self._lock:
+            floor = max(
+                self._live_sent_seq.get(instrument_id, 0),
+                self._resolved_seq.get(instrument_id, 0),
+            )
+            return self._live_pending_max_seq.get(instrument_id, 0) > floor
+
     def mark_live_sent(self, instrument_id: str, seq: int) -> None:
         with self._lock:
             if seq > self._live_sent_seq.get(instrument_id, 0):
                 self._live_sent_seq[instrument_id] = int(seq)
+
+    def has_unsent_replay_only(self, instrument_id: str) -> bool:
+        """O(1) check whether `instrument_id` has never-sent Recovery/RTX (`is_replay=True`) events."""
+        with self._lock:
+            floor = max(
+                self._replay_only_sent_seq.get(instrument_id, 0),
+                self._resolved_seq.get(instrument_id, 0),
+            )
+            return self._replay_only_max_seq.get(instrument_id, 0) > floor
+
+    def replay_only_events(self, instrument_id: str, *, max_items: int = 128) -> list[dict[str, Any]]:
+        """Return never-sent Recovery/RTX (`is_replay=True`) events for immediate Replay delivery."""
+        with self._lock:
+            floor = max(
+                self._replay_only_sent_seq.get(instrument_id, 0),
+                self._resolved_seq.get(instrument_id, 0),
+            )
+            if self._replay_only_max_seq.get(instrument_id, 0) <= floor:
+                return []
+            buf = self._buffers.get(instrument_id)
+            if not buf or buf[-1].seq <= floor:
+                return []
+            out: list[dict[str, Any]] = []
+            for rec in buf:
+                if rec.is_replay and rec.seq > floor:
+                    out.append(rec.event)
+                    if len(out) >= max_items:
+                        break
+            return out
+
+    def mark_replay_only_sent(self, instrument_id: str, seq: int) -> None:
+        with self._lock:
+            if seq > self._replay_only_sent_seq.get(instrument_id, 0):
+                self._replay_only_sent_seq[instrument_id] = int(seq)
 
     def reset_live_cursors(self) -> None:
         """Reset LIVE cursors on reconnect so unacked events are cleanly handled by Replay lane."""
@@ -1421,13 +1533,29 @@ class OrderedJournal:
                 latest = max(0, next_s - 1)
                 if latest > self._live_sent_seq.get(inst_id, 0):
                     self._live_sent_seq[inst_id] = latest
+                resolved = self._resolved_seq.get(inst_id, 0)
+                if latest > resolved:
+                    buf = self._buffers.get(inst_id)
+                    if buf:
+                        self._buffers[inst_id] = deque(
+                            JournalRecord(
+                                seq=r.seq,
+                                enqueued_utc_ms=r.enqueued_utc_ms,
+                                event=r.event,
+                                is_replay=(True if r.seq > resolved else r.is_replay),
+                            )
+                            for r in buf
+                        )
+                    if latest > self._replay_only_max_seq.get(inst_id, 0):
+                        self._replay_only_max_seq[inst_id] = latest
+            self._replay_only_sent_seq.clear()
 
     def instruments_with_live_pending(self) -> list[str]:
         with self._lock:
             out: list[str] = []
-            for inst_id, buf in self._buffers.items():
+            for inst_id, live_max in self._live_pending_max_seq.items():
                 floor = max(self._live_sent_seq.get(inst_id, 0), self._resolved_seq.get(inst_id, 0))
-                if buf and buf[-1].seq > floor:
+                if live_max > floor:
                     out.append(inst_id)
             return out
 
@@ -1438,13 +1566,15 @@ class OrderedJournal:
                 resolved = self._resolved_seq.get(inst_id, 0)
                 live_sent = self._live_sent_seq.get(inst_id, 0)
                 latest = max(0, next_s - 1)
-                # Replay covers unacked events already sent on LIVE (or pre-reconnect unacked)
-                if min(latest, live_sent) > resolved:
+                replay_max = self._replay_only_max_seq.get(inst_id, 0)
+                # Replay covers unacked events already sent on LIVE (or pre-reconnect/pre-rotate_epoch)
+                # AND any Recovery/RTX records marked is_replay=True.
+                if min(latest, live_sent) > resolved or replay_max > resolved:
                     out.append(inst_id)
             return out
 
     def replay_unacked_events(self, instrument_id: str, *, max_items: int = 128) -> ReplaySlice:
-        """Return ordered unacked replay events (`resolved_seq < seq <= live_sent_seq`).
+        """Return ordered unacked replay events (`resolved_seq < seq` and `(seq <= live_sent_seq or is_replay)`).
 
         If `resolved_seq + 1` was evicted from RAM, scans ALL disk spool segments FIRST.
         Returns `missing_range=(resolved_seq + 1, first_available - 1)` ONLY if the gap is
@@ -1452,6 +1582,7 @@ class OrderedJournal:
         """
         with self._lock:
             resolved = self._resolved_seq.get(instrument_id, 0)
+            live_sent = self._live_sent_seq.get(instrument_id, 0)
             latest = max(0, self._next_seq.get(instrument_id, 1) - 1)
             if latest <= resolved:
                 return ReplaySlice(events=[])
@@ -1464,9 +1595,10 @@ class OrderedJournal:
                     if rec.seq > resolved:
                         if ram_first_unacked is None:
                             ram_first_unacked = rec.seq
-                        ram_events.append(rec.event)
-                        if len(ram_events) >= max_items:
-                            break
+                        if rec.seq <= live_sent or rec.is_replay:
+                            ram_events.append(rec.event)
+                            if len(ram_events) >= max_items:
+                                break
 
         # Happy path: next expected seq is in RAM
         if ram_first_unacked == expected_next:
@@ -1580,11 +1712,15 @@ class OrderedJournal:
                 latest = max(0, next_s - 1)
                 resolved = self._resolved_seq.get(iid, 0)
                 live_sent = self._live_sent_seq.get(iid, 0)
+                live_max = self._live_pending_max_seq.get(iid, 0)
+                replay_max = self._replay_only_max_seq.get(iid, 0)
                 floor = max(live_sent, resolved)
-                if latest > floor:
-                    live_pending += latest - floor
-                if min(latest, live_sent) > resolved:
-                    replay_backlog += min(latest, live_sent) - resolved
+                inst_live = max(0, live_max - floor)
+                inst_unacked = max(0, latest - resolved)
+                live_pending += inst_live
+                inst_replay = max(0, min(latest, max(live_sent, replay_max)) - resolved)
+                inst_replay = min(inst_replay, inst_unacked)
+                replay_backlog += inst_replay
             ram_buffered = sum(len(b) for b in self._buffers.values())
             missing = {k: [list(r) for r in v] for k, v in self._missing_ranges.items() if v}
             ack_wm = dict(self._acked_seq)
@@ -1598,7 +1734,7 @@ class OrderedJournal:
             "replay_queue_depth": replay_backlog,
             "replay_backlog": replay_backlog,
             "ram_buffered_events": ram_buffered,
-            "spool_size_bytes": self.spool_size_bytes(),
+            "spool_size_bytes": self._total_spool_bytes_approx,
             "spool_rotations": self.spool_rotations,
             "spool_corrupt_lines": self.spool_corrupt_lines,
             "spool_disk_reads": self.spool_disk_reads,

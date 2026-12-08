@@ -411,6 +411,8 @@ class MT5FeedManager:
         self._rejected_frames_count: int = 0
         self._ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
         self._active_ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
+        self._active_ingest_latency_window_60s: deque[tuple[float, float]] = deque(maxlen=10_000)
+        self._active_ingest_samples_since_connect: int = 0
         self._background_ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
         self._history_rpc_latency_samples_ms: deque[float] = deque(maxlen=2_000)
         self._replay_ingest_latency_samples_ms: deque[float] = deque(maxlen=2_000)
@@ -469,6 +471,8 @@ class MT5FeedManager:
         self._rejected_frames_count = 0
         self._ingest_latency_samples_ms.clear()
         self._active_ingest_latency_samples_ms.clear()
+        self._active_ingest_latency_window_60s.clear()
+        self._active_ingest_samples_since_connect = 0
         self._background_ingest_latency_samples_ms.clear()
         self._history_rpc_latency_samples_ms.clear()
         self._replay_ingest_latency_samples_ms.clear()
@@ -639,6 +643,10 @@ class MT5FeedManager:
         ipc_up = connected and self._ipc_state not in ("down", "error", "disconnected", SYMBOL_STATUS_IPC_DOWN)
         ingest_pct = _compute_percentiles(list(self._ingest_latency_samples_ms))
         active_ingest_pct = _compute_percentiles(list(self._active_ingest_latency_samples_ms))
+        cutoff_60s = time.monotonic() - 60.0
+        while self._active_ingest_latency_window_60s and self._active_ingest_latency_window_60s[0][0] < cutoff_60s:
+            self._active_ingest_latency_window_60s.popleft()
+        active_ingest_60s_pct = _compute_percentiles([v for _, v in self._active_ingest_latency_window_60s])
         bg_ingest_pct = _compute_percentiles(list(self._background_ingest_latency_samples_ms))
         history_rpc_pct = _compute_percentiles(list(self._history_rpc_latency_samples_ms))
         replay_ingest_pct = _compute_percentiles(list(self._replay_ingest_latency_samples_ms))
@@ -722,6 +730,8 @@ class MT5FeedManager:
             "latency_max_ms": ingest_pct["max_ms"],
             "latency_samples": ingest_pct["samples"],
             "active_ingest_latency": active_ingest_pct,
+            "active_ingest_latency_60s": active_ingest_60s_pct,
+            "active_ingest_samples_since_connect": self._active_ingest_samples_since_connect,
             "background_ingest_latency": bg_ingest_pct,
             "history_rpc_latency": history_rpc_pct,
             "replay_ingest_latency": replay_ingest_pct,
@@ -951,6 +961,7 @@ class MT5FeedManager:
             now_ms = int(time.time() * 1000)
             self._connected_at = now_ms
             self._last_message_at = now_ms
+            self._active_ingest_samples_since_connect = 0
             market_ws_hub._update_provider_telemetry(PROVIDER_ID, status="connected")
 
         # Re-subscribe all currently active /ws/market and DOM symbols (local + distributed) after reconnect
@@ -1539,6 +1550,15 @@ class MT5FeedManager:
                             )
                             if is_active_inst:
                                 self._active_ingest_latency_samples_ms.append(ingest_delta)
+                                now_m = time.monotonic()
+                                self._active_ingest_latency_window_60s.append((now_m, ingest_delta))
+                                cutoff_60s = now_m - 60.0
+                                while (
+                                    self._active_ingest_latency_window_60s
+                                    and self._active_ingest_latency_window_60s[0][0] < cutoff_60s
+                                ):
+                                    self._active_ingest_latency_window_60s.popleft()
+                                self._active_ingest_samples_since_connect += 1
                             else:
                                 self._background_ingest_latency_samples_ms.append(ingest_delta)
 

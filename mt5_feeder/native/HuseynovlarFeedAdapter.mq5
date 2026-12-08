@@ -1101,6 +1101,18 @@ int RtxNextReplaySlot()
    return -1;
 }
 
+// Attach top-level `"is_retransmit":true` to an RTX replay envelope WITHOUT altering
+// original event identity, seq, first_seq, timestamps, or tick payload.
+string RtxBuildReplayPayload(const string &orig_payload)
+{
+   int n = StringLen(orig_payload);
+   if(n <= 2 || StringGetCharacter(orig_payload, 0) != '{')
+      return orig_payload;
+   if(StringFind(orig_payload, "\"is_retransmit\":") >= 0)
+      return orig_payload;
+   return "{\"is_retransmit\":true," + StringSubstr(orig_payload, 1);
+}
+
 //+------------------------------------------------------------------+
 //| Per-Symbol Transmitted Batch History (Exact ACK Watermarks)       |
 //+------------------------------------------------------------------+
@@ -2423,7 +2435,7 @@ void DrainTransportBounded(const int budget_us_override = -1, const int max_fram
          else
          {
             uchar rpayload[];
-            Utf8Encode(g_rtx_payload[rslot], rpayload);
+            Utf8Encode(RtxBuildReplayPayload(g_rtx_payload[rslot]), rpayload);
             g_tx_len                = WsBuildClientFrame(0x1, rpayload, g_tx_buf);
             g_tx_offset             = 0;
             g_inflight_active       = true;

@@ -1167,10 +1167,14 @@ async def test_handshake_gate_steady_state_identical_same_ms_and_old_epoch_purge
     assert [f for f in published if f["type"] == "dom_snapshot"] == []
 
     batches = [f for f in published if f["type"] == "tick_batch"]
-    assert len(batches) == 1
-    assert batches[0]["stream_epoch"] == feeder.stream_epoch
-    assert [e["seq"] for e in batches[0]["events"]] == [1, 2, 3]
-    assert [e["source_time_ms_raw"] for e in batches[0]["events"]] == [
+    assert all(b["stream_epoch"] == feeder.stream_epoch for b in batches)
+    live_events = [e for b in batches if not b.get("is_replay") for e in b["events"]]
+    replay_events = [e for b in batches if b.get("is_replay") for e in b["events"]]
+    assert [e["seq"] for e in live_events] == [3]
+    assert [e["seq"] for e in replay_events] == [1, 2]
+    all_events = sorted(live_events + replay_events, key=lambda e: e["seq"])
+    assert [e["seq"] for e in all_events] == [1, 2, 3]
+    assert [e["source_time_ms_raw"] for e in all_events] == [
         1700000005000,
         1700000005000,
         1700000005000,

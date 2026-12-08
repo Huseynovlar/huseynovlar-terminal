@@ -1938,3 +1938,342 @@ async def test_v219_concurrent_same_original_delivered_once(tmp_path: Path) -> N
     assert feeder.journal.latest_seq(inst) == 2
     assert len(feeder.journal.live_events(inst, max_items=100)) == 2
     feeder.journal.close()
+
+
+@pytest.mark.asyncio
+async def test_v219_interleaved_live_recovery_rtx_no_skip_no_dup_honest_latency(tmp_path: Path) -> None:
+    from app.modules.mt5_feed.router import MT5FeedManager
+
+    feeder, inst = _v219_native_feeder(tmp_path, "interleave")
+    feeder.set_active_subscription(inst)
+    now_ms = int(time.time() * 1000)
+
+    def _mk_native_frame(
+        seqs: list[int],
+        cap_ms: int,
+        *,
+        is_recovery: bool = False,
+        is_retransmit: bool = False,
+    ) -> dict[str, Any]:
+        fr = build_tick_batch(
+            feed_id=feeder.config.feed_id,
+            stream_epoch="mql5-native-ep1",
+            instrument_id=inst,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            events=[_make_tick(s, 2650.0 + s * 0.01, 2650.2 + s * 0.01, now_ms + s, cap_ms=cap_ms) for s in seqs],
+        )
+        fr["is_recovery"] = is_recovery
+        if is_retransmit:
+            fr["is_retransmit"] = True
+        return fr
+
+    # 1. Interleave UNSENT LIVE (1,2) -> Recovery (3,4) -> LIVE (5,6) -> RTX (7,8) -> delayed LIVE (9)
+    assert await feeder._on_native_frame(_mk_native_frame([1, 2], now_ms - 5)) is True
+    assert await feeder._on_native_frame(_mk_native_frame([3, 4], now_ms - 2500, is_recovery=True)) is True
+    assert await feeder._on_native_frame(_mk_native_frame([5, 6], now_ms - 4)) is True
+    assert await feeder._on_native_frame(_mk_native_frame([7, 8], now_ms - 1800, is_retransmit=True)) is True
+    assert await feeder._on_native_frame(_mk_native_frame([9], now_ms - 350)) is True  # real delayed LIVE
+
+    assert feeder.journal.latest_seq(inst) == 9
+    # Unsent LIVE events (1,2,5,6,9) MUST NOT be skipped by Recovery/RTX
+    live_peek = [e["seq"] for e in feeder.journal.live_events(inst, max_items=100)]
+    assert live_peek == [1, 2, 5, 6, 9]
+    # Replay-only events (3,4,7,8) MUST NOT pull unsent LIVE events
+    replay_peek = [e["seq"] for e in feeder.journal.replay_only_events(inst, max_items=100)]
+    assert replay_peek == [3, 4, 7, 8]
+
+    mgr = MT5FeedManager()
+    mgr.reset_for_tests()
+    mgr._subscribed_active[inst] = {"provider_id": "mt5_exness", "symbol": "XAUUSD", "instrument_id": inst}
+    mgr._activate_epoch_lease(feeder.config.feed_id, feeder.stream_epoch)
+
+    emitted: list[dict[str, Any]] = []
+
+    async def _send_to_mgr(payload: dict[str, Any]) -> None:
+        emitted.append(payload)
+        ack = await mgr.handle_message(payload)
+        if isinstance(ack, dict) and ack.get("type") == "ack":
+            feeder.journal.ack(
+                ack["instrument_id"],
+                ack["highest_contiguous_durable_seq"],
+                highest_delivered_seq=ack.get("highest_delivered_seq"),
+                highest_resolved_seq=ack.get("highest_resolved_seq"),
+            )
+
+    # Flush LIVE then Replay immediately (Recovery/RTX must NOT wait 2s unacked_retry_sec)
+    live_sent = await feeder._flush_live_journal_v2(_send_to_mgr, max_batches=16)
+    replay_sent = await feeder._flush_replay_journal_v2(_send_to_mgr, max_batches=16)
+    assert live_sent == 1
+    assert replay_sent == 1
+
+    live_batches = [m for m in emitted if m.get("type") == "tick_batch" and not m.get("is_replay")]
+    replay_batches = [m for m in emitted if m.get("type") == "tick_batch" and m.get("is_replay")]
+    assert [e["seq"] for b in live_batches for e in b["events"]] == [1, 2, 5, 6, 9]
+    assert [e["seq"] for b in replay_batches for e in b["events"]] == [3, 4, 7, 8]
+
+    # Every seq 1..9 durably ACKed contiguously with ZERO gaps, ZERO duplicates, ZERO queue remaining
+    assert feeder.journal.resolved_seq(inst) == 9
+    assert feeder.journal.queue_stats()[0] == 0
+    assert mgr._duplicate_events_count == 0
+
+    st = mgr.get_status(local_only=True)
+    # Active ingest has ONLY the 5 LIVE samples (including genuinely delayed 350ms tick, excluding 2500ms/1800ms)
+    assert st["active_ingest_latency"]["samples"] == 5
+    assert st["active_ingest_latency_60s"]["samples"] == 5
+    assert st["active_ingest_samples_since_connect"] == 5
+    assert st["active_ingest_latency"]["max_ms"] >= 300.0
+    assert st["active_ingest_latency"]["max_ms"] < 1000.0
+    # Recovery & RTX ticks honestly recorded in replay_ingest_latency
+    assert st["replay_ingest_latency"]["samples"] == 4
+    assert st["replay_ingest_latency"]["max_ms"] >= 1700.0
+
+    # Verify MQ5 RTX envelope tagger preserves original payload verbatim
+    mq5_src = (Path(__file__).resolve().parents[2] / "mt5_feeder" / "native" / "HuseynovlarFeedAdapter.mq5").read_text(
+        encoding="utf-8"
+    )
+    assert "string RtxBuildReplayPayload(" in mq5_src
+    assert 'Utf8Encode(RtxBuildReplayPayload(g_rtx_payload[rslot]), rpayload);' in mq5_src
+    feeder.journal.close()
+
+
+@pytest.mark.asyncio
+async def test_v219_rotate_epoch_and_reconnect_route_carried_over_to_replay_zero_gaps(tmp_path: Path) -> None:
+    from app.modules.mt5_feed.router import MT5FeedManager
+
+    feeder, inst = _v219_native_feeder(tmp_path, "rot_reconn")
+    feeder.set_active_subscription(inst)
+    now_ms = int(time.time() * 1000)
+
+    # Pre-rotation unacked events (older capture_time)
+    for s in (1, 2, 3):
+        feeder.journal.append(
+            inst,
+            _make_tick(None, 2650.0 + s, 2650.2 + s, now_ms - 2000 + s, cap_ms=now_ms - 2000),
+        )
+    assert feeder.journal.latest_seq(inst) == 3
+
+    # Rotate epoch (failover/failback): carried-over 1..3 MUST route to Replay, NOT LIVE
+    new_ep = f"{feeder.stream_epoch}-native-2"
+    rot = feeder.journal.rotate_epoch(new_ep, carry_over_unacked=True)
+    feeder.stream_epoch = new_ep
+    assert rot["rotated"] is True
+    assert feeder.journal.live_events(inst, max_items=100) == []
+    assert inst in feeder.journal.instruments_with_replay_pending()
+
+    # New LIVE events in new epoch (4, 5) MUST flow on LIVE
+    for s in (4, 5):
+        feeder.journal.append(inst, _make_tick(None, 2660.0 + s, 2660.2 + s, now_ms + s, cap_ms=now_ms - 5))
+    assert [e["seq"] for e in feeder.journal.live_events(inst, max_items=100)] == [4, 5]
+
+    mgr = MT5FeedManager()
+    mgr.reset_for_tests()
+    mgr._subscribed_active[inst] = {"provider_id": "mt5_exness", "symbol": "XAUUSD", "instrument_id": inst}
+    mgr._activate_epoch_lease(feeder.config.feed_id, feeder.stream_epoch)
+
+    emitted: list[dict[str, Any]] = []
+
+    async def _send(payload: dict[str, Any]) -> None:
+        emitted.append(payload)
+        ack = await mgr.handle_message(payload)
+        if isinstance(ack, dict) and ack.get("type") == "ack":
+            feeder.journal.ack(
+                ack["instrument_id"],
+                ack["highest_contiguous_durable_seq"],
+                highest_delivered_seq=ack.get("highest_delivered_seq"),
+                highest_resolved_seq=ack.get("highest_resolved_seq"),
+            )
+
+    await feeder._flush_unacked_journal_v2(_send, max_batches=16)
+    assert feeder.journal.resolved_seq(inst) == 5
+    assert feeder.journal.queue_stats()[0] == 0
+    assert mgr._duplicate_events_count == 0
+    st1 = mgr.get_status(local_only=True)
+    assert st1["active_ingest_latency"]["samples"] == 2  # only new-epoch LIVE 4,5
+    assert st1["replay_ingest_latency"]["samples"] == 3  # carried-over 1,2,3
+    assert st1["active_ingest_samples_since_connect"] == 2
+
+    # Simulate WS reconnect: register() resets samples_since_connect while preserving 10k active_ingest_latency
+    class _DummyWS:
+        async def send_json(self, _data: dict[str, Any]) -> None:
+            return None
+
+    await mgr.register(_DummyWS())  # type: ignore[arg-type]
+    st2 = mgr.get_status(local_only=True)
+    assert st2["active_ingest_samples_since_connect"] == 0
+    assert st2["active_ingest_latency"]["samples"] == 2  # untouched historical window
+
+    # Unacked event before reconnect + new LIVE event after reconnect
+    feeder.journal.append(inst, _make_tick(None, 2670.0, 2670.2, now_ms + 10, cap_ms=now_ms - 1500))
+    feeder.journal.reset_live_cursors()
+    feeder.journal.append(inst, _make_tick(None, 2671.0, 2671.2, now_ms + 20, cap_ms=now_ms - 3))
+    await feeder._flush_unacked_journal_v2(_send, max_batches=16)
+    assert feeder.journal.resolved_seq(inst) == 7
+    assert feeder.journal.queue_stats()[0] == 0
+    st3 = mgr.get_status(local_only=True)
+    assert st3["active_ingest_samples_since_connect"] == 1
+    assert st3["active_ingest_latency"]["samples"] == 3
+    feeder.journal.close()
+
+
+@pytest.mark.asyncio
+async def test_v219_concurrent_live_flusher_no_duplicate_sends_and_active_priority_no_starvation(
+    tmp_path: Path,
+) -> None:
+    feeder, active_inst = _v219_native_feeder(tmp_path, "conc_prio")
+    feeder.set_active_subscription(active_inst)
+    now_ms = int(time.time() * 1000)
+
+    bg_insts = [f"mt5_exness:Exness-MT5Real:standard:BG{i}m" for i in range(12)]
+    for iid in bg_insts:
+        feeder.journal.append(iid, _make_tick(None, 100.0, 100.1, now_ms, cap_ms=now_ms - 5))
+    feeder.journal.append(active_inst, _make_tick(None, 2650.0, 2650.2, now_ms, cap_ms=now_ms - 2))
+
+    sent_order: list[tuple[str, list[int]]] = []
+    injected_mid_wave = False
+
+    async def _yielding_send(payload: dict[str, Any]) -> None:
+        nonlocal injected_mid_wave
+        if payload.get("type") == "tick_batch":
+            sent_order.append((payload["instrument_id"], [e["seq"] for e in payload["events"]]))
+            # Inject a fresh active tick mid-background-wave to verify bounded active preemption
+            if not injected_mid_wave and len(sent_order) == 3:
+                injected_mid_wave = True
+                feeder.journal.append(active_inst, _make_tick(None, 2651.0, 2651.2, now_ms + 1, cap_ms=now_ms))
+        await asyncio.sleep(0)
+
+    # Fire 4 concurrent flush calls (simulating urgent_flusher + streamer race)
+    await asyncio.gather(*(feeder._flush_live_journal_v2(_yielding_send, max_batches=32) for _ in range(4)))
+
+    # Strict zero duplicate LIVE sends across concurrent flushers
+    seen_pairs: set[tuple[str, int]] = set()
+    for iid, seqs in sent_order:
+        for sq in seqs:
+            assert (iid, sq) not in seen_pairs, f"Duplicate LIVE send for {(iid, sq)}"
+            seen_pairs.add((iid, sq))
+
+    # Active instrument MUST be first AND preempted before all 12 background batches finish
+    assert sent_order[0] == (active_inst, [1])
+    second_active_pos = next(i for i, item in enumerate(sent_order) if item == (active_inst, [2]))
+    assert second_active_pos < len(sent_order) - 1, "Mid-wave active tick must preempt remaining background batches"
+    # All 12 background instruments delivered (zero starvation)
+    bg_delivered = {iid for iid, _ in sent_order if iid != active_inst}
+    assert bg_delivered == set(bg_insts)
+    feeder.journal.close()
+
+
+def test_v219_diagnostic_snapshot_zero_glob_stat_o1_spool_size(tmp_path: Path) -> None:
+    journal = OrderedJournal(
+        feed_id="f-o1",
+        stream_epoch="ep-o1",
+        spool_path=tmp_path / "journal.jsonl",
+        fsync_policy="periodic",
+    )
+    now_ms = int(time.time() * 1000)
+    inst = "mt5_exness:Exness-MT5Real:standard:XAUUSDm"
+    assert journal.append_batch(inst, [_make_tick(None, 2650.0, 2650.2, now_ms)], require_durable=True) == [1]
+
+    def _forbid_glob_stat() -> int:
+        raise AssertionError("diagnostic_snapshot must NOT call spool_size_bytes() glob/stat")
+
+    journal.spool_size_bytes = _forbid_glob_stat  # type: ignore[method-assign]
+    snap = journal.diagnostic_snapshot()
+    assert snap["spool_size_bytes"] > 0
+    assert snap["live_queue_depth"] == 1
+    assert snap["replay_queue_depth"] == 0
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_v219_358_instruments_load_active_priority_no_starvation_zero_gaps(tmp_path: Path) -> None:
+    from app.modules.mt5_feed.router import MT5FeedManager
+
+    feeder, _ = _v219_native_feeder(tmp_path, "load358")
+    all_insts = [f"mt5_exness:Exness-MT5Real:standard:SYM{i:03d}m" for i in range(358)]
+    active_insts = all_insts[:3]
+    for aid in active_insts:
+        feeder.set_active_subscription(aid)
+
+    mgr = MT5FeedManager()
+    mgr.reset_for_tests()
+    for idx, aid in enumerate(active_insts):
+        mgr._subscribed_active[aid] = {"provider_id": "mt5_exness", "symbol": f"SYM{idx:03d}", "instrument_id": aid}
+    mgr._activate_epoch_lease(feeder.config.feed_id, feeder.stream_epoch)
+
+    live_flush_order: list[str] = []
+
+    async def _send_to_mgr(payload: dict[str, Any]) -> None:
+        if payload.get("type") == "tick_batch" and not payload.get("is_replay"):
+            live_flush_order.append(str(payload["instrument_id"]))
+        ack = await mgr.handle_message(payload)
+        if isinstance(ack, dict) and ack.get("type") == "ack":
+            feeder.journal.ack(
+                ack["instrument_id"],
+                ack["highest_contiguous_durable_seq"],
+                highest_delivered_seq=ack.get("highest_delivered_seq"),
+                highest_resolved_seq=ack.get("highest_resolved_seq"),
+            )
+
+    # Burst across all 358 instruments: LIVE + Recovery + RTX interleaved
+    base_ms = int(time.time() * 1000)
+    ingest_tasks = []
+    for idx, iid in enumerate(all_insts):
+        now_ms = int(time.time() * 1000)
+        fr_live = build_tick_batch(
+            feed_id=feeder.config.feed_id,
+            stream_epoch="mql5-native-ep1",
+            instrument_id=iid,
+            provider_id="mt5_exness",
+            broker_symbol=f"SYM{idx:03d}m",
+            events=[_make_tick(1, 100.0 + idx * 0.01, 100.1 + idx * 0.01, now_ms, cap_ms=now_ms)],
+        )
+        ingest_tasks.append(feeder._on_native_frame(fr_live))
+        if idx < 10:
+            # Interleave Recovery (idx 0..4) and RTX (idx 5..9) with 2500ms old capture_time
+            fr_rec = build_tick_batch(
+                feed_id=feeder.config.feed_id,
+                stream_epoch="mql5-native-ep1",
+                instrument_id=iid,
+                provider_id="mt5_exness",
+                broker_symbol=f"SYM{idx:03d}m",
+                events=[
+                    _make_tick(2, 100.0 + idx * 0.01, 100.1 + idx * 0.01, base_ms - 2500, cap_ms=base_ms - 2500)
+                ],
+            )
+            if idx < 5:
+                fr_rec["is_recovery"] = True
+            else:
+                fr_rec["is_retransmit"] = True
+            ingest_tasks.append(feeder._on_native_frame(fr_rec))
+
+    results = await asyncio.gather(*ingest_tasks)
+    assert all(r is True for r in results)
+
+    # Drain all 358 instruments using bounded batches (proving zero starvation of background & recovery)
+    t_flush0 = time.monotonic()
+    for _ in range(16):
+        await feeder._flush_live_journal_v2(_send_to_mgr, max_batches=128)
+        await feeder._flush_replay_journal_v2(_send_to_mgr, max_batches=16, time_budget_ms=50.0)
+        if feeder.journal.queue_stats()[0] == 0:
+            break
+    flush_elapsed_ms = (time.monotonic() - t_flush0) * 1000.0
+
+    # Active instruments MUST be flushed first ahead of all 355 background instruments
+    assert set(live_flush_order[:3]) == set(active_insts)
+    assert len(live_flush_order) == 358
+    assert flush_elapsed_ms < 2000.0
+    assert feeder.journal.queue_stats()[0] == 0
+    assert mgr._duplicate_events_count == 0
+    for idx, iid in enumerate(all_insts):
+        expected_seq = 2 if idx < 10 else 1
+        assert feeder.journal.resolved_seq(iid) == expected_seq, f"instrument {iid} incomplete"
+
+    st = mgr.get_status(local_only=True)
+    assert st["active_ingest_latency"]["samples"] == 3
+    # Recovery/RTX 2500ms-old ticks MUST NOT contaminate active_ingest_latency
+    assert st["active_ingest_latency"]["max_ms"] < 2000.0
+    assert st["active_ingest_latency_60s"]["samples"] == 3
+    assert st["replay_ingest_latency"]["samples"] == 10
+    assert st["replay_ingest_latency"]["max_ms"] >= 2400.0
+    feeder.journal.close()
+
