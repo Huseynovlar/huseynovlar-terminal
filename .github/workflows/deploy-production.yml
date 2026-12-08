@@ -435,22 +435,7 @@ jobs:
             echo "COMMIT_EPOCH=$COMMIT_EPOCH"
             echo "FORCE_DEPLOY=$( [ "$FORCE_FULL" = "true" ] && echo 1 || echo 0 )"
           } > bundle/release_meta.env
-          python3 -c '
-          import json, os, time
-          manifest = {
-              "tag": os.environ["TAG"],
-              "commit_sha": os.environ["GITHUB_SHA"],
-              "commit_epoch": int(os.environ["COMMIT_EPOCH"]),
-              "packaged_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-              "changed_summary": os.environ["CHANGED_SUMMARY"],
-              "components": {
-                  "backend": {"built": os.environ["BUILD_BE"] == "true", "digest": os.environ.get("BE_DIGEST") or None},
-                  "frontend": {"built": os.environ["BUILD_FE"] == "true", "digest": os.environ.get("FE_DIGEST") or None},
-                  "mt5_feeder": {"included": os.environ["DEPLOY_FEEDER"] == "true"},
-              },
-          }
-          print(json.dumps(manifest, indent=2))
-          ' > bundle/release-manifest.json
+          python3 -c 'import json, os, time; print(json.dumps({"tag": os.environ["TAG"], "commit_sha": os.environ["GITHUB_SHA"], "commit_epoch": int(os.environ["COMMIT_EPOCH"]), "packaged_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "changed_summary": os.environ["CHANGED_SUMMARY"], "components": {"backend": {"built": os.environ["BUILD_BE"] == "true", "digest": os.environ.get("BE_DIGEST") or None}, "frontend": {"built": os.environ["BUILD_FE"] == "true", "digest": os.environ.get("FE_DIGEST") or None}, "mt5_feeder": {"included": os.environ["DEPLOY_FEEDER"] == "true"}}}, indent=2))' > bundle/release-manifest.json
           (
             cd bundle
             find . -maxdepth 1 -type f ! -name 'SHA256SUMS' | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum
