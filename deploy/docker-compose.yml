@@ -5,7 +5,7 @@
 #
 # Network policy:
 #   - `frontend` binds ONLY to 127.0.0.1:${FRONTEND_LOCAL_PORT:-18443}:8080 (proxied by existing NetBird Caddy; 0 public ports).
-#   - `backend` binds ONLY to ${BACKEND_PRIVATE_BIND_IP}:8000:8000 (NetBird private IP, e.g. 100.104.56.98; never 0.0.0.0; no fallback).
+#   - `backend` binds ONLY to ${BACKEND_PRIVATE_BIND_IP}:8000:8000 (NetBird private IP, e.g. 100.104.165.77; never 0.0.0.0; no fallback).
 #   - `panel_internal` is isolated (no internet).
 #   - `exness_mt5_ingest` is a shared internal Docker network for zero-latency MT5 Bridge EA traffic (<1ms).
 #   - `panel_docker_proxy` isolates `docker-socket-proxy` from every service except `backend`.

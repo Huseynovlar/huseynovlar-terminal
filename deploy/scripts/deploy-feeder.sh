@@ -15,7 +15,30 @@ COMMIT_SHA="${3:-unknown}"
 TARGET_DIR="${MT5_FEEDER_TARGET_DIR:-/opt/mt5/mt5_market_feeder/drive_c/mt5_app/mt5_feeder}"
 FEEDER_CONTAINER="${MT5_FEEDER_CONTAINER:-mt5-market-feeder}"
 FEEDER_SUPERVISOR_PROG="${MT5_FEEDER_SUPERVISOR_PROG:-market-feeder}"
-BACKEND_STATUS_URL="${MT5_FEEDER_STATUS_URL:-http://100.104.56.98:8000/healthz}"
+ENV_FILE="${TERMINAL_ENV_FILE:-/opt/huseynovlar-terminal/.env}"
+BACKEND_PORT="${BACKEND_PORT:-8000}"
+MARKET_INGEST_PORT="${MARKET_INGEST_PORT:-8001}"
+
+if [ -z "${BACKEND_PRIVATE_BIND_IP:-}" ] && [ -f "$ENV_FILE" ]; then
+  BACKEND_PRIVATE_BIND_IP="$(
+    grep -E '^[[:space:]]*(export[[:space:]]+)?BACKEND_PRIVATE_BIND_IP=' "$ENV_FILE" \
+      | tail -n 1 \
+      | sed -E 's/^[[:space:]]*(export[[:space:]]+)?BACKEND_PRIVATE_BIND_IP=//' \
+      | tr -d '\r"' | tr -d "'"
+  )"
+fi
+
+if [ -n "${BACKEND_PRIVATE_BIND_IP:-}" ]; then
+  DEFAULT_BACKEND_HEALTHZ_URL="http://${BACKEND_PRIVATE_BIND_IP}:${BACKEND_PORT}/healthz"
+  DEFAULT_FEEDER_STATUS_URL="http://${BACKEND_PRIVATE_BIND_IP}:${MARKET_INGEST_PORT}/api/v1/mt5-feed/status"
+else
+  DEFAULT_BACKEND_HEALTHZ_URL=""
+  DEFAULT_FEEDER_STATUS_URL=""
+fi
+
+# Backend healthz is checked on port 8000; Feeder status API is checked on port 8001 (Market Ingest).
+BACKEND_HEALTHZ_URL="${BACKEND_HEALTHZ_URL:-${MT5_FEEDER_STATUS_URL:-$DEFAULT_BACKEND_HEALTHZ_URL}}"
+FEEDER_STATUS_URL="${MT5_FEEDER_FEED_STATUS_URL:-$DEFAULT_FEEDER_STATUS_URL}"
 
 if [ -z "$SRC_DIR" ] || [ ! -d "$SRC_DIR" ]; then
   echo "Usage: $0 <staged_mt5_feeder_dir> [sha256_manifest] [commit_sha]" >&2
@@ -81,24 +104,30 @@ restart_feeder_only() {
 }
 
 verify_feeder_running() {
-  local attempt feed_json status_endpoint
-  status_endpoint="${MT5_FEEDER_FEED_STATUS_URL:-${BACKEND_STATUS_URL%/healthz}/api/v1/mt5-feed/status}"
+  local attempt feed_json
   for attempt in $(seq 1 25); do
     local proc_ok=1
     if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -Fxq "$FEEDER_CONTAINER"; then
       docker exec "$FEEDER_CONTAINER" supervisorctl status "$FEEDER_SUPERVISOR_PROG" 2>/dev/null | grep -q "RUNNING" || proc_ok=0
     fi
     if [ "$proc_ok" -eq 1 ]; then
-      # Verify real fresh quote flow (connected + catalog + fresh/last_message_at) when status endpoint is reachable
-      feed_json="$(curl -fsS --max-time 3 "$status_endpoint" 2>/dev/null || true)"
+      # Verify real fresh quote flow on Market Ingest (:8001) when status endpoint is configured
+      feed_json=""
+      if [ -n "$FEEDER_STATUS_URL" ]; then
+        feed_json="$(curl -fsS --max-time 3 "$FEEDER_STATUS_URL" 2>/dev/null || true)"
+      fi
       if [ -n "$feed_json" ]; then
         if printf '%s' "$feed_json" | grep -q '"connected":true' && \
            (printf '%s' "$feed_json" | grep -q '"fresh":true' || printf '%s' "$feed_json" | grep -Eq '"active_symbols_count":[1-9]'); then
           return 0
         fi
-      elif curl -fsS --max-time 3 "$BACKEND_STATUS_URL" >/dev/null 2>&1; then
-        # Fallback if status endpoint is auth-gated on :8000 and :8001 is not yet enabled
+      elif [ -n "$BACKEND_HEALTHZ_URL" ] && curl -fsS --max-time 3 "$BACKEND_HEALTHZ_URL" >/dev/null 2>&1; then
+        # Fallback to Backend /healthz (:8000) if :8001 status endpoint is temporarily unreachable
         if [ "$attempt" -ge 5 ]; then
+          return 0
+        fi
+      elif [ -z "$FEEDER_STATUS_URL" ] && [ -z "$BACKEND_HEALTHZ_URL" ]; then
+        if [ "$attempt" -ge 3 ]; then
           return 0
         fi
       fi

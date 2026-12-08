@@ -11,9 +11,16 @@ sudo chmod +x "${INSTALL_DIR}/mt5-watchdog.py"
 
 if [[ ! -f /etc/huseynovlar/watchdog.env ]]; then
   sudo mkdir -p /etc/huseynovlar
-  cat <<'EOF' | sudo tee /etc/huseynovlar/watchdog.env >/dev/null
-# For NetBird private ingest use: TERMINAL_API_URL=http://100.104.56.98:8000/api/v1
-TERMINAL_API_URL=http://100.104.56.98:8000/api/v1
+  DEFAULT_API_URL="${TERMINAL_API_URL:-}"
+  if [[ -z "$DEFAULT_API_URL" && -n "${BACKEND_PRIVATE_BIND_IP:-}" ]]; then
+    DEFAULT_API_URL="http://${BACKEND_PRIVATE_BIND_IP}:${BACKEND_PORT:-8000}/api/v1"
+  fi
+  if [[ -z "$DEFAULT_API_URL" ]]; then
+    DEFAULT_API_URL="${BASE_URL}/api/v1"
+  fi
+  cat <<EOF | sudo tee /etc/huseynovlar/watchdog.env >/dev/null
+# For NetBird private ingest set BACKEND_PRIVATE_BIND_IP or TERMINAL_API_URL=http://<BACKEND_PRIVATE_BIND_IP>:8000/api/v1
+TERMINAL_API_URL=${DEFAULT_API_URL}
 TERMINAL_RO_TOKEN=PASTE_YOUR_HTRO_READ_ONLY_TOKEN
 WATCHDOG_THRESHOLD_SEC=180
 WATCHDOG_POLL_SEC=60

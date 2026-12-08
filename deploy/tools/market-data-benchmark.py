@@ -15,6 +15,7 @@ import argparse
 import contextlib
 import json
 import math
+import os
 import signal
 import subprocess
 import sys
@@ -188,12 +189,23 @@ def _compare_reports(before_path: Path, after_path: Path) -> int:
     return 0
 
 
+def _default_api_url() -> str:
+    explicit = (os.environ.get("MARKET_INGEST_URL") or os.environ.get("MT5_FEEDER_API_URL") or "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    port = (os.environ.get("MARKET_INGEST_PORT") or "8001").strip()
+    bind_ip = (os.environ.get("BACKEND_PRIVATE_BIND_IP") or "").strip()
+    if bind_ip and bind_ip not in ("0.0.0.0", "::", "*"):
+        return f"http://{bind_ip}:{port}"
+    return f"http://127.0.0.1:{port}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Huseynovlar Market Data V2 Production Benchmark & Soak Tool")
     parser.add_argument(
         "--api-url",
-        default="http://100.104.56.98:8001",
-        help="Market Ingest (:8001, default) or Backend (:8000) base URL",
+        default=_default_api_url(),
+        help="Market Ingest (:8001, default via MARKET_INGEST_URL or BACKEND_PRIVATE_BIND_IP) or Backend (:8000) base URL",
     )
     parser.add_argument("--token", default="", help="Optional Bearer token")
     parser.add_argument("--duration", type=int, default=60, help="Benchmark/soak duration in seconds (86400 for 24h)")

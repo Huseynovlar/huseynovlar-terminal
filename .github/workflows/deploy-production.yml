@@ -15,7 +15,7 @@ concurrency:
 env:
   DOCKER_BUILDKIT: "1"
   COMPOSE_DOCKER_CLI_BUILD: "1"
-  DEPLOY_HOST: "100.104.56.98"
+  DEPLOY_HOST: "${{ vars.DEPLOY_HOST || vars.BACKEND_PRIVATE_BIND_IP || '100.104.165.77' }}"
   DEPLOY_USER: deploy-bot
 
 jobs:

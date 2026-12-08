@@ -2,7 +2,7 @@
 """Huseynovlar Terminal — Standalone MT5 Watchdog (Section 8.1).
 
 Monitors ONLY local MT5 Docker containers via Terminal Read-Only API Token
-(e.g. TERMINAL_API_URL=http://100.104.56.98:8000/api/v1 over NetBird) and
+(e.g. TERMINAL_API_URL=http://<BACKEND_PRIVATE_BIND_IP>:8000/api/v1 over NetBird) and
 performs safe anti-flapping restarts (max 2/hour) when heartbeats stall outside
 weekend close.
 
@@ -26,7 +26,19 @@ import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
 
-TERMINAL_API = os.environ.get("TERMINAL_API_URL", "https://terminal.huseynovlar.org/api/v1").rstrip("/")
+
+def _resolve_terminal_api() -> str:
+    explicit = os.environ.get("TERMINAL_API_URL", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    bind_ip = os.environ.get("BACKEND_PRIVATE_BIND_IP", "").strip()
+    if bind_ip and bind_ip not in ("0.0.0.0", "::", "*"):
+        port = os.environ.get("BACKEND_PORT", "8000").strip() or "8000"
+        return f"http://{bind_ip}:{port}/api/v1"
+    return "https://terminal.huseynovlar.org/api/v1"
+
+
+TERMINAL_API = _resolve_terminal_api()
 API_TOKEN = os.environ.get("TERMINAL_RO_TOKEN", "").strip()
 THRESHOLD_SEC = int(os.environ.get("WATCHDOG_THRESHOLD_SEC", "180"))
 POLL_INTERVAL_SEC = int(os.environ.get("WATCHDOG_POLL_SEC", "60"))

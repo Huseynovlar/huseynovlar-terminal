@@ -258,7 +258,9 @@ if dc "$TAG" up -d --remove-orphans --wait --wait-timeout 150 && verify_private_
   # -------------------------------------------------------------------------
   if [ -d "$TMP/mt5_feeder" ] && [ -f "$TMP/deploy-feeder.sh" ]; then
     FEEDER_COMMIT="$(cat "$TMP/mt5_feeder.commit_sha" 2>/dev/null || echo "$TAG")"
-    MT5_FEEDER_STATUS_URL="http://${BIND_IP}:8001/healthz" \
+    BACKEND_PRIVATE_BIND_IP="$BIND_IP" \
+    BACKEND_HEALTHZ_URL="http://${BIND_IP}:8000/healthz" \
+    MT5_FEEDER_FEED_STATUS_URL="http://${BIND_IP}:8001/api/v1/mt5-feed/status" \
       bash "$TMP/deploy-feeder.sh" "$TMP/mt5_feeder" "$TMP/mt5_feeder.sha256" "$FEEDER_COMMIT" || \
       echo "WARN: Staged mt5_feeder rollout skipped/failed (backend deploy succeeded)." >&2
   fi

@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Docker Compose schema
         env:
-          BACKEND_PRIVATE_BIND_IP: 100.104.56.98
+          BACKEND_PRIVATE_BIND_IP: 100.104.165.77
           JWT_SECRET_KEY: ci-dummy-jwt-secret
           VAULT_MASTER_KEY: ci-dummy-vault-key
           POSTGRES_PASSWORD: ci-dummy-pg-password

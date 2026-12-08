@@ -168,6 +168,6 @@ To roll back immediately at any time without touching MT5, set `MT5_FEEDER_CAPTU
 3. Confirm in the MT5 **Experts** log:
    - `HuseynovlarFeedAdapter v2.12 OnInit: host=127.0.0.1 port=18765 path=/native-ipc tls=false token_loaded=true ...`
    - Zero recurring `SocketCreate` / `SocketConnect` errors.
-4. Confirm in `mt5-market-feeder` logs and `http://100.104.56.98:8001/api/v1/mt5-feed/status`:
+4. Confirm in `mt5-market-feeder` logs and `http://${BACKEND_PRIVATE_BIND_IP}:8001/api/v1/mt5-feed/status`:
    - `connected: true`, `native_capture_lag` non-negative under normal NTP sync, `ambiguous_overlaps` not climbing on quiet pairs.
 

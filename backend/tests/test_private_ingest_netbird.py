@@ -191,11 +191,11 @@ def test_watchdog_api_unreachable_never_restarts_mt5(monkeypatch: pytest.MonkeyP
     wd._stale_strikes.clear()
     wd._stale_strikes["mt5-ustec"] = 1
 
-    monkeypatch.setattr(wd, "TERMINAL_API", "http://100.104.56.98:8000/api/v1")
+    monkeypatch.setattr(wd, "TERMINAL_API", "http://100.104.165.77:8000/api/v1")
     monkeypatch.setattr(wd, "API_TOKEN", "htro_test_token")
     monkeypatch.setattr(wd, "is_weekend_closed", lambda: False)
 
-    assert wd._healthz_url(wd.TERMINAL_API) == "http://100.104.56.98:8000/healthz"
+    assert wd._healthz_url(wd.TERMINAL_API) == "http://100.104.165.77:8000/healthz"
 
     def _conn_refused() -> bool:
         raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
@@ -214,7 +214,7 @@ def test_watchdog_skips_remote_nodes_and_requires_consecutive_strikes(monkeypatc
     wd._restarts.clear()
     wd._stale_strikes.clear()
 
-    monkeypatch.setattr(wd, "TERMINAL_API", "http://100.104.56.98:8000/api/v1")
+    monkeypatch.setattr(wd, "TERMINAL_API", "http://100.104.165.77:8000/api/v1")
     monkeypatch.setattr(wd, "API_TOKEN", "htro_test_token")
     monkeypatch.setattr(wd, "STALE_STRIKES_REQUIRED", 2)
     monkeypatch.setattr(wd, "is_weekend_closed", lambda: False)
