@@ -397,6 +397,99 @@ class ActiveSourceController:
         wm = self.watermark_for(instrument_id)
         wm.last_published_seq = max(wm.last_published_seq, seq)
 
+    def filter_native_events(self, instrument_id: str, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Filter Native events that are NEW by seq-ledger (already de-duplicated by the caller).
+
+        The time-based watermark must NOT drop older-timestamp events in steady state: a previously skipped
+        (rejected / out-of-order) seq retransmitted later by MQ5 legitimately has `time < watermark` and is
+        NOT a duplicate. The strict time filter applies only while reconciling after a source switch.
+        """
+        wm = self.watermark_for(instrument_id)
+        if wm.pending_switch_reconcile:
+            return self.filter_and_record_events(instrument_id, events, source="native")
+        if self.mode == "native" and self.active_source != "native":
+            self.filtered_duplicates_on_switch += len(events)
+            return []
+        for ev in events:
+            raw_ts = ev.get("source_time_ms_raw", ev.get("source_time_utc_ms"))
+            ts = int(raw_ts) if isinstance(raw_ts, int) and raw_ts > 0 else None
+            if ts is None:
+                continue
+            ident = _event_identity_tuple(ev)
+            if wm.last_time_msc is None or ts > wm.last_time_msc:
+                wm.last_time_msc = ts
+                wm.last_ms_identities = [ident]
+            elif ts == wm.last_time_msc:
+                wm.last_ms_identities.append(ident)
+        return list(events)
+
+
+class NativeSeqLedger:
+    """Bounded per-(native_epoch, instrument) set of DURABLY committed Native seqs (merged intervals).
+
+    Makes Native frame handling idempotent BEFORE Journal renumbering: retransmitted originals are
+    recognised by their original MQ5 seq, so recovery never republishes ticks nor drops skipped ones.
+    """
+
+    def __init__(self, max_intervals: int = 512, max_keys: int = 4096) -> None:
+        self._iv: dict[tuple[str, str], list[list[int]]] = {}
+        self._max_intervals = max(8, int(max_intervals))
+        self._max_keys = max(16, int(max_keys))
+
+    def is_committed(self, key: tuple[str, str], seq: int) -> bool:
+        for lo, hi in self._iv.get(key, ()):
+            if lo <= seq <= hi:
+                return True
+            if seq < lo:
+                break
+        return False
+
+    def filter_new(self, key: tuple[str, str], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        seen: set[int] = set()
+        for ev in events:
+            sq = ev.get("seq")
+            if isinstance(sq, int) and sq >= 1:
+                if self.is_committed(key, sq) or sq in seen:
+                    continue
+                seen.add(sq)
+            out.append(ev)
+        return out
+
+    def commit(self, key: tuple[str, str], events: list[dict[str, Any]]) -> None:
+        ivs = self._iv.setdefault(key, [])
+        for sq in sorted({int(e["seq"]) for e in events if isinstance(e.get("seq"), int) and e["seq"] >= 1}):
+            placed = False
+            for i, iv in enumerate(ivs):
+                if iv[0] <= sq <= iv[1]:
+                    placed = True
+                    break
+                if sq == iv[1] + 1:
+                    iv[1] = sq
+                    if i + 1 < len(ivs) and ivs[i + 1][0] <= sq + 1:
+                        iv[1] = max(iv[1], ivs.pop(i + 1)[1])
+                    placed = True
+                    break
+                if sq == iv[0] - 1:
+                    iv[0] = sq
+                    placed = True
+                    break
+                if sq < iv[0]:
+                    ivs.insert(i, [sq, sq])
+                    placed = True
+                    break
+            if not placed:
+                ivs.append([sq, sq])
+        while len(ivs) > self._max_intervals:
+            ivs.pop(0)  # forget oldest range: may allow a duplicate, never a loss
+        if len(self._iv) > self._max_keys:
+            for k in list(self._iv.keys())[: len(self._iv) - self._max_keys]:
+                self._iv.pop(k, None)
+
+    def prune_epochs(self, keep: set[str]) -> None:
+        for k in [k for k in self._iv if k[0] not in keep]:
+            self._iv.pop(k, None)
+
 
 NativeFrameCallback = Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None] | dict[str, Any] | None]
 
@@ -435,6 +528,12 @@ class NativeIpcBridge:
         self._native_acked_seq: dict[tuple[str, str], int] = {}
         self._native_ooo_intervals: dict[tuple[str, str], list[tuple[int, int]]] = {}
         self._max_native_ooo_intervals: int = 256
+        # First-seen floor per (epoch, instrument): min(seq)-1 of the FIRST frame ever received for the key,
+        # INCLUDING frames later rejected by backpressure. It is the only safe initial watermark: a first
+        # frame that is not seq=1 must never be mistaken for contiguous durable progress.
+        self._native_floor_seq: dict[tuple[str, str], int] = {}
+        self._native_max_seen_seq: dict[tuple[str, str], int] = {}
+        self.live_resumes_suppressed: int = 0
         self._seen_native_epochs: deque[str] = deque(maxlen=4)
 
         # Telemetry & bounded diagnostic ring (strictly capped to prevent RAM growth)
@@ -489,6 +588,7 @@ class NativeIpcBridge:
             "acks_sent": self.acks_sent,
             "resumes_sent": self.resumes_sent,
             "live_resumes_sent": self.live_resumes_sent,
+            "live_resumes_suppressed": self.live_resumes_suppressed,
             "drain_timeout_rejects": self.drain_timeout_rejects,
             "inflight_frames": self.inflight_frames,
             "inflight_frames_max": self.inflight_frames_max,
@@ -593,14 +693,20 @@ class NativeIpcBridge:
         """Advance contiguous durable ACK for `(native_epoch, instrument_id)` using bounded intervals."""
         highest = self._native_acked_seq.get(key)
         intervals = self._native_ooo_intervals.setdefault(key, [])
+        if highest is None:
+            # Initial watermark = first-seen floor (never the first processed seq: that would falsely ACK
+            # earlier frames that were rejected/failed and are still missing).
+            floor = self._native_floor_seq.get(key)
+            if floor is None:
+                seqs = [int(e["seq"]) for e in events if isinstance(e.get("seq"), int) and e["seq"] >= 1]
+                floor = (min(seqs) - 1) if seqs else 0
+                self._native_floor_seq[key] = floor
+            highest = floor
         for ev in events:
             seq_raw = ev.get("seq")
             if not isinstance(seq_raw, int) or seq_raw < 1:
                 continue
             seq = int(seq_raw)
-            if highest is None:
-                highest = seq
-                continue
             if seq <= highest:
                 continue
             if seq == highest + 1:
@@ -638,6 +744,22 @@ class NativeIpcBridge:
         if not intervals:
             self._native_ooo_intervals.pop(key, None)
         return highest if highest is not None else 0
+
+    def _note_native_seen(self, key: tuple[str, str], events: list[dict[str, Any]]) -> None:
+        """Record first-seen floor / max seen seq for EVERY received tick_batch (even if later rejected)."""
+        seqs = [int(e["seq"]) for e in events if isinstance(e.get("seq"), int) and e["seq"] >= 1]
+        if not seqs:
+            return
+        lo, hi = min(seqs), max(seqs)
+        if key not in self._native_floor_seq and key not in self._native_acked_seq:
+            self._native_floor_seq[key] = lo - 1
+        if hi > self._native_max_seen_seq.get(key, 0):
+            self._native_max_seen_seq[key] = hi
+        if len(self._native_max_seen_seq) > 4096:
+            keep = set(self._seen_native_epochs)
+            for d in (self._native_max_seen_seq, self._native_floor_seq):
+                for k in [k for k in d if k[0] not in keep]:
+                    d.pop(k, None)
 
     @staticmethod
     def _extract_close_info(websocket: Any, exc: Exception | None) -> tuple[int | None, str]:
@@ -724,18 +846,41 @@ class NativeIpcBridge:
         # Instruments that had a tick_batch rejected/failed on THIS live connection and need an in-band `resume`
         # so MQ5 retransmits without requiring a WebSocket reconnect.
         pending_live_resumes: dict[tuple[str, str], str] = {}
-        last_live_resume_mono: dict[tuple[str, str], float] = {}
-        live_resume_cooldown_sec = 0.25
+        # Per-key dedup of recovery requests: (after_seq, max_seen_seq, last_sent_mono, attempts)
+        sent_live_resumes: dict[tuple[str, str], tuple[int, int, float, int]] = {}
+        queued_by_key: dict[tuple[str, str], int] = {}
+        live_resume_cooldown_sec = 0.25  # min spacing when the requested range CHANGED
+        live_resume_timeout_sec = 1.0  # controlled repeat of an identical range (doubles per attempt, capped)
+        live_resume_timeout_cap_sec = 8.0
 
-        async def _send_live_resume(feed_id: str, stream_epoch: str, inst_id: str) -> None:
+        def _resume_range(key: tuple[str, str]) -> tuple[int, int]:
+            after = self._native_acked_seq.get(key)
+            if after is None:
+                after = self._native_floor_seq.get(key, 0)
+            return after, self._native_max_seen_seq.get(key, after)
+
+        async def _send_live_resume(feed_id: str, stream_epoch: str, inst_id: str) -> bool:
             if conn_closed or self._active_ws is not websocket or self._active_conn_id != conn_id:
-                return
+                return False
             key = (stream_epoch, inst_id)
+            after_seq, hi = _resume_range(key)
+            if hi <= after_seq:
+                pending_live_resumes.pop(key, None)  # nothing missing: recovery complete
+                return False
             now_m = time.monotonic()
-            if (now_m - last_live_resume_mono.get(key, 0.0)) < live_resume_cooldown_sec:
-                return
-            last_live_resume_mono[key] = now_m
-            after_seq = self._native_acked_seq.get(key, 0)
+            prev = sent_live_resumes.get(key)
+            attempts = 0
+            if prev is not None:
+                p_after, p_hi, p_mono, attempts = prev
+                if p_after == after_seq and p_hi == hi:
+                    timeout = min(live_resume_timeout_cap_sec, live_resume_timeout_sec * (2 ** min(attempts, 3)))
+                    if (now_m - p_mono) < timeout:
+                        self.live_resumes_suppressed += 1
+                        return False
+                elif (now_m - p_mono) < live_resume_cooldown_sec:
+                    return False
+                else:
+                    attempts = 0
             resume_raw = dumps_strict(
                 build_resume(
                     feed_id=feed_id,
@@ -749,21 +894,30 @@ class NativeIpcBridge:
                         await websocket.send(resume_raw)
                         self.resumes_sent += 1
                         self.live_resumes_sent += 1
+                        sent_live_resumes[key] = (after_seq, hi, now_m, attempts + 1)
+                        return True
             except Exception as exc:  # noqa: BLE001
                 logger.debug("native_bridge: failed sending live resume (conn_id=%d): %s", conn_id, exc)
+            return False
 
         async def _flush_pending_live_resumes() -> None:
             if not pending_live_resumes or conn_closed:
                 return
             if self.inflight_frames >= self.config.max_inflight_frames:
                 return
-            # Flush up to 16 pending live resumes per tick completion
-            for _ in range(16):
-                if not pending_live_resumes or conn_closed:
+            # Bounded scan; entries stay pending until the range is durably ACKed (dedup throttles the wire).
+            for (ep, iid), fid in list(pending_live_resumes.items())[:16]:
+                if conn_closed:
                     break
-                (ep, iid), fid = next(iter(pending_live_resumes.items()))
-                pending_live_resumes.pop((ep, iid), None)
+                if queued_by_key.get((ep, iid), 0) > 0:
+                    continue  # frames for this instrument still being committed: wait for their ACK first
                 await _send_live_resume(fid, ep, iid)
+
+        async def _resume_timer() -> None:
+            # Controlled retry for keys whose recovery request was suppressed/lost, independent of traffic.
+            while not conn_closed:
+                await asyncio.sleep(0.25)
+                await _flush_pending_live_resumes()
 
         async def _tick_worker(q: asyncio.Queue[tuple[dict[str, Any], int, float] | None]) -> None:
             while True:
@@ -826,18 +980,25 @@ class NativeIpcBridge:
                                         self.acks_sent += 1
                             except Exception as exc:  # noqa: BLE001
                                 logger.debug("native_bridge: failed sending durable ACK (conn_id=%d): %s", conn_id, exc)
-                            # If contiguous gap remains (earlier seq was dropped under backpressure), prompt MQ5 to resend
-                            if self._native_ooo_intervals.get(key):
+                            # Recovery for this key is complete once the watermark reached everything seen.
+                            if highest >= self._native_max_seen_seq.get(key, 0) and not self._native_ooo_intervals.get(key):
+                                pending_live_resumes.pop(key, None)
+                                sent_live_resumes.pop(key, None)
+                            elif self._native_ooo_intervals.get(key):
                                 pending_live_resumes[key] = feed_id
                     else:
                         pending_live_resumes[key] = feed_id
                 finally:
+                    queued_by_key[key] = max(0, queued_by_key.get(key, 0) - 1)
+                    if queued_by_key.get(key) == 0:
+                        queued_by_key.pop(key, None)
                     self.inflight_frames = max(0, self.inflight_frames - 1)
                     self.inflight_bytes = max(0, self.inflight_bytes - frame_bytes)
                     q.task_done()
                 await _flush_pending_live_resumes()
 
         worker_tasks = [asyncio.create_task(_tick_worker(q)) for q in shard_queues]
+        resume_timer_task = asyncio.create_task(_resume_timer())
         close_exc: Exception | None = None
 
         try:
@@ -864,6 +1025,8 @@ class NativeIpcBridge:
                     # while preserving strict per-instrument FIFO ordering and bounded frame+byte memory.
                     inst_id = str(frame["instrument_id"])
                     frame_bytes = len(raw.encode("utf-8")) if isinstance(raw, str) else len(raw)
+                    rkey = (stream_epoch, inst_id)
+                    self._note_native_seen(rkey, frame["events"])
                     if (
                         (self.inflight_frames + 1) > self.config.max_inflight_frames
                         or (self.inflight_bytes + frame_bytes) > self.config.max_inflight_bytes
@@ -886,6 +1049,7 @@ class NativeIpcBridge:
                     shard_idx = zlib.crc32(inst_id.encode("utf-8")) % worker_count
                     self.inflight_frames += 1
                     self.inflight_bytes += frame_bytes
+                    queued_by_key[rkey] = queued_by_key.get(rkey, 0) + 1
                     if self.inflight_frames > self.inflight_frames_max:
                         self.inflight_frames_max = self.inflight_frames
                     if self.inflight_bytes > self.inflight_bytes_max:
@@ -998,6 +1162,9 @@ class NativeIpcBridge:
                 q.put_nowait(None)
 
             await asyncio.gather(*worker_tasks, return_exceptions=True)
+            resume_timer_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await resume_timer_task
 
             if self._active_ws is websocket:
                 self._active_ws = None

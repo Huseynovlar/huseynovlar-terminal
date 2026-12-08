@@ -654,12 +654,12 @@ def test_09_same_ms_mismatch_and_signature_preservation_mq5_v216() -> None:
     mq5_path = Path(__file__).resolve().parents[2] / "mt5_feeder" / "native" / "HuseynovlarFeedAdapter.mq5"
     src = mq5_path.read_text(encoding="utf-8")
 
-    # Version bumped to 2.18 with zero stale v2.16 runtime strings
-    assert '#property version   "2.18"' in src
+    # Version bumped to 2.19 with zero stale v2.16 runtime strings
+    assert '#property version   "2.19"' in src
     assert "same_ms_cache_compactions" in src
     assert "BrokerTzOffsetMs" in src
     assert "tick_batches_transmitted" in src
-    assert 'mql5-native-2.18.0' in src
+    assert 'mql5-native-2.19.0' in src
     assert "HuseynovlarFeedAdapter v2.16" not in src
     assert "mql5-native-2.16.0" not in src
     assert "v2.14" not in src
@@ -1132,7 +1132,7 @@ async def test_16_real_ws_pipelined_group_commit_358_instruments(
                         feed_id=cfg.feed_id,
                         stream_epoch=ep,
                         catalog_revision=1,
-                        implementation_version="mql5-native-2.18.0",
+                        implementation_version="mql5-native-2.19.0",
                     )
                 )
             )
@@ -1835,3 +1835,104 @@ async def test_20_real_ws_gap_strictly_ordered_after_inflight_tick_batch(
 
 
 
+
+
+# ---------------------------------------------------------------------------
+# v2.19: idempotent Native seq handling, atomic durable publish, EIO/ENOSPC rollback
+# ---------------------------------------------------------------------------
+def _v219_native_feeder(tmp_path: Path, name: str) -> tuple[MT5MarketFeeder, str]:
+    cfg = FeederConfig(
+        ws_url="ws://127.0.0.1:9/ws",
+        api_key="test",
+        market_data_v2_enabled=True,
+        capture_mode="native",
+        journal_spool_path=str(tmp_path / f"{name}.jsonl"),
+        journal_fsync_policy="none",
+        use_ipc_owner_thread=False,
+    )
+    feeder = MT5MarketFeeder(cfg, _DummyAdapter(["XAUUSDm"]))
+    assert feeder.source_controller is not None and feeder.native_bridge is not None
+    mono = time.monotonic()
+    feeder.native_bridge.connected = True
+    feeder.native_bridge.hello_received = True
+    feeder.native_bridge.catalog_received = True
+    feeder.native_bridge.handshake_completed_since_mono = mono - 1.0
+    feeder.native_bridge.last_activity_mono = mono
+    feeder.source_controller.active_source = "native"
+    return feeder, "mt5_exness:default:XAUUSDm"
+
+
+def _v219_frame(feeder: MT5MarketFeeder, inst_id: str, seqs: list[int], epoch: str = "mql5-native-ep") -> dict[str, Any]:
+    base = int(time.time() * 1000)
+    return build_tick_batch(
+        feed_id=feeder.config.feed_id,
+        stream_epoch=epoch,
+        instrument_id=inst_id,
+        provider_id="mt5_exness",
+        broker_symbol="XAUUSDm",
+        events=[_make_tick(s, 2650.0 + s, 2650.2 + s, base + s * 10) for s in seqs],
+    )
+
+
+@pytest.mark.asyncio
+async def test_v219_retransmitted_older_seq_not_lost_and_duplicates_not_republished(tmp_path: Path) -> None:
+    feeder, inst = _v219_native_feeder(tmp_path, "idem")
+    # B(3,4) commits first because A(1,2) was rejected earlier; A is later retransmitted ORIGINAL (older ts).
+    assert await feeder._on_native_frame(_v219_frame(feeder, inst, [3, 4])) is True
+    assert await feeder._on_native_frame(_v219_frame(feeder, inst, [1, 2])) is True
+    assert feeder.journal.latest_seq(inst) == 4, "previously skipped events must not be dropped by time watermark"
+    # RESUME storm / lost ACK: same originals delivered again (also partial overlap) -> no republish
+    assert await feeder._on_native_frame(_v219_frame(feeder, inst, [1, 2])) is True
+    assert await feeder._on_native_frame(_v219_frame(feeder, inst, [2, 3, 4])) is True
+    assert feeder.journal.latest_seq(inst) == 4
+    assert len(feeder.journal.live_events(inst, max_items=100)) == 4
+    # New epoch (MQ5 restart) with same seq numbers is a different idempotency domain
+    assert await feeder._on_native_frame(_v219_frame(feeder, inst, [1], epoch="mql5-native-ep2")) is True
+    assert feeder.journal.latest_seq(inst) == 5
+    feeder.journal.close()
+
+
+@pytest.mark.asyncio
+async def test_v219_eio_enospc_rollback_no_false_ack_and_retry_succeeds(tmp_path: Path) -> None:
+    feeder, inst = _v219_native_feeder(tmp_path, "eio")
+    journal = feeder.journal
+    orig_async = journal._commit_durable_lines_async
+    state = {"fail": True, "visible_during_commit": None}
+
+    async def _flaky(lines: list[str]) -> bool:
+        # Records must NOT be visible to streamer / ACK machinery before fsync completed.
+        state["visible_during_commit"] = (
+            journal.live_events(inst, max_items=100),
+            journal.unacked_events(inst, max_items=100),
+            journal.queue_stats()[0],
+        )
+        if state["fail"]:
+            return False  # EIO / ENOSPC
+        return await orig_async(lines)
+
+    journal._commit_durable_lines_async = _flaky  # type: ignore[method-assign]
+    fr = _v219_frame(feeder, inst, [1, 2, 3])
+    assert await feeder._on_native_frame(fr) is False  # no ACK
+    assert state["visible_during_commit"] == ([], [], 0)
+    assert journal.live_events(inst, max_items=100) == []
+    assert journal.latest_seq(inst) == 0
+    # Retransmitted original is NOT classified as duplicate and is not time-filtered
+    state["fail"] = False
+    assert await feeder._on_native_frame(fr) is True
+    assert journal.latest_seq(inst) == 3
+    assert [e["seq"] for e in journal.live_events(inst, max_items=100)] == [1, 2, 3]
+    # Idempotent after success
+    assert await feeder._on_native_frame(fr) is True
+    assert journal.latest_seq(inst) == 3
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_v219_concurrent_same_original_delivered_once(tmp_path: Path) -> None:
+    feeder, inst = _v219_native_feeder(tmp_path, "race")
+    fr = _v219_frame(feeder, inst, [1, 2])
+    results = await asyncio.gather(*(feeder._on_native_frame(fr) for _ in range(5)))
+    assert all(r is True for r in results)
+    assert feeder.journal.latest_seq(inst) == 2
+    assert len(feeder.journal.live_events(inst, max_items=100)) == 2
+    feeder.journal.close()

@@ -1064,6 +1064,99 @@ class OrderedJournal:
             self._enqueue_spool_lines([spool_line])
         return seq
 
+    # ------------------------------------------------------------------
+    # Two-phase durable append: RESERVE (seq only) -> fsync -> atomic PUBLISH.
+    # Records are NOT visible to streamer/ACK/stats (buffers, live/replay lanes, unacked counters)
+    # until the group-commit fsync succeeded, so an unfinished or failed durable write can never be
+    # delivered, ACKed, or counted. Rollback only returns the reserved seq range.
+    # ------------------------------------------------------------------
+    def _reserve_durable_locked(
+        self, instrument_id: str, events: list[dict[str, Any]], ts: int
+    ) -> tuple[list[JournalRecord], list[str], int | None, int]:
+        buf = self._buffers.get(instrument_id)
+        last_stored = buf[-1].seq if buf else 0
+        prev_next_seq = self._next_seq.get(instrument_id)
+        records: list[JournalRecord] = []
+        spool_lines: list[str] = []
+        for event in events:
+            expected_seq = self._next_seq.get(instrument_id, 1)
+            ev_seq = event.get("seq")
+            if isinstance(ev_seq, int) and ev_seq > last_stored:
+                seq = ev_seq
+                if seq >= expected_seq:
+                    self._next_seq[instrument_id] = seq + 1
+            else:
+                seq = max(expected_seq, last_stored + 1)
+                self._next_seq[instrument_id] = seq + 1
+                event = {**event, "seq": seq}
+            last_stored = seq
+            records.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event))
+            if self._spool_path is not None:
+                spool_lines.append(
+                    dumps_strict(
+                        {
+                            "feed_id": self.feed_id,
+                            "stream_epoch": self.stream_epoch,
+                            "instrument_id": instrument_id,
+                            "seq": seq,
+                            "event": event,
+                        }
+                    )
+                )
+        return records, spool_lines, prev_next_seq, self._next_seq.get(instrument_id, 1)
+
+    def _rollback_reservation_locked(self, instrument_id: str, prev_next_seq: int | None, reserved_next: int) -> None:
+        # Only release the range if nobody allocated after us; otherwise keep numbering monotonic
+        # (a hole is resolved by the producer retransmitting the original frame).
+        if self._next_seq.get(instrument_id) != reserved_next:
+            return
+        if prev_next_seq is None:
+            self._next_seq.pop(instrument_id, None)
+        else:
+            self._next_seq[instrument_id] = prev_next_seq
+
+    def _publish_durable_locked(self, instrument_id: str, records: list[JournalRecord], ts: int) -> list[int]:
+        buf = self._buffers.get(instrument_id)
+        if buf is None:
+            buf = deque()
+            self._buffers[instrument_id] = buf
+        seqs: list[int] = []
+        for rec in records:
+            buf.append(rec)
+            seqs.append(rec.seq)
+            if rec.seq > self._active_seg_max_seq.get(instrument_id, 0):
+                self._active_seg_max_seq[instrument_id] = rec.seq
+        if seqs:
+            resolved = self._resolved_seq.get(instrument_id, 0)
+            if seqs[-1] > resolved:
+                self._unacked_count_by_inst[instrument_id] = max(0, seqs[-1] - resolved)
+                if instrument_id not in self._oldest_unacked_ts_by_inst:
+                    self._oldest_unacked_ts_by_inst[instrument_id] = ts
+        while len(buf) > self._max_per_inst:
+            evicted = buf.popleft()
+            self._evicted_before_seq[instrument_id] = max(
+                self._evicted_before_seq.get(instrument_id, 1),
+                evicted.seq + 1,
+            )
+        return seqs
+
+    def _append_batch_durable_sync(
+        self, instrument_id: str, events: list[dict[str, Any]], ts: int
+    ) -> list[int]:
+        with self._get_durable_inst_lock(instrument_id):
+            with self._lock:
+                if not self.can_accept_durable():
+                    return []
+                records, spool_lines, prev_next_seq, reserved_next = self._reserve_durable_locked(
+                    instrument_id, events, ts
+                )
+            if spool_lines and not self._commit_durable_lines(spool_lines):
+                with self._lock:
+                    self._rollback_reservation_locked(instrument_id, prev_next_seq, reserved_next)
+                return []
+            with self._lock:
+                return self._publish_durable_locked(instrument_id, records, ts)
+
     def append_batch(
         self,
         instrument_id: str,
@@ -1082,6 +1175,8 @@ class OrderedJournal:
         if not events:
             return []
         ts = int(now_utc_ms if now_utc_ms is not None else time.time() * 1000)
+        if require_durable:
+            return self._append_batch_durable_sync(instrument_id, events, ts)
         seqs: list[int] = []
         spool_lines: list[str] = []
         prev_next_seq: int | None = None
@@ -1210,95 +1305,20 @@ class OrderedJournal:
         if not events:
             return []
         ts = int(now_utc_ms if now_utc_ms is not None else time.time() * 1000)
-        seqs: list[int] = []
-        spool_lines: list[str] = []
-        appended_cnt = 0
-
         with self._lock:
             if not self.can_accept_durable():
                 return []
-            buf = self._buffers.get(instrument_id)
-            if buf is None:
-                buf = deque()
-                self._buffers[instrument_id] = buf
-            prev_next_seq = self._next_seq.get(instrument_id)
-            prev_active_max = self._active_seg_max_seq.get(instrument_id)
-            prev_unacked_cnt = self._unacked_count_by_inst.get(instrument_id)
-            had_oldest_ts = instrument_id in self._oldest_unacked_ts_by_inst
-            prev_oldest_ts = self._oldest_unacked_ts_by_inst.get(instrument_id)
-
-            for event in events:
-                last_stored = buf[-1].seq if buf else 0
-                expected_seq = self._next_seq.get(instrument_id, 1)
-                ev_seq = event.get("seq")
-                if isinstance(ev_seq, int) and ev_seq > last_stored:
-                    seq = ev_seq
-                    if seq >= expected_seq:
-                        self._next_seq[instrument_id] = seq + 1
-                else:
-                    seq = max(expected_seq, last_stored + 1)
-                    self._next_seq[instrument_id] = seq + 1
-                    event = {**event, "seq": seq}
-                buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event))
-                appended_cnt += 1
-                seqs.append(seq)
-                if seq > self._active_seg_max_seq.get(instrument_id, 0):
-                    self._active_seg_max_seq[instrument_id] = seq
-                if self._spool_path is not None:
-                    spool_lines.append(
-                        dumps_strict(
-                            {
-                                "feed_id": self.feed_id,
-                                "stream_epoch": self.stream_epoch,
-                                "instrument_id": instrument_id,
-                                "seq": seq,
-                                "event": event,
-                            }
-                        )
-                    )
-            if seqs:
-                resolved = self._resolved_seq.get(instrument_id, 0)
-                if seqs[-1] > resolved:
-                    self._unacked_count_by_inst[instrument_id] = max(0, seqs[-1] - resolved)
-                    if instrument_id not in self._oldest_unacked_ts_by_inst:
-                        self._oldest_unacked_ts_by_inst[instrument_id] = ts
-
+            records, spool_lines, prev_next_seq, reserved_next = self._reserve_durable_locked(
+                instrument_id, events, ts
+            )
         if spool_lines:
             persisted = await self._commit_durable_lines_async(spool_lines)
             if not persisted:
                 with self._lock:
-                    buf = self._buffers.get(instrument_id)
-                    if buf is not None:
-                        for _ in range(appended_cnt):
-                            if buf:
-                                buf.pop()
-                    if prev_next_seq is None:
-                        self._next_seq.pop(instrument_id, None)
-                    else:
-                        self._next_seq[instrument_id] = prev_next_seq
-                    if prev_active_max is None:
-                        self._active_seg_max_seq.pop(instrument_id, None)
-                    else:
-                        self._active_seg_max_seq[instrument_id] = prev_active_max
-                    if prev_unacked_cnt is None:
-                        self._unacked_count_by_inst.pop(instrument_id, None)
-                    else:
-                        self._unacked_count_by_inst[instrument_id] = prev_unacked_cnt
-                    if not had_oldest_ts:
-                        self._oldest_unacked_ts_by_inst.pop(instrument_id, None)
-                    elif prev_oldest_ts is not None:
-                        self._oldest_unacked_ts_by_inst[instrument_id] = prev_oldest_ts
+                    self._rollback_reservation_locked(instrument_id, prev_next_seq, reserved_next)
                 return []
-            with self._lock:
-                buf = self._buffers.get(instrument_id)
-                if buf is not None:
-                    while len(buf) > self._max_per_inst:
-                        evicted = buf.popleft()
-                        self._evicted_before_seq[instrument_id] = max(
-                            self._evicted_before_seq.get(instrument_id, 1),
-                            evicted.seq + 1,
-                        )
-        return seqs
+        with self._lock:
+            return self._publish_durable_locked(instrument_id, records, ts)
 
     # ------------------------------------------------------------------
     # ACK & Resolved Watermarks

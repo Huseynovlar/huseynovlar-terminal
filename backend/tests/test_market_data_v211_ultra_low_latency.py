@@ -52,7 +52,7 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     src = MQ5_PATH.read_text(encoding="utf-8")
 
     # Version & read-only / zero-DLL invariants
-    assert '#property version   "2.18"' in src
+    assert '#property version   "2.19"' in src
     assert "#property strict" in src
     assert "#import" not in src
     assert "OrderSend" not in src
@@ -66,8 +66,8 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     assert "#define PINNED_ACTIVE_POLL_INTERVAL_MS 5" in src
     assert "#define ONTICK_FLUSH_BUDGET_US    300" in src
     assert "#define ONTICK_FLUSH_MAX_FRAMES   2" in src
-    assert "HuseynovlarFeedAdapter v2.18 OnInit:" in src
-    assert "HuseynovlarFeedAdapter v2.18 OnDeinit:" in src
+    assert "HuseynovlarFeedAdapter v2.19 OnInit:" in src
+    assert "HuseynovlarFeedAdapter v2.19 OnDeinit:" in src
     assert "g_metrics.frames_transmitted" in src
     assert "g_metrics.frames_dropped_overflow" in src
     assert "g_metrics.frames_sent" not in src
@@ -535,3 +535,24 @@ def test_launcher_lock_not_inherited_by_child_process() -> None:
             assert proc.returncode != 0
         finally:
             release_launcher_lock(fd)
+
+
+def test_mq5_v219_retransmission_buffer_live_priority_and_version() -> None:
+    src = (Path(__file__).resolve().parents[2] / "mt5_feeder" / "native" / "HuseynovlarFeedAdapter.mq5").read_text(
+        encoding="utf-8"
+    )
+    assert '#property version   "2.19"' in src
+    assert "mql5-native-2.19.0" in src
+    assert "2.18" not in src
+    # Bounded retransmission buffer keeps ORIGINAL frames until durable ACK; never overwrites unacked
+    assert "InpRetransmitCapacity" in src and "InpRtxMinResendMs" in src
+    assert "RtxStore(discarded, g_inflight_sym_idx, g_inflight_last_seq, g_inflight_tick_count)" in src
+    assert "RtxPruneAcked(idx, ack_seq)" in src
+    # Live has priority; recovery share guaranteed (every 4th frame, idle ring, or full-RTX block)
+    assert "g_live_since_replay >= 4" in src
+    # Replay path must not allocate seq or pop the live ring
+    complete = src[src.index("void CompleteInflightFrame()") : src.index("bool WsFlushPartialTx()")]
+    assert complete.index("g_inflight_rtx_pos >= 0") < complete.index("RingPop(")
+    # Unconditional RESUME re-capture with fresh seq is gone
+    resume = src[src.index('if(msg_type == "resume")') : src.index('if(msg_type == "subscribe_dom"')]
+    assert "resume_gap_recovery" in resume and "RtxScheduleReplay" in resume

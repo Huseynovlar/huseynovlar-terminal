@@ -2,7 +2,7 @@
 //| HuseynovlarFeedAdapter.mq5                                       |
 //| READ-ONLY · ZERO DLL IMPORTS · WINE-COMPATIBLE · PROTOCOL V2     |
 //|                                                                  |
-//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.18)  |
+//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.19)  |
 //| - Strictly READ-ONLY: zero order/position/account mutations.     |
 //| - Pure non-blocking RFC 6455 WebSocket client over native MQL5   |
 //|   sockets (SocketCreate/Connect/TlsHandshake/Send/Read/Close).   |
@@ -32,7 +32,7 @@
 //|   transport, scan duration, timer jitter, and polling lag.       |
 //+------------------------------------------------------------------+
 #property copyright "Huseynovlar Terminal"
-#property version   "2.18"
+#property version   "2.19"
 #property strict
 
 //--- Input parameters (read-only capture & local IPC knobs; NEVER hardcode secrets)
@@ -53,6 +53,8 @@ input int    InpCycleBudgetUs           = 11000;        // Unified adaptive OnTi
 input int    InpMaxTicksPerPull         = 256;          // Bounded per-symbol CopyTicksRange chunk
 input int    InpOverlapWindowMs         = 2;            // Overlap window (ms) for same-ms multiplicity check
 input int    InpRingCapacity            = 16384;        // Bounded outbound JSON tick ring capacity
+input int    InpRetransmitCapacity      = 8192;         // v2.19: bounded retransmission buffer (unacked tick_batch frames)
+input int    InpRtxMinResendMs          = 200;          // v2.19: min interval before the same frame can be retransmitted again
 input int    InpDrainMaxFramesPerTick   = 96;           // Max ring frames drained per OnTimer tick
 input int    InpDrainBudgetUs           = 3500;         // Max transport drain budget (us) per phase
 input int    InpCaptureBudgetUs         = 6500;         // Max capture time budget (us) per OnTimer tick
@@ -956,6 +958,150 @@ bool RingHasRecoveryCapacity()
 }
 
 //+------------------------------------------------------------------+
+//| v2.19 Bounded Retransmission Buffer (original frames until ACK)   |
+//| Unacked tick_batch frames are retained verbatim (same seq, same   |
+//| timestamps, same payload). RESUME replays them; it NEVER assigns  |
+//| new seq. Unacked entries are never overwritten: when full, new    |
+//| live tick_batch frames stay in the outbound ring (backpressure).  |
+//+------------------------------------------------------------------+
+string         g_rtx_payload[];
+int            g_rtx_sym_idx[];
+ulong          g_rtx_first_seq[];
+ulong          g_rtx_last_seq[];
+int            g_rtx_tick_count[];
+ulong          g_rtx_sent_ms[];
+bool           g_rtx_replay[];
+bool           g_rtx_acked[];
+int            g_rtx_head          = 0;
+int            g_rtx_count         = 0;
+int            g_rtx_capacity      = 0;
+int            g_rtx_replay_pending = 0;
+int            g_rtx_replay_scan   = 0;
+int            g_live_since_replay = 0;
+bool           g_rtx_replay_first  = false; // after (re)connect: oldest originals go out before newer live frames
+int            g_inflight_rtx_pos  = -1;   // physical slot of an in-flight RTX replay frame (-1 = live frame)
+ulong          g_rtx_replayed_frames = 0;
+ulong          g_rtx_dedup_skipped   = 0;
+
+bool RtxStore(const string &payload, const int sym_idx, const ulong last_seq, const int tick_count)
+{
+   if(g_rtx_capacity <= 0 || g_rtx_count >= g_rtx_capacity)
+      return false; // never overwrite an unacked frame
+   int slot = (g_rtx_head + g_rtx_count) % g_rtx_capacity;
+   g_rtx_payload[slot]    = payload;
+   g_rtx_sym_idx[slot]    = sym_idx;
+   g_rtx_last_seq[slot]   = last_seq;
+   g_rtx_tick_count[slot] = tick_count;
+   g_rtx_first_seq[slot]  = (last_seq + 1 > (ulong)MathMax(1, tick_count)) ? (last_seq - (ulong)MathMax(1, tick_count) + 1) : 1;
+   g_rtx_sent_ms[slot]    = GetTickCount64();
+   g_rtx_replay[slot]     = false;
+   g_rtx_acked[slot]      = false;
+   g_rtx_count++;
+   return true;
+}
+
+void RtxAdvanceHead()
+{
+   while(g_rtx_count > 0 && g_rtx_acked[g_rtx_head])
+   {
+      if(g_rtx_replay[g_rtx_head])
+      {
+         g_rtx_replay[g_rtx_head] = false;
+         if(g_rtx_replay_pending > 0) g_rtx_replay_pending--;
+      }
+      // never free the slot currently being transmitted
+      if(g_inflight_rtx_pos == g_rtx_head)
+         break;
+      g_rtx_payload[g_rtx_head] = "";
+      g_rtx_head = (g_rtx_head + 1) % g_rtx_capacity;
+      g_rtx_count--;
+      if(g_rtx_replay_scan > 0) g_rtx_replay_scan--;
+   }
+   if(g_rtx_count == 0)
+   {
+      g_rtx_replay_scan = 0;
+      g_rtx_replay_pending = 0;
+   }
+}
+
+void RtxPruneAcked(const int idx, const ulong ack_seq)
+{
+   for(int k = 0; k < g_rtx_count; k++)
+   {
+      int slot = (g_rtx_head + k) % g_rtx_capacity;
+      if(!g_rtx_acked[slot] && g_rtx_sym_idx[slot] == idx && g_rtx_last_seq[slot] <= ack_seq)
+      {
+         g_rtx_acked[slot] = true;
+         if(g_rtx_replay[slot])
+         {
+            g_rtx_replay[slot] = false;
+            if(g_rtx_replay_pending > 0) g_rtx_replay_pending--;
+         }
+      }
+   }
+   RtxAdvanceHead();
+}
+
+// Mark unacked frames of `idx` with last_seq > after_seq for replay. Returns number newly marked.
+// Frames sent/replayed within InpRtxMinResendMs are skipped (RESUME dedup: no storm, no double recovery).
+int RtxScheduleReplay(const int idx, const ulong after_seq, const bool all_symbols)
+{
+   int marked = 0;
+   ulong now_ms = GetTickCount64();
+   ulong min_gap = (ulong)MathMax(0, InpRtxMinResendMs);
+   for(int k = 0; k < g_rtx_count; k++)
+   {
+      int slot = (g_rtx_head + k) % g_rtx_capacity;
+      if(g_rtx_acked[slot])
+         continue;
+      if(!all_symbols && (g_rtx_sym_idx[slot] != idx || g_rtx_last_seq[slot] <= after_seq))
+         continue;
+      if(g_rtx_replay[slot])
+         continue;
+      if(slot == g_inflight_rtx_pos)
+         continue;
+      if(!all_symbols && now_ms - g_rtx_sent_ms[slot] < min_gap)
+      {
+         g_rtx_dedup_skipped++;
+         continue;
+      }
+      g_rtx_replay[slot] = true;
+      g_rtx_replay_pending++;
+      marked++;
+   }
+   if(marked > 0)
+      g_rtx_replay_scan = 0;
+   return marked;
+}
+
+// Lowest first_seq retained for `idx` (0 if none): used to detect ranges that are no longer buffered.
+ulong RtxLowestSeq(const int idx)
+{
+   for(int k = 0; k < g_rtx_count; k++)
+   {
+      int slot = (g_rtx_head + k) % g_rtx_capacity;
+      if(!g_rtx_acked[slot] && g_rtx_sym_idx[slot] == idx)
+         return g_rtx_first_seq[slot];
+   }
+   return 0;
+}
+
+// Next marked frame in original physical order (preserves per-symbol seq order). Returns slot or -1.
+int RtxNextReplaySlot()
+{
+   if(g_rtx_replay_pending <= 0)
+      return -1;
+   while(g_rtx_replay_scan < g_rtx_count)
+   {
+      int slot = (g_rtx_head + g_rtx_replay_scan) % g_rtx_capacity;
+      g_rtx_replay_scan++;
+      if(g_rtx_replay[slot] && !g_rtx_acked[slot])
+         return slot;
+   }
+   return -1;
+}
+
+//+------------------------------------------------------------------+
 //| Per-Symbol Transmitted Batch History (Exact ACK Watermarks)       |
 //+------------------------------------------------------------------+
 void RecordTransmittedBatch(const int idx,
@@ -993,6 +1139,7 @@ void ApplyExactAckWatermark(const int idx, const ulong ack_seq)
 
    g_metrics.ticks_acked += (ack_seq - g_cursors[idx].acked_seq);
    g_cursors[idx].acked_seq = ack_seq;
+   RtxPruneAcked(idx, ack_seq);
 
    // Advance acked_time_msc ONLY to the exact timestamp of the highest transmitted batch <= ack_seq
    long matched_ms  = 0;
@@ -1263,6 +1410,7 @@ void WsDisconnect(const bool schedule_backoff = true)
       g_metrics.inflight_requeued_on_disconnect++;
 
    g_inflight_active       = false;
+   g_inflight_rtx_pos      = -1;
    g_inflight_is_ctrl      = false;
    g_inflight_is_gap       = false;
    g_inflight_sym_idx      = -1;
@@ -1297,6 +1445,30 @@ void CompleteInflightFrame()
    if(!g_inflight_active)
       return;
 
+   if(g_inflight_rtx_pos >= 0)
+   {
+      // v2.19: retransmitted ORIGINAL frame fully sent. No ring pop, no new seq, no RecordTransmittedBatch.
+      int rpos = g_inflight_rtx_pos;
+      g_inflight_rtx_pos = -1;
+      g_rtx_sent_ms[rpos] = GetTickCount64();
+      if(g_rtx_replay[rpos])
+      {
+         g_rtx_replay[rpos] = false;
+         if(g_rtx_replay_pending > 0) g_rtx_replay_pending--;
+      }
+      g_rtx_replayed_frames++;
+      g_inflight_active       = false;
+      g_inflight_is_ctrl      = false;
+      g_inflight_is_gap       = false;
+      g_inflight_sym_idx      = -1;
+      g_inflight_last_seq     = 0;
+      g_inflight_end_time_msc = 0;
+      g_inflight_end_ms_count = 0;
+      g_inflight_tick_count   = 0;
+      RtxAdvanceHead();
+      return;
+   }
+
    if(g_inflight_is_ctrl)
    {
       if(g_inflight_is_gap)
@@ -1318,6 +1490,7 @@ void CompleteInflightFrame()
          g_last_ipc_ok_utc_ms = now_ms;
          if(g_inflight_sym_idx >= 0 && g_inflight_last_seq > 0)
          {
+            RtxStore(discarded, g_inflight_sym_idx, g_inflight_last_seq, g_inflight_tick_count);
             g_metrics.tick_batches_transmitted++;
             RecordTransmittedBatch(
                g_inflight_sym_idx,
@@ -1407,7 +1580,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.18: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.19: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1418,7 +1591,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.18: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.19: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1431,7 +1604,7 @@ void WsBeginConnect()
          int err = GetLastError();
          s_connect_failures++;
          if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-            PrintFormat("HuseynovlarFeedAdapter v2.18: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
+            PrintFormat("HuseynovlarFeedAdapter v2.19: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
          WsDisconnect(true);
          return;
       }
@@ -1439,7 +1612,7 @@ void WsBeginConnect()
 
    if(s_connect_failures > 0)
    {
-      PrintFormat("HuseynovlarFeedAdapter v2.18: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
+      PrintFormat("HuseynovlarFeedAdapter v2.19: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
       s_connect_failures = 0;
    }
 
@@ -1738,21 +1911,31 @@ void HandleControlMessage(const string &text)
                   ApplyExactAckWatermark(idx, after_seq);
                if(after_seq > g_cursors[idx].committed_seq)
                   g_cursors[idx].committed_seq = after_seq;
-               if(after_seq < g_cursors[idx].committed_seq)
+                if(after_seq < g_cursors[idx].transmitted_seq)
                {
-                  long from_ms = (g_cursors[idx].acked_time_msc > 0)
-                                 ? g_cursors[idx].acked_time_msc
-                                 : g_cursors[idx].committed_time_msc;
-                  OpenOrCoalesceGap(
-                     idx,
-                     "resume_gap_recovery",
-                     true,
-                     after_seq + 1,
-                     g_cursors[idx].committed_seq,
-                     from_ms,
-                     g_cursors[idx].committed_time_msc,
-                     true
-                  );
+                  // v2.19: replay ORIGINAL buffered frames (same seq/timestamps/payload). No re-capture,
+                  // no new seq. Repeated RESUME for an already-scheduled/just-sent range is a no-op.
+                  RtxScheduleReplay(idx, after_seq, false);
+                  // Only a range that is no longer buffered (evicted before this build / checkpoint
+                  // restart) falls back to a single coalesced gap recovery.
+                  ulong low = RtxLowestSeq(idx);
+                  ulong uncovered_hi = (low > 0) ? (low - 1) : g_cursors[idx].transmitted_seq;
+                  if(uncovered_hi > after_seq)
+                  {
+                     long from_ms = (g_cursors[idx].acked_time_msc > 0)
+                                    ? g_cursors[idx].acked_time_msc
+                                    : g_cursors[idx].committed_time_msc;
+                     OpenOrCoalesceGap(
+                        idx,
+                        "resume_gap_recovery",
+                        true,
+                        after_seq + 1,
+                        uncovered_hi,
+                        from_ms,
+                        g_cursors[idx].committed_time_msc,
+                        true
+                     );
+                  }
                }
             }
          }
@@ -2031,7 +2214,7 @@ void EnqueueHelloAndCatalog()
       "{\"type\":\"hello\",\"schema_version\":2,\"feed_id\":\"%s\","
       "\"stream_epoch\":\"%s\","
       "\"capabilities\":[\"tick_batch\",\"catalog_snapshot\",\"dom_snapshot\",\"heartbeat\",\"ack\",\"resume\",\"gap\"],"
-      "\"catalog_revision\":%d,\"implementation_version\":\"mql5-native-2.18.0\"}",
+      "\"catalog_revision\":%d,\"implementation_version\":\"mql5-native-2.19.0\"}",
       JsonEscape(InpFeedId),
       JsonEscape(g_stream_epoch),
       g_catalog_revision
@@ -2042,6 +2225,10 @@ void EnqueueHelloAndCatalog()
 
    EnqueueCatalogSnapshot("");
    g_hello_queued = true;
+   // v2.19: after (re)connect every unacked buffered ORIGINAL frame is eligible for retransmission once.
+   // Bridge RESUME cursors then prune already-durable ranges via ACK and cannot re-trigger a second pass.
+   if(RtxScheduleReplay(-1, 0, true) > 0)
+      g_rtx_replay_first = true;
 }
 
 void EnqueueCatalogSnapshot(const string discovered_json)
@@ -2220,9 +2407,43 @@ void DrainTransportBounded(const int budget_us_override = -1, const int max_fram
          }
       }
 
+      // 2b. v2.19: LIVE-first scheduling with guaranteed recovery share. Retransmit originals when the
+      //     live ring is idle, blocked by a full RTX buffer, or after 4 consecutive live frames.
+      bool live_blocked = false;
+      if(g_ring_size > 0 && g_rtx_count >= g_rtx_capacity && g_ring_sym_idx[g_ring_head] >= 0 && g_ring_last_seq[g_ring_head] > 0)
+         live_blocked = true;
+      if(g_rtx_replay_pending > 0 && (g_ring_size == 0 || live_blocked || g_rtx_replay_first || g_live_since_replay >= 4))
+      {
+         int rslot = RtxNextReplaySlot();
+         if(rslot < 0)
+         {
+            g_rtx_replay_pending = 0;
+            g_rtx_replay_first = false;
+         }
+         else
+         {
+            uchar rpayload[];
+            Utf8Encode(g_rtx_payload[rslot], rpayload);
+            g_tx_len                = WsBuildClientFrame(0x1, rpayload, g_tx_buf);
+            g_tx_offset             = 0;
+            g_inflight_active       = true;
+            g_inflight_is_ctrl      = false;
+            g_inflight_is_gap       = false;
+            g_inflight_rtx_pos      = rslot;
+            g_live_since_replay     = 0;
+            if(!WsFlushPartialTx())
+               break;
+            frames_drained++;
+            continue;
+         }
+      }
+      if(live_blocked)
+         break;
+
       // 3. Peek bounded data ring (ticks + DOM) — pop ONLY on full socket send!
       if(g_ring_size > 0)
       {
+         g_live_since_replay++;
          string frame_json  = "";
          ulong  enq_ms      = 0;
          int    sym_idx     = -1;
@@ -3062,7 +3283,7 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
                {
                   g_cursors[idx].last_overlap_gap_msc = base_time_msc;
                   PrintFormat(
-                     "HuseynovlarFeedAdapter v2.18: same_ms_signature_mismatch sym=%s ms=%I64d base_cnt=%d curr_cnt=%d orig_sig=%s curr_sig=%s",
+                     "HuseynovlarFeedAdapter v2.19: same_ms_signature_mismatch sym=%s ms=%I64d base_cnt=%d curr_cnt=%d orig_sig=%s curr_sig=%s",
                      g_cursors[idx].broker_symbol, base_time_msc, base_ms_count, same_ms_cnt, preserved_orig_sig, curr_first_sig
                   );
                   OpenOrCoalesceGap(
@@ -3795,6 +4016,20 @@ int OnInit()
    g_ring_head           = 0;
    g_ring_tail           = 0;
    g_ring_size           = 0;
+   g_rtx_capacity = MathMax(256, InpRetransmitCapacity);
+   ArrayResize(g_rtx_payload, g_rtx_capacity);
+   ArrayResize(g_rtx_sym_idx, g_rtx_capacity);
+   ArrayResize(g_rtx_first_seq, g_rtx_capacity);
+   ArrayResize(g_rtx_last_seq, g_rtx_capacity);
+   ArrayResize(g_rtx_tick_count, g_rtx_capacity);
+   ArrayResize(g_rtx_sent_ms, g_rtx_capacity);
+   ArrayResize(g_rtx_replay, g_rtx_capacity);
+   ArrayResize(g_rtx_acked, g_rtx_capacity);
+   g_rtx_head = 0;
+   g_rtx_count = 0;
+   g_rtx_replay_pending = 0;
+   g_rtx_replay_scan = 0;
+   g_inflight_rtx_pos = -1;
    g_backpressure_active = false;
    g_pending_gap_frames  = 0;
 
@@ -3825,7 +4060,7 @@ int OnInit()
    LoadCheckpoint();
 
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.18 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d pinned_ms=%d ontick_flush_us=%d",
+      "HuseynovlarFeedAdapter v2.19 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d pinned_ms=%d ontick_flush_us=%d",
       InpBridgeHost,
       InpBridgePort,
       InpBridgePath,
@@ -3844,7 +4079,7 @@ int OnInit()
 }
 
 //+------------------------------------------------------------------+
-//| OnTick — Event-Driven Capture & Bounded Non-Blocking Flush (v2.18)|
+//| OnTick — Event-Driven Capture & Bounded Non-Blocking Flush (v2.19)|
 //| Uses bounded CopyTicksRange + <=300us non-blocking flush (1-2     |
 //| frames) ONLY when SocketIsWritable(g_socket) so live ticks never  |
 //| wait for the next OnTimer() tick.                                 |
@@ -3870,7 +4105,7 @@ void OnTick()
 }
 
 //+------------------------------------------------------------------+
-//| OnTimer — Unified Adaptive Cycle Deadline (v2.18)                 |
+//| OnTimer — Unified Adaptive Cycle Deadline (v2.19)                 |
 //+------------------------------------------------------------------+
 void OnTimer()
 {
@@ -3960,7 +4195,7 @@ void OnTimer()
 void OnDeinit(const int reason)
 {
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.18 OnDeinit: reason=%d symbols=%d transmitted=%I64u dropped_overflow=%I64u copyticks_err=%I64u",
+      "HuseynovlarFeedAdapter v2.19 OnDeinit: reason=%d symbols=%d transmitted=%I64u dropped_overflow=%I64u copyticks_err=%I64u",
       reason,
       g_symbol_count,
       g_metrics.frames_transmitted,

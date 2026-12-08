@@ -48,7 +48,7 @@ from .capture import (
 from .journal import OrderedJournal
 from .metrics import FeederMetrics
 from .native.shadow_harness import LiveShadowComparator
-from .native_bridge import ActiveSourceController, NativeBridgeConfig, NativeIpcBridge
+from .native_bridge import ActiveSourceController, NativeBridgeConfig, NativeIpcBridge, NativeSeqLedger
 from .protocol import (
     BOOK_TYPE_MAP,
     RPC_MAX_BARS,
@@ -721,6 +721,9 @@ class MT5MarketFeeder:
         self._last_shadow_report_mono: float = time.monotonic()
         self._native_outbound_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=4096)
         self._pending_native_dom: dict[str, dict[str, Any]] = {}
+        # Idempotency ledger of durably committed ORIGINAL Native seqs (before Journal renumbering)
+        self._native_seq_ledger = NativeSeqLedger()
+        self._native_inst_locks: dict[str, asyncio.Lock] = {}
         self._pending_native_gaps: deque[dict[str, Any]] = deque(maxlen=1024)
         # Serializes native control-frame flushes: the streamer (poll_once_v2) and the urgent flusher both
         # flush; unserialized peek->await send->popleft raced (IndexError: pop from an empty deque,
@@ -863,26 +866,41 @@ class MT5MarketFeeder:
                 self.metrics.inc("queue_overloaded_count")
                 return False
             inst_id = str(frame["instrument_id"])
-            wm_snap = self.source_controller.snapshot_watermark(inst_id)
-            filtered = self.source_controller.filter_and_record_events(
-                inst_id, list(frame["events"]), source="native"
-            )
-            if not filtered:
-                return True
-            cap_ms = int(time.time() * 1000)
-            # Strip native-local seq so OrderedJournal allocates contiguous monotonic seq atomically under lock.
-            # Run durable group-commit fsync outside the asyncio event loop before permitting Native IPC ACK.
-            staged = [{k: v for k, v in ev.items() if k != "seq"} for ev in filtered]
-            seqs = await self.journal.append_batch_durable_async(
-                inst_id, staged, now_utc_ms=cap_ms
-            )
-            if not seqs:
-                # Durable persistence failed (e.g. ENOSPC / disk limit hit concurrently):
-                # roll back dedup watermark so retry from MQ5 is never misclassified as duplicate.
-                self.source_controller.restore_watermark(inst_id, wm_snap)
-                self.metrics.inc("queue_overloaded_count")
-                return False
-            self.source_controller.record_published_seq(inst_id, seqs[-1])
+            native_epoch = str(frame.get("stream_epoch") or "")
+            ledger_key = (native_epoch, inst_id)
+            inst_lock = self._native_inst_locks.get(inst_id)
+            if inst_lock is None:
+                inst_lock = self._native_inst_locks[inst_id] = asyncio.Lock()
+            # Serialize snapshot -> filter -> durable commit -> ledger/watermark publish per instrument so a
+            # retransmitted original can never race its own earlier attempt (dedup / watermark / epoch change).
+            async with inst_lock:
+                # Re-check under lock: source/epoch may have switched while waiting.
+                if self.source_controller.active_source != "native":
+                    return False
+                fresh = self._native_seq_ledger.filter_new(ledger_key, list(frame["events"]))
+                if not fresh:
+                    # Every seq already durably committed earlier: safe (and required) to ACK, no republish.
+                    self.metrics.inc("native_duplicate_frames")
+                    return True
+                wm_snap = self.source_controller.snapshot_watermark(inst_id)
+                filtered = self.source_controller.filter_native_events(inst_id, fresh)
+                if not filtered:
+                    self._native_seq_ledger.commit(ledger_key, fresh)
+                    return True
+                cap_ms = int(time.time() * 1000)
+                # Strip native-local seq so OrderedJournal allocates contiguous monotonic seq atomically.
+                # Durable group-commit fsync runs outside the event loop before Native IPC ACK is permitted.
+                staged = [{k: v for k, v in ev.items() if k != "seq"} for ev in filtered]
+                seqs = await self.journal.append_batch_durable_async(inst_id, staged, now_utc_ms=cap_ms)
+                if not seqs:
+                    # Durable persistence failed (EIO / ENOSPC): roll back watermark; ledger untouched so the
+                    # MQ5 retransmission of the same original seq is processed (never misclassified duplicate).
+                    self.source_controller.restore_watermark(inst_id, wm_snap)
+                    self.metrics.inc("queue_overloaded_count")
+                    return False
+                # Atomic publish of dedup state strictly AFTER successful fsync.
+                self._native_seq_ledger.commit(ledger_key, fresh)
+                self.source_controller.record_published_seq(inst_id, seqs[-1])
             self.metrics.inc("events_captured", len(seqs))
             self.metrics.inc("events_durable", len(seqs))
             self.metrics.mark_symbol_received(inst_id)

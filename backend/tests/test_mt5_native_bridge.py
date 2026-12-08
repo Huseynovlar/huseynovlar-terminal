@@ -1175,3 +1175,229 @@ async def test_handshake_gate_steady_state_identical_same_ms_and_old_epoch_purge
         1700000005000,
         1700000005000,
     ]
+
+
+# ---------------------------------------------------------------------------
+# v2.19: real MQ5 RESUME semantics (retransmit ORIGINAL frames, never renumber)
+# ---------------------------------------------------------------------------
+def _v219_batch(epoch: str, inst_id: str, seqs: list[int]) -> bytes:
+    evs = [
+        normalize_raw_tick(
+            seq=sq,
+            capture_time_utc_ms=1700000000000 + sq * 10 + 5,
+            bid=2650.0 + sq,
+            ask=2650.2 + sq,
+            source_time_ms_raw=1700000000000 + sq * 10,
+        )
+        for sq in seqs
+    ]
+    return json.dumps(
+        build_tick_batch(
+            feed_id="main-exness",
+            stream_epoch=epoch,
+            instrument_id=inst_id,
+            provider_id="mt5_exness",
+            broker_symbol="XAUUSDm",
+            events=evs,
+        )
+    ).encode("utf-8")
+
+
+async def _v219_collect(reader: asyncio.StreamReader, seconds: float) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    end = time.monotonic() + seconds
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            return out
+        try:
+            op, data = await asyncio.wait_for(_read_rfc6455_server_frame(reader), timeout=left)
+        except asyncio.TimeoutError:
+            return out
+        if op == 0x1:
+            out.append(json.loads(data.decode("utf-8")))
+
+
+async def _v219_hello(writer: asyncio.StreamWriter, reader: asyncio.StreamReader, epoch: str) -> list[dict[str, Any]]:
+    writer.write(
+        _build_rfc6455_masked_frame(
+            0x1,
+            json.dumps(
+                build_hello(
+                    feed_id="main-exness",
+                    stream_epoch=epoch,
+                    catalog_revision=1,
+                    implementation_version="mql5-native-2.19.0",
+                )
+            ).encode("utf-8"),
+        )
+    )
+    await writer.drain()
+    return await _v219_collect(reader, 0.15)
+
+
+@pytest.mark.asyncio
+async def test_v219_skipped_seq_no_false_ack_and_original_retransmit_on_resume() -> None:
+    inst_id = make_instrument_id("mt5_exness", "Exness-MT5Real", "standard", "XAUUSDm")
+    epoch = "mql5-native-v219-skip"
+    committed: list[int] = []
+    fail_once = {"armed": True}
+
+    def on_frame(f: dict[str, Any]) -> bool:
+        if f.get("type") != "tick_batch":
+            return True
+        seqs = [e["seq"] for e in f["events"]]
+        if fail_once["armed"] and seqs[0] == 1:
+            fail_once["armed"] = False  # EIO on first attempt only
+            return False
+        committed.extend(seqs)
+        return True
+
+    bridge = NativeIpcBridge(NativeBridgeConfig(host="127.0.0.1", port=0), on_frame=on_frame)
+    await bridge.start()
+    try:
+        reader, writer, _ = await _raw_ws_handshake("127.0.0.1", bridge.bound_port, "/native-ipc")
+        await _v219_hello(writer, reader, epoch)
+        raw_a = _v219_batch(epoch, inst_id, [1, 2])  # lost/failed originally; MQ5 keeps this exact frame
+        raw_b = _v219_batch(epoch, inst_id, [3, 4])
+        for raw in (raw_a, raw_b):
+            writer.write(_build_rfc6455_masked_frame(0x1, raw))
+        await writer.drain()
+        msgs = await _v219_collect(reader, 0.6)
+        acks = [m for m in msgs if m["type"] == "ack"]
+        resumes = [m for m in msgs if m["type"] == "resume"]
+        # B is durable but A is missing: watermark must NOT jump to 4 (no false ACK).
+        assert acks and max(a["highest_contiguous_durable_seq"] for a in acks) == 0
+        assert resumes, "bridge must ask MQ5 to resume from the last contiguous durable seq"
+        assert all(c["after_seq"] == 0 for r in resumes for c in r["cursors"])
+        # RESUME storm guard: identical range is NOT re-sent every cycle
+        assert len(resumes) <= 2
+
+        # Real MQ5 behaviour: replay the ORIGINAL buffered frame (same seq/timestamps/payload)
+        writer.write(_build_rfc6455_masked_frame(0x1, raw_a))
+        await writer.drain()
+        msgs2 = await _v219_collect(reader, 0.4)
+        acks2 = [m["highest_contiguous_durable_seq"] for m in msgs2 if m["type"] == "ack"]
+        assert acks2 and max(acks2) == 4
+        assert sorted(committed) == [1, 2, 3, 4]
+        assert bridge._native_acked_seq[(epoch, inst_id)] == 4
+        assert not bridge._native_ooo_intervals.get((epoch, inst_id))
+        writer.close()
+    finally:
+        await bridge.stop()
+
+
+@pytest.mark.asyncio
+async def test_v219_backpressure_resume_deduplicated_and_recovers_without_storm() -> None:
+    inst_id = make_instrument_id("mt5_exness", "Exness-MT5Real", "standard", "XAUUSDm")
+    epoch = "mql5-native-v219-bp"
+    committed: list[int] = []
+    gate = asyncio.Event()
+
+    async def on_frame(f: dict[str, Any]) -> bool:
+        if f.get("type") != "tick_batch":
+            return True
+        await gate.wait()
+        committed.extend(e["seq"] for e in f["events"])
+        return True
+
+    bridge = NativeIpcBridge(
+        NativeBridgeConfig(host="127.0.0.1", port=0, max_inflight_frames=1, pipeline_workers=1),
+        on_frame=on_frame,
+    )
+    await bridge.start()
+    try:
+        reader, writer, _ = await _raw_ws_handshake("127.0.0.1", bridge.bound_port, "/native-ipc")
+        await _v219_hello(writer, reader, epoch)
+        originals = {i: _v219_batch(epoch, inst_id, [i]) for i in range(1, 7)}
+        for i in range(1, 7):
+            writer.write(_build_rfc6455_masked_frame(0x1, originals[i]))
+        await writer.drain()
+        await asyncio.sleep(0.2)
+        assert bridge.inflight_backpressure_rejects >= 1
+        gate.set()
+        msgs = await _v219_collect(reader, 1.2)
+        resumes = [m for m in msgs if m["type"] == "resume"]
+        # Rejected range requested a bounded number of times (dedup by range + controlled timeout)
+        assert 1 <= len(resumes) <= 3
+        all_msgs = list(msgs)
+        total_resumes = len(resumes)
+        # Real MQ5: on each RESUME replay ORIGINAL frames strictly after `after_seq` (burst; may be rejected
+        # again by the 1-frame cap, in which case the bridge asks again, bounded by dedup/timeout).
+        for _ in range(8):
+            acks_so_far = [m["highest_contiguous_durable_seq"] for m in all_msgs if m["type"] == "ack"]
+            if acks_so_far and max(acks_so_far) == 6:
+                break
+            rs = [c["after_seq"] for m in all_msgs if m["type"] == "resume" for c in m["cursors"]]
+            after = max(rs) if rs else 0
+            for i in range(after + 1, 7):
+                writer.write(_build_rfc6455_masked_frame(0x1, originals[i]))
+            await writer.drain()
+            more = await _v219_collect(reader, 0.7)
+            total_resumes += len([m for m in more if m["type"] == "resume"])
+            all_msgs.extend(more)
+        final = max([m["highest_contiguous_durable_seq"] for m in all_msgs if m["type"] == "ack"] or [0])
+        assert final == 6
+        assert total_resumes <= 12, "RESUME storm"
+        assert sorted(set(committed)) == [1, 2, 3, 4, 5, 6]
+        writer.close()
+    finally:
+        await bridge.stop()
+
+
+def test_v219_initial_watermark_never_jumps_to_first_processed_seq() -> None:
+    bridge = NativeIpcBridge(NativeBridgeConfig(port=0))
+    key = ("ep-wm", "inst")
+    # First frame seen (seq 1-2) was rejected by backpressure; seq 3-4 commit first.
+    bridge._note_native_seen(key, [{"seq": 1}, {"seq": 2}])
+    bridge._note_native_seen(key, [{"seq": 3}, {"seq": 4}])
+    assert bridge._advance_native_contiguous_ack(key, [{"seq": 3}, {"seq": 4}]) == 0
+    assert bridge._native_ooo_intervals[key] == [(3, 4)]
+    assert bridge._advance_native_contiguous_ack(key, [{"seq": 1}, {"seq": 2}]) == 4
+    assert key not in bridge._native_ooo_intervals
+    # Duplicates / replays never move the watermark backwards or forwards
+    assert bridge._advance_native_contiguous_ack(key, [{"seq": 2}, {"seq": 4}]) == 4
+    # Checkpoint-restored MQ5 seq space (first-ever frame starts at 1000): floor = 999
+    k2 = ("ep-ckpt", "inst")
+    bridge._note_native_seen(k2, [{"seq": 1000}])
+    assert bridge._advance_native_contiguous_ack(k2, [{"seq": 1000}]) == 1000
+
+
+@pytest.mark.asyncio
+async def test_v219_reconnect_hello_resume_uses_durable_watermark_only() -> None:
+    inst_id = make_instrument_id("mt5_exness", "Exness-MT5Real", "standard", "XAUUSDm")
+    epoch = "mql5-native-v219-reconnect"
+    bridge = NativeIpcBridge(NativeBridgeConfig(host="127.0.0.1", port=0), on_frame=lambda f: True)
+    await bridge.start()
+    try:
+        reader, writer, _ = await _raw_ws_handshake("127.0.0.1", bridge.bound_port, "/native-ipc")
+        await _v219_hello(writer, reader, epoch)
+        writer.write(_build_rfc6455_masked_frame(0x1, _v219_batch(epoch, inst_id, [1, 2, 3])))
+        await writer.drain()
+        msgs = await _v219_collect(reader, 0.3)
+        assert max(m["highest_contiguous_durable_seq"] for m in msgs if m["type"] == "ack") == 3
+        writer.close()
+        await asyncio.sleep(0.2)
+        reader2, writer2, _ = await _raw_ws_handshake("127.0.0.1", bridge.bound_port, "/native-ipc")
+        msgs2 = await _v219_hello(writer2, reader2, epoch)
+        res = [m for m in msgs2 if m["type"] == "resume"]
+        assert res and res[0]["cursors"] == [{"instrument_id": inst_id, "after_seq": 3}]
+        writer2.close()
+    finally:
+        await bridge.stop()
+
+
+def test_v219_mq5_resume_replays_original_frames_with_retransmission_buffer() -> None:
+    src = _MQ5_PATH.read_text(encoding="utf-8")
+    assert "InpRetransmitCapacity" in src
+    for sym in ("RtxStore", "RtxScheduleReplay", "RtxNextReplaySlot", "RtxPruneAcked", "g_rtx_acked"):
+        assert sym in src
+    resume = src[src.index('if(msg_type == "resume")') : src.index('if(msg_type == "subscribe_dom"')]
+    assert "RtxScheduleReplay(idx, after_seq, false)" in resume
+    # RESUME must not unconditionally re-capture (new seq) the whole range any more
+    assert "after_seq < g_cursors[idx].committed_seq" not in resume
+    # unacked frames are never overwritten; live pop is blocked when buffer is full
+    assert "never overwrite an unacked frame" in src
+    assert "live_blocked" in src
+    # replay path completes without ring pop / new seq
+    assert "g_inflight_rtx_pos >= 0" in src
