@@ -34,7 +34,7 @@ bash -n "${TMP_INIT}/install-deploy-script.sh" "${TMP_INIT}/deploy.sh"
 sudo install -o root -g root -m 0750 \
   "${TMP_INIT}/install-deploy-script.sh" /usr/local/sbin/huseynovlar-install-deploy-script
 
-# 5. Atomically update /usr/local/bin/huseynovlar-terminal-deploy (saves .prev backup, ZERO container restarts)
+# 5. Atomically update /usr/local/bin/huseynovlar-terminal-deploy (TOCTOU-free under shared lock, ZERO extra backups, ZERO container restarts)
 sudo /usr/local/sbin/huseynovlar-install-deploy-script \
   --from-file "${TMP_INIT}/deploy.sh" --expected-sha256 "<DEPLOY_SH_SHA256>"
 

@@ -112,8 +112,8 @@ for req in ("release-manifest.json", "docker-compose.yml", "deploy.sh", "market_
         raise SystemExit(f"ERROR: Required file {req!r} missing from SHA256SUMS")
 
 deploy_sha_manifest = str(m.get("deploy_script_sha256") or "")
-if deploy_sha_manifest and deploy_sha_manifest != checksummed["deploy.sh"]:
-    raise SystemExit("ERROR: deploy_script_sha256 in manifest does not match deploy.sh in SHA256SUMS")
+if not re.fullmatch(r"[0-9a-f]{64}", deploy_sha_manifest) or deploy_sha_manifest != checksummed["deploy.sh"]:
+    raise SystemExit("ERROR: Manifest missing mandatory 64-hex deploy_script_sha256 matching deploy.sh in SHA256SUMS")
 
 comps = m.get("components") or {}
 be = comps.get("backend") or {}
