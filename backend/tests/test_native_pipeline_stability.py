@@ -1065,6 +1065,7 @@ async def test_16_real_ws_pipelined_group_commit_358_instruments(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import os
+
     import websockets
     from mt5_feeder.protocol import build_catalog_snapshot, build_heartbeat, build_hello
 
@@ -1238,7 +1239,9 @@ async def test_16_real_ws_pipelined_group_commit_358_instruments(
             # 367 sequential 8ms fsyncs would take >= 2936ms; pipelined group commit must coalesce heavily
             j_diag = feeder.journal.diagnostic_snapshot()
             b_diag = feeder.native_bridge.diagnostic_snapshot()
-            assert j_diag["spool_group_commits"] < 120, f"expected coalescing, got {j_diag['spool_group_commits']} commits"
+            assert j_diag["spool_group_commits"] < 120, (
+                f"expected coalescing, got {j_diag['spool_group_commits']} commits"
+            )
             assert j_diag["spool_gc_batch_size"]["max"] >= 4
             assert j_diag["spool_fsync_duration_ms"]["samples"] >= 1
             assert elapsed_ms < 1800.0, f"pipelined 358-sym burst too slow: {elapsed_ms:.1f}ms"
@@ -1267,6 +1270,7 @@ async def test_17_real_ws_reconnect_mid_commit_no_cross_conn_ack_and_close_reaso
 ) -> None:
     import os
     import threading
+
     import websockets
     from mt5_feeder.protocol import build_catalog_snapshot, build_hello
 
@@ -1397,6 +1401,7 @@ async def test_18_real_ws_bounded_backpressure_and_eio_no_false_ack(
     import errno
     import os
     import threading
+
     import websockets
     from mt5_feeder.protocol import build_catalog_snapshot, build_heartbeat, build_hello
 
@@ -1491,7 +1496,10 @@ async def test_18_real_ws_bounded_backpressure_and_eio_no_false_ack(
                 )
             )
             deadline = time.monotonic() + 1.0
-            while not feeder.native_bridge.last_heartbeat_metrics.get("hb_unblocked_under_bp") and time.monotonic() < deadline:
+            while (
+                not feeder.native_bridge.last_heartbeat_metrics.get("hb_unblocked_under_bp")
+                and time.monotonic() < deadline
+            ):
                 await asyncio.sleep(0.01)
             assert feeder.native_bridge.last_heartbeat_metrics.get("hb_unblocked_under_bp") is True
             assert feeder.native_bridge.inflight_backpressure_rejects >= 1
@@ -1509,7 +1517,7 @@ async def test_18_real_ws_bounded_backpressure_and_eio_no_false_ack(
                     elif msg["type"] == "resume":
                         for c in msg.get("cursors") or []:
                             live_resume_insts.add(c["instrument_id"])
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     break
             assert accepted_acks == 5 - feeder.native_bridge.inflight_backpressure_rejects
             assert accepted_acks <= 2
@@ -1558,7 +1566,7 @@ async def test_18_real_ws_bounded_backpressure_and_eio_no_false_ack(
                     msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=0.25))
                     if msg["type"] == "ack":
                         eio_saw_ack = True
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     break
             assert not eio_saw_ack, "Must not ACK failed EIO write"
             assert spool.stat().st_size == size_before_eio
@@ -1598,6 +1606,7 @@ async def test_19_real_ws_drain_timeout_rejects_new_conn_1013_no_race(
 ) -> None:
     import os
     import threading
+
     import websockets
     from mt5_feeder.protocol import build_catalog_snapshot, build_hello
 
@@ -1711,6 +1720,7 @@ async def test_20_real_ws_gap_strictly_ordered_after_inflight_tick_batch(
 ) -> None:
     import os
     import threading
+
     import websockets
     from mt5_feeder.protocol import build_catalog_snapshot, build_gap, build_hello
 
