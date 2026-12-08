@@ -318,7 +318,7 @@ dc_tags() {
   if [ -f "$BASE/docker-compose.override.yml" ]; then
     compose_files+=(-f "$BASE/docker-compose.override.yml")
   fi
-  IMAGE_TAG="$base_tag" \
+  IMAGE_TAG="${be_tag:-$base_tag}" \
   BACKEND_IMAGE_TAG="$be_tag" \
   FRONTEND_IMAGE_TAG="$fe_tag" \
   MARKET_INGEST_IMAGE_TAG="$ing_tag" \
