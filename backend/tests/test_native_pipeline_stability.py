@@ -2277,3 +2277,155 @@ async def test_v219_358_instruments_load_active_priority_no_starvation_zero_gaps
     assert st["replay_ingest_latency"]["max_ms"] >= 2400.0
     feeder.journal.close()
 
+
+@pytest.mark.asyncio
+async def test_v219_spool_persists_is_replay_and_legacy_spool_compat(tmp_path: Path) -> None:
+    spool_file = tmp_path / "spool_is_replay.jsonl"
+    journal = OrderedJournal(
+        feed_id="f-spool",
+        stream_epoch="ep-spool",
+        spool_path=spool_file,
+        fsync_policy="periodic",
+    )
+    inst = "mt5_exness:Exness-MT5Real:standard:XAUUSDm"
+    now_ms = int(time.time() * 1000)
+
+    # Durable LIVE (1, 2) and durable Recovery/RTX (3, 4)
+    assert (
+        await journal.append_batch_durable_async(
+            inst,
+            [_make_tick(None, 2650.0 + i, 2650.2 + i, now_ms + i) for i in (1, 2)],
+            now_utc_ms=now_ms,
+            is_replay=False,
+        )
+        == [1, 2]
+    )
+    assert (
+        await journal.append_batch_durable_async(
+            inst,
+            [_make_tick(None, 2650.0 + i, 2650.2 + i, now_ms + i) for i in (3, 4)],
+            now_utc_ms=now_ms,
+            is_replay=True,
+        )
+        == [3, 4]
+    )
+
+    # Verify JSONL spool lines persist is_replay=True for Replay/RTX and omit it for LIVE (zero overhead)
+    raw_rows = [json.loads(line) for line in spool_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert [(r["seq"], r.get("is_replay", False)) for r in raw_rows] == [(1, False), (2, False), (3, True), (4, True)]
+    assert "is_replay" not in raw_rows[0]
+    assert raw_rows[2]["is_replay"] is True
+
+    # Append a legacy spool line WITHOUT `is_replay` key to verify backward compatibility
+    legacy_row = {
+        "feed_id": "f-spool",
+        "stream_epoch": "ep-spool",
+        "instrument_id": inst,
+        "seq": 5,
+        "event": _make_tick(5, 2655.0, 2655.2, now_ms + 5),
+    }
+    with spool_file.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(legacy_row) + "\n")
+
+    restored = journal._read_from_spool_records(inst, 0, max_items=100)
+    assert [(seq, is_rep) for seq, _, is_rep in restored] == [
+        (1, False),
+        (2, False),
+        (3, True),
+        (4, True),
+        (5, False),
+    ]
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_v219_replay_disk_fallback_preserves_live_partition_and_no_false_gap_during_reservation(
+    tmp_path: Path,
+) -> None:
+    spool_file = tmp_path / "disk_fallback.jsonl"
+    journal = OrderedJournal(
+        feed_id="f-disk",
+        stream_epoch="ep-disk",
+        max_events_per_instrument=16,
+        spool_path=spool_file,
+        fsync_policy="periodic",
+    )
+    inst = "mt5_exness:Exness-MT5Real:standard:XAUUSDm"
+    now_ms = int(time.time() * 1000)
+
+    # Part A: Evict seq 1..4 from RAM (cap=16) while interleaving sent LIVE (1..10),
+    # Recovery/RTX (11..15, is_replay=True), and UNSENT LIVE (16..20, is_replay=False).
+    assert (
+        await journal.append_batch_durable_async(
+            inst,
+            [_make_tick(None, 2650.0 + i * 0.01, 2650.2 + i * 0.01, now_ms + i) for i in range(1, 11)],
+            now_utc_ms=now_ms,
+            is_replay=False,
+        )
+        == list(range(1, 11))
+    )
+    journal.mark_live_sent(inst, 10)
+    assert (
+        await journal.append_batch_durable_async(
+            inst,
+            [_make_tick(None, 2650.0 + i * 0.01, 2650.2 + i * 0.01, now_ms + i) for i in range(11, 16)],
+            now_utc_ms=now_ms,
+            is_replay=True,
+        )
+        == list(range(11, 16))
+    )
+    assert (
+        await journal.append_batch_durable_async(
+            inst,
+            [_make_tick(None, 2650.0 + i * 0.01, 2650.2 + i * 0.01, now_ms + i) for i in range(16, 21)],
+            now_utc_ms=now_ms,
+            is_replay=False,
+        )
+        == list(range(16, 21))
+    )
+
+    # seq 1..4 are evicted from RAM -> replay_unacked_events MUST use disk fallback
+    rslice = journal.replay_unacked_events(inst, max_items=100)
+    assert rslice.from_disk is True
+    assert rslice.missing_range is None
+    # Disk fallback MUST return sent LIVE (1..10) + Recovery/RTX (11..15) ONLY; NEVER unsent LIVE (16..20)
+    assert [e["seq"] for e in rslice.events] == list(range(1, 16))
+    # Unsent LIVE (16..20) remain intact on LIVE lane
+    assert [e["seq"] for e in journal.live_events(inst, max_items=100)] == list(range(16, 21))
+
+    # Part B: Durable reservation in flight BEFORE fsync completes MUST NOT trigger false missing_range
+    inst_res = "mt5_exness:Exness-MT5Real:standard:EURUSDm"
+    entered_fsync = asyncio.Event()
+    release_fsync = asyncio.Event()
+    orig_commit = journal._commit_durable_lines_async
+
+    async def _paused_commit(lines: list[str]) -> bool:
+        entered_fsync.set()
+        await release_fsync.wait()
+        return await orig_commit(lines)
+
+    journal._commit_durable_lines_async = _paused_commit  # type: ignore[method-assign]
+    pending_task = asyncio.create_task(
+        journal.append_batch_durable_async(
+            inst_res,
+            [_make_tick(None, 1.08 + i * 0.001, 1.0802 + i * 0.001, now_ms + i) for i in (1, 2)],
+            now_utc_ms=now_ms,
+            is_replay=False,
+        )
+    )
+    await entered_fsync.wait()
+
+    # _next_seq is already reserved (3), but fsync has not finished -> ZERO false gap, NOT in replay pending
+    assert journal._next_seq.get(inst_res) == 3
+    assert inst_res not in journal.instruments_with_replay_pending()
+    res_slice = journal.replay_unacked_events(inst_res, max_items=100)
+    assert res_slice.events == []
+    assert res_slice.missing_range is None
+
+    # Release fsync -> records publish cleanly
+    release_fsync.set()
+    assert await pending_task == [1, 2]
+    assert [e["seq"] for e in journal.live_events(inst_res, max_items=100)] == [1, 2]
+    journal.close()
+
+

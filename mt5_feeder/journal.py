@@ -134,6 +134,7 @@ class OrderedJournal:
         self._lock = threading.Lock()
 
         self._next_seq: dict[str, int] = {}
+        self._published_max_seq: dict[str, int] = {}  # highest durably published seq (excludes in-flight reservations)
         self._acked_seq: dict[str, int] = {}  # actually delivered & durably confirmed
         self._resolved_seq: dict[str, int] = {}  # delivered OR explicitly declared unrecoverable gap
         self._live_sent_seq: dict[str, int] = {}  # highest seq dispatched on LIVE lane
@@ -767,6 +768,7 @@ class OrderedJournal:
                 self._replay_only_sent_seq.clear()
             else:
                 self._next_seq.clear()
+                self._published_max_seq.clear()
                 self._acked_seq.clear()
                 self._resolved_seq.clear()
                 self._live_sent_seq.clear()
@@ -829,6 +831,8 @@ class OrderedJournal:
                         for iid, seq in (cp.get("next_seq") or {}).items():
                             if isinstance(seq, int) and seq > self._next_seq.get(iid, 1):
                                 self._next_seq[iid] = seq
+                            if isinstance(seq, int) and (seq - 1) > self._published_max_seq.get(iid, 0):
+                                self._published_max_seq[iid] = max(0, seq - 1)
                         for iid, ranges in (cp.get("missing_ranges") or {}).items():
                             if isinstance(ranges, list):
                                 parsed = [
@@ -882,6 +886,8 @@ class OrderedJournal:
                             resolved = self._resolved_seq.get(inst_id, 0)
                             if seq >= self._next_seq.get(inst_id, 1):
                                 self._next_seq[inst_id] = seq + 1
+                            if seq > self._published_max_seq.get(inst_id, 0):
+                                self._published_max_seq[inst_id] = seq
                             if seq <= resolved:
                                 continue
                             buf = self._buffers.setdefault(inst_id, deque())
@@ -904,21 +910,24 @@ class OrderedJournal:
         self.spool_recovered_events += recovered
         return recovered
 
-    def read_from_spool(
+    def _read_from_spool_records(
         self,
         instrument_id: str,
         after_seq: int,
         *,
-        max_items: int = 256,
+        max_items: int | None = 256,
         stream_epoch: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[tuple[int, dict[str, Any], bool]]:
         """Scan all available disk spool segments for `(feed_id, stream_epoch, instrument_id)`
-        with `seq > after_seq`. Used when events were evicted from RAM."""
+        with `seq > after_seq`, returning `(seq, event, is_replay)` tuples.
+
+        Legacy spool lines without an `is_replay` field default cleanly to `is_replay=False`.
+        """
         if self._spool_path is None:
             return []
         self.flush_spool(timeout_sec=1.0)
         target_epoch = stream_epoch or self.stream_epoch
-        found: dict[int, dict[str, Any]] = {}
+        found: dict[int, tuple[dict[str, Any], bool]] = {}
         self.spool_disk_reads += 1
         for path in self._list_spool_files_ordered():
             if not path.is_file():
@@ -946,13 +955,35 @@ class OrderedJournal:
                         seq = row.get("seq")
                         ev = row.get("event")
                         if isinstance(seq, int) and seq > after_seq and isinstance(ev, dict) and seq not in found:
-                            found[seq] = ev
+                            found[seq] = (ev, bool(row.get("is_replay", False)))
             except OSError as exc:
                 logger.warning("mt5_journal: disk spool read failed (%s): %s", path, exc)
         if not found:
             return []
-        ordered_seqs = sorted(found.keys())[:max_items]
-        return [found[s] for s in ordered_seqs]
+        ordered_seqs = sorted(found.keys())
+        if max_items is not None:
+            ordered_seqs = ordered_seqs[:max_items]
+        return [(s, found[s][0], found[s][1]) for s in ordered_seqs]
+
+    def read_from_spool(
+        self,
+        instrument_id: str,
+        after_seq: int,
+        *,
+        max_items: int = 256,
+        stream_epoch: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Scan all available disk spool segments for `(feed_id, stream_epoch, instrument_id)`
+        with `seq > after_seq`. Used when events were evicted from RAM."""
+        return [
+            ev
+            for _, ev, _ in self._read_from_spool_records(
+                instrument_id,
+                after_seq,
+                max_items=max_items,
+                stream_epoch=stream_epoch,
+            )
+        ]
 
     def close(self) -> None:
         """Flush checkpoints and stop background spool & group-commit writers cleanly."""
@@ -1076,6 +1107,8 @@ class OrderedJournal:
                 )
 
             buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event, is_replay=is_replay))
+            if seq > self._published_max_seq.get(instrument_id, 0):
+                self._published_max_seq[instrument_id] = seq
             if is_replay:
                 if seq > self._replay_only_max_seq.get(instrument_id, 0):
                     self._replay_only_max_seq[instrument_id] = seq
@@ -1091,15 +1124,16 @@ class OrderedJournal:
                     self._oldest_unacked_ts_by_inst[instrument_id] = ts
 
             if self._spool_path is not None:
-                spool_line = dumps_strict(
-                    {
-                        "feed_id": self.feed_id,
-                        "stream_epoch": self.stream_epoch,
-                        "instrument_id": instrument_id,
-                        "seq": seq,
-                        "event": event,
-                    }
-                )
+                spool_row: dict[str, Any] = {
+                    "feed_id": self.feed_id,
+                    "stream_epoch": self.stream_epoch,
+                    "instrument_id": instrument_id,
+                    "seq": seq,
+                    "event": event,
+                }
+                if is_replay:
+                    spool_row["is_replay"] = True
+                spool_line = dumps_strict(spool_row)
         if spool_line is not None:
             self._enqueue_spool_lines([spool_line])
         return seq
@@ -1137,17 +1171,16 @@ class OrderedJournal:
             last_stored = seq
             records.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event, is_replay=is_replay))
             if self._spool_path is not None:
-                spool_lines.append(
-                    dumps_strict(
-                        {
-                            "feed_id": self.feed_id,
-                            "stream_epoch": self.stream_epoch,
-                            "instrument_id": instrument_id,
-                            "seq": seq,
-                            "event": event,
-                        }
-                    )
-                )
+                spool_row = {
+                    "feed_id": self.feed_id,
+                    "stream_epoch": self.stream_epoch,
+                    "instrument_id": instrument_id,
+                    "seq": seq,
+                    "event": event,
+                }
+                if is_replay:
+                    spool_row["is_replay"] = True
+                spool_lines.append(dumps_strict(spool_row))
         return records, spool_lines, prev_next_seq, self._next_seq.get(instrument_id, 1)
 
     def _rollback_reservation_locked(self, instrument_id: str, prev_next_seq: int | None, reserved_next: int) -> None:
@@ -1169,6 +1202,8 @@ class OrderedJournal:
         for rec in records:
             buf.append(rec)
             seqs.append(rec.seq)
+            if rec.seq > self._published_max_seq.get(instrument_id, 0):
+                self._published_max_seq[instrument_id] = rec.seq
             if rec.is_replay:
                 if rec.seq > self._replay_only_max_seq.get(instrument_id, 0):
                     self._replay_only_max_seq[instrument_id] = rec.seq
@@ -1281,6 +1316,8 @@ class OrderedJournal:
                     buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event, is_replay=is_replay))
                     appended_cnt += 1
                     seqs.append(seq)
+                    if seq > self._published_max_seq.get(instrument_id, 0):
+                        self._published_max_seq[instrument_id] = seq
                     if is_replay:
                         if seq > self._replay_only_max_seq.get(instrument_id, 0):
                             self._replay_only_max_seq[instrument_id] = seq
@@ -1289,17 +1326,16 @@ class OrderedJournal:
                     if seq > self._active_seg_max_seq.get(instrument_id, 0):
                         self._active_seg_max_seq[instrument_id] = seq
                     if self._spool_path is not None:
-                        spool_lines.append(
-                            dumps_strict(
-                                {
-                                    "feed_id": self.feed_id,
-                                    "stream_epoch": self.stream_epoch,
-                                    "instrument_id": instrument_id,
-                                    "seq": seq,
-                                    "event": event,
-                                }
-                            )
-                        )
+                        spool_row = {
+                            "feed_id": self.feed_id,
+                            "stream_epoch": self.stream_epoch,
+                            "instrument_id": instrument_id,
+                            "seq": seq,
+                            "event": event,
+                        }
+                        if is_replay:
+                            spool_row["is_replay"] = True
+                        spool_lines.append(dumps_strict(spool_row))
                 if seqs:
                     resolved = self._resolved_seq.get(instrument_id, 0)
                     if seqs[-1] > resolved:
@@ -1562,29 +1598,28 @@ class OrderedJournal:
     def instruments_with_replay_pending(self) -> list[str]:
         with self._lock:
             out: list[str] = []
-            for inst_id, next_s in self._next_seq.items():
+            for inst_id, published_latest in self._published_max_seq.items():
                 resolved = self._resolved_seq.get(inst_id, 0)
                 live_sent = self._live_sent_seq.get(inst_id, 0)
-                latest = max(0, next_s - 1)
                 replay_max = self._replay_only_max_seq.get(inst_id, 0)
-                # Replay covers unacked events already sent on LIVE (or pre-reconnect/pre-rotate_epoch)
-                # AND any Recovery/RTX records marked is_replay=True.
-                if min(latest, live_sent) > resolved or replay_max > resolved:
+                # Replay covers durably published unacked events already sent on LIVE (or pre-reconnect/pre-rotate_epoch)
+                # AND any Recovery/RTX records marked is_replay=True; excludes in-flight durable reservations before fsync.
+                if min(published_latest, live_sent) > resolved or replay_max > resolved:
                     out.append(inst_id)
             return out
 
     def replay_unacked_events(self, instrument_id: str, *, max_items: int = 128) -> ReplaySlice:
-        """Return ordered unacked replay events (`resolved_seq < seq` and `(seq <= live_sent_seq or is_replay)`).
+        """Return ordered unacked replay events (`resolved_seq < seq <= published_max_seq` and `(seq <= live_sent_seq or is_replay)`).
 
-        If `resolved_seq + 1` was evicted from RAM, scans ALL disk spool segments FIRST.
-        Returns `missing_range=(resolved_seq + 1, first_available - 1)` ONLY if the gap is
-        confirmed absent from both RAM and every available disk segment.
+        If `resolved_seq + 1` was evicted from RAM, scans ALL disk spool segments FIRST while
+        enforcing the exact same LIVE/Replay partition as RAM (never returning unsent LIVE events
+        and never declaring false gaps for in-flight durable reservations prior to fsync publish).
         """
         with self._lock:
             resolved = self._resolved_seq.get(instrument_id, 0)
             live_sent = self._live_sent_seq.get(instrument_id, 0)
-            latest = max(0, self._next_seq.get(instrument_id, 1) - 1)
-            if latest <= resolved:
+            published_latest = self._published_max_seq.get(instrument_id, 0)
+            if published_latest <= resolved:
                 return ReplaySlice(events=[])
             expected_next = resolved + 1
             buf = self._buffers.get(instrument_id)
@@ -1604,10 +1639,20 @@ class OrderedJournal:
         if ram_first_unacked == expected_next:
             return ReplaySlice(events=ram_events, missing_range=None, from_disk=False)
 
-        # Not in RAM: MUST check disk spool segments before declaring any gap
-        disk_events = self.read_from_spool(instrument_id, resolved, max_items=max_items)
-        if disk_events:
-            first_disk_seq = int(disk_events[0]["seq"])
+        # Not in RAM: MUST check disk spool segments before declaring any gap.
+        # Enforce the same LIVE/Replay partition and durable visibility barrier (`<= published_latest`).
+        disk_records = [
+            rec
+            for rec in self._read_from_spool_records(instrument_id, resolved, max_items=None)
+            if rec[0] <= published_latest
+        ]
+        if disk_records:
+            first_disk_seq = disk_records[0][0]
+            disk_events = [
+                ev
+                for seq, ev, rec_is_replay in disk_records
+                if seq <= live_sent or rec_is_replay
+            ][:max_items]
             if first_disk_seq == expected_next:
                 return ReplaySlice(events=disk_events, missing_range=None, from_disk=True)
             # Disk has earlier events than RAM, or starts after a real hole
@@ -1627,10 +1672,10 @@ class OrderedJournal:
                 missing_range=(expected_next, ram_first_unacked - 1),
                 from_disk=False,
             )
-        if latest >= expected_next:
+        if published_latest >= expected_next:
             return ReplaySlice(
                 events=[],
-                missing_range=(expected_next, latest),
+                missing_range=(expected_next, published_latest),
                 from_disk=False,
             )
         return ReplaySlice(events=[])
