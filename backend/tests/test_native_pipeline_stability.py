@@ -1496,20 +1496,47 @@ async def test_18_real_ws_bounded_backpressure_and_eio_no_false_ack(
             assert feeder.native_bridge.last_heartbeat_metrics.get("hb_unblocked_under_bp") is True
             assert feeder.native_bridge.inflight_backpressure_rejects >= 1
 
-            # Release fsync -> only the accepted <=2 frames receive ACKs (zero false ACKs for rejected frames)
+            # Release fsync -> only the accepted <=2 frames receive ACKs AND rejected frames receive in-band `resume`
+            # on the SAME open WebSocket (no reconnect needed!)
             fsync_block.set()
             accepted_acks = 0
+            live_resume_insts: set[str] = set()
             while True:
                 try:
                     msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=0.25))
                     if msg["type"] == "ack":
                         accepted_acks += 1
+                    elif msg["type"] == "resume":
+                        for c in msg.get("cursors") or []:
+                            live_resume_insts.add(c["instrument_id"])
                 except asyncio.TimeoutError:
                     break
             assert accepted_acks == 5 - feeder.native_bridge.inflight_backpressure_rejects
             assert accepted_acks <= 2
+            assert len(live_resume_insts) >= 1
+            assert feeder.native_bridge.live_resumes_sent >= 1
 
-            # 2. Simulate EIO on fsync -> MUST withhold ACK and truncate file cleanly
+            # Retransmit one of the rejected instruments on the SAME open WebSocket in response to live `resume`
+            retransmit_iid = next(iter(live_resume_insts))
+            retransmit_sym = retransmit_iid.split(":")[-1]
+            await ws.send(
+                json.dumps(
+                    build_tick_batch(
+                        feed_id=cfg.feed_id,
+                        stream_epoch=ep,
+                        provider_id="mt5_exness",
+                        instrument_id=retransmit_iid,
+                        broker_symbol=retransmit_sym,
+                        events=[_make_tick(1, 105.0, 105.1, now_ms + 50)],
+                    )
+                )
+            )
+            retransmit_ack = json.loads(await asyncio.wait_for(ws.recv(), timeout=2.0))
+            assert retransmit_ack["type"] == "ack"
+            assert retransmit_ack["instrument_id"] == retransmit_iid
+            assert retransmit_ack["highest_contiguous_durable_seq"] == 1
+
+            # 2. Simulate EIO on fsync -> MUST withhold ACK (and emit live resume), truncate file cleanly
             size_before_eio = spool.stat().st_size
             fail_eio = True
             await ws.send(
@@ -1524,9 +1551,16 @@ async def test_18_real_ws_bounded_backpressure_and_eio_no_false_ack(
                     )
                 )
             )
-            with pytest.raises(asyncio.TimeoutError):
-                unexpected = await asyncio.wait_for(ws.recv(), timeout=0.25)
-                pytest.fail(f"Must not ACK failed EIO write, got: {unexpected}")
+            # Drain any live resume emitted on EIO and assert ZERO ACK was sent
+            eio_saw_ack = False
+            while True:
+                try:
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=0.25))
+                    if msg["type"] == "ack":
+                        eio_saw_ack = True
+                except asyncio.TimeoutError:
+                    break
+            assert not eio_saw_ack, "Must not ACK failed EIO write"
             assert spool.stat().st_size == size_before_eio
             assert feeder.journal.latest_seq("mt5_exness:default:XAUUSDm") == 0
 
@@ -1551,6 +1585,240 @@ async def test_18_real_ws_bounded_backpressure_and_eio_no_false_ack(
             assert ack["highest_contiguous_durable_seq"] == 1
     finally:
         fsync_block.set()
+        await feeder.native_bridge.stop()
+        feeder.journal.close()
+
+
+# ---------------------------------------------------------------------------
+# Test 19: Slow drain (> drain_timeout_sec) rejects incoming conn with 1013 (zero race)
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_19_real_ws_drain_timeout_rejects_new_conn_1013_no_race(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    import threading
+    import websockets
+    from mt5_feeder.protocol import build_catalog_snapshot, build_hello
+
+    orig_fsync = os.fsync
+    fsync_entered = threading.Event()
+    fsync_release = threading.Event()
+    pause_first = False
+
+    def _slow_fsync(fd: int) -> None:
+        nonlocal pause_first
+        orig_fsync(fd)
+        if pause_first:
+            pause_first = False
+            fsync_entered.set()
+            fsync_release.wait(timeout=3.0)
+
+    monkeypatch.setattr(os, "fsync", _slow_fsync)
+
+    spool = tmp_path / "drain_1013.jsonl"
+    cfg = FeederConfig(
+        ws_url="ws://127.0.0.1:9/ws",
+        api_key="test",
+        market_data_v2_enabled=True,
+        capture_mode="native",
+        native_ipc_port=0,
+        native_ipc_token="tok-drain",
+        native_ipc_failback_stable_sec=0.0,
+        journal_spool_path=str(spool),
+        journal_fsync_policy="periodic",
+        use_ipc_owner_thread=False,
+    )
+    feeder = MT5MarketFeeder(cfg, _DummyAdapter(["XAUUSDm"]))
+    assert feeder.native_bridge is not None
+    feeder.native_bridge.config.drain_timeout_sec = 0.15
+    await feeder.native_bridge.start()
+    try:
+        port = feeder.native_bridge.bound_port
+        url = f"ws://127.0.0.1:{port}{cfg.native_ipc_path}"
+        ep = "native-ep-drain"
+        now_ms = int(time.time() * 1000)
+
+        ws1 = await websockets.connect(url, additional_headers={"X-Native-Bridge-Token": "tok-drain"})
+        await ws1.send(json.dumps(build_hello(feed_id=cfg.feed_id, stream_epoch=ep, catalog_revision=1)))
+        assert json.loads(await asyncio.wait_for(ws1.recv(), timeout=2.0))["type"] == "hello_ack"
+        await ws1.send(
+            json.dumps(
+                build_catalog_snapshot(
+                    feed_id=cfg.feed_id,
+                    stream_epoch=ep,
+                    catalog_revision=1,
+                    entries=[],
+                    collisions=[],
+                    subscription_failures=[],
+                    discovered_new_symbols=[],
+                )
+            )
+        )
+        await asyncio.sleep(0.02)
+        feeder._sync_native_source_state()
+
+        # Arm pause strictly for tick_batch durable fsync (after rotate_epoch checkpoint fsync)
+        pause_first = True
+        await ws1.send(
+            json.dumps(
+                build_tick_batch(
+                    feed_id=cfg.feed_id,
+                    stream_epoch=ep,
+                    provider_id="mt5_exness",
+                    instrument_id="mt5_exness:default:XAUUSDm",
+                    broker_symbol="XAUUSDm",
+                    events=[_make_tick(1, 2650.0, 2650.2, now_ms)],
+                )
+            )
+        )
+        assert await asyncio.to_thread(fsync_entered.wait, 2.0)
+
+        # Close conn 1 while fsync is still blocked > 0.15s, then open conn 2 -> MUST be rejected with 1013
+        await ws1.close(code=1001, reason="client_drop")
+        ws2 = await websockets.connect(url, additional_headers={"X-Native-Bridge-Token": "tok-drain"})
+        with pytest.raises(websockets.exceptions.ConnectionClosed) as exc_info:
+            await asyncio.wait_for(ws2.recv(), timeout=2.0)
+        assert exc_info.value.rcvd is not None
+        assert exc_info.value.rcvd.code == 1013
+        assert "previous_connection_draining" in (exc_info.value.rcvd.reason or "")
+        assert feeder.native_bridge.drain_timeout_rejects == 1
+
+        # Release conn 1's fsync -> drain finishes cleanly -> conn 3 connects and gets exact resume(after_seq=1)
+        fsync_release.set()
+        await asyncio.sleep(0.05)
+        async with websockets.connect(url, additional_headers={"X-Native-Bridge-Token": "tok-drain"}) as ws3:
+            await ws3.send(json.dumps(build_hello(feed_id=cfg.feed_id, stream_epoch=ep, catalog_revision=1)))
+            assert json.loads(await asyncio.wait_for(ws3.recv(), timeout=2.0))["type"] == "hello_ack"
+            resume_msg = json.loads(await asyncio.wait_for(ws3.recv(), timeout=2.0))
+            assert resume_msg["type"] == "resume"
+            assert any(
+                c["instrument_id"] == "mt5_exness:default:XAUUSDm" and c["after_seq"] == 1
+                for c in resume_msg["cursors"]
+            )
+    finally:
+        fsync_release.set()
+        await feeder.native_bridge.stop()
+        feeder.journal.close()
+
+
+# ---------------------------------------------------------------------------
+# Test 20: Per-instrument `gap` is strictly ordered AFTER in-flight `tick_batch`
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_20_real_ws_gap_strictly_ordered_after_inflight_tick_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    import threading
+    import websockets
+    from mt5_feeder.protocol import build_catalog_snapshot, build_gap, build_hello
+
+    orig_fsync = os.fsync
+    fsync_entered = threading.Event()
+    fsync_release = threading.Event()
+    pause_first = False
+
+    def _pausing_fsync(fd: int) -> None:
+        nonlocal pause_first
+        orig_fsync(fd)
+        if pause_first:
+            pause_first = False
+            fsync_entered.set()
+            fsync_release.wait(timeout=3.0)
+
+    monkeypatch.setattr(os, "fsync", _pausing_fsync)
+
+    spool = tmp_path / "gap_order.jsonl"
+    cfg = FeederConfig(
+        ws_url="ws://127.0.0.1:9/ws",
+        api_key="test",
+        market_data_v2_enabled=True,
+        capture_mode="native",
+        native_ipc_port=0,
+        native_ipc_token="tok-gap",
+        native_ipc_failback_stable_sec=0.0,
+        journal_spool_path=str(spool),
+        journal_fsync_policy="periodic",
+        use_ipc_owner_thread=False,
+    )
+    feeder = MT5MarketFeeder(cfg, _DummyAdapter(["XAUUSDm"]))
+    assert feeder.native_bridge is not None
+    await feeder.native_bridge.start()
+    try:
+        port = feeder.native_bridge.bound_port
+        url = f"ws://127.0.0.1:{port}{cfg.native_ipc_path}"
+        ep = "native-ep-gap"
+        now_ms = int(time.time() * 1000)
+
+        async with websockets.connect(url, additional_headers={"X-Native-Bridge-Token": "tok-gap"}) as ws:
+            await ws.send(json.dumps(build_hello(feed_id=cfg.feed_id, stream_epoch=ep, catalog_revision=1)))
+            assert json.loads(await asyncio.wait_for(ws.recv(), timeout=2.0))["type"] == "hello_ack"
+            await ws.send(
+                json.dumps(
+                    build_catalog_snapshot(
+                        feed_id=cfg.feed_id,
+                        stream_epoch=ep,
+                        catalog_revision=1,
+                        entries=[],
+                        collisions=[],
+                        subscription_failures=[],
+                        discovered_new_symbols=[],
+                    )
+                )
+            )
+            await asyncio.sleep(0.02)
+            feeder._sync_native_source_state()
+
+            # Arm pause strictly for tick_batch durable fsync (after rotate_epoch checkpoint fsync)
+            pause_first = True
+            # Send tick_batch(seq=1) followed IMMEDIATELY by gap(from_seq=2, to_seq=3) on XAUUSDm
+            await ws.send(
+                json.dumps(
+                    build_tick_batch(
+                        feed_id=cfg.feed_id,
+                        stream_epoch=ep,
+                        provider_id="mt5_exness",
+                        instrument_id="mt5_exness:default:XAUUSDm",
+                        broker_symbol="XAUUSDm",
+                        events=[_make_tick(1, 2650.0, 2650.2, now_ms)],
+                    )
+                )
+            )
+            await ws.send(
+                json.dumps(
+                    build_gap(
+                        feed_id=cfg.feed_id,
+                        stream_epoch=ep,
+                        instrument_id="mt5_exness:default:XAUUSDm",
+                        reason="missing_same_ms_ticks",
+                        recoverable=False,
+                        from_seq=2,
+                        to_seq=3,
+                        from_source_time_ms=now_ms,
+                        to_source_time_ms=now_ms + 5,
+                    )
+                )
+            )
+
+            # While tick_batch(seq=1) is paused mid-fsync, gap MUST NOT overtake it into _pending_native_gaps!
+            assert await asyncio.to_thread(fsync_entered.wait, 2.0)
+            await asyncio.sleep(0.05)
+            assert len(feeder._pending_native_gaps) == 0
+
+            # Release fsync -> tick_batch(seq=1) commits & ACKs first, THEN gap is processed in strict FIFO order
+            fsync_release.set()
+            ack = json.loads(await asyncio.wait_for(ws.recv(), timeout=2.0))
+            assert ack["type"] == "ack"
+            assert ack["highest_contiguous_durable_seq"] == 1
+            deadline = time.monotonic() + 1.0
+            while len(feeder._pending_native_gaps) < 1 and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
+            assert len(feeder._pending_native_gaps) == 1
+            assert feeder._pending_native_gaps[0]["instrument_id"] == "mt5_exness:default:XAUUSDm"
+            assert feeder.journal.latest_seq("mt5_exness:default:XAUUSDm") == 1
+    finally:
+        fsync_release.set()
         await feeder.native_bridge.stop()
         feeder.journal.close()
 

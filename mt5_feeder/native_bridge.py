@@ -77,6 +77,7 @@ class NativeBridgeConfig:
     pipeline_workers: int = 32
     max_inflight_frames: int = 256
     max_inflight_bytes: int = 4 * 1024 * 1024
+    drain_timeout_sec: float = 2.0
 
     def __post_init__(self) -> None:
         h = (self.host or "127.0.0.1").strip().lower()
@@ -97,6 +98,7 @@ class NativeBridgeConfig:
         self.pipeline_workers = max(1, min(64, int(self.pipeline_workers)))
         self.max_inflight_frames = max(1, int(self.max_inflight_frames))
         self.max_inflight_bytes = max(64 * 1024, int(self.max_inflight_bytes))
+        self.drain_timeout_sec = max(0.05, float(self.drain_timeout_sec))
 
 
 @dataclass
@@ -446,6 +448,8 @@ class NativeIpcBridge:
         self.inflight_bytes: int = 0
         self.inflight_bytes_max: int = 0
         self.inflight_backpressure_rejects: int = 0
+        self.live_resumes_sent: int = 0
+        self.drain_timeout_rejects: int = 0
         self._durable_ack_wait_ms_samples: deque[float] = deque(maxlen=1024)
         self.durable_ack_wait_ms_last: float = 0.0
         self.durable_ack_wait_ms_max: float = 0.0
@@ -484,6 +488,8 @@ class NativeIpcBridge:
             "frames_rejected": self.frames_rejected,
             "acks_sent": self.acks_sent,
             "resumes_sent": self.resumes_sent,
+            "live_resumes_sent": self.live_resumes_sent,
+            "drain_timeout_rejects": self.drain_timeout_rejects,
             "inflight_frames": self.inflight_frames,
             "inflight_frames_max": self.inflight_frames_max,
             "inflight_bytes": self.inflight_bytes,
@@ -663,15 +669,27 @@ class NativeIpcBridge:
         return code, (reason or "normal_eof")
 
     async def _handle_connection(self, websocket: Any) -> None:
-        # Close any superseded connection and wait briefly for its in-flight durable commits to drain
+        # Close any superseded connection and STRICTLY wait for its in-flight durable commits to drain.
+        # If drain exceeds `drain_timeout_sec`, reject the incoming connection with 1013 (Try Again Later)
+        # so old durable commits can NEVER race with a new connection or epoch rotation.
         prev_ws = self._active_ws
         prev_drain = self._active_drain_event
         if prev_ws is not None and prev_ws is not websocket:
             with contextlib.suppress(Exception):
                 await prev_ws.close(code=1000, reason="superseded")
-            if prev_drain is not None and not prev_drain.is_set():
-                with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(prev_drain.wait(), timeout=2.0)
+        if prev_drain is not None and not prev_drain.is_set():
+            try:
+                await asyncio.wait_for(prev_drain.wait(), timeout=self.config.drain_timeout_sec)
+            except asyncio.TimeoutError:
+                self.drain_timeout_rejects += 1
+                logger.warning(
+                    "native_bridge: rejecting incoming connection (1013) because previous connection "
+                    "durable commits are still draining after %.2fs",
+                    self.config.drain_timeout_sec,
+                )
+                with contextlib.suppress(Exception):
+                    await websocket.close(code=1013, reason="previous_connection_draining")
+                return
 
         with contextlib.suppress(Exception):
             transport = getattr(websocket, "transport", None)
@@ -699,9 +717,53 @@ class NativeIpcBridge:
         logger.info("native_bridge: MQL5 native adapter connected (conn_id=%d, awaiting hello+catalog handshake)", conn_id)
 
         worker_count = self.config.pipeline_workers
+        # Extra 64 slots per shard ensure per-instrument `gap` frames never fail put_nowait under tick backpressure
         shard_queues: list[asyncio.Queue[tuple[dict[str, Any], int, float] | None]] = [
-            asyncio.Queue(maxsize=self.config.max_inflight_frames) for _ in range(worker_count)
+            asyncio.Queue(maxsize=self.config.max_inflight_frames + 64) for _ in range(worker_count)
         ]
+        # Instruments that had a tick_batch rejected/failed on THIS live connection and need an in-band `resume`
+        # so MQ5 retransmits without requiring a WebSocket reconnect.
+        pending_live_resumes: dict[tuple[str, str], str] = {}
+        last_live_resume_mono: dict[tuple[str, str], float] = {}
+        live_resume_cooldown_sec = 0.25
+
+        async def _send_live_resume(feed_id: str, stream_epoch: str, inst_id: str) -> None:
+            if conn_closed or self._active_ws is not websocket or self._active_conn_id != conn_id:
+                return
+            key = (stream_epoch, inst_id)
+            now_m = time.monotonic()
+            if (now_m - last_live_resume_mono.get(key, 0.0)) < live_resume_cooldown_sec:
+                return
+            last_live_resume_mono[key] = now_m
+            after_seq = self._native_acked_seq.get(key, 0)
+            resume_raw = dumps_strict(
+                build_resume(
+                    feed_id=feed_id,
+                    stream_epoch=stream_epoch,
+                    cursors=[{"instrument_id": inst_id, "after_seq": after_seq}],
+                )
+            )
+            try:
+                async with conn_send_lock:
+                    if not conn_closed and self._active_ws is websocket and self._active_conn_id == conn_id:
+                        await websocket.send(resume_raw)
+                        self.resumes_sent += 1
+                        self.live_resumes_sent += 1
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("native_bridge: failed sending live resume (conn_id=%d): %s", conn_id, exc)
+
+        async def _flush_pending_live_resumes() -> None:
+            if not pending_live_resumes or conn_closed:
+                return
+            if self.inflight_frames >= self.config.max_inflight_frames:
+                return
+            # Flush up to 16 pending live resumes per tick completion
+            for _ in range(16):
+                if not pending_live_resumes or conn_closed:
+                    break
+                (ep, iid), fid = next(iter(pending_live_resumes.items()))
+                pending_live_resumes.pop((ep, iid), None)
+                await _send_live_resume(fid, ep, iid)
 
         async def _tick_worker(q: asyncio.Queue[tuple[dict[str, Any], int, float] | None]) -> None:
             while True:
@@ -710,7 +772,25 @@ class NativeIpcBridge:
                     q.task_done()
                     return
                 frame, frame_bytes, enqueued_mono = item
+                msg_t = frame.get("type")
+                if msg_t == "gap":
+                    # Strictly serialized after all preceding tick_batches for this instrument
+                    try:
+                        if self._on_frame is not None:
+                            res = self._on_frame(frame)
+                            if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                                await res
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("native_bridge: gap on_frame failed (%s)", exc)
+                    finally:
+                        q.task_done()
+                    continue
+
                 durable_accepted = True
+                inst_id = frame["instrument_id"]
+                stream_epoch = frame["stream_epoch"]
+                feed_id = frame["feed_id"]
+                key = (stream_epoch, inst_id)
                 try:
                     if self._on_frame is not None:
                         try:
@@ -724,10 +804,6 @@ class NativeIpcBridge:
                             logger.warning("native_bridge: on_frame failed; withholding native ACK (%s)", exc)
 
                     if durable_accepted:
-                        inst_id = frame["instrument_id"]
-                        stream_epoch = frame["stream_epoch"]
-                        feed_id = frame["feed_id"]
-                        key = (stream_epoch, inst_id)
                         highest = self._advance_native_contiguous_ack(key, frame["events"])
                         wait_ms = (time.monotonic() - enqueued_mono) * 1000.0
                         self.durable_ack_wait_ms_last = round(wait_ms, 3)
@@ -750,10 +826,16 @@ class NativeIpcBridge:
                                         self.acks_sent += 1
                             except Exception as exc:  # noqa: BLE001
                                 logger.debug("native_bridge: failed sending durable ACK (conn_id=%d): %s", conn_id, exc)
+                            # If contiguous gap remains (earlier seq was dropped under backpressure), prompt MQ5 to resend
+                            if self._native_ooo_intervals.get(key):
+                                pending_live_resumes[key] = feed_id
+                    else:
+                        pending_live_resumes[key] = feed_id
                 finally:
                     self.inflight_frames = max(0, self.inflight_frames - 1)
                     self.inflight_bytes = max(0, self.inflight_bytes - frame_bytes)
                     q.task_done()
+                await _flush_pending_live_resumes()
 
         worker_tasks = [asyncio.create_task(_tick_worker(q)) for q in shard_queues]
         close_exc: Exception | None = None
@@ -780,25 +862,27 @@ class NativeIpcBridge:
                 if msg_type == "tick_batch":
                     # Pipelined durable commit: never block WebSocket reader (Ping/Pong/control stay instant),
                     # while preserving strict per-instrument FIFO ordering and bounded frame+byte memory.
+                    inst_id = str(frame["instrument_id"])
                     frame_bytes = len(raw.encode("utf-8")) if isinstance(raw, str) else len(raw)
                     if (
                         (self.inflight_frames + 1) > self.config.max_inflight_frames
                         or (self.inflight_bytes + frame_bytes) > self.config.max_inflight_bytes
                     ):
                         self.inflight_backpressure_rejects += 1
+                        # Schedule in-band `resume` for this instrument so MQ5 retransmits without reconnect
+                        pending_live_resumes[(stream_epoch, inst_id)] = feed_id
                         now_m = time.monotonic()
                         if (now_m - self._last_bp_log_mono) >= 10.0:
                             self._last_bp_log_mono = now_m
                             logger.warning(
                                 "native_bridge: in-flight pipeline cap reached (frames=%d/%d, bytes=%d/%d); "
-                                "withholding native ACK without blocking control plane",
+                                "withholding native ACK and scheduling live resume without blocking control plane",
                                 self.inflight_frames,
                                 self.config.max_inflight_frames,
                                 self.inflight_bytes,
                                 self.config.max_inflight_bytes,
                             )
                         continue
-                    inst_id = str(frame["instrument_id"])
                     shard_idx = zlib.crc32(inst_id.encode("utf-8")) % worker_count
                     self.inflight_frames += 1
                     self.inflight_bytes += frame_bytes
@@ -809,7 +893,18 @@ class NativeIpcBridge:
                     shard_queues[shard_idx].put_nowait((frame, frame_bytes, time.monotonic()))
                     continue
 
-                # Control messages (hello, catalog_snapshot, heartbeat, dom_snapshot, gap) ALWAYS execute
+                if msg_type == "gap":
+                    # Route per-instrument `gap` through the SAME shard queue as `tick_batch` so a `gap`
+                    # can NEVER overtake an earlier in-flight `tick_batch` for the same instrument.
+                    inst_id = str(frame["instrument_id"])
+                    shard_idx = zlib.crc32(inst_id.encode("utf-8")) % worker_count
+                    try:
+                        shard_queues[shard_idx].put_nowait((frame, 0, time.monotonic()))
+                    except asyncio.QueueFull:
+                        logger.warning("native_bridge: shard queue full for gap on %s; dropping gap notification", inst_id)
+                    continue
+
+                # Control messages (hello, catalog_snapshot, heartbeat, dom_snapshot) ALWAYS execute
                 # immediately inline — never blocked behind tick_batch durable fsync queues.
                 if msg_type == "hello":
                     self.native_feed_id = feed_id
@@ -895,9 +990,10 @@ class NativeIpcBridge:
                     except asyncio.QueueEmpty:
                         break
                     if dropped is not None:
-                        _, dropped_bytes, _ = dropped
-                        self.inflight_frames = max(0, self.inflight_frames - 1)
-                        self.inflight_bytes = max(0, self.inflight_bytes - dropped_bytes)
+                        dropped_frame, dropped_bytes, _ = dropped
+                        if dropped_frame.get("type") == "tick_batch":
+                            self.inflight_frames = max(0, self.inflight_frames - 1)
+                            self.inflight_bytes = max(0, self.inflight_bytes - dropped_bytes)
                     q.task_done()
                 q.put_nowait(None)
 
