@@ -1,3 +1,4 @@
+import { RenderPerfMonitor, extractSourceTsMs, type RenderPerfSnapshot } from "./render-perf";
 import { getAccessToken } from "@/framework/api-client";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { desktopTransportCoordinator } from "@/services/desktopTransportCoordinator";
@@ -225,26 +226,6 @@ export interface MarketWsStatusSnapshot {
   latencyMs: number | null;
 }
 
-export interface ClientRenderPerfMetrics {
-  fps: number | null;
-  frameTimeP50Ms: number | null;
-  frameTimeP95Ms: number | null;
-  frameTimeP99Ms: number | null;
-  renderLatencyP50Ms: number | null;
-  renderLatencyP95Ms: number | null;
-  renderLatencyP99Ms: number | null;
-  droppedFrames: number;
-  longTasks: number;
-  samples: number;
-}
-
-function perfPercentile(samples: number[], pct: number): number | null {
-  if (samples.length === 0) return null;
-  const sorted = [...samples].sort((a, b) => a - b);
-  const idx = Math.max(0, Math.min(sorted.length - 1, Math.ceil((pct / 100) * sorted.length) - 1));
-  return Math.round(sorted[idx]! * 100) / 100;
-}
-
 export interface ReplayCursorState {
   symbol: string;
   provider: string;
@@ -316,13 +297,8 @@ export class MarketWsMultiplexer {
   private desktopBound = false;
   private remoteOwnerUnsubs = new Map<string, () => void>();
 
-  // Client render performance telemetry (FPS, frame time, dropped frames, long tasks, render latency)
-  private lastRafTs = 0;
-  private frameIntervalsMs: number[] = [];
-  private renderLatenciesMs: number[] = [];
-  private droppedFramesCount = 0;
-  private longTasksCount = 0;
-  private longTaskObserverBound = false;
+  // Client render performance telemetry (see render-perf.ts)
+  private readonly renderPerf = new RenderPerfMonitor();
 
   private buildUrl(): string {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -416,7 +392,7 @@ export class MarketWsMultiplexer {
         this.dispatchVisualFrame(typedFrame);
         return;
       }
-      this.pendingCoalesced.set(`${typedFrame.type}::${typedFrame.symbol}::${typedFrame.source}`, typedFrame);
+      this.enqueueCoalesced(typedFrame);
       this.scheduleFlush();
     });
 
@@ -963,11 +939,7 @@ export class MarketWsMultiplexer {
     }
 
     // 5. Visual lane coalescing: keep latest per (type, symbol, source), flush on rAF (60fps)
-    const coalKey = `${frame.type}::${frame.symbol}::${frame.source}`;
-    this.pendingCoalesced.set(coalKey, frame);
-    if (!this.pendingEnqueuedPerfMs.has(coalKey)) {
-      this.pendingEnqueuedPerfMs.set(coalKey, typeof performance !== "undefined" ? performance.now() : Date.now());
-    }
+    this.enqueueCoalesced(frame);
     this.scheduleFlush();
   }
 
@@ -1010,63 +982,37 @@ export class MarketWsMultiplexer {
     for (const key of Array.from(this.pendingCoalesced.keys())) {
       if (key.includes(`::${sym}::`)) {
         this.pendingCoalesced.delete(key);
+        this.pendingEnqueuedPerfMs.delete(key);
       }
     }
     desktopTransportCoordinator.resetSecondaryCursor(sym, provider);
   }
 
-  private ensureLongTaskObserver() {
-    if (this.longTaskObserverBound || typeof window === "undefined") return;
-    this.longTaskObserverBound = true;
-    try {
-      const w = window as unknown as Record<string, unknown>;
-      w.__htRenderPerf = () => this.getRenderPerfMetrics();
-      if (typeof PerformanceObserver !== "undefined") {
-        const obs = new PerformanceObserver((list) => {
-          this.longTasksCount += list.getEntries().length;
-        });
-        obs.observe({ entryTypes: ["longtask"] });
-      }
-    } catch {
-      // PerformanceObserver longtask not supported in all engines (e.g. unit tests)
-    }
+  /** Latest frame per key wins; receive time (monotonic) follows the frame that will actually be rendered. */
+  private enqueueCoalesced(frame: MarketWsFrame) {
+    const key = `${frame.type}::${frame.symbol}::${frame.source}`;
+    if (this.pendingCoalesced.has(key)) this.renderPerf.recordCoalesced();
+    this.pendingCoalesced.set(key, frame);
+    this.pendingEnqueuedPerfMs.set(key, performance.now());
   }
 
-  getRenderPerfMetrics(): ClientRenderPerfMetrics {
-    const p50Frame = perfPercentile(this.frameIntervalsMs, 50);
-    const fps = p50Frame !== null && p50Frame > 0 ? Math.round((1000 / p50Frame) * 10) / 10 : null;
-    return {
-      fps,
-      frameTimeP50Ms: p50Frame,
-      frameTimeP95Ms: perfPercentile(this.frameIntervalsMs, 95),
-      frameTimeP99Ms: perfPercentile(this.frameIntervalsMs, 99),
-      renderLatencyP50Ms: perfPercentile(this.renderLatenciesMs, 50),
-      renderLatencyP95Ms: perfPercentile(this.renderLatenciesMs, 95),
-      renderLatencyP99Ms: perfPercentile(this.renderLatenciesMs, 99),
-      droppedFrames: this.droppedFramesCount,
-      longTasks: this.longTasksCount,
-      samples: this.renderLatenciesMs.length,
-    };
+  /** Render performance snapshot (also exposed as window.__htRenderPerf for field profiling). */
+  getRenderPerfMetrics(): RenderPerfSnapshot {
+    return this.renderPerf.snapshot();
   }
 
   private scheduleFlush() {
-    this.ensureLongTaskObserver();
+    this.renderPerf.start();
+    if (typeof window !== "undefined") {
+      (window as unknown as Record<string, unknown>).__htRenderPerf = () => this.getRenderPerfMetrics();
+    }
     if (this.rafId !== null || this.rafFallbackTimer !== null) return;
     // Pause visual animation loops while hidden; latest values stay in pendingCoalesced until shown
     // (Analytical listeners already received every event synchronously in routeValidatedFrame!)
     if (isTauriDesktop() && !desktopTransportCoordinator.isWindowVisible()) return;
     if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-      this.rafId = window.requestAnimationFrame((rafTs) => {
+      this.rafId = window.requestAnimationFrame(() => {
         this.rafId = null;
-        if (this.lastRafTs > 0 && rafTs > this.lastRafTs) {
-          const dt = rafTs - this.lastRafTs;
-          if (dt < 500) {
-            this.frameIntervalsMs.push(dt);
-            if (this.frameIntervalsMs.length > 240) this.frameIntervalsMs.shift();
-            if (dt > 34) this.droppedFramesCount += 1;
-          }
-        }
-        this.lastRafTs = rafTs;
         this.flushPending();
       });
     } else if (typeof window !== "undefined") {
@@ -1079,23 +1025,23 @@ export class MarketWsMultiplexer {
 
   private flushPending() {
     if (this.pendingCoalesced.size === 0) return;
-    const flushStart = typeof performance !== "undefined" ? performance.now() : Date.now();
     const batch = Array.from(this.pendingCoalesced.entries());
     this.pendingCoalesced.clear();
+    const hidden =
+      (typeof document !== "undefined" && document.hidden) ||
+      (isTauriDesktop() && !desktopTransportCoordinator.isWindowVisible());
     for (const [k, frame] of batch) {
+      const recv = this.pendingEnqueuedPerfMs.get(k);
+      this.pendingEnqueuedPerfMs.delete(k);
       this.dispatchVisualFrame(frame);
-      const enq = this.pendingEnqueuedPerfMs.get(k);
-      if (enq !== undefined) {
-        const doneTs = typeof performance !== "undefined" ? performance.now() : Date.now();
-        const lat = Math.max(0, doneTs - enq);
-        this.renderLatenciesMs.push(lat);
-        if (this.renderLatenciesMs.length > 240) this.renderLatenciesMs.shift();
-        this.pendingEnqueuedPerfMs.delete(k);
+      if (recv !== undefined) {
+        this.renderPerf.recordRender({
+          recvPerfMs: recv,
+          isReplay: Boolean(frame.data?.is_replay),
+          sourceTsMs: extractSourceTsMs(frame.data),
+          hidden,
+        });
       }
-    }
-    const flushDur = (typeof performance !== "undefined" ? performance.now() : Date.now()) - flushStart;
-    if (flushDur >= 0 && batch.length > 0 && this.renderLatenciesMs.length === 0) {
-      this.renderLatenciesMs.push(flushDur);
     }
   }
 

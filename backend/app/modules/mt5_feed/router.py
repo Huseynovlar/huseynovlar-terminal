@@ -401,6 +401,8 @@ class MT5FeedManager:
         self._fenced_epoch_rejects: int = 0
         self._duplicate_events_count: int = 0
         self._gaps_reported_count: int = 0
+        self._ooo_buffered_count: int = 0
+        self._ooo_max_seq: dict[tuple[str, str, str], int] = {}
         self._rejected_frames_count: int = 0
         self._ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
         self._active_ingest_latency_samples_ms: deque[float] = deque(maxlen=10_000)
@@ -449,6 +451,8 @@ class MT5FeedManager:
         self._fenced_epoch_rejects = 0
         self._duplicate_events_count = 0
         self._gaps_reported_count = 0
+        self._ooo_buffered_count = 0
+        self._ooo_max_seq = {}
         self._rejected_frames_count = 0
         self._ingest_latency_samples_ms.clear()
         self._active_ingest_latency_samples_ms.clear()
@@ -612,6 +616,7 @@ class MT5FeedManager:
             "fenced_epoch_rejects": self._fenced_epoch_rejects,
             "duplicate_events": self._duplicate_events_count,
             "gaps_reported": self._gaps_reported_count,
+            "ooo_buffered_events": self._ooo_buffered_count,
             "rejected_frames": self._rejected_frames_count,
             "connected_at": self._connected_at,
             "reconnect_count": self._reconnect_count,
@@ -1026,11 +1031,22 @@ class MT5FeedManager:
             while (highest + 1) in ooo:
                 ooo.discard(highest + 1)
                 highest += 1
+            if not ooo:
+                self._ooo_max_seq.pop(key, None)
             self._durable_acked_seq[key] = highest
             return True, highest
 
-        # Out-of-order future seq (gap between highest and seq): buffer seq without advancing contiguous ACK
-        self._gaps_reported_count += 1
+        # Out-of-order future seq (gap between highest and seq): buffer seq without advancing contiguous ACK.
+        # Count a gap only when a NEW hole opens (first future seq, or a jump beyond the buffered
+        # run). Every subsequent in-run tick above an open hole is not a new gap; previously each
+        # such tick incremented the counter, inflating gaps_reported (Gap Storm counter inflation).
+        # Real holes are still counted; the per-tick tail is exposed as ooo_buffered_events.
+        self._ooo_buffered_count += 1
+        ooo_max = self._ooo_max_seq.get(key)
+        if not ooo or ooo_max is None or seq > ooo_max + 1:
+            self._gaps_reported_count += 1
+        if ooo_max is None or seq > ooo_max:
+            self._ooo_max_seq[key] = seq
         if len(ooo) < 4096:
             ooo.add(seq)
         return True, highest
