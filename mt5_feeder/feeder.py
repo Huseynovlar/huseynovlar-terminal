@@ -2638,30 +2638,87 @@ class MT5MarketFeeder:
                 sent += 1
         return sent
 
+    @staticmethod
+    def _read_process_rss_mb() -> float | None:
+        """Cross-platform RSS sampler (Linux /proc, Windows/Wine Win32 API, Unix resource). Never raises."""
+        # 1. Windows / Wine native Win32 WorkingSetSize via ctypes
+        if os.name == "nt" or sys.platform == "win32":
+            with contextlib.suppress(Exception):
+                import ctypes
+                from ctypes import wintypes
+
+                class _ProcessMemoryCounters(ctypes.Structure):
+                    _fields_ = [
+                        ("cb", wintypes.DWORD),
+                        ("PageFaultCount", wintypes.DWORD),
+                        ("PeakWorkingSetSize", ctypes.c_size_t),
+                        ("WorkingSetSize", ctypes.c_size_t),
+                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                        ("PagefileUsage", ctypes.c_size_t),
+                        ("PeakPagefileUsage", ctypes.c_size_t),
+                    ]
+
+                counters = _ProcessMemoryCounters()
+                counters.cb = ctypes.sizeof(counters)
+                hproc = ctypes.windll.kernel32.GetCurrentProcess()  # type: ignore[attr-defined]
+                ok = ctypes.windll.psapi.GetProcessMemoryInfo(  # type: ignore[attr-defined]
+                    hproc, ctypes.byref(counters), counters.cb
+                )
+                if ok and counters.WorkingSetSize > 0:
+                    return round(counters.WorkingSetSize / (1024.0 * 1024.0), 2)
+
+        # 2. Linux /proc/self/statm (never assumes os.sysconf exists — e.g. Windows Python under Wine)
+        with contextlib.suppress(Exception), open("/proc/self/statm", encoding="utf-8") as fh:
+            parts = fh.read().split()
+            if len(parts) >= 2:
+                sysconf_fn = getattr(os, "sysconf", None)
+                if callable(sysconf_fn):
+                    page_size = int(sysconf_fn("SC_PAGE_SIZE"))
+                else:
+                    import mmap
+
+                    page_size = int(getattr(mmap, "PAGESIZE", 4096))
+                return round((int(parts[1]) * page_size) / (1024.0 * 1024.0), 2)
+
+        # 3. POSIX resource fallback
+        with contextlib.suppress(Exception):
+            import resource
+
+            ru = resource.getrusage(resource.RUSAGE_SELF)
+            if ru.ru_maxrss > 0:
+                divisor = (1024.0 * 1024.0) if sys.platform == "darwin" else 1024.0
+                return round(float(ru.ru_maxrss) / divisor, 2)
+        return None
+
     def _sample_process_telemetry(self) -> dict[str, Any]:
-        now_mono = time.monotonic()
-        cpu_now = time.process_time()
-        dt_mono = now_mono - self._last_proc_cpu_mono
-        if dt_mono >= 0.25:
-            dt_cpu = max(0.0, cpu_now - self._last_proc_cpu_sec)
-            self._last_proc_cpu_pct = round((dt_cpu / dt_mono) * 100.0, 2)
-            self._last_proc_cpu_sec = cpu_now
-            self._last_proc_cpu_mono = now_mono
-        rss_mb: float | None = None
-        try:
-            with open("/proc/self/statm", encoding="utf-8") as fh:
-                parts = fh.read().split()
-                if len(parts) >= 2:
-                    rss_mb = round((int(parts[1]) * os.sysconf("SC_PAGE_SIZE")) / (1024.0 * 1024.0), 2)
-        except OSError:
-            pass
+        """Collect process CPU/RAM/threads/tasks safely; telemetry errors NEVER disrupt the pipeline."""
+        with contextlib.suppress(Exception):
+            now_mono = time.monotonic()
+            cpu_now = time.process_time()
+            dt_mono = now_mono - self._last_proc_cpu_mono
+            if dt_mono >= 0.25:
+                dt_cpu = max(0.0, cpu_now - self._last_proc_cpu_sec)
+                self._last_proc_cpu_pct = round((dt_cpu / dt_mono) * 100.0, 2)
+                self._last_proc_cpu_sec = cpu_now
+                self._last_proc_cpu_mono = now_mono
+
+        rss_mb = self._read_process_rss_mb()
+
         active_tasks = 0
-        with contextlib.suppress(RuntimeError):
+        with contextlib.suppress(Exception):
             active_tasks = len(asyncio.all_tasks())
+
+        py_threads = 0
+        with contextlib.suppress(Exception):
+            py_threads = threading.active_count()
+
         return {
             "process_cpu_pct": self._last_proc_cpu_pct,
             "process_rss_mb": rss_mb,
-            "python_threads": threading.active_count(),
+            "python_threads": py_threads,
             "active_asyncio_tasks": active_tasks,
         }
 

@@ -761,3 +761,44 @@ async def test_10_sustained_358_instruments_active_load_benchmark(tmp_path: Path
     finally:
         ws_hub.publish_market_event = orig_pub  # type: ignore[method-assign]
         feeder.journal.close()
+
+
+# ---------------------------------------------------------------------------
+# Test 11: Cross-platform process telemetry safety when os.sysconf is absent (Wine/Windows)
+# ---------------------------------------------------------------------------
+def test_11_process_telemetry_safe_without_os_sysconf_wine_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    cfg = FeederConfig(
+        ws_url="ws://127.0.0.1:9/ws",
+        api_key="test",
+        market_data_v2_enabled=True,
+        capture_mode="native",
+        journal_spool_path=str(tmp_path / "wine_tel.jsonl"),
+        journal_fsync_policy="none",
+        use_ipc_owner_thread=False,
+    )
+    feeder = MT5MarketFeeder(cfg, _DummyAdapter(["XAUUSDm"]))
+    try:
+        # Simulate Windows Python under Wine where os.sysconf does not exist
+        monkeypatch.delattr(os, "sysconf", raising=False)
+        proc = feeder._sample_process_telemetry()
+        assert isinstance(proc["process_cpu_pct"], float)
+        assert proc["process_rss_mb"] is None or isinstance(proc["process_rss_mb"], float)
+        assert isinstance(proc["python_threads"], int)
+        assert isinstance(proc["active_asyncio_tasks"], int)
+
+        # Heartbeat construction MUST succeed without AttributeError
+        hb = feeder.build_heartbeat_v2()
+        assert hb["type"] == "heartbeat"
+        assert "process" in hb["metrics"]
+
+        # Simulate Windows/Wine platform where Win32 ctypes fails & /proc is absent -> must never raise
+        monkeypatch.setattr(os, "name", "nt")
+        monkeypatch.setattr(feeder, "_read_process_rss_mb", lambda: None)
+        hb2 = feeder.build_heartbeat_v2()
+        assert hb2["metrics"]["process"]["process_rss_mb"] is None
+    finally:
+        feeder.journal.close()
