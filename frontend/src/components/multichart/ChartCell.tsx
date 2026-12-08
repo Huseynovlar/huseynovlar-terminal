@@ -6,6 +6,7 @@ import { BellPlus, Layers, Lock, Maximize2, Minimize2, Unlock, X } from "lucide-
 import { ChartSkeleton, DropSelect } from "@/components/core";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
+import { marketWsHub } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { getKLineChartThemeStyles, getResolvedThemeMode } from "@/lib/chart-theme";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -398,7 +399,16 @@ export const ChartCell = memo(function ChartCell({
     }
   }, [replayActive, replayCursorTs, autoFollow]);
 
-  // Live /ws/market multiplexer tick update via requestAnimationFrame (disabled during Replay)
+  // Automatically promote visible Multichart cell symbol into Active Hot Lane (5-15ms cadence)
+  useEffect(() => {
+    if (replayActive || !cell.symbol) return;
+    const unsub = marketWsHub.subscribeSymbol(cell.symbol, () => {}, { priority: "active" });
+    return () => {
+      unsub();
+    };
+  }, [cell.symbol, replayActive]);
+
+  // Live /ws/market multiplexer tick update (ACTIVE priority, zero extra React re-render per tick, disabled during Replay)
   useEffect(() => {
     if (replayActive) return;
     const px = liveQuote?.price;
@@ -424,8 +434,10 @@ export const ChartCell = memo(function ChartCell({
 
       const bucketMs = TF_SECONDS[cell.timeframe] * 1000;
       const nowBucket = Math.floor(Date.now() / bucketMs) * bucketMs;
+      let openedNewBar = false;
 
       if (nowBucket > last.timestamp) {
+        openedNewBar = true;
         const nextBar: KLineData = {
           timestamp: nowBucket,
           open: px,
@@ -447,8 +459,8 @@ export const ChartCell = memo(function ChartCell({
         cb(updated);
       }
 
-      if (autoFollow) {
-        chartRef.current?.scrollToRealTime(120);
+      if (autoFollow && openedNewBar) {
+        chartRef.current?.scrollToRealTime(0);
       }
     });
   }, [liveQuote?.price, cell.timeframe, cell.showMt5Zones, zones, replayActive, autoFollow]);

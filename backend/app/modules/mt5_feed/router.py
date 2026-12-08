@@ -879,6 +879,31 @@ class MT5FeedManager:
         if self._ws is not None:
             await self._send_json({"type": "unsubscribe_dom", "symbol": canon})
 
+    def is_mt5_symbol(self, symbol: str, instrument_id: str = "") -> bool:
+        """Return True if symbol/instrument_id belongs to MT5 Exness catalog (or cold-start non-USDT fallback)."""
+        iid = (instrument_id or "").strip()
+        if iid.lower().startswith(f"{PROVIDER_ID}:"):
+            return True
+        if iid and iid in self._catalog_by_id:
+            return True
+        canon = canonical_asset_code(symbol) or (symbol or "").strip().upper()
+        if canon and (canon in self._catalog_by_canon or canon in self._active_symbols):
+            return True
+        # Cold-start before catalog_snapshot arrives: allow non-stablecoin-quoted symbols (e.g. XAUUSD, EURUSD, USTEC)
+        if not self._catalog_by_id and not self._active_symbols and canon:
+            return not canon.endswith(("USDT", "USDC", "BUSD", "FDUSD"))
+        return False
+
+    def _resolve_mt5_instrument_id(self, canon: str, instrument_id: str) -> str:
+        iid = (instrument_id or "").strip()
+        if iid and iid in self._catalog_by_id:
+            return iid
+        if canon and canon in self._catalog_by_canon:
+            cat_iid = str(self._catalog_by_canon[canon].get("instrument_id") or "").strip()
+            if cat_iid:
+                return cat_iid
+        return iid or canon
+
     async def subscribe_active(
         self,
         symbol: str,
@@ -887,12 +912,17 @@ class MT5FeedManager:
         instrument_id: str = "",
         ttl_sec: float | None = None,
     ) -> None:
+        prov = (provider_id or PROVIDER_ID).strip().lower()
+        if prov and prov not in (PROVIDER_ID, "mt5", "mt5_exness", "exness", "auto", ""):
+            return
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
-        key = instrument_id.strip() or canon
+        if prov in ("", "auto") and not self.is_mt5_symbol(canon, instrument_id):
+            return
+        key = self._resolve_mt5_instrument_id(canon, instrument_id)
         if not key:
             return
         entry: dict[str, Any] = {
-            "provider_id": provider_id or PROVIDER_ID,
+            "provider_id": PROVIDER_ID,
             "symbol": canon or key,
             "instrument_id": key,
         }
@@ -906,7 +936,7 @@ class MT5FeedManager:
         from app.core.market_control_plane import market_control_plane
 
         canon = canonical_asset_code(symbol) or symbol.strip().upper()
-        key = instrument_id.strip() or canon
+        key = self._resolve_mt5_instrument_id(canon, instrument_id)
         if not key:
             return
         if (
@@ -926,12 +956,16 @@ class MT5FeedManager:
         new_map: dict[str, dict[str, Any]] = {}
         for item in subscriptions:
             prov = str(item.get("provider_id") or PROVIDER_ID).strip().lower()
-            if prov and prov not in (PROVIDER_ID, "mt5", "mt5_exness", ""):
+            if prov and prov not in (PROVIDER_ID, "mt5", "mt5_exness", "exness", "auto", ""):
                 continue
-            sym = str(item.get("symbol") or "").strip().upper()
-            iid = str(item.get("instrument_id") or sym).strip()
+            raw_sym = str(item.get("symbol") or "").strip().upper()
+            canon = canonical_asset_code(raw_sym) or raw_sym
+            raw_iid = str(item.get("instrument_id") or canon).strip()
+            if prov in ("", "auto") and not self.is_mt5_symbol(canon, raw_iid):
+                continue
+            iid = self._resolve_mt5_instrument_id(canon, raw_iid)
             if iid:
-                new_map[iid] = {"provider_id": prov or PROVIDER_ID, "symbol": sym or iid, "instrument_id": iid}
+                new_map[iid] = {"provider_id": PROVIDER_ID, "symbol": canon or iid, "instrument_id": iid}
         self._subscribed_active = new_map
         if self._ws is not None:
             await self._send_json({"type": "active_subscriptions_sync", "subscriptions": list(new_map.values())})

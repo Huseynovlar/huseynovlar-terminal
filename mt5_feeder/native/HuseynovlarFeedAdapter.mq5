@@ -2,14 +2,14 @@
 //| HuseynovlarFeedAdapter.mq5                                       |
 //| READ-ONLY · ZERO DLL IMPORTS · WINE-COMPATIBLE · PROTOCOL V2     |
 //|                                                                  |
-//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.13)  |
+//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.14)  |
 //| - Strictly READ-ONLY: zero order/position/account mutations.     |
 //| - Pure non-blocking RFC 6455 WebSocket client over native MQL5   |
 //|   sockets (SocketCreate/Connect/TlsHandshake/Send/Read/Close).   |
 //| - Monotonic sub-second NowUtcMs() calibration (eliminates        |
 //|   negative capture latency while preserving real clock skew).    |
 //| - Transactional cursor advancement with false-positive           |
-//|   ambiguous_overlap prevention for quiet/exotic symbols.         |
+//|   ambiguous_overlap & Gap Storm elimination.                     |
 //| - Four-stage watermarks: captured / queued / transmitted / acked |
 //|   with exact acked-only dirty checkpointing for crash safety.    |
 //| - Independent multi-chunk gap recovery cursor with separated     |
@@ -24,13 +24,14 @@
 //| - Interleaved transport drain (pre / mid / post capture) and     |
 //|   peek-before-pop in-flight frame safety across partial sends    |
 //|   and disconnects.                                               |
-//| - Event-driven bounded non-blocking OnTick flush (<=300us) &     |
+//| - Pinned Active Fast-Lane prioritized BEFORE recovery & bg scan, |
+//|   event-driven bounded non-blocking OnTick flush (<=300us) &     |
 //|   5ms pinned_active cadence for instant chart smoothness.        |
 //| - Separate latency telemetry for live capture, recovery,         |
 //|   transport, scan duration, timer jitter, and polling lag.       |
 //+------------------------------------------------------------------+
 #property copyright "Huseynovlar Terminal"
-#property version   "2.13"
+#property version   "2.14"
 #property strict
 
 //--- Input parameters (read-only capture & local IPC knobs; NEVER hardcode secrets)
@@ -1356,7 +1357,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.13: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.14: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1367,7 +1368,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.13: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.14: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1380,7 +1381,7 @@ void WsBeginConnect()
          int err = GetLastError();
          s_connect_failures++;
          if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-            PrintFormat("HuseynovlarFeedAdapter v2.13: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
+            PrintFormat("HuseynovlarFeedAdapter v2.14: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
          WsDisconnect(true);
          return;
       }
@@ -1388,7 +1389,7 @@ void WsBeginConnect()
 
    if(s_connect_failures > 0)
    {
-      PrintFormat("HuseynovlarFeedAdapter v2.13: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
+      PrintFormat("HuseynovlarFeedAdapter v2.14: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
       s_connect_failures = 0;
    }
 
@@ -1525,10 +1526,9 @@ void OpenOrCoalesceGap(const int idx,
    if(idx < 0 || idx >= g_symbol_count)
       return;
 
-   g_metrics.gaps_detected++;
-
    if(g_cursors[idx].gap_state == GAP_STATE_NONE)
    {
+      g_metrics.gaps_detected++;
       g_cursors[idx].gap_state              = GAP_STATE_OPEN_UNNOTIFIED;
       g_cursors[idx].gap_coalesced_from_ms  = from_ms;
       g_cursors[idx].gap_coalesced_to_ms    = to_ms;
@@ -1812,9 +1812,13 @@ void WsPollReadFrames()
       int to_read = (int)MathMin((uint)MathMin(cap_rem, 32768), avail);
       uchar chunk[];
       ArrayResize(chunk, to_read);
+      ResetLastError();
       int got = SocketRead(g_socket, chunk, to_read, 1);
       if(got < 0)
       {
+         int err = GetLastError();
+         if(err == 0 || err == 5273)
+            break;
          WsDisconnect(true);
          return;
       }
@@ -2746,37 +2750,25 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
    {
       if(same_ms_cnt == 0 && newer_cnt > 0)
       {
-         // v2.12: Eliminate false-positive ambiguous_overlap deadlock on quiet/exotic pairs (USDINRm/USDLKRm/etc.):
-         // 1) If from_msc > base_time_msc, live_scan_floor_msc legitimately advanced across a quiet interval
-         //    so base_time_msc is NOT inside [from_msc, to_msc]; same_ms_cnt == 0 is expected!
-         // 2) If base_time_msc is older than 60s (broker tick buffer eviction / weekend quiet hours),
-         //    accept newer ticks and advance instead of deadlocking forever.
+         // v2.12/v2.14: Eliminate false-positive ambiguous_overlap & Gap Storm:
+         // 1) If from_msc > base_time_msc, scan_floor legitimately advanced across a quiet interval.
+         // 2) If base_time_msc is older than 60s (broker buffer eviction / quiet hours), advance cleanly.
+         // 3) If base_time_msc IS within active window yet missing from MT5 CopyTicksRange, emit ONE
+         //    coalesced real gap notice (without re-scheduling an identical recovery loop) and advance
+         //    onto newer_cnt so the symbol never stalls or triggers a 20k+ gap storm.
          bool base_in_window = (from_msc <= base_time_msc);
          bool base_aged_out  = ((long)now_utc_ms - base_time_msc) > 60000;
-         if(!base_in_window || base_aged_out)
-         {
-            for(int k = 0; k < newer_cnt; k++)
-               g_scratch_accept_idx[accepted_cnt++] = g_scratch_newer_idx[k];
-         }
-         else
+         if(base_in_window && !base_aged_out && !is_recovery)
          {
             g_cursors[idx].ambiguous_overlaps++;
-            if(!is_recovery)
-            {
-               // True overlap ambiguity within active window: hold committed cursor and schedule recovery
-               OpenOrCoalesceGap(
-                  idx, "ambiguous_overlap", true, 0, 0,
-                  base_time_msc, g_scratch_ticks[g_scratch_newer_idx[0]].time_msc,
-                  true
-               );
-               return 0;
-            }
             OpenOrCoalesceGap(
-               idx, "ambiguous_overlap", true, 0, 0,
+               idx, "ambiguous_overlap", false, 0, 0,
                base_time_msc, g_scratch_ticks[g_scratch_newer_idx[0]].time_msc,
                false
             );
          }
+         for(int k = 0; k < newer_cnt; k++)
+            g_scratch_accept_idx[accepted_cnt++] = g_scratch_newer_idx[k];
       }
       else if(same_ms_cnt > 0)
       {
@@ -2818,7 +2810,7 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
             g_cursors[idx].ambiguous_overlaps++;
             if(!is_recovery)
             {
-               // v2.11: Hold committed cursor; schedule gap recovery instead of skipping unconfirmed ticks
+               // Hold committed cursor once and schedule bounded recovery
                OpenOrCoalesceGap(
                   idx, "ambiguous_overlap", true, 0, 0,
                   base_time_msc,
@@ -2827,12 +2819,16 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
                );
                return 0;
             }
-            OpenOrCoalesceGap(
-               idx, "ambiguous_overlap", true, 0, 0,
-               base_time_msc,
-               (newer_cnt > 0) ? g_scratch_ticks[g_scratch_newer_idx[0]].time_msc : base_time_msc,
-               false
-            );
+            // Already in recovery for this exact millisecond: accept remaining same-ms ticks (if any)
+            // and never spin infinitely on a broker-revised same-ms tick.
+            int start_k = MathMin(base_ms_count, same_ms_cnt);
+            for(int k = start_k; k < same_ms_cnt; k++)
+               g_scratch_accept_idx[accepted_cnt++] = g_scratch_same_idx[k];
+            if(accepted_cnt == 0 && newer_cnt == 0 && to_msc >= target_end)
+            {
+               out_reached_end = true;
+               return 0;
+            }
          }
       }
    }
@@ -3114,6 +3110,25 @@ void PollSingleScheduledSymbol(const int idx, const ulong now_tick_ms, const ulo
       g_socket != INVALID_HANDLE && SocketIsWritable(g_socket))
    {
       DrainTransportBounded(ONTICK_FLUSH_BUDGET_US, ONTICK_FLUSH_MAX_FRAMES);
+   }
+}
+
+void RunPinnedActiveFastLane(const ulong now_tick_ms, const ulong now_utc_ms, const ulong cycle_deadline_us)
+{
+   if(g_symbol_count <= 0 || g_ws_state != WS_STATE_OPEN)
+      return;
+   // Reserve headroom for pinned active charts even when background backpressure is active
+   if(g_ring_size >= g_ring_capacity - 16)
+      return;
+   for(int i = 0; i < g_symbol_count; i++)
+   {
+      if(cycle_deadline_us > 0 && GetMicrosecondCount() >= cycle_deadline_us)
+         break;
+      if(!g_cursors[i].pinned_active || g_cursors[i].last_cycle_id == g_cycle_id || g_cursors[i].needs_gap_recovery)
+         continue;
+      if(now_tick_ms < g_cursors[i].next_due_ms)
+         continue;
+      PollSingleScheduledSymbol(i, now_tick_ms, now_utc_ms);
    }
 }
 
@@ -3520,7 +3535,7 @@ int OnInit()
    LoadCheckpoint();
 
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.13 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d pinned_ms=%d ontick_flush_us=%d",
+      "HuseynovlarFeedAdapter v2.14 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d pinned_ms=%d ontick_flush_us=%d",
       InpBridgeHost,
       InpBridgePort,
       InpBridgePath,
@@ -3539,7 +3554,7 @@ int OnInit()
 }
 
 //+------------------------------------------------------------------+
-//| OnTick — Event-Driven Capture & Bounded Non-Blocking Flush (v2.13)|
+//| OnTick — Event-Driven Capture & Bounded Non-Blocking Flush (v2.14)|
 //| Uses bounded CopyTicksRange + <=300us non-blocking flush (1-2     |
 //| frames) ONLY when SocketIsWritable(g_socket) so live ticks never  |
 //| wait for the next OnTimer() tick.                                 |
@@ -3565,7 +3580,7 @@ void OnTick()
 }
 
 //+------------------------------------------------------------------+
-//| OnTimer — Unified Adaptive Cycle Deadline (v2.13)                 |
+//| OnTimer — Unified Adaptive Cycle Deadline (v2.14)                 |
 //+------------------------------------------------------------------+
 void OnTimer()
 {
@@ -3602,15 +3617,19 @@ void OnTimer()
    // 2. Evaluate real backpressure hysteresis
    UpdateBackpressureState();
 
-   // 3. Multi-chunk gap recovery (runs BEFORE live capture -> zero recovery deadlock)
+   // 3. Pinned Active Fast-Lane FIRST (fresh chart/DOM/tape ticks ALWAYS beat recovery & background!)
+   if(GetMicrosecondCount() < work_deadline_us)
+      RunPinnedActiveFastLane(now_tick_ms, now_utc_ms, work_deadline_us);
+
+   // 4. Multi-chunk gap recovery (runs BEFORE background capture, AFTER pinned active live ticks)
    if(GetMicrosecondCount() < work_deadline_us)
       RunRecoveryBounded(work_deadline_us);
 
-   // 4. Adaptive deadline-driven capture with interleaved mid-transport drain
+   // 5. Adaptive deadline-driven capture with interleaved mid-transport drain
    if(GetMicrosecondCount() < work_deadline_us)
       RunFairCaptureInterleaved(now_tick_ms, now_utc_ms, work_deadline_us);
 
-   // 5. Maintenance (spread across cycles & deadline-gated so it never causes scan spikes)
+   // 6. Maintenance (spread across cycles & deadline-gated so it never causes scan spikes)
    MaybeEmitHeartbeat(now_tick_ms);
 
    bool did_heavy_maint = false;
@@ -3630,7 +3649,7 @@ void OnTimer()
       g_last_ckpt_ms = now_tick_ms;
    }
 
-   // 6. Transport POST-drain (immediately flush freshly captured frames within cycle deadline)
+   // 7. Transport POST-drain (immediately flush freshly captured frames within cycle deadline)
    ulong cur_us = GetMicrosecondCount();
    if(cur_us < cycle_deadline_us)
    {
@@ -3651,11 +3670,11 @@ void OnTimer()
 void OnDeinit(const int reason)
 {
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.13 OnDeinit: reason=%d symbols=%d sent=%I64u dropped=%I64u copyticks_err=%I64u",
+      "HuseynovlarFeedAdapter v2.14 OnDeinit: reason=%d symbols=%d transmitted=%I64u dropped_overflow=%I64u copyticks_err=%I64u",
       reason,
       g_symbol_count,
-      g_metrics.frames_sent,
-      g_metrics.frames_dropped,
+      g_metrics.frames_transmitted,
+      g_metrics.frames_dropped_overflow,
       g_metrics.copyticks_errors
    );
    EventKillTimer();

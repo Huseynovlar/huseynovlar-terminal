@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import socket
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -340,6 +341,7 @@ class NativeIpcBridge:
         self._on_frame = on_frame
         self._server: Any = None
         self._active_ws: Any = None
+        self._send_lock = asyncio.Lock()
         self._bound_port: int = config.port
 
         # Connection & health state
@@ -413,8 +415,8 @@ class NativeIpcBridge:
             compression=None,
             process_request=self._process_request,
             max_size=self.config.max_frame_bytes,
-            ping_interval=10.0,
-            ping_timeout=10.0,
+            ping_interval=20.0,
+            ping_timeout=20.0,
         )
         # Capture actual ephemeral port when port=0 is used in tests
         sockets = getattr(self._server, "sockets", None) or ()
@@ -450,8 +452,10 @@ class NativeIpcBridge:
         ws = self._active_ws
         if ws is None or not self.connected:
             return False
+        raw = dumps_strict(payload)
         try:
-            await ws.send(dumps_strict(payload))
+            async with self._send_lock:
+                await ws.send(raw)
             return True
         except Exception as exc:  # noqa: BLE001
             logger.debug("native_bridge: failed sending control frame: %s", exc)
@@ -468,6 +472,12 @@ class NativeIpcBridge:
         if self._active_ws is not None and self._active_ws is not websocket:
             with contextlib.suppress(Exception):
                 await self._active_ws.close(code=1000, reason="superseded")
+
+        with contextlib.suppress(Exception):
+            transport = getattr(websocket, "transport", None)
+            sock = transport.get_extra_info("socket") if transport is not None else None
+            if sock is not None:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
         self._active_ws = websocket
         self.connected = True
@@ -509,28 +519,28 @@ class NativeIpcBridge:
                         for (ep, inst_id), seq in self._native_acked_seq.items()
                         if ep == stream_epoch
                     ]
-                    await websocket.send(
-                        dumps_strict(
-                            {
-                                "type": "hello_ack",
-                                "schema_version": 2,
-                                "feed_id": feed_id,
-                                "stream_epoch": stream_epoch,
-                                "accepted": True,
-                                "server_time_utc_ms": int(time.time() * 1000),
-                            }
-                        )
+                    hello_ack_raw = dumps_strict(
+                        {
+                            "type": "hello_ack",
+                            "schema_version": 2,
+                            "feed_id": feed_id,
+                            "stream_epoch": stream_epoch,
+                            "accepted": True,
+                            "server_time_utc_ms": int(time.time() * 1000),
+                        }
                     )
+                    async with self._send_lock:
+                        await websocket.send(hello_ack_raw)
                     if resume_cursors:
-                        await websocket.send(
-                            dumps_strict(
-                                build_resume(
-                                    feed_id=feed_id,
-                                    stream_epoch=stream_epoch,
-                                    cursors=resume_cursors,
-                                )
+                        resume_raw = dumps_strict(
+                            build_resume(
+                                feed_id=feed_id,
+                                stream_epoch=stream_epoch,
+                                cursors=resume_cursors,
                             )
                         )
+                        async with self._send_lock:
+                            await websocket.send(resume_raw)
                         self.resumes_sent += 1
 
                 elif msg_type == "catalog_snapshot":
@@ -565,7 +575,9 @@ class NativeIpcBridge:
                         instrument_id=inst_id,
                         highest_contiguous_durable_seq=self._native_acked_seq[key],
                     )
-                    await websocket.send(dumps_strict(ack_msg))
+                    ack_raw = dumps_strict(ack_msg)
+                    async with self._send_lock:
+                        await websocket.send(ack_raw)
                     self.acks_sent += 1
         except Exception as exc:  # noqa: BLE001
             logger.debug("native_bridge: connection closed (%s)", exc)

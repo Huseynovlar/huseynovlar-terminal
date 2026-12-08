@@ -429,10 +429,10 @@ export function MicrostructurePanel({
           ingestLiveTick.current(parsed);
         }
       },
-      { provider: providerOpt },
+      { provider: providerOpt, priority: "active" },
     );
 
-    // 60 FPS rAF-coalesced visual lane for L2 orderbook
+    // 60-120 FPS rAF-coalesced visual lane for L2 orderbook
     const unsubOb = marketWsHub.subscribeSymbol(
       cleanSym,
       (frame) => {

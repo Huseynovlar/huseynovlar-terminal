@@ -761,6 +761,192 @@ async def test_ws_hub_exports_redis_e2e_hop_ms_metric() -> None:
         assert hop["p50"] is not None and hop["p50"] >= 0.0
         assert hop["p95"] is not None and hop["p95"] >= 0.0
         assert hop["p99"] is not None and hop["p99"] >= 0.0
+        assert hop["p99_9"] is not None and hop["p99_9"] >= 0.0
     finally:
         await ingest_hub.stop_redis_bridge()
         await backend_hub.stop_redis_bridge()
+
+
+# ---------------------------------------------------------------------------
+# 10. Active Hot Lane: provider_id="auto" Resolution & Multi-Window Refcount
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_active_hot_lane_provider_auto_resolution_and_multi_window_refcount() -> None:
+    mgr = MT5FeedManager()
+    # Seed MT5 catalog with XAUUSDm, USTECm, BTCUSDm, USOILm (no PEPEUSDT)
+    await mgr._handle_v2_catalog_snapshot(
+        {
+            "type": "catalog_snapshot",
+            "schema_version": 2,
+            "feed_id": "main-exness",
+            "stream_epoch": "ep-auto-1",
+            "catalog_revision": 1,
+            "entries": [
+                {
+                    "instrument_id": "mt5_exness:default:standard:XAUUSDm",
+                    "provider_id": "mt5_exness",
+                    "broker_symbol": "XAUUSDm",
+                    "canonical_symbol": "XAUUSD",
+                },
+                {
+                    "instrument_id": "mt5_exness:default:standard:USTECm",
+                    "provider_id": "mt5_exness",
+                    "broker_symbol": "USTECm",
+                    "canonical_symbol": "USTEC",
+                },
+                {
+                    "instrument_id": "mt5_exness:default:standard:USTEC_x100m",
+                    "provider_id": "mt5_exness",
+                    "broker_symbol": "USTEC_x100m",
+                    "canonical_symbol": "USTEC_X100M",
+                },
+            ],
+        }
+    )
+
+    # provider_id="auto" MUST activate MT5 symbols and MUST NOT pollute MT5 with pure Binance pairs
+    await mgr.sync_active_subscriptions(
+        [
+            {"provider_id": "auto", "symbol": "XAUUSD", "instrument_id": "XAUUSD"},
+            {"provider_id": "auto", "symbol": "USTEC", "instrument_id": "USTEC"},
+            {"provider_id": "auto", "symbol": "PEPEUSDT", "instrument_id": "PEPEUSDT"},
+        ]
+    )
+    assert "mt5_exness:default:standard:XAUUSDm" in mgr._subscribed_active
+    assert "mt5_exness:default:standard:USTECm" in mgr._subscribed_active
+    assert "PEPEUSDT" not in mgr._subscribed_active
+    assert mgr._subscribed_active["mt5_exness:default:standard:XAUUSDm"]["provider_id"] == "mt5_exness"
+
+    # Multi-window refcounting on LiveWebSocketHub with provider_id="auto"
+    hub = LiveWebSocketHub(channel="terminal:live:auto-ref")
+    ws1 = _FakeClientWS()
+    ws2 = _FakeClientWS()
+    await hub.connect(ws1, send_welcome=False, channels={"market"})
+    await hub.connect(ws2, send_welcome=False, channels={"market"})
+    try:
+        await hub.handle_client_message(
+            ws1, '{"type":"subscribe_active","symbol":"XAUUSD","provider_id":"auto"}'
+        )
+        await hub.handle_client_message(
+            ws2, '{"type":"subscribe_active","symbol":"XAUUSD","provider_id":"auto"}'
+        )
+        assert hub.has_active_subscriber("XAUUSD")
+        # Window 1 closes/unsubscribes -> Window 2 STILL keeps XAUUSD active!
+        await hub.handle_client_message(
+            ws1, '{"type":"unsubscribe_active","symbol":"XAUUSD","provider_id":"auto"}'
+        )
+        assert hub.has_active_subscriber("XAUUSD")
+        # Window 2 unsubscribes -> now active drops to False
+        await hub.handle_client_message(
+            ws2, '{"type":"unsubscribe_active","symbol":"XAUUSD","provider_id":"auto"}'
+        )
+        assert not hub.has_active_subscriber("XAUUSD")
+    finally:
+        await hub.disconnect(ws1)
+        await hub.disconnect(ws2)
+
+
+# ---------------------------------------------------------------------------
+# 11. USTECm vs USTEC_x100m Isolation & Same-ms Multiplicity Parity
+# ---------------------------------------------------------------------------
+
+
+def test_ustec_and_ustec_x100_distinct_ids_and_zero_cross_contamination() -> None:
+    from mt5_feeder.symbols import InstrumentCatalog
+
+    cat = InstrumentCatalog.build(
+        ["USTECm", "USTEC_x100m", "XAUUSDm", "BTCUSDm", "USOILm"],
+        provider_id="mt5_exness",
+        server_id="default",
+        account_type="standard",
+        strip_suffixes=("m", "c"),
+        selected_symbols=["USTECm", "USTEC_x100m", "XAUUSDm", "BTCUSDm", "USOILm"],
+        revision=1,
+    )
+    id_ustec = cat.by_broker_symbol["USTECm"].instrument_id
+    id_x100 = cat.by_broker_symbol["USTEC_x100m"].instrument_id
+    assert id_ustec != id_x100
+    assert cat.by_broker_symbol["USTECm"].canonical_symbol == "USTEC"
+    assert cat.by_broker_symbol["USTEC_x100m"].canonical_symbol == "USTEC_X100M"
+
+    # Verify ShadowParityReporter isolates both instruments with 100% parity & 0 cross-talk
+    from mt5_feeder.protocol import normalize_raw_tick
+
+    reporter = ShadowParityReporter(warmup_sec=0.0, edge_guard_ms=200)
+    t0 = 1_700_000_000_000
+    reporter.mark_native_ready(t0 - 1_000)
+
+    for sym, iid, base_px in (("USTECm", id_ustec, 21000.0), ("USTEC_x100m", id_x100, 210.0)):
+        events = [
+            normalize_raw_tick(
+                seq=i + 1,
+                capture_time_utc_ms=t0 + (i // 4) * 500 + 3,
+                bid=base_px + i * 0.25,
+                ask=base_px + i * 0.25 + 0.5,
+                last=0.0,
+                volume_integer=1,
+                volume_real=1.0,
+                flags=6,
+                source_time_ms_raw=t0 + (i // 4) * 500,
+            )
+            for i in range(16)
+        ]
+        frame = {
+            "type": "tick_batch",
+            "broker_symbol": sym,
+            "instrument_id": iid,
+            "events": events,
+        }
+        reporter.record_python_frame(frame)
+        reporter.record_native_frame(frame)
+
+    rep = reporter.build_structured_report(advance_interval=True)
+    assert rep["missing_ticks"] == 0
+    assert rep["extra_ticks"] == 0
+    assert rep["matched_ticks"] >= 24
+
+
+# ---------------------------------------------------------------------------
+# 12. 358-Instrument Stress Test: Active Hot Lane Zero Starvation & SLOs
+# ---------------------------------------------------------------------------
+
+
+def test_358_instruments_active_hot_lane_zero_starvation() -> None:
+    from mt5_feeder.capture import ActiveInstrumentScheduler, AdaptiveSymbolScheduler
+
+    active_syms = ["XAUUSDm", "BTCUSDm", "USTECm", "USOILm"]
+    bg_syms = [f"SYM{i:03d}m" for i in range(354)]
+    all_ids = [f"mt5_exness:default:standard:{s}" for s in (*active_syms, *bg_syms)]
+    active_ids = set(all_ids[:4])
+
+    active_sched = ActiveInstrumentScheduler(target_interval_ms=10.0)
+    bg_sched = AdaptiveSymbolScheduler(
+        hot_interval_ms=20.0,
+        warm_interval_ms=80.0,
+        cold_interval_ms=250.0,
+        idle_interval_ms=550.0,
+        max_poll_age_ms=750.0,
+        max_batch_per_cycle=64,
+    )
+
+    now = 1000.0
+    active_sched.sync_active(active_ids, now_mono=now)
+    active_polls: dict[str, int] = dict.fromkeys(active_ids, 0)
+    bg_polls: dict[str, int] = dict.fromkeys(all_ids[4:], 0)
+
+    # Simulate 200 cycles at 10ms cadence (2.0s total) across all 358 instruments
+    for _ in range(200):
+        for iid in active_sched.due_now(now_mono=now):
+            active_sched.record_poll(iid, now_mono=now)
+            active_polls[iid] += 1
+        for iid in bg_sched.select_due(all_ids, now_mono=now, exclude_ids=active_ids):
+            bg_sched.record_poll(iid, 0, now_mono=now)
+            bg_polls[iid] += 1
+        now += 0.010
+
+    # Active instruments hit ~10ms cadence with zero starvation; all 354 background instruments visited
+    assert min(active_polls.values()) >= 190
+    assert min(bg_polls.values()) >= 2
+    assert bg_sched.starvation_count == 0

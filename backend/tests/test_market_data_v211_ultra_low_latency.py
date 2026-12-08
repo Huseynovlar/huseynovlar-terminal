@@ -52,7 +52,7 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     src = MQ5_PATH.read_text(encoding="utf-8")
 
     # Version & read-only / zero-DLL invariants
-    assert '#property version   "2.13"' in src
+    assert '#property version   "2.14"' in src
     assert "#property strict" in src
     assert "#import" not in src
     assert "OrderSend" not in src
@@ -61,17 +61,46 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     assert "bool base_in_window = (from_msc <= base_time_msc);" in src
     assert "bool base_aged_out" in src
     assert "token_loaded=%s" in src
-    # v2.13 fixes: OnTick bounded non-blocking flush (<=300us, SocketIsWritable) & 5ms pinned_active cadence
+    # v2.13/v2.14 fixes: OnTick bounded non-blocking flush (<=300us, SocketIsWritable), 5ms pinned_active,
+    # Pinned Active Fast-Lane before Recovery, and zero undefined CaptureMetrics fields
     assert "#define PINNED_ACTIVE_POLL_INTERVAL_MS 5" in src
     assert "#define ONTICK_FLUSH_BUDGET_US    300" in src
     assert "#define ONTICK_FLUSH_MAX_FRAMES   2" in src
-    assert "HuseynovlarFeedAdapter v2.13 OnInit:" in src
-    assert "HuseynovlarFeedAdapter v2.13 OnDeinit:" in src
+    assert "HuseynovlarFeedAdapter v2.14 OnInit:" in src
+    assert "HuseynovlarFeedAdapter v2.14 OnDeinit:" in src
+    assert "g_metrics.frames_transmitted" in src
+    assert "g_metrics.frames_dropped_overflow" in src
+    assert "g_metrics.frames_sent" not in src
+    assert "g_metrics.frames_dropped," not in src
+
+    # Automated struct CaptureMetrics validator: EVERY g_metrics.<field> reference MUST be declared!
+    metrics_struct_m = re.search(r"struct CaptureMetrics\s*\{(.*?)\};", src, re.DOTALL)
+    assert metrics_struct_m is not None
+    declared_fields = set(
+        re.findall(r"\b(?:ulong|long|int|double|bool)\s+([a-zA-Z0-9_]+)\s*;", metrics_struct_m.group(1))
+    )
+    referenced_fields = set(re.findall(r"\bg_metrics\.([a-zA-Z0-9_]+)\b", src))
+    undefined_fields = referenced_fields - declared_fields
+    assert not undefined_fields, f"Undefined CaptureMetrics fields referenced in MQ5: {undefined_fields}"
+
     ontick_match = re.search(r"void OnTick\(\)\s*\{.*?\n\}", src, re.DOTALL)
     assert ontick_match is not None
     ontick_body = ontick_match.group(0)
     assert "SocketIsWritable(g_socket)" in ontick_body
     assert "DrainTransportBounded(ONTICK_FLUSH_BUDGET_US, ONTICK_FLUSH_MAX_FRAMES)" in ontick_body
+
+    # v2.14: RunPinnedActiveFastLane MUST execute BEFORE RunRecoveryBounded in OnTimer()
+    ontimer_match = re.search(r"void OnTimer\(\)\s*\{.*?\n\}", src, re.DOTALL)
+    assert ontimer_match is not None
+    ontimer_body = ontimer_match.group(0)
+    pos_pinned = ontimer_body.find("RunPinnedActiveFastLane(")
+    pos_rec = ontimer_body.find("RunRecoveryBounded(")
+    assert pos_pinned > 0 and pos_rec > 0 and pos_pinned < pos_rec
+
+    # v2.14: WsPollReadFrames guards transient Wine SocketRead err 0/5273 against spurious disconnects
+    wsread_match = re.search(r"void WsPollReadFrames\(\)\s*\{.*?\n\}", src, re.DOTALL)
+    assert wsread_match is not None
+    assert "if(err == 0 || err == 5273)" in wsread_match.group(0)
 
     # Snapshot Round Robin (no quadratic skip bug mutating rr_index inside + step loop)
     assert "int rr_start  = g_recovery_rr_index % g_symbol_count;" in src

@@ -225,6 +225,26 @@ export interface MarketWsStatusSnapshot {
   latencyMs: number | null;
 }
 
+export interface ClientRenderPerfMetrics {
+  fps: number | null;
+  frameTimeP50Ms: number | null;
+  frameTimeP95Ms: number | null;
+  frameTimeP99Ms: number | null;
+  renderLatencyP50Ms: number | null;
+  renderLatencyP95Ms: number | null;
+  renderLatencyP99Ms: number | null;
+  droppedFrames: number;
+  longTasks: number;
+  samples: number;
+}
+
+function perfPercentile(samples: number[], pct: number): number | null {
+  if (samples.length === 0) return null;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const idx = Math.max(0, Math.min(sorted.length - 1, Math.ceil((pct / 100) * sorted.length) - 1));
+  return Math.round(sorted[idx]! * 100) / 100;
+}
+
 export interface ReplayCursorState {
   symbol: string;
   provider: string;
@@ -290,10 +310,19 @@ export class MarketWsMultiplexer {
 
   // rAF coalesced batch buffer for visual tick / orderbook
   private pendingCoalesced = new Map<string, MarketWsFrame>();
+  private pendingEnqueuedPerfMs = new Map<string, number>();
   private rafId: number | null = null;
   private rafFallbackTimer: number | null = null;
   private desktopBound = false;
   private remoteOwnerUnsubs = new Map<string, () => void>();
+
+  // Client render performance telemetry (FPS, frame time, dropped frames, long tasks, render latency)
+  private lastRafTs = 0;
+  private frameIntervalsMs: number[] = [];
+  private renderLatenciesMs: number[] = [];
+  private droppedFramesCount = 0;
+  private longTasksCount = 0;
+  private longTaskObserverBound = false;
 
   private buildUrl(): string {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -934,7 +963,11 @@ export class MarketWsMultiplexer {
     }
 
     // 5. Visual lane coalescing: keep latest per (type, symbol, source), flush on rAF (60fps)
-    this.pendingCoalesced.set(`${frame.type}::${frame.symbol}::${frame.source}`, frame);
+    const coalKey = `${frame.type}::${frame.symbol}::${frame.source}`;
+    this.pendingCoalesced.set(coalKey, frame);
+    if (!this.pendingEnqueuedPerfMs.has(coalKey)) {
+      this.pendingEnqueuedPerfMs.set(coalKey, typeof performance !== "undefined" ? performance.now() : Date.now());
+    }
     this.scheduleFlush();
   }
 
@@ -982,14 +1015,58 @@ export class MarketWsMultiplexer {
     desktopTransportCoordinator.resetSecondaryCursor(sym, provider);
   }
 
+  private ensureLongTaskObserver() {
+    if (this.longTaskObserverBound || typeof window === "undefined") return;
+    this.longTaskObserverBound = true;
+    try {
+      const w = window as unknown as Record<string, unknown>;
+      w.__htRenderPerf = () => this.getRenderPerfMetrics();
+      if (typeof PerformanceObserver !== "undefined") {
+        const obs = new PerformanceObserver((list) => {
+          this.longTasksCount += list.getEntries().length;
+        });
+        obs.observe({ entryTypes: ["longtask"] });
+      }
+    } catch {
+      // PerformanceObserver longtask not supported in all engines (e.g. unit tests)
+    }
+  }
+
+  getRenderPerfMetrics(): ClientRenderPerfMetrics {
+    const p50Frame = perfPercentile(this.frameIntervalsMs, 50);
+    const fps = p50Frame !== null && p50Frame > 0 ? Math.round((1000 / p50Frame) * 10) / 10 : null;
+    return {
+      fps,
+      frameTimeP50Ms: p50Frame,
+      frameTimeP95Ms: perfPercentile(this.frameIntervalsMs, 95),
+      frameTimeP99Ms: perfPercentile(this.frameIntervalsMs, 99),
+      renderLatencyP50Ms: perfPercentile(this.renderLatenciesMs, 50),
+      renderLatencyP95Ms: perfPercentile(this.renderLatenciesMs, 95),
+      renderLatencyP99Ms: perfPercentile(this.renderLatenciesMs, 99),
+      droppedFrames: this.droppedFramesCount,
+      longTasks: this.longTasksCount,
+      samples: this.renderLatenciesMs.length,
+    };
+  }
+
   private scheduleFlush() {
+    this.ensureLongTaskObserver();
     if (this.rafId !== null || this.rafFallbackTimer !== null) return;
     // Pause visual animation loops while hidden; latest values stay in pendingCoalesced until shown
     // (Analytical listeners already received every event synchronously in routeValidatedFrame!)
     if (isTauriDesktop() && !desktopTransportCoordinator.isWindowVisible()) return;
     if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-      this.rafId = window.requestAnimationFrame(() => {
+      this.rafId = window.requestAnimationFrame((rafTs) => {
         this.rafId = null;
+        if (this.lastRafTs > 0 && rafTs > this.lastRafTs) {
+          const dt = rafTs - this.lastRafTs;
+          if (dt < 500) {
+            this.frameIntervalsMs.push(dt);
+            if (this.frameIntervalsMs.length > 240) this.frameIntervalsMs.shift();
+            if (dt > 34) this.droppedFramesCount += 1;
+          }
+        }
+        this.lastRafTs = rafTs;
         this.flushPending();
       });
     } else if (typeof window !== "undefined") {
@@ -1002,10 +1079,23 @@ export class MarketWsMultiplexer {
 
   private flushPending() {
     if (this.pendingCoalesced.size === 0) return;
-    const batch = Array.from(this.pendingCoalesced.values());
+    const flushStart = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const batch = Array.from(this.pendingCoalesced.entries());
     this.pendingCoalesced.clear();
-    for (const frame of batch) {
+    for (const [k, frame] of batch) {
       this.dispatchVisualFrame(frame);
+      const enq = this.pendingEnqueuedPerfMs.get(k);
+      if (enq !== undefined) {
+        const doneTs = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const lat = Math.max(0, doneTs - enq);
+        this.renderLatenciesMs.push(lat);
+        if (this.renderLatenciesMs.length > 240) this.renderLatenciesMs.shift();
+        this.pendingEnqueuedPerfMs.delete(k);
+      }
+    }
+    const flushDur = (typeof performance !== "undefined" ? performance.now() : Date.now()) - flushStart;
+    if (flushDur >= 0 && batch.length > 0 && this.renderLatenciesMs.length === 0) {
+      this.renderLatenciesMs.push(flushDur);
     }
   }
 

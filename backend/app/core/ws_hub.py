@@ -205,6 +205,47 @@ class LiveWebSocketHub:
                 )
             )
 
+    def _resolve_active_provider(self, raw_provider: str, symbol: str, instrument_id: str) -> str:
+        """Resolve `provider_id='auto'` (or empty) to the actual instrument provider."""
+        prov = (raw_provider or "").strip().lower()
+        if prov and prov != "auto":
+            if prov in ("mt5", "exness", "mt5_exness"):
+                return "mt5_exness"
+            return prov
+
+        # 1. Explicit protocol V2 instrument_id prefix (e.g. mt5_exness:default:standard:XAUUSDm)
+        if ":" in instrument_id:
+            prefix = instrument_id.split(":", 1)[0].strip().lower()
+            if prefix:
+                return "mt5_exness" if prefix in ("mt5", "exness", "mt5_exness") else prefix
+
+        # 2. Check live/cached quote source in market_ws_hub
+        if symbol:
+            with contextlib.suppress(Exception):
+                from app.core.market_ws_hub import market_ws_hub
+
+                q = market_ws_hub.get_latest_quote(symbol)
+                if isinstance(q, dict):
+                    q_src = str(q.get("provider") or q.get("source") or "").strip().lower()
+                    if q_src:
+                        if q_src in ("mt5", "exness", "mt5_exness"):
+                            return "mt5_exness"
+                        if q_src in ("binance", "binance_vision", "binance_ws"):
+                            return "binance"
+                        if q_src in ("okx", "okx_public"):
+                            return "okx"
+                        return q_src
+
+        # 3. Check MT5 catalog (local or mirrored)
+        with contextlib.suppress(Exception):
+            from app.modules.mt5_feed.router import mt5_feed_manager
+
+            if mt5_feed_manager.is_mt5_symbol(symbol, instrument_id):
+                return "mt5_exness"
+
+        # 4. Keep 'auto' so Ingest (:8001) can resolve against its authoritative MT5 catalog
+        return "auto"
+
     def get_metrics(self) -> dict[str, Any]:
         max_depth = 0
         total_queued_bytes = 0
@@ -217,10 +258,12 @@ class LiveWebSocketHub:
         pub_p50 = round(pub_lat[len(pub_lat) // 2], 3) if pub_lat else None
         pub_p95 = round(pub_lat[min(len(pub_lat) - 1, int(len(pub_lat) * 0.95))], 3) if pub_lat else None
         pub_p99 = round(pub_lat[min(len(pub_lat) - 1, int(len(pub_lat) * 0.99))], 3) if pub_lat else None
+        pub_p99_9 = round(pub_lat[min(len(pub_lat) - 1, int(len(pub_lat) * 0.999))], 3) if pub_lat else None
         hop_lat = sorted(self._redis_e2e_hop_ms)
         hop_p50 = round(hop_lat[len(hop_lat) // 2], 3) if hop_lat else None
         hop_p95 = round(hop_lat[min(len(hop_lat) - 1, int(len(hop_lat) * 0.95))], 3) if hop_lat else None
         hop_p99 = round(hop_lat[min(len(hop_lat) - 1, int(len(hop_lat) * 0.99))], 3) if hop_lat else None
+        hop_p99_9 = round(hop_lat[min(len(hop_lat) - 1, int(len(hop_lat) * 0.999))], 3) if hop_lat else None
         hop_last = round(self._redis_e2e_hop_ms[-1], 3) if self._redis_e2e_hop_ms else None
         return {
             "connections": len(self._connections),
@@ -237,12 +280,14 @@ class LiveWebSocketHub:
             "redis_publish_p50_ms": pub_p50,
             "redis_publish_p95_ms": pub_p95,
             "redis_publish_p99_ms": pub_p99,
+            "redis_publish_p99_9_ms": pub_p99_9,
             "redis_e2e_hop_ms": {
                 "samples": len(hop_lat),
                 "last": hop_last,
                 "p50": hop_p50,
                 "p95": hop_p95,
                 "p99": hop_p99,
+                "p99_9": hop_p99_9,
             },
             "redis_remote_cache_synced": self._redis_remote_cache_synced,
             "current_max_queue_depth": max_depth,
@@ -955,10 +1000,11 @@ class LiveWebSocketHub:
         elif msg_type == "subscribe_active" and parsed is not None:
             from app.core.symbols import canonical_asset_code
 
-            prov = str(parsed.get("provider_id") or parsed.get("provider") or "").strip().lower()
+            raw_prov = str(parsed.get("provider_id") or parsed.get("provider") or "").strip().lower()
             raw_sym = str(parsed.get("symbol") or "").strip().upper()
             sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
             inst_id = str(parsed.get("instrument_id") or sym).strip()
+            prov = self._resolve_active_provider(raw_prov, sym, inst_id)
             ttl_raw = parsed.get("ttl_sec")
             ttl_sec = max(10.0, min(600.0, float(ttl_raw))) if isinstance(ttl_raw, (int, float)) else 90.0
             if inst_id:
@@ -966,14 +1012,14 @@ class LiveWebSocketHub:
                     self._conn_active_subs.setdefault(ws, {})[(prov, inst_id)] = time.monotonic() + ttl_sec
                     if sym:
                         self._conn_market_symbols.setdefault(ws, set()).add(sym)
-                if not prov or prov in ("mt5", "mt5_exness"):
+                if prov in ("", "auto", "mt5", "mt5_exness"):
                     with contextlib.suppress(Exception):
                         from app.modules.mt5_feed.router import mt5_feed_manager
 
                         asyncio.create_task(
                             mt5_feed_manager.subscribe_active(
                                 sym or inst_id,
-                                provider_id=prov or "mt5_exness",
+                                provider_id=prov or "auto",
                                 instrument_id=inst_id,
                                 ttl_sec=ttl_sec,
                             )
@@ -992,21 +1038,23 @@ class LiveWebSocketHub:
         elif msg_type == "unsubscribe_active" and parsed is not None:
             from app.core.symbols import canonical_asset_code
 
-            prov = str(parsed.get("provider_id") or parsed.get("provider") or "").strip().lower()
+            raw_prov = str(parsed.get("provider_id") or parsed.get("provider") or "").strip().lower()
             raw_sym = str(parsed.get("symbol") or "").strip().upper()
             sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
             inst_id = str(parsed.get("instrument_id") or sym).strip()
+            prov = self._resolve_active_provider(raw_prov, sym, inst_id)
             if inst_id:
                 async with self._lock:
                     ws_map = self._conn_active_subs.get(ws)
                     if ws_map is not None:
-                        ws_map.pop((prov, inst_id), None)
-                        if sym and sym != inst_id:
-                            ws_map.pop((prov, sym), None)
-                        if not prov:
+                        for p_cand in (prov, raw_prov, "", "auto", "mt5_exness"):
+                            ws_map.pop((p_cand, inst_id), None)
+                            if sym and sym != inst_id:
+                                ws_map.pop((p_cand, sym), None)
+                        if not raw_prov or raw_prov == "auto":
                             for k in [key for key in ws_map if key[1] in (inst_id, sym)]:
                                 ws_map.pop(k, None)
-                if not self.has_active_subscriber(inst_id, provider_id=prov):
+                if not self.has_active_subscriber(inst_id):
                     with contextlib.suppress(Exception):
                         from app.modules.mt5_feed.router import mt5_feed_manager
 
@@ -1033,20 +1081,21 @@ class LiveWebSocketHub:
             new_ws_map: dict[tuple[str, str], float] = {}
             for item in raw_items[:64]:
                 if isinstance(item, dict):
-                    prov = str(item.get("provider_id") or item.get("provider") or "").strip().lower()
+                    raw_prov = str(item.get("provider_id") or item.get("provider") or "").strip().lower()
                     raw_sym = str(item.get("symbol") or "").strip().upper()
                     sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
                     inst_id = str(item.get("instrument_id") or sym).strip()
                     it_ttl = item.get("ttl_sec")
                     eff_ttl = max(10.0, min(600.0, float(it_ttl))) if isinstance(it_ttl, (int, float)) else default_ttl
                 else:
-                    prov = ""
+                    raw_prov = ""
                     raw_sym = str(item or "").strip().upper()
                     sym = (canonical_asset_code(raw_sym) or raw_sym) if raw_sym else ""
                     inst_id = sym
                     eff_ttl = default_ttl
                 if inst_id:
-                    new_ws_map[(prov, inst_id)] = now_m + eff_ttl
+                    eff_prov = self._resolve_active_provider(raw_prov, sym, inst_id)
+                    new_ws_map[(eff_prov, inst_id)] = now_m + eff_ttl
             async with self._lock:
                 self._conn_active_subs[ws] = new_ws_map
                 for _prov, key in new_ws_map:

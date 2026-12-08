@@ -510,14 +510,18 @@ export function OrderBookAndTicks({
     };
   }, [canonSym]);
 
-  // 2. Subscribe to ordered pre-coalesce analytical lane on /ws/market
+  // 2. Subscribe to ordered pre-coalesce analytical lane on /ws/market (with ACTIVE priority promotion)
   useEffect(() => {
     if (typeof window === "undefined" || !canonSym) return;
-    const unsub = marketWsHub.subscribeAnalytical(canonSym, (frame) => {
-      if (frame.type === "tick" || frame.type === "orderbook") {
-        ingestIncomingMarketPayload(frame.type, frame.data, frame.source);
-      }
-    });
+    const unsub = marketWsHub.subscribeAnalytical(
+      canonSym,
+      (frame) => {
+        if (frame.type === "tick" || frame.type === "orderbook") {
+          ingestIncomingMarketPayload(frame.type, frame.data, frame.source);
+        }
+      },
+      { priority: "active" },
+    );
     return () => {
       unsub();
     };
