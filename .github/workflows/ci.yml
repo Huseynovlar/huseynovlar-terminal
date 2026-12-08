@@ -1,10 +1,15 @@
 name: CI
 
+# Runs on pull requests and manual dispatch only.
+# Push to `main` is verified once inside `Deploy production` to eliminate duplicate test runs.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   docker-compose-validate:
@@ -37,9 +42,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements-dev.txt
-      - run: ruff check app tests ../worker
-      - run: pytest -v
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install --disable-pip-version-check -r requirements-dev.txt
+      - run: ruff check app tests ../worker ../mt5_feeder
+      - run: PYTHONPATH=.:.. pytest -q
 
   frontend-check:
     runs-on: ubuntu-latest
@@ -51,12 +58,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
+          cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - name: Safety lint (undeclared variables, hooks, runtime hazards)
-        run: npm run lint:safety
-      - name: TypeScript typecheck
-        run: npm run typecheck
-      - name: Production bundle build
-        run: npm run build:vite
+      - run: npm run lint:safety
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:vite

@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Fix `github-runner` container auto-start after host reboot (replaces `sleep infinity`
+# with `deploy/github-runner/entrypoint.sh` -> `exec ./run.sh` while preserving
+# existing runner registration, volumes, env, and Docker networks).
+#
+# Usage:
+#   bash deploy/scripts/fix-github-runner-autostart.sh --status
+#   bash deploy/scripts/fix-github-runner-autostart.sh --apply
+set -euo pipefail
+
+CONTAINER="${GITHUB_RUNNER_CONTAINER:-github-runner}"
+MODE="${1:---status}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENTRYPOINT_SRC="${SCRIPT_DIR}/../github-runner/entrypoint.sh"
+ENTRYPOINT_HOST="/opt/huseynovlar-terminal/github-runner-entrypoint.sh"
+
+if ! docker inspect "$CONTAINER" >/dev/null 2>&1; then
+  echo "ERROR: Container '$CONTAINER' not found." >&2
+  exit 1
+fi
+
+case "$MODE" in
+  --status)
+    echo "=== $CONTAINER current config ==="
+    docker inspect "$CONTAINER" --format 'Image: {{.Config.Image}}
+Status: {{.State.Status}}
+RestartPolicy: {{.HostConfig.RestartPolicy.Name}}
+Entrypoint: {{json .Config.Entrypoint}}
+Cmd: {{json .Config.Cmd}}
+User: {{.Config.User}}
+Mounts: {{range .Mounts}}{{.Source}}->{{.Destination}} {{end}}
+Networks: {{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+    ;;
+
+  --apply)
+    if [ ! -f "$ENTRYPOINT_SRC" ]; then
+      echo "ERROR: Missing $ENTRYPOINT_SRC" >&2
+      exit 1
+    fi
+    install -m 0755 "$ENTRYPOINT_SRC" "$ENTRYPOINT_HOST"
+
+    # Extract full container spec via python3 (stdlib only) to recreate cleanly without losing registration
+    python3 - "$CONTAINER" "$ENTRYPOINT_HOST" << 'PYEOF'
+import json, subprocess, sys
+
+cname, ep_host = sys.argv[1], sys.argv[2]
+info = json.loads(subprocess.check_output(["docker", "inspect", cname], text=True))[0]
+cfg = info["Config"]
+hc = info["HostConfig"]
+nets = list((info.get("NetworkSettings", {}).get("Networks") or {}).keys())
+
+cmd = ["docker", "run", "-d", "--name", cname, "--restart", "unless-stopped"]
+if cfg.get("User"):
+    cmd += ["--user", cfg["User"]]
+if cfg.get("WorkingDir"):
+    cmd += ["-w", cfg["WorkingDir"]]
+if hc.get("Privileged"):
+    cmd += ["--privileged"]
+for grp in (hc.get("GroupAdd") or []):
+    cmd += ["--group-add", grp]
+for e in (cfg.get("Env") or []):
+    cmd += ["-e", e]
+for m in (info.get("Mounts") or []):
+    src = m.get("Source") or m.get("Name")
+    dst = m.get("Destination")
+    if not src or not dst or dst == "/usr/local/bin/runner-autostart.sh":
+        continue
+    ro = ":ro" if not m.get("RW", True) else ""
+    cmd += ["-v", f"{src}:{dst}{ro}"]
+cmd += ["-v", f"{ep_host}:/usr/local/bin/runner-autostart.sh:ro"]
+if nets:
+    cmd += ["--network", nets[0]]
+cmd += ["--entrypoint", "/usr/local/bin/runner-autostart.sh", cfg["Image"]]
+
+print("Stopping & recreating container with persistent auto-start entrypoint...")
+subprocess.check_call(["docker", "rm", "-f", cname])
+subprocess.check_call(cmd)
+for extra_net in nets[1:]:
+    subprocess.check_call(["docker", "network", "connect", extra_net, cname])
+print(f"[OK] {cname} recreated with restart=unless-stopped and auto-start entrypoint.")
+PYEOF
+    sleep 3
+    docker logs --tail 15 "$CONTAINER" || true
+    ;;
+
+  *)
+    echo "Usage: $0 [--status|--apply]" >&2
+    exit 2
+    ;;
+esac

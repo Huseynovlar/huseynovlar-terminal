@@ -4,9 +4,25 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runner_mode:
+        description: "Runner mode override (hybrid = hosted tests/builds + self-hosted deploy; self-hosted = all local)"
+        required: false
+        type: choice
+        default: ""
+        options:
+          - ""
+          - hybrid
+          - self-hosted
+      force_full_build:
+        description: "Force rebuilding both backend and frontend Docker images"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: huseynovlar-terminal-production
@@ -18,38 +34,169 @@ env:
   DEPLOY_USER: deploy-bot
 
 jobs:
-  deploy:
-    name: Test, build and deploy over SSH
-    runs-on: self-hosted
-    timeout-minutes: 25
-    environment: production
+  # ---------------------------------------------------------------------------
+  # 1. Plan: runner mode (CI_RUNNER_MODE), network config, & selective change map
+  # ---------------------------------------------------------------------------
+  plan:
+    name: Plan & detect changes
+    runs-on: ${{ (inputs.runner_mode == 'self-hosted' || (inputs.runner_mode == '' && vars.CI_RUNNER_MODE == 'self-hosted')) && 'self-hosted' || 'ubuntu-latest' }}
+    outputs:
+      runner_mode: ${{ steps.mode.outputs.runner_mode }}
+      test_runner: ${{ steps.mode.outputs.test_runner }}
+      deploy_host: ${{ steps.net.outputs.deploy_host }}
+      tag: ${{ steps.meta.outputs.tag }}
+      commit_epoch: ${{ steps.meta.outputs.commit_epoch }}
+      pipeline_start: ${{ steps.meta.outputs.pipeline_start }}
+      build_backend: ${{ steps.changes.outputs.build_backend }}
+      build_frontend: ${{ steps.changes.outputs.build_frontend }}
+      deploy_feeder: ${{ steps.changes.outputs.deploy_feeder }}
+      changed_summary: ${{ steps.changes.outputs.changed_summary }}
+      base_sha: ${{ steps.changes.outputs.base_sha }}
     steps:
-      - name: Checkout
+      - name: Checkout (with history for selective diff)
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 25
+
+      - name: Resolve runner mode (CI_RUNNER_MODE)
+        id: mode
+        shell: bash
+        env:
+          INPUT_MODE: "${{ inputs.runner_mode }}"
+          VAR_MODE: "${{ vars.CI_RUNNER_MODE }}"
+        run: |
+          set -euo pipefail
+          MODE="${INPUT_MODE:-${VAR_MODE:-hybrid}}"
+          if [ "$MODE" != "hybrid" ] && [ "$MODE" != "self-hosted" ]; then
+            MODE="hybrid"
+          fi
+          TEST_RUNNER="ubuntu-latest"
+          if [ "$MODE" = "self-hosted" ]; then
+            TEST_RUNNER="self-hosted"
+          fi
+          echo "runner_mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "test_runner=$TEST_RUNNER" >> "$GITHUB_OUTPUT"
 
       - name: Load network config (deploy/network.env)
+        id: net
         shell: bash
         env:
           VAR_DEPLOY_HOST: "${{ vars.DEPLOY_HOST }}"
           VAR_BIND_IP: "${{ vars.BACKEND_PRIVATE_BIND_IP }}"
         run: |
           set -euo pipefail
-          # shellcheck source=deploy/network.env
           source deploy/network.env
           HOST="${VAR_DEPLOY_HOST:-${VAR_BIND_IP:-$MAIN_NETBIRD_IP}}"
           if [ -z "$HOST" ]; then
             echo "ERROR: DEPLOY_HOST could not be resolved from vars or deploy/network.env" >&2
             exit 1
           fi
-          echo "DEPLOY_HOST=$HOST" >> "$GITHUB_ENV"
-          echo "Resolved DEPLOY_HOST=$HOST"
+          echo "deploy_host=$HOST" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Python 3.12
+      - name: Release metadata & Docker Compose schema check
+        id: meta
+        shell: bash
+        env:
+          JWT_SECRET_KEY: ci-dummy-jwt-secret
+          VAULT_MASTER_KEY: ci-dummy-vault-key
+          POSTGRES_PASSWORD: ci-dummy-pg-password
+          REDIS_PASSWORD: ci-dummy-redis-password
+        run: |
+          set -euo pipefail
+          source deploy/network.env
+          export BACKEND_PRIVATE_BIND_IP="$MAIN_NETBIRD_IP"
+          docker compose -f deploy/docker-compose.yml config --quiet
+          if env -u BACKEND_PRIVATE_BIND_IP docker compose -f deploy/docker-compose.yml config --quiet 2>/dev/null; then
+            echo "ERROR: docker-compose.yml must fail when BACKEND_PRIVATE_BIND_IP is unset" >&2
+            exit 1
+          fi
+          echo "tag=${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
+          echo "commit_epoch=$(git show -s --format=%ct HEAD)" >> "$GITHUB_OUTPUT"
+          echo "pipeline_start=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Detect changed components since last successful deploy
+        id: changes
+        shell: bash
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          FORCE_FULL: "${{ inputs.force_full_build }}"
+          EVENT_BEFORE: "${{ github.event.before }}"
+        run: |
+          set -euo pipefail
+          # Find last successful production deploy SHA so skipped intermediate commits are still included
+          LAST_OK_SHA=""
+          if command -v gh >/dev/null 2>&1; then
+            LAST_OK_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-production.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true)"
+          fi
+          BASE_SHA="${LAST_OK_SHA:-$EVENT_BEFORE}"
+
+          BUILD_BACKEND="false"
+          BUILD_FRONTEND="false"
+          DEPLOY_FEEDER="false"
+
+          if [ "$FORCE_FULL" = "true" ] || [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            BUILD_BACKEND="true"
+            BUILD_FRONTEND="true"
+            DEPLOY_FEEDER="true"
+            CHANGED_SUMMARY="full-build (forced or no previous baseline)"
+          else
+            CHANGED_FILES="$(git diff --name-only "$BASE_SHA" HEAD || true)"
+            echo "Diff base: $BASE_SHA -> $GITHUB_SHA"
+            echo "$CHANGED_FILES"
+            if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^(backend/(app|alembic|alembic\.ini|requirements\.txt|Dockerfile)|worker/|config/|mql5/|deploy/tools/|apps/docker-drop/|\.dockerignore)'; then
+              BUILD_BACKEND="true"
+            fi
+            if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^(frontend/|deploy/nginx/|\.dockerignore)'; then
+              BUILD_FRONTEND="true"
+            fi
+            if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^(mt5_feeder/|deploy/scripts/deploy-feeder\.sh)'; then
+              DEPLOY_FEEDER="true"
+            fi
+            PARTS=()
+            [ "$BUILD_BACKEND" = "true" ] && PARTS+=("backend")
+            [ "$BUILD_FRONTEND" = "true" ] && PARTS+=("frontend")
+            [ "$DEPLOY_FEEDER" = "true" ] && PARTS+=("mt5_feeder")
+            if [ "${#PARTS[@]}" -eq 0 ]; then
+              CHANGED_SUMMARY="infra/config/tests-only (reuse existing images)"
+            else
+              CHANGED_SUMMARY="$(IFS=,; echo "${PARTS[*]}")"
+            fi
+          fi
+
+          echo "build_backend=$BUILD_BACKEND" >> "$GITHUB_OUTPUT"
+          echo "build_frontend=$BUILD_FRONTEND" >> "$GITHUB_OUTPUT"
+          echo "deploy_feeder=$DEPLOY_FEEDER" >> "$GITHUB_OUTPUT"
+          echo "changed_summary=$CHANGED_SUMMARY" >> "$GITHUB_OUTPUT"
+          echo "base_sha=${BASE_SHA:0:12}" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  # 2a. Backend lint, full pytest suite & selective Backend Docker image build
+  # ---------------------------------------------------------------------------
+  backend-check-and-build:
+    name: Backend tests & selective build
+    needs: [plan]
+    runs-on: ${{ needs.plan.outputs.test_runner }}
+    timeout-minutes: 15
+    outputs:
+      test_sec: ${{ steps.be_test.outputs.duration_sec }}
+      build_sec: ${{ steps.be_build.outputs.duration_sec }}
+      pip_cache_hit: ${{ steps.py.outputs.cache-hit }}
+      image_size_mb: ${{ steps.be_build.outputs.image_size_mb }}
+      tar_size_mb: ${{ steps.be_build.outputs.tar_size_mb }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 (with pip cache)
+        id: py
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
 
-      - name: Ensure libsqlite3 is available for Python sqlite3 tests
+      - name: Ensure libsqlite3 is available
+        if: needs.plan.outputs.test_runner == 'self-hosted'
         run: |
           if ! ldconfig -p 2>/dev/null | grep -q libsqlite3.so.0; then
             if command -v apt-get >/dev/null 2>&1; then
@@ -62,75 +209,232 @@ jobs:
             fi
           fi
 
-      - name: Backend lint & tests
+      - name: Backend lint & full pytest suite
+        id: be_test
         working-directory: backend
         run: |
-          pip install -r requirements-dev.txt
-          ruff check app tests ../worker
-          pytest -q
+          set -euo pipefail
+          T0=$(date +%s)
+          pip install --disable-pip-version-check -r requirements-dev.txt
+          ruff check app tests ../worker ../mt5_feeder
+          PYTHONPATH=.:.. pytest -q
+          echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Node 22
+      - name: Set up Docker Buildx (hosted)
+        if: needs.plan.outputs.build_backend == 'true' && needs.plan.outputs.test_runner == 'ubuntu-latest'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Set up Docker Buildx (self-hosted)
+        if: needs.plan.outputs.build_backend == 'true' && needs.plan.outputs.test_runner == 'self-hosted'
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker-container
+          driver-opts: network=huseynovlar-terminal_panel_egress
+
+      - name: Build & export Backend Docker image (selective)
+        id: be_build
+        if: needs.plan.outputs.build_backend == 'true'
+        shell: bash
+        env:
+          TAG: "${{ needs.plan.outputs.tag }}"
+          RUNNER_TYPE: "${{ needs.plan.outputs.test_runner }}"
+        run: |
+          set -euo pipefail
+          T0=$(date +%s)
+          CACHE_ARGS=()
+          if [ "$RUNNER_TYPE" = "ubuntu-latest" ]; then
+            CACHE_ARGS+=(--cache-from "type=gha,scope=backend-img" --cache-to "type=gha,mode=max,scope=backend-img")
+          fi
+          docker buildx build --load \
+            "${CACHE_ARGS[@]}" \
+            -f backend/Dockerfile \
+            -t "huseynovlar-terminal-backend:$TAG" .
+          mkdir -p dist-images
+          docker save "huseynovlar-terminal-backend:$TAG" | gzip -1 > dist-images/backend.tar.gz
+          IMG_BYTES="$(docker image inspect "huseynovlar-terminal-backend:$TAG" --format='{{.Size}}')"
+          TAR_BYTES="$(stat -c%s dist-images/backend.tar.gz)"
+          echo "image_size_mb=$(awk "BEGIN {printf \"%.1f\", $IMG_BYTES/1048576}")" >> "$GITHUB_OUTPUT"
+          echo "tar_size_mb=$(awk "BEGIN {printf \"%.1f\", $TAR_BYTES/1048576}")" >> "$GITHUB_OUTPUT"
+          echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
+
+      - name: Upload temporary Backend image artifact (auto-deleted after deploy)
+        if: needs.plan.outputs.build_backend == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-image-${{ needs.plan.outputs.tag }}
+          path: dist-images/backend.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  # ---------------------------------------------------------------------------
+  # 2b. Frontend checks, single Vite build & prebuilt runtime Docker image (NO double build!)
+  # ---------------------------------------------------------------------------
+  frontend-check-and-build:
+    name: Frontend checks & selective build (single compile)
+    needs: [plan]
+    runs-on: ${{ needs.plan.outputs.test_runner }}
+    timeout-minutes: 15
+    outputs:
+      test_sec: ${{ steps.fe_test.outputs.duration_sec }}
+      build_sec: ${{ steps.fe_build.outputs.duration_sec }}
+      npm_cache_hit: ${{ steps.node.outputs.cache-hit }}
+      image_size_mb: ${{ steps.fe_build.outputs.image_size_mb }}
+      tar_size_mb: ${{ steps.fe_build.outputs.tar_size_mb }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22 (with npm cache)
+        id: node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Frontend safety lint, typecheck & build check
+      - name: Frontend lint, typecheck, unit tests & single Vite build
+        id: fe_test
         working-directory: frontend
         run: |
+          set -euo pipefail
+          T0=$(date +%s)
           npm ci
           npm run lint:safety
           npm run typecheck
+          npm test
           npm run build:vite
+          echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Docker Buildx
+      - name: Set up Docker Buildx (hosted)
+        if: needs.plan.outputs.build_frontend == 'true' && needs.plan.outputs.test_runner == 'ubuntu-latest'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Set up Docker Buildx (self-hosted)
+        if: needs.plan.outputs.build_frontend == 'true' && needs.plan.outputs.test_runner == 'self-hosted'
         uses: docker/setup-buildx-action@v3
         with:
           driver: docker-container
           driver-opts: network=huseynovlar-terminal_panel_egress
 
-      - name: Build Docker images
+      - name: Package prebuilt Frontend runtime Docker image (zero duplicate compile)
+        id: fe_build
+        if: needs.plan.outputs.build_frontend == 'true'
+        shell: bash
+        env:
+          TAG: "${{ needs.plan.outputs.tag }}"
+          RUNNER_TYPE: "${{ needs.plan.outputs.test_runner }}"
         run: |
-          TAG="${GITHUB_SHA:0:12}"
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-          docker buildx build --load -f backend/Dockerfile -t "huseynovlar-terminal-backend:$TAG" .
-          docker buildx build --load -f frontend/Dockerfile -t "huseynovlar-terminal-frontend:$TAG" .
+          set -euo pipefail
+          T0=$(date +%s)
+          CACHE_ARGS=()
+          if [ "$RUNNER_TYPE" = "ubuntu-latest" ]; then
+            CACHE_ARGS+=(--cache-from "type=gha,scope=frontend-img" --cache-to "type=gha,mode=max,scope=frontend-img")
+          fi
+          docker buildx build --load \
+            "${CACHE_ARGS[@]}" \
+            --target runtime-prebuilt \
+            -f frontend/Dockerfile \
+            -t "huseynovlar-terminal-frontend:$TAG" .
+          mkdir -p dist-images
+          docker save "huseynovlar-terminal-frontend:$TAG" | gzip -1 > dist-images/frontend.tar.gz
+          IMG_BYTES="$(docker image inspect "huseynovlar-terminal-frontend:$TAG" --format='{{.Size}}')"
+          TAR_BYTES="$(stat -c%s dist-images/frontend.tar.gz)"
+          echo "image_size_mb=$(awk "BEGIN {printf \"%.1f\", $IMG_BYTES/1048576}")" >> "$GITHUB_OUTPUT"
+          echo "tar_size_mb=$(awk "BEGIN {printf \"%.1f\", $TAR_BYTES/1048576}")" >> "$GITHUB_OUTPUT"
+          echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
 
-      - name: Create release bundle (images + compose + configs + mql5 + mt5_feeder)
+      - name: Upload temporary Frontend image artifact (auto-deleted after deploy)
+        if: needs.plan.outputs.build_frontend == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-image-${{ needs.plan.outputs.tag }}
+          path: dist-images/frontend.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  # ---------------------------------------------------------------------------
+  # 3. Production Deployment (Self-hosted Runner over NetBird SSH, strict host key)
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Deploy to MAIN (self-hosted)
+    needs: [plan, backend-check-and-build, frontend-check-and-build]
+    runs-on: self-hosted
+    timeout-minutes: 15
+    environment: production
+    env:
+      DEPLOY_HOST: ${{ needs.plan.outputs.deploy_host }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download selective Backend image artifact
+        if: needs.plan.outputs.build_backend == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-image-${{ needs.plan.outputs.tag }}
+          path: bundle
+
+      - name: Download selective Frontend image artifact
+        if: needs.plan.outputs.build_frontend == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-image-${{ needs.plan.outputs.tag }}
+          path: bundle
+
+      - name: Assemble signed release bundle (SHA256SUMS + release_meta)
+        id: bundle
+        shell: bash
+        env:
+          COMMIT_EPOCH: "${{ needs.plan.outputs.commit_epoch }}"
+          FORCE_FULL: "${{ inputs.force_full_build }}"
+          DEPLOY_FEEDER: "${{ needs.plan.outputs.deploy_feeder }}"
         run: |
+          set -euo pipefail
+          T0=$(date +%s)
           mkdir -p bundle
-          docker save "huseynovlar-terminal-backend:$TAG" -o bundle/backend.tar
-          docker save "huseynovlar-terminal-frontend:$TAG" -o bundle/frontend.tar
           cp deploy/docker-compose.yml bundle/docker-compose.yml
           cp deploy/scripts/deploy.sh bundle/deploy.sh
           cp deploy/scripts/deploy-feeder.sh bundle/deploy-feeder.sh
           cp -r config bundle/config
           cp -r mql5 bundle/mql5
-          mkdir -p bundle/mt5_feeder
-          tar -cf - --exclude='__pycache__' --exclude='*.pyc' -C mt5_feeder . | tar -xf - -C bundle/mt5_feeder
-          printf '%s\n' "$GITHUB_SHA" > bundle/mt5_feeder.commit_sha
-          (cd bundle/mt5_feeder && find . -type f | LC_ALL=C sort | xargs sha256sum) > bundle/mt5_feeder.sha256
+          if [ "$DEPLOY_FEEDER" = "true" ]; then
+            mkdir -p bundle/mt5_feeder
+            tar -cf - --exclude='__pycache__' --exclude='*.pyc' -C mt5_feeder . | tar -xf - -C bundle/mt5_feeder
+            printf '%s\n' "$GITHUB_SHA" > bundle/mt5_feeder.commit_sha
+            (cd bundle/mt5_feeder && find . -type f | LC_ALL=C sort | xargs sha256sum) > bundle/mt5_feeder.sha256
+          fi
           (find backend/app/ingest_service.py backend/app/modules/mt5_feed -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | awk '{print $1}') > bundle/market_ingest.sha256
+          {
+            echo "COMMIT_SHA=$GITHUB_SHA"
+            echo "COMMIT_EPOCH=$COMMIT_EPOCH"
+            echo "FORCE_DEPLOY=$( [ "$FORCE_FULL" = "true" ] && echo 1 || echo 0 )"
+          } > bundle/release_meta.env
+          (
+            cd bundle
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS' | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum
+          ) > bundle/SHA256SUMS
           tar -czf release.tgz -C bundle .
+          BUNDLE_BYTES="$(stat -c%s release.tgz)"
+          echo "bundle_mb=$(awk "BEGIN {printf \"%.2f\", $BUNDLE_BYTES/1048576}")" >> "$GITHUB_OUTPUT"
+          echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
 
-      - name: Wait for deployment server
+      - name: Wait for deployment server ($DEPLOY_HOST:22)
         shell: bash
         run: |
           set -euo pipefail
           for attempt in $(seq 1 30); do
-            echo "Waiting for direct SSH access to $DEPLOY_HOST:22 from the self-hosted runner ($attempt/30)..."
             if timeout 3 bash -c "</dev/tcp/$DEPLOY_HOST/22" 2>/dev/null; then exit 0; fi
+            echo "Waiting for SSH access to $DEPLOY_HOST:22 ($attempt/30)..."
             sleep 2
           done
-          echo "SSH never became reachable from the self-hosted runner. Confirm that the runner is already connected to the private network." >&2
+          echo "SSH unreachable on $DEPLOY_HOST:22." >&2
           exit 1
 
-      - name: Configure SSH
+      - name: Configure SSH (StrictHostKeyChecking=yes)
         env:
           DEPLOY_SSH_KEY: "${{ secrets.DEPLOY_SSH_KEY }}"
           DEPLOY_KNOWN_HOSTS: "${{ secrets.DEPLOY_KNOWN_HOSTS }}"
         run: |
+          set -euo pipefail
           test -n "$DEPLOY_SSH_KEY" && test -n "$DEPLOY_KNOWN_HOSTS"
           install -d -m 700 ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
@@ -139,12 +443,71 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Upload bundle and deploy over SSH
+        id: ssh_deploy
+        shell: bash
         run: |
+          set -euo pipefail
+          T0=$(date +%s)
           ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
             "$DEPLOY_USER@$DEPLOY_HOST" "$TAG" < release.tgz
+          echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
 
-      - name: Cleanup Docker images and builder cache
+      - name: Cleanup temporary GitHub Actions artifacts (keep Storage near 0 MB)
         if: always()
+        shell: bash
+        env:
+          GH_TOKEN: "${{ github.token }}"
         run: |
-          sudo docker image prune -af --filter "until=1h" || true
-          sudo docker builder prune -af --filter "until=1h" || true
+          set -euo pipefail
+          rm -rf bundle release.tgz
+          if command -v gh >/dev/null 2>&1; then
+            IDS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.artifacts[].id' 2>/dev/null || true)"
+            for aid in $IDS; do
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${aid}" >/dev/null 2>&1 || true
+            done
+          fi
+
+      - name: Write Deployment Job Summary
+        if: always()
+        shell: bash
+        env:
+          RUNNER_MODE: "${{ needs.plan.outputs.runner_mode }}"
+          TEST_RUNNER: "${{ needs.plan.outputs.test_runner }}"
+          BASE_SHA: "${{ needs.plan.outputs.base_sha }}"
+          CHANGED_SUMMARY: "${{ needs.plan.outputs.changed_summary }}"
+          BUILD_BE: "${{ needs.plan.outputs.build_backend }}"
+          BUILD_FE: "${{ needs.plan.outputs.build_frontend }}"
+          DEPLOY_FEEDER: "${{ needs.plan.outputs.deploy_feeder }}"
+          BE_TEST_SEC: "${{ needs.backend-check-and-build.outputs.test_sec }}"
+          BE_BUILD_SEC: "${{ needs.backend-check-and-build.outputs.build_sec }}"
+          FE_TEST_SEC: "${{ needs.frontend-check-and-build.outputs.test_sec }}"
+          FE_BUILD_SEC: "${{ needs.frontend-check-and-build.outputs.build_sec }}"
+          PIP_HIT: "${{ needs.backend-check-and-build.outputs.pip_cache_hit }}"
+          NPM_HIT: "${{ needs.frontend-check-and-build.outputs.npm_cache_hit }}"
+          BE_IMG_MB: "${{ needs.backend-check-and-build.outputs.image_size_mb }}"
+          BE_TAR_MB: "${{ needs.backend-check-and-build.outputs.tar_size_mb }}"
+          FE_IMG_MB: "${{ needs.frontend-check-and-build.outputs.image_size_mb }}"
+          FE_TAR_MB: "${{ needs.frontend-check-and-build.outputs.tar_size_mb }}"
+          BUNDLE_MB: "${{ steps.bundle.outputs.bundle_mb }}"
+          BUNDLE_SEC: "${{ steps.bundle.outputs.duration_sec }}"
+          SSH_SEC: "${{ steps.ssh_deploy.outputs.duration_sec }}"
+          PIPELINE_START: "${{ needs.plan.outputs.pipeline_start }}"
+        run: |
+          TOTAL_SEC=$(( $(date -u +%s) - ${PIPELINE_START:-$(date -u +%s)} ))
+          {
+            echo "## Production Deployment Summary (\`${TAG}\`)"
+            echo ""
+            echo "- **Runner mode**: \`${RUNNER_MODE}\` (tests/builds: \`${TEST_RUNNER}\`, deploy: \`self-hosted\` -> \`${DEPLOY_HOST}\`)"
+            echo "- **Diff baseline**: \`${BASE_SHA:-none}\` -> \`${TAG}\`"
+            echo "- **Changed components**: \`${CHANGED_SUMMARY}\`"
+            echo "- **Total wall-clock time**: **${TOTAL_SEC}s** ($(awk "BEGIN {printf \"%.1f\", $TOTAL_SEC/60}") min)"
+            echo ""
+            echo "| Stage | Status / Mode | Duration | Cache / Size |"
+            echo "|---|---|---|---|"
+            echo "| Backend lint & pytest | ran | ${BE_TEST_SEC:-0}s | pip cache hit: \`${PIP_HIT:-n/a}\` |"
+            echo "| Backend Docker build | built=\`${BUILD_BE}\` | ${BE_BUILD_SEC:-skipped}s | image: ${BE_IMG_MB:-0} MB, gzip: ${BE_TAR_MB:-0} MB |"
+            echo "| Frontend lint, tsc, test & Vite | ran (single compile) | ${FE_TEST_SEC:-0}s | npm cache hit: \`${NPM_HIT:-n/a}\` |"
+            echo "| Frontend Docker package | built=\`${BUILD_FE}\` | ${FE_BUILD_SEC:-skipped}s | image: ${FE_IMG_MB:-0} MB, gzip: ${FE_TAR_MB:-0} MB |"
+            echo "| Release bundle (SHA256SUMS) | feeder=\`${DEPLOY_FEEDER}\` | ${BUNDLE_SEC:-0}s | transfer: **${BUNDLE_MB:-0} MB** |"
+            echo "| SSH upload + deploy + verify | strict host key | ${SSH_SEC:-0}s | artifacts cleaned up |"
+          } >> "$GITHUB_STEP_SUMMARY"

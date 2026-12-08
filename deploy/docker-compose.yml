@@ -24,7 +24,7 @@ x-hardening: &hardening
 services:
   frontend:
     <<: *hardening
-    image: huseynovlar-terminal-frontend:${IMAGE_TAG:-latest}
+    image: huseynovlar-terminal-frontend:${FRONTEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     container_name: terminal-frontend
     user: "1000:1000"
     ports:
@@ -47,7 +47,7 @@ services:
 
   backend:
     <<: *hardening
-    image: huseynovlar-terminal-backend:${IMAGE_TAG:-latest}
+    image: huseynovlar-terminal-backend:${BACKEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     container_name: terminal-backend
     ports:
       - "${BACKEND_PRIVATE_BIND_IP:?BACKEND_PRIVATE_BIND_IP required}:8000:8000"
@@ -164,7 +164,7 @@ services:
 
   worker:
     <<: *hardening
-    image: huseynovlar-terminal-backend:${IMAGE_TAG:-latest}
+    image: huseynovlar-terminal-backend:${BACKEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     container_name: terminal-worker
     command: ["python", "-m", "worker.main"]
     env_file:
@@ -285,7 +285,7 @@ services:
 
   freellmapi:
     <<: *hardening
-    image: huseynovlar-terminal-backend:${IMAGE_TAG:-latest}
+    image: huseynovlar-terminal-backend:${BACKEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     container_name: terminal-freellmapi
     command: ["uvicorn", "app.freellmapi_server:app", "--host", "0.0.0.0", "--port", "3001"]
     env_file:

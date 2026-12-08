@@ -153,6 +153,7 @@ mv "$STAGING_DIR" "$TARGET_DIR"
 
 # 3. Restart ONLY market-feeder and verify; rollback on failure
 if restart_feeder_only && verify_feeder_running; then
+  rm -rf "$BACKUP_DIR"
   echo "Deployed mt5_feeder commit=$COMMIT_SHA (tree=$NEW_HASH) cleanly."
 else
   echo "ERROR: mt5_feeder deploy verification failed; rolling back to previous version." >&2
