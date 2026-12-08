@@ -253,6 +253,15 @@ jobs:
         if: needs.plan.outputs.build_backend == 'true' && needs.plan.outputs.test_runner == 'ubuntu-latest'
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
+      - name: Verify Docker access for self-hosted fallback build
+        if: needs.plan.outputs.build_backend == 'true' && needs.plan.outputs.test_runner == 'self-hosted'
+        run: |
+          if [ ! -S /var/run/docker.sock ] || ! docker info >/dev/null 2>&1; then
+            echo "ERROR: self-hosted fallback build requires Docker access (/var/run/docker.sock)." >&2
+            echo "Enable socket via fix-github-runner-autostart.sh --apply --with-docker-sock or use runner_mode=hybrid." >&2
+            exit 1
+          fi
+
       - name: Set up bounded persistent Docker Buildx (self-hosted)
         if: needs.plan.outputs.build_backend == 'true' && needs.plan.outputs.test_runner == 'self-hosted'
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -369,6 +378,15 @@ jobs:
       - name: Set up Docker Buildx (hosted)
         if: needs.plan.outputs.build_frontend == 'true' && needs.plan.outputs.test_runner == 'ubuntu-latest'
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Verify Docker access for self-hosted fallback build
+        if: needs.plan.outputs.build_frontend == 'true' && needs.plan.outputs.test_runner == 'self-hosted'
+        run: |
+          if [ ! -S /var/run/docker.sock ] || ! docker info >/dev/null 2>&1; then
+            echo "ERROR: self-hosted fallback build requires Docker access (/var/run/docker.sock)." >&2
+            echo "Enable socket via fix-github-runner-autostart.sh --apply --with-docker-sock or use runner_mode=hybrid." >&2
+            exit 1
+          fi
 
       - name: Set up bounded persistent Docker Buildx (self-hosted)
         if: needs.plan.outputs.build_frontend == 'true' && needs.plan.outputs.test_runner == 'self-hosted'

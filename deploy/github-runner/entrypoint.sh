@@ -40,13 +40,16 @@ if pgrep -f "Runner\.Listener" >/dev/null 2>&1; then
   exit 1
 fi
 
-# Wait briefly for Docker socket / network readiness after host reboot
-for _ in $(seq 1 30); do
-  if [ ! -S /var/run/docker.sock ] || docker info >/dev/null 2>&1; then
-    break
-  fi
-  sleep 1
-done
-
-echo "[github-runner] Starting registered runner in $RUNNER_DIR (auto-start enabled, single-listener lock held)..."
+# Wait briefly for Docker socket ONLY if mounted (absent in hardened hybrid mode -> zero host Docker access)
+if [ -S /var/run/docker.sock ]; then
+  for _ in $(seq 1 30); do
+    if docker info >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+  echo "[github-runner] Starting registered runner in $RUNNER_DIR (docker_sock=present, self-hosted fallback capable)..."
+else
+  echo "[github-runner] Starting registered runner in $RUNNER_DIR (docker_sock=absent, hardened hybrid mode)..."
+fi
 exec ./run.sh

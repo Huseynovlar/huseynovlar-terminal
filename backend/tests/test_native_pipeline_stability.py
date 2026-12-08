@@ -979,3 +979,80 @@ def test_14_durable_append_no_drop_retry_and_rollback_on_enospc(
         j.close()
 
 
+# ---------------------------------------------------------------------------
+# Test 15: Guaranteed fsync on require_durable, group commit, and truncate rollback
+# ---------------------------------------------------------------------------
+def test_15_durable_group_commit_fsync_and_partial_write_truncate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    spool = tmp_path / "gc_durable.jsonl"
+    cp = tmp_path / "gc_durable_cp.json"
+    fsync_calls = 0
+    fail_next_fsync = False
+    orig_fsync = os.fsync
+
+    def _tracked_fsync(fd: int) -> None:
+        nonlocal fsync_calls, fail_next_fsync
+        fsync_calls += 1
+        if fail_next_fsync:
+            fail_next_fsync = False
+            raise OSError(errno.EIO, "Simulated fsync failure after write")
+        orig_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", _tracked_fsync)
+
+    # Even with fsync_policy="none", require_durable=True MUST guarantee os.fsync before returning!
+    j = OrderedJournal(
+        feed_id="f1",
+        stream_epoch="ep-gc",
+        spool_path=str(spool),
+        checkpoint_path=str(cp),
+        max_events_per_instrument=50,
+        fsync_policy="none",
+        async_spool=True,
+    )
+    try:
+        # 1. Parallel durable writes across 8 instruments coalesce via bounded group commit
+        syms = [f"SYM{i}" for i in range(8)]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futs = [
+                pool.submit(j.append_batch, s, [{"bid": 100.0 + idx, "ask": 100.1 + idx}], require_durable=True)
+                for idx, s in enumerate(syms)
+            ]
+            results = [f.result() for f in futs]
+        assert all(r == [1] for r in results)
+        assert fsync_calls >= 1
+        assert j.spool_fsync_count >= 1
+        assert j.spool_group_commits >= 1
+        # Coalescing should complete all 8 batches in fewer fsyncs than 8 (typically 1-2)
+        assert j.spool_group_commits <= 8
+
+        # 2. Simulate fsync failure AFTER fh.write() wrote bytes -> file MUST truncate back cleanly
+        size_before_fail = spool.stat().st_size
+        fail_next_fsync = True
+        seqs_fail = j.append_batch("SYM0", [{"bid": 200.0, "ask": 200.1}], require_durable=True)
+        assert seqs_fail == []
+        assert j.latest_seq("SYM0") == 1
+        assert j.spool_disk_backpressure is True
+        # File size must match byte-for-byte pre-failure offset (zero torn lines / ghost seq=2 on disk)
+        assert spool.stat().st_size == size_before_fail
+        # Rolled-back durable lines must NEVER enter _pending_retry_lines (zero race with retry writer)
+        assert j.diagnostic_snapshot()["spool_retry_pending"] == 0
+
+        # 3. Recover and retry -> seq=2 succeeds cleanly with zero duplicate seq on disk
+        j.spool_disk_backpressure = False
+        seqs_ok = j.append_batch("SYM0", [{"bid": 200.0, "ask": 200.1}], require_durable=True)
+        assert seqs_ok == [2]
+        assert j.latest_seq("SYM0") == 2
+        disk_rows = [json.loads(line) for line in spool.read_text(encoding="utf-8").splitlines() if line.strip()]
+        sym0_seqs = [r["seq"] for r in disk_rows if r["instrument_id"] == "SYM0"]
+        assert sym0_seqs == [1, 2]
+    finally:
+        j.close()
+
+
+

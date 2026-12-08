@@ -870,9 +870,12 @@ class MT5MarketFeeder:
             if not filtered:
                 return True
             cap_ms = int(time.time() * 1000)
-            # Strip native-local seq so OrderedJournal allocates contiguous monotonic seq atomically under lock
+            # Strip native-local seq so OrderedJournal allocates contiguous monotonic seq atomically under lock.
+            # Run durable group-commit fsync outside the asyncio event loop before permitting Native IPC ACK.
             staged = [{k: v for k, v in ev.items() if k != "seq"} for ev in filtered]
-            seqs = self.journal.append_batch(inst_id, staged, now_utc_ms=cap_ms, require_durable=True)
+            seqs = await asyncio.to_thread(
+                self.journal.append_batch, inst_id, staged, now_utc_ms=cap_ms, require_durable=True
+            )
             if not seqs:
                 # Durable persistence failed (e.g. ENOSPC / disk limit hit concurrently):
                 # roll back dedup watermark so retry from MQ5 is never misclassified as duplicate.
