@@ -2,7 +2,7 @@
 //| HuseynovlarFeedAdapter.mq5                                       |
 //| READ-ONLY · ZERO DLL IMPORTS · WINE-COMPATIBLE · PROTOCOL V2     |
 //|                                                                  |
-//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.16)  |
+//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.17)  |
 //| - Strictly READ-ONLY: zero order/position/account mutations.     |
 //| - Pure non-blocking RFC 6455 WebSocket client over native MQL5   |
 //|   sockets (SocketCreate/Connect/TlsHandshake/Send/Read/Close).   |
@@ -32,7 +32,7 @@
 //|   transport, scan duration, timer jitter, and polling lag.       |
 //+------------------------------------------------------------------+
 #property copyright "Huseynovlar Terminal"
-#property version   "2.16"
+#property version   "2.17"
 #property strict
 
 //--- Input parameters (read-only capture & local IPC knobs; NEVER hardcode secrets)
@@ -244,6 +244,8 @@ struct CaptureMetrics
    ulong    frames_attempted;
    ulong    frames_enqueued;
    ulong    frames_transmitted;
+   ulong    tick_batches_transmitted;
+   ulong    dom_frames_transmitted;
    ulong    frames_acked;
    ulong    frames_dropped_overflow;
 
@@ -263,7 +265,10 @@ struct CaptureMetrics
    ulong    same_ms_reordered;
    ulong    same_ms_sig_mismatches;
    ulong    same_ms_count_shrinks;
+   ulong    same_ms_cache_compactions;
    ulong    unrecoverable_overlap_gaps;
+   long     broker_tz_offset_ms;
+   long     broker_clock_skew_ms;
 
    // Scheduler & backpressure telemetry
    ulong    max_polling_age_ms;
@@ -422,34 +427,51 @@ string Utf8Decode(const uchar &buf[], const int start, const int count)
 
 ulong NowUtcMs()
 {
-   // v2.12: Calibrated monotonic-to-UTC clock.
-   // Eliminates the v2.11 bug where a second rollover after a pause reset sub-second ms to .000
-   // (causing false negative capture latencies like -641 ms vs MqlTick.time_msc).
-   static bool  s_initialized  = false;
-   static bool  s_tight_locked = false;
-   static ulong s_prev_sec     = 0;
-   static ulong s_prev_tick_ms = 0;
-   static long  s_utc_offset   = 0;
-   static ulong s_last_ret_ms  = 0;
+   // v2.17: High-precision midpoint monotonic-to-UTC clock calibration.
+   // Uses the midpoint of the tightest observed 1-second boundary transition
+   // (shrinking calibration error from <=50ms down to ~2-5ms) and eliminates false negative capture lags.
+   static bool  s_initialized    = false;
+   static bool  s_tight_locked   = false;
+   static ulong s_lock_window_ms = 1000;
+   static ulong s_prev_sec       = 0;
+   static ulong s_prev_tick_ms   = 0;
+   static long  s_utc_offset     = 0;
+   static ulong s_last_ret_ms    = 0;
 
    ulong gmt_sec = (ulong)TimeGMT();
    ulong tick_ms = GetTickCount64();
 
    if(!s_initialized)
    {
-      s_initialized  = true;
-      s_prev_sec     = gmt_sec;
-      s_prev_tick_ms = tick_ms;
-      s_utc_offset   = (long)(gmt_sec * 1000) - (long)tick_ms;
-      s_last_ret_ms  = (ulong)((long)tick_ms + s_utc_offset);
+      s_initialized    = true;
+      s_prev_sec       = gmt_sec;
+      s_prev_tick_ms   = tick_ms;
+      s_lock_window_ms = 1000;
+      s_utc_offset     = (long)(gmt_sec * 1000) - (long)tick_ms;
+      s_last_ret_ms    = (ulong)((long)tick_ms + s_utc_offset);
       return s_last_ret_ms;
    }
 
-   // Detect a tight 1-second boundary transition (within <= 50 ms of the exact .000 edge)
-   if(gmt_sec == s_prev_sec + 1 && tick_ms >= s_prev_tick_ms && (tick_ms - s_prev_tick_ms) <= 50)
+   // Detect a 1-second boundary transition and lock using interval midpoint
+   if(gmt_sec == s_prev_sec + 1 && tick_ms >= s_prev_tick_ms)
    {
-      s_utc_offset   = (long)(gmt_sec * 1000) - (long)tick_ms;
-      s_tight_locked = true;
+      ulong win_ms = tick_ms - s_prev_tick_ms;
+      if(win_ms <= 50 && (!s_tight_locked || win_ms <= s_lock_window_ms || win_ms <= 15))
+      {
+         ulong mid_tick = s_prev_tick_ms + (win_ms / 2);
+         long  cand_off = (long)(gmt_sec * 1000) - (long)mid_tick;
+         if(!s_tight_locked || win_ms < s_lock_window_ms)
+         {
+            s_utc_offset     = cand_off;
+            s_lock_window_ms = win_ms;
+            s_tight_locked   = true;
+         }
+         else
+         {
+            // Light integer smoothing (75% old + 25% new) to prevent jitter jumps
+            s_utc_offset = (s_utc_offset * 3 + cand_off) / 4;
+         }
+      }
    }
    else if(!s_tight_locked && gmt_sec > s_prev_sec)
    {
@@ -466,8 +488,9 @@ ulong NowUtcMs()
       long sec_lo = (long)(gmt_sec * 1000);
       if(est_ms < sec_lo - 500 || est_ms > sec_lo + 1500)
       {
-         s_utc_offset   = sec_lo - (long)tick_ms;
-         s_tight_locked = false;
+         s_utc_offset     = sec_lo - (long)tick_ms;
+         s_tight_locked   = false;
+         s_lock_window_ms = 1000;
       }
    }
 
@@ -482,6 +505,17 @@ ulong NowUtcMs()
       ret_ms = s_last_ret_ms;
    s_last_ret_ms = ret_ms;
    return ret_ms;
+}
+
+long BrokerTzOffsetMs()
+{
+   // Quantize (TimeTradeServer() - TimeGMT()) to 15-minute (900s) timezone increments
+   // so MqlTick.time_msc (broker server time) is cleanly converted to UTC without DST/TZ bias.
+   long diff_sec = (long)TimeTradeServer() - (long)TimeGMT();
+   if(diff_sec > 50400 || diff_sec < -50400)
+      return 0;
+   long q_15m = (long)MathRound((double)diff_sec / 900.0);
+   return q_15m * 900000;
 }
 
 void EnsureScratchCapacity(const int needed)
@@ -984,7 +1018,7 @@ void ApplyExactAckWatermark(const int idx, const ulong ack_seq)
       }
    }
    g_checkpoint_dirty = true;
-   g_metrics.frames_acked++;
+   g_metrics.frames_acked += (ulong)MathMax(1, consumed);
 }
 
 //+------------------------------------------------------------------+
@@ -1279,12 +1313,17 @@ void CompleteInflightFrame()
          g_last_ipc_ok_utc_ms = now_ms;
          if(g_inflight_sym_idx >= 0 && g_inflight_last_seq > 0)
          {
+            g_metrics.tick_batches_transmitted++;
             RecordTransmittedBatch(
                g_inflight_sym_idx,
                g_inflight_last_seq,
                g_inflight_end_time_msc,
                g_inflight_end_ms_count
             );
+         }
+         else
+         {
+            g_metrics.dom_frames_transmitted++;
          }
       }
    }
@@ -2922,22 +2961,82 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
             }
             else if(ticks_missing)
             {
-               g_cursors[idx].ambiguous_overlaps++;
-               g_metrics.same_ms_count_shrinks++;
-               if(!is_recovery && !already_reported)
+               // v2.17: Distinguish MT5 CopyTicksRange cache compaction (where every currently returned
+               // tick at base_time_msc was ALREADY captured & emitted by us -> curr_sigs ⊆ orig_sigs,
+               // zero ticks lost!) from a genuine tick loss/revision where unseen signatures appear or
+               // multiplicity exceeds MAX_SAME_MS_SIGS.
+               bool all_curr_already_sent = false;
+               bool curr_seen[];
+               if(base_ms_count <= MAX_SAME_MS_SIGS && same_ms_cnt <= MAX_SAME_MS_SIGS)
                {
-                  g_cursors[idx].last_overlap_gap_msc = base_time_msc;
-                  OpenOrCoalesceGap(
-                     idx, "missing_same_ms_ticks", true, 0, 0,
-                     base_time_msc,
-                     (newer_cnt > 0) ? g_scratch_ticks[g_scratch_newer_idx[0]].time_msc : base_time_msc,
-                     true
-                  );
-                  return 0;
+                  ArrayResize(curr_seen, same_ms_cnt);
+                  ArrayInitialize(curr_seen, false);
+                  bool orig_used[];
+                  ArrayResize(orig_used, base_ms_count);
+                  ArrayInitialize(orig_used, false);
+                  int matched_curr = 0;
+                  for(int j = 0; j < same_ms_cnt; j++)
+                  {
+                     string csig = BuildTickSig(g_scratch_ticks[g_scratch_same_idx[j]], digits);
+                     for(int k = 0; k < base_ms_count; k++)
+                     {
+                        if(orig_used[k])
+                           continue;
+                        string osig = is_recovery
+                                      ? g_cursors[idx].rec_cursor_ms_sigs[k]
+                                      : g_cursors[idx].committed_ms_sigs[k];
+                        if(csig == osig)
+                        {
+                           orig_used[k] = true;
+                           curr_seen[j] = true;
+                           matched_curr++;
+                           break;
+                        }
+                     }
+                  }
+                  if(matched_curr == same_ms_cnt)
+                     all_curr_already_sent = true;
                }
-               if(!is_recovery)
-                  g_metrics.gaps_coalesced++;
-               ResyncSameMsCursor(idx, is_recovery, same_ms_cnt, digits, base_ms_count, base_ms_hash);
+
+               if(all_curr_already_sent)
+               {
+                  // All remaining ticks in MT5's cache for base_time_msc were already emitted.
+                  // Count honestly in same_ms_cache_compactions, re-anchor cursor, and continue live
+                  // polling with zero false Native Gap and zero recovery stall.
+                  g_metrics.same_ms_cache_compactions++;
+                  ResyncSameMsCursor(idx, is_recovery, same_ms_cnt, digits, base_ms_count, base_ms_hash);
+               }
+               else
+               {
+                  // Genuine same-ms shrink / unseen revision: count ONCE (never double-count via
+                  // redundant recovery on the exact same already-read CopyTicksRange window).
+                  g_cursors[idx].ambiguous_overlaps++;
+                  g_metrics.same_ms_count_shrinks++;
+                  if(!is_recovery && !already_reported)
+                  {
+                     g_cursors[idx].last_overlap_gap_msc = base_time_msc;
+                     OpenOrCoalesceGap(
+                        idx, "missing_same_ms_ticks", false, 0, 0,
+                        base_time_msc,
+                        (newer_cnt > 0) ? g_scratch_ticks[g_scratch_newer_idx[0]].time_msc : base_time_msc,
+                        false
+                     );
+                  }
+                  else if(!is_recovery)
+                  {
+                     g_metrics.gaps_coalesced++;
+                  }
+                  ResyncSameMsCursor(idx, is_recovery, same_ms_cnt, digits, base_ms_count, base_ms_hash);
+                  // Emit any unseen ticks present in this ms so nothing newly visible is dropped
+                  if(ArraySize(curr_seen) == same_ms_cnt)
+                  {
+                     for(int j = 0; j < same_ms_cnt; j++)
+                     {
+                        if(!curr_seen[j])
+                           g_scratch_accept_idx[accepted_cnt++] = g_scratch_same_idx[j];
+                     }
+                  }
+               }
                if(accepted_cnt == 0 && newer_cnt == 0 && is_recovery && to_msc >= target_end)
                {
                   out_reached_end = true;
@@ -3114,11 +3213,28 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
    // Separate latency metrics for live capture vs historical recovery
    if(staged_time_msc > 0)
    {
-      double lag_ms = (double)((long)cap_utc_ms - staged_time_msc);
+      long tz_ms       = BrokerTzOffsetMs();
+      long tick_utc_ms = staged_time_msc - tz_ms;
+      long raw_lag_ms  = (long)cap_utc_ms - tick_utc_ms;
+      g_metrics.broker_tz_offset_ms = tz_ms;
       if(is_recovery)
-         LatencyObserve(g_lat_recovery_ms, lag_ms);
+      {
+         LatencyObserve(g_lat_recovery_ms, (double)raw_lag_ms);
+      }
       else
-         LatencyObserve(g_lat_live_capture_ms, lag_ms);
+      {
+         // Track negative broker-vs-host clock skew transparently (bounded to +-5s)
+         // so live_capture_latency_ms is not distorted by broker server clock running ahead.
+         if(raw_lag_ms < 0 && raw_lag_ms > -5000)
+         {
+            if(raw_lag_ms < g_metrics.broker_clock_skew_ms)
+               g_metrics.broker_clock_skew_ms = raw_lag_ms;
+         }
+         double adj_lag_ms = (double)(raw_lag_ms - g_metrics.broker_clock_skew_ms);
+         if(adj_lag_ms < 0.0 && raw_lag_ms > -5000)
+            adj_lag_ms = 0.0;
+         LatencyObserve(g_lat_live_capture_ms, adj_lag_ms);
+      }
    }
 
    return accepted_cnt;
@@ -3556,6 +3672,8 @@ void MaybeEmitHeartbeat(const ulong now_tick_ms)
       "\"frames_attempted\":%I64u,"
       "\"frames_enqueued\":%I64u,"
       "\"frames_transmitted\":%I64u,"
+      "\"tick_batches_transmitted\":%I64u,"
+      "\"dom_frames_transmitted\":%I64u,"
       "\"frames_acked\":%I64u,"
       "\"dropped_frames\":%I64u,"
       "\"ticks_attempted\":%I64u,"
@@ -3571,7 +3689,10 @@ void MaybeEmitHeartbeat(const ulong now_tick_ms)
       "\"same_ms_reordered\":%I64u,"
       "\"same_ms_sig_mismatches\":%I64u,"
       "\"same_ms_count_shrinks\":%I64u,"
+      "\"same_ms_cache_compactions\":%I64u,"
       "\"unrecoverable_overlap_gaps\":%I64u,"
+      "\"broker_tz_offset_ms\":%I64d,"
+      "\"broker_clock_skew_ms\":%I64d,"
       "\"max_polling_age_ms\":%I64u,"
       "\"starvation_count\":%I64u,"
       "\"inflight_requeued\":%I64u,"
@@ -3607,6 +3728,8 @@ void MaybeEmitHeartbeat(const ulong now_tick_ms)
       g_metrics.frames_attempted,
       g_metrics.frames_enqueued,
       g_metrics.frames_transmitted,
+      g_metrics.tick_batches_transmitted,
+      g_metrics.dom_frames_transmitted,
       g_metrics.frames_acked,
       g_metrics.frames_dropped_overflow,
       g_metrics.ticks_attempted,
@@ -3622,7 +3745,10 @@ void MaybeEmitHeartbeat(const ulong now_tick_ms)
       g_metrics.same_ms_reordered,
       g_metrics.same_ms_sig_mismatches,
       g_metrics.same_ms_count_shrinks,
+      g_metrics.same_ms_cache_compactions,
       g_metrics.unrecoverable_overlap_gaps,
+      g_metrics.broker_tz_offset_ms,
+      g_metrics.broker_clock_skew_ms,
       g_metrics.max_polling_age_ms,
       g_metrics.starvation_count,
       g_metrics.inflight_requeued_on_disconnect,

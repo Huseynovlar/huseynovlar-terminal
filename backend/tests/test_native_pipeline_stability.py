@@ -654,8 +654,11 @@ def test_09_same_ms_mismatch_and_signature_preservation_mq5_v216() -> None:
     mq5_path = Path(__file__).resolve().parents[2] / "mt5_feeder" / "native" / "HuseynovlarFeedAdapter.mq5"
     src = mq5_path.read_text(encoding="utf-8")
 
-    # Version bumped to 2.16 everywhere
-    assert '#property version   "2.16"' in src
+    # Version bumped to 2.17
+    assert '#property version   "2.17"' in src
+    assert "same_ms_cache_compactions" in src
+    assert "BrokerTzOffsetMs" in src
+    assert "tick_batches_transmitted" in src
     assert 'mql5-native-2.16.0' in src
     assert "v2.14" not in src
 
@@ -802,3 +805,71 @@ def test_11_process_telemetry_safe_without_os_sysconf_wine_windows(
         assert hb2["metrics"]["process"]["process_rss_mb"] is None
     finally:
         feeder.journal.close()
+
+
+# ---------------------------------------------------------------------------
+# Test 12: Stream Epoch normalization (no repeated -native-1-native-1 suffixes)
+# ---------------------------------------------------------------------------
+def test_12_stream_epoch_no_repeated_native_suffixes() -> None:
+    from mt5_feeder.native_bridge import ActiveSourceController
+
+    # Normal restart from single suffix
+    ctrl1 = ActiveSourceController(mode="native", base_epoch="root-uuid-native-1")
+    ep2 = ctrl1._rotate_epoch("native")
+    assert ep2 == "root-uuid-native-2"
+    ep3 = ctrl1._rotate_epoch("py")
+    assert ep3 == "root-uuid-py-3"
+
+    # Legacy polluted checkpoint with stacked suffixes must collapse cleanly to root + incremented gen
+    ctrl2 = ActiveSourceController(mode="native", base_epoch="root-uuid-native-1-native-1-native-1")
+    ep_next = ctrl2._rotate_epoch("native")
+    assert ep_next == "root-uuid-native-4"
+    assert ep_next.count("-native-") == 1
+
+
+# ---------------------------------------------------------------------------
+# Test 13: Journal NEVER deletes unacked segments at max_total_spool_bytes
+# ---------------------------------------------------------------------------
+def test_13_journal_preserves_unacked_segments_under_disk_limit(tmp_path: Path) -> None:
+    spool = tmp_path / "diskcap.jsonl"
+    cp = tmp_path / "diskcap_cp.json"
+    j = OrderedJournal(
+        feed_id="f1",
+        stream_epoch="ep-cap",
+        spool_path=str(spool),
+        checkpoint_path=str(cp),
+        max_events_per_instrument=20,
+        max_spool_bytes=64 * 1024,
+        max_total_spool_bytes=128 * 1024,
+        fsync_policy="none",
+        async_spool=False,
+    )
+    try:
+        # Write enough unacked events (>180 KiB) to create >=2 rotated segments exceeding 128 KiB limit
+        for i in range(1, 320):
+            j.append("XAUUSD", {"bid": 2650.0 + i * 0.01, "ask": 2650.2 + i * 0.01, "pad": "x" * 512})
+        j.flush_spool()
+
+        segs_before = sorted(tmp_path.glob("diskcap.seg.*.jsonl"))
+        assert len(segs_before) >= 2
+        assert j.spool_disk_backpressure is True
+        assert j.spool_disk_full_events >= 1
+        assert j.spool_segments_retained_unacked == len(segs_before)
+
+        # Additional writes under disk backpressure MUST NOT delete any existing unacked segment
+        for i in range(320, 400):
+            j.append("XAUUSD", {"bid": 2650.0 + i * 0.01, "ask": 2650.2 + i * 0.01, "pad": "y" * 512})
+        j.flush_spool()
+        segs_after = sorted(tmp_path.glob("diskcap.seg.*.jsonl"))
+        assert segs_after == segs_before
+        for seg in segs_before:
+            assert seg.exists()
+
+        # Once backend ACKs all events, pruned segments are removed and backpressure clears automatically
+        j.ack("XAUUSD", j.latest_seq("XAUUSD"))
+        assert j.spool_disk_backpressure is False
+        assert j.spool_segments_retained_unacked == 0
+        assert len(list(tmp_path.glob("diskcap.seg.*.jsonl"))) == 0
+    finally:
+        j.close()
+

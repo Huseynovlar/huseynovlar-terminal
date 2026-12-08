@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import socket
 import time
 from collections import deque
@@ -108,6 +109,24 @@ class ActiveSourceController:
       so zero duplicate ticks are ever published.
     """
 
+    _EPOCH_SUFFIX_RE = re.compile(r"^(?P<root>.+?)(?P<suffixes>(?:-(?:native|py)-\d+)+)$")
+    _EPOCH_GEN_RE = re.compile(r"-(?:native|py)-(\d+)")
+
+    @classmethod
+    def _parse_epoch_root_and_gen(cls, epoch: str) -> tuple[str, int]:
+        """Strip any trailing `-(native|py)-<N>` suffixes and return `(root_epoch, next_base_gen)`."""
+        text = str(epoch or "").strip()
+        if not text:
+            return text, 0
+        m = cls._EPOCH_SUFFIX_RE.match(text)
+        if not m:
+            return text, 0
+        root = m.group("root")
+        nums = [int(n) for n in cls._EPOCH_GEN_RE.findall(m.group("suffixes"))]
+        # Ensure generation advances strictly beyond both the highest seen gen and the number of chained suffixes
+        base_gen = max(max(nums, default=0), len(nums))
+        return root, base_gen
+
     def __init__(
         self,
         *,
@@ -119,13 +138,14 @@ class ActiveSourceController:
         max_unresolved_gaps_for_ready: int = 0,
     ) -> None:
         self.mode = mode
-        self._base_epoch = base_epoch
+        root_epoch, base_gen = self._parse_epoch_root_and_gen(base_epoch)
+        self._base_epoch = root_epoch
         self._stale_sec = max(0.1, float(stale_sec))
         self._failback_stable_sec = max(0.0, float(failback_stable_sec))
         self._min_switch_interval_sec = max(0.0, float(min_switch_interval_sec))
         self._max_unresolved_gaps = max(0, int(max_unresolved_gaps_for_ready))
 
-        self._epoch_gen = 0
+        self._epoch_gen = base_gen
         self.current_epoch: str = base_epoch
         # Start in python_fallback until native actually connects and handshakes;
         # in native_shadow / python_v2, python is always the sole publisher.
@@ -153,7 +173,11 @@ class ActiveSourceController:
 
     def _rotate_epoch(self, tag: str) -> str:
         self._epoch_gen += 1
-        self.current_epoch = f"{self._base_epoch}-{tag}-{self._epoch_gen}"
+        candidate = f"{self._base_epoch}-{tag}-{self._epoch_gen}"
+        if candidate == self.current_epoch:
+            self._epoch_gen += 1
+            candidate = f"{self._base_epoch}-{tag}-{self._epoch_gen}"
+        self.current_epoch = candidate
         self._epoch_changed_pending = True
         return self.current_epoch
 

@@ -23,6 +23,7 @@ Invariants (Master Spec Sections 4, 5, 7 & Production Stability Hardening):
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -142,6 +143,8 @@ class OrderedJournal:
         self.spool_disk_reads: int = 0
         self.spool_segments_pruned: int = 0
         self.spool_segments_retained_unacked: int = 0
+        self.spool_disk_backpressure: bool = False
+        self._last_disk_bp_log_mono: float = 0.0
 
         self._spool_q: queue.Queue[list[str] | None] | None = None
         self._spool_stop = threading.Event()
@@ -260,8 +263,12 @@ class OrderedJournal:
         return False
 
     def _prune_fully_acked_segments(self) -> None:
-        """Delete old rotated segments ONLY when all events in them are resolved (<= resolved_seq),
-        or enforce emergency total disk cap if unacked segments exceed `max_total_spool_bytes`."""
+        """Delete old rotated segments ONLY when all events in them are resolved (<= resolved_seq).
+
+        NEVER deletes segments that still contain unacked events: if total spool bytes reach
+        `max_total_spool_bytes` with unacked segments remaining, activates `spool_disk_backpressure`
+        so new writes pause instead of destroying unacked durability data.
+        """
         if self._spool_path is None:
             return
         all_files = self._list_spool_files_ordered()
@@ -281,39 +288,37 @@ class OrderedJournal:
                 retained += 1
         self.spool_segments_retained_unacked = retained
 
-        # Hard disk cap guard: never fill the host filesystem indefinitely
+        # Measure total spool disk usage across retained unacked segments + active spool file.
         remaining = [p for p in self._list_spool_files_ordered() if p != self._spool_path]
         total_bytes = 0
-        sizes: list[tuple[Path, int]] = []
         for p in remaining:
-            try:
-                sz = p.stat().st_size
-                total_bytes += sz
-                sizes.append((p, sz))
-            except OSError:
-                continue
+            with contextlib.suppress(OSError):
+                total_bytes += p.stat().st_size
         if self._spool_path.is_file():
-            try:
+            with contextlib.suppress(OSError):
                 total_bytes += self._spool_path.stat().st_size
-            except OSError:
-                pass
-        for seg, sz in sizes:
-            if total_bytes <= self._max_total_spool_bytes:
-                break
-            try:
-                seg.unlink(missing_ok=True)
-                total_bytes -= sz
-                self.spool_disk_full_events += 1
-                with self._lock:
-                    self._segment_max_seq.pop(seg, None)
-                    self._segment_epoch.pop(seg, None)
+
+        if total_bytes >= self._max_total_spool_bytes:
+            self.spool_disk_backpressure = True
+            self.spool_disk_full_events += 1
+            now_m = time.monotonic()
+            if (now_m - self._last_disk_bp_log_mono) >= 30.0:
+                self._last_disk_bp_log_mono = now_m
                 logger.warning(
-                    "mt5_journal: evicted oldest spool segment %s due to max_total_spool_bytes=%d",
-                    seg.name,
+                    "mt5_journal: disk spool limit reached (%d >= %d bytes); retaining %d unacked segments "
+                    "and engaging disk backpressure (zero unacked segments deleted)",
+                    total_bytes,
                     self._max_total_spool_bytes,
+                    retained,
                 )
-            except OSError:
-                break
+        elif self.spool_disk_backpressure and total_bytes <= int(self._max_total_spool_bytes * 0.85):
+            self.spool_disk_backpressure = False
+            logger.info(
+                "mt5_journal: disk spool backpressure cleared (%d / %d bytes, retained_unacked=%d)",
+                total_bytes,
+                self._max_total_spool_bytes,
+                retained,
+            )
 
     def _rotate_spool_if_needed(self) -> None:
         if self._spool_path is None or not self._spool_path.exists():
@@ -340,6 +345,11 @@ class OrderedJournal:
             return
         try:
             self._rotate_spool_if_needed()
+            if self.spool_disk_backpressure:
+                self._prune_fully_acked_segments()
+                if self.spool_disk_backpressure:
+                    self.spool_dropped_writes += len(lines)
+                    return
             with self._spool_path.open("a", encoding="utf-8") as fh:
                 fh.write("\n".join(lines) + "\n")
                 now_m = time.monotonic()
@@ -350,8 +360,11 @@ class OrderedJournal:
                     fh.flush()
                     os.fsync(fh.fileno())
                     self._last_fsync_mono = now_m
+            if self.spool_size_bytes() >= self._max_total_spool_bytes:
+                self._prune_fully_acked_segments()
         except OSError as exc:
             if getattr(exc, "errno", None) == 28:  # ENOSPC
+                self.spool_disk_backpressure = True
                 self.spool_disk_full_events += 1
                 self._prune_fully_acked_segments()
             logger.warning("mt5_journal: spool write failed: %s", exc)
@@ -877,7 +890,10 @@ class OrderedJournal:
                 self._live_sent_seq[instrument_id] = self._resolved_seq[instrument_id]
             self._prune_acked_ram_locked(instrument_id)
             self._recompute_inst_stats_locked(instrument_id)
-            return self._resolved_seq.get(instrument_id, 0)
+            out_resolved = self._resolved_seq.get(instrument_id, 0)
+        if self.spool_disk_backpressure and out_resolved > prev_res:
+            self._prune_fully_acked_segments()
+        return out_resolved
 
     def mark_unrecoverable_gap_declared(self, instrument_id: str, from_seq: int, to_seq: int) -> None:
         """Record an explicitly verified unrecoverable missing range without advancing `acked_seq`."""
@@ -1122,6 +1138,8 @@ class OrderedJournal:
             "spool_corrupt_lines": self.spool_corrupt_lines,
             "spool_disk_reads": self.spool_disk_reads,
             "spool_disk_full_events": self.spool_disk_full_events,
+            "spool_disk_backpressure": self.spool_disk_backpressure,
+            "spool_dropped_writes": self.spool_dropped_writes,
             "spool_segments_pruned": self.spool_segments_pruned,
             "spool_segments_retained_unacked": self.spool_segments_retained_unacked,
             "missing_seq_ranges": missing,

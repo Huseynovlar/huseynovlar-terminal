@@ -151,9 +151,23 @@ if [ -d "$TARGET_DIR" ]; then
 fi
 mv "$STAGING_DIR" "$TARGET_DIR"
 
+ensure_feeder_memory_limit() {
+  local target_mem="${MT5_FEEDER_MEMORY_LIMIT:-6g}"
+  local target_swap="${MT5_FEEDER_MEMORY_SWAP:-6g}"
+  if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -Fxq "$FEEDER_CONTAINER"; then
+    local cur_mem
+    cur_mem="$(docker inspect --format '{{.HostConfig.Memory}}' "$FEEDER_CONTAINER" 2>/dev/null || echo 0)"
+    if [ "$cur_mem" != "6442450944" ] || [ "$target_mem" != "6g" ]; then
+      docker update --memory "$target_mem" --memory-swap "$target_swap" "$FEEDER_CONTAINER" >/dev/null 2>&1 || \
+        echo "WARN: Could not update memory limit on $FEEDER_CONTAINER (non-fatal)." >&2
+    fi
+  fi
+}
+
 # 3. Restart ONLY market-feeder and verify; rollback on failure
 if restart_feeder_only && verify_feeder_running; then
   rm -rf "$BACKUP_DIR"
+  ensure_feeder_memory_limit
   echo "Deployed mt5_feeder commit=$COMMIT_SHA (tree=$NEW_HASH) cleanly."
 else
   echo "ERROR: mt5_feeder deploy verification failed; rolling back to previous version." >&2

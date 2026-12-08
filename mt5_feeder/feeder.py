@@ -857,6 +857,11 @@ class MT5MarketFeeder:
 
         msg_type = frame.get("type")
         if msg_type == "tick_batch":
+            if self.journal.spool_disk_backpressure:
+                # Disk spool is at capacity with unacked segments retained; withhold Native IPC ACK
+                # so MQ5 applies backpressure instead of advancing past unpersisted ticks.
+                self.metrics.inc("queue_overloaded_count")
+                return False
             inst_id = str(frame["instrument_id"])
             filtered = self.source_controller.filter_and_record_events(
                 inst_id, list(frame["events"]), source="native"
@@ -2663,10 +2668,16 @@ class MT5MarketFeeder:
 
                 counters = _ProcessMemoryCounters()
                 counters.cb = ctypes.sizeof(counters)
-                hproc = ctypes.windll.kernel32.GetCurrentProcess()  # type: ignore[attr-defined]
-                ok = ctypes.windll.psapi.GetProcessMemoryInfo(  # type: ignore[attr-defined]
-                    hproc, ctypes.byref(counters), counters.cb
-                )
+                kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+                get_curr = kernel32.GetCurrentProcess
+                get_curr.restype = ctypes.c_void_p
+                hproc = get_curr()
+                get_mem_info = getattr(kernel32, "K32GetProcessMemoryInfo", None)
+                if get_mem_info is None:
+                    get_mem_info = ctypes.windll.psapi.GetProcessMemoryInfo  # type: ignore[attr-defined]
+                get_mem_info.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD]
+                get_mem_info.restype = wintypes.BOOL
+                ok = get_mem_info(hproc, ctypes.byref(counters), counters.cb)
                 if ok and counters.WorkingSetSize > 0:
                     return round(counters.WorkingSetSize / (1024.0 * 1024.0), 2)
 
@@ -2945,7 +2956,7 @@ class MT5MarketFeeder:
                                     await _send(self.build_heartbeat_v2())
                                     last_hb = now_m
                                 if (now_m - last_cp) >= 15.0:
-                                    self.journal.save_checkpoints()
+                                    await asyncio.to_thread(self.journal.save_checkpoints)
                                     last_cp = now_m
                                 self.maybe_emit_shadow_report(now_mono=now_m)
 
