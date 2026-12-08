@@ -556,8 +556,7 @@ class OrderedJournal:
                 self.spool_group_commits += 1
                 self.spool_gc_requests_total += batch_reqs
                 self.spool_gc_batch_size_last = batch_reqs
-                if batch_reqs > self.spool_gc_batch_size_max:
-                    self.spool_gc_batch_size_max = batch_reqs
+                self.spool_gc_batch_size_max = max(self.spool_gc_batch_size_max, batch_reqs)
                 self._gc_batch_size_samples.append(batch_reqs)
             for _req_lines, waiter, res, _enq in batch:
                 if isinstance(waiter, threading.Event):

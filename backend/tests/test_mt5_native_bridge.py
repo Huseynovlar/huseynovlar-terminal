@@ -1212,7 +1212,7 @@ async def _v219_collect(reader: asyncio.StreamReader, seconds: float) -> list[di
             return out
         try:
             op, data = await asyncio.wait_for(_read_rfc6455_server_frame(reader), timeout=left)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return out
         if op == 0x1:
             out.append(json.loads(data.decode("utf-8")))

@@ -1862,7 +1862,9 @@ def _v219_native_feeder(tmp_path: Path, name: str) -> tuple[MT5MarketFeeder, str
     return feeder, "mt5_exness:default:XAUUSDm"
 
 
-def _v219_frame(feeder: MT5MarketFeeder, inst_id: str, seqs: list[int], epoch: str = "mql5-native-ep") -> dict[str, Any]:
+def _v219_frame(
+    feeder: MT5MarketFeeder, inst_id: str, seqs: list[int], epoch: str = "mql5-native-ep"
+) -> dict[str, Any]:
     base = int(time.time() * 1000)
     return build_tick_batch(
         feed_id=feeder.config.feed_id,

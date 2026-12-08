@@ -802,7 +802,7 @@ class NativeIpcBridge:
         if prev_drain is not None and not prev_drain.is_set():
             try:
                 await asyncio.wait_for(prev_drain.wait(), timeout=self.config.drain_timeout_sec)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 self.drain_timeout_rejects += 1
                 logger.warning(
                     "native_bridge: rejecting incoming connection (1013) because previous connection "
@@ -1050,10 +1050,8 @@ class NativeIpcBridge:
                     self.inflight_frames += 1
                     self.inflight_bytes += frame_bytes
                     queued_by_key[rkey] = queued_by_key.get(rkey, 0) + 1
-                    if self.inflight_frames > self.inflight_frames_max:
-                        self.inflight_frames_max = self.inflight_frames
-                    if self.inflight_bytes > self.inflight_bytes_max:
-                        self.inflight_bytes_max = self.inflight_bytes
+                    self.inflight_frames_max = max(self.inflight_frames_max, self.inflight_frames)
+                    self.inflight_bytes_max = max(self.inflight_bytes_max, self.inflight_bytes)
                     shard_queues[shard_idx].put_nowait((frame, frame_bytes, time.monotonic()))
                     continue
 

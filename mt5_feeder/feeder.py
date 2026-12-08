@@ -48,7 +48,12 @@ from .capture import (
 from .journal import OrderedJournal
 from .metrics import FeederMetrics
 from .native.shadow_harness import LiveShadowComparator
-from .native_bridge import ActiveSourceController, NativeBridgeConfig, NativeIpcBridge, NativeSeqLedger
+from .native_bridge import (
+    ActiveSourceController,
+    NativeBridgeConfig,
+    NativeIpcBridge,
+    NativeSeqLedger,
+)
 from .protocol import (
     BOOK_TYPE_MAP,
     RPC_MAX_BARS,
