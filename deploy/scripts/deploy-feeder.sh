@@ -16,6 +16,8 @@ TARGET_DIR="${MT5_FEEDER_TARGET_DIR:-/opt/mt5/mt5_market_feeder/drive_c/mt5_app/
 FEEDER_CONTAINER="${MT5_FEEDER_CONTAINER:-mt5-market-feeder}"
 FEEDER_SUPERVISOR_PROG="${MT5_FEEDER_SUPERVISOR_PROG:-market-feeder}"
 ENV_FILE="${TERMINAL_ENV_FILE:-/opt/huseynovlar-terminal/.env}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NETWORK_ENV_FILE="${TERMINAL_NETWORK_ENV_FILE:-${SCRIPT_DIR}/../network.env}"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 MARKET_INGEST_PORT="${MARKET_INGEST_PORT:-8001}"
 
@@ -26,6 +28,11 @@ if [ -z "${BACKEND_PRIVATE_BIND_IP:-}" ] && [ -f "$ENV_FILE" ]; then
       | sed -E 's/^[[:space:]]*(export[[:space:]]+)?BACKEND_PRIVATE_BIND_IP=//' \
       | tr -d '\r"' | tr -d "'"
   )"
+fi
+if [ -z "${BACKEND_PRIVATE_BIND_IP:-}" ] && [ -f "$NETWORK_ENV_FILE" ]; then
+  # shellcheck source=deploy/network.env
+  source "$NETWORK_ENV_FILE"
+  BACKEND_PRIVATE_BIND_IP="${MAIN_NETBIRD_IP:-}"
 fi
 
 if [ -n "${BACKEND_PRIVATE_BIND_IP:-}" ]; then

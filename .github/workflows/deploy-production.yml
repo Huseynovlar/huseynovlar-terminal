@@ -15,7 +15,6 @@ concurrency:
 env:
   DOCKER_BUILDKIT: "1"
   COMPOSE_DOCKER_CLI_BUILD: "1"
-  DEPLOY_HOST: "${{ vars.DEPLOY_HOST || vars.BACKEND_PRIVATE_BIND_IP || '100.104.165.77' }}"
   DEPLOY_USER: deploy-bot
 
 jobs:
@@ -27,6 +26,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Load network config (deploy/network.env)
+        shell: bash
+        env:
+          VAR_DEPLOY_HOST: "${{ vars.DEPLOY_HOST }}"
+          VAR_BIND_IP: "${{ vars.BACKEND_PRIVATE_BIND_IP }}"
+        run: |
+          set -euo pipefail
+          # shellcheck source=deploy/network.env
+          source deploy/network.env
+          HOST="${VAR_DEPLOY_HOST:-${VAR_BIND_IP:-$MAIN_NETBIRD_IP}}"
+          if [ -z "$HOST" ]; then
+            echo "ERROR: DEPLOY_HOST could not be resolved from vars or deploy/network.env" >&2
+            exit 1
+          fi
+          echo "DEPLOY_HOST=$HOST" >> "$GITHUB_ENV"
+          echo "Resolved DEPLOY_HOST=$HOST"
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5

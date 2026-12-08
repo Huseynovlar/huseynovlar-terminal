@@ -189,12 +189,27 @@ def _compare_reports(before_path: Path, after_path: Path) -> int:
     return 0
 
 
+def _read_network_env() -> dict[str, str]:
+    out: dict[str, str] = {}
+    net_env = Path(__file__).resolve().parents[1] / "network.env"
+    if not net_env.is_file():
+        return out
+    for raw in net_env.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
 def _default_api_url() -> str:
     explicit = (os.environ.get("MARKET_INGEST_URL") or os.environ.get("MT5_FEEDER_API_URL") or "").strip()
     if explicit:
         return explicit.rstrip("/")
-    port = (os.environ.get("MARKET_INGEST_PORT") or "8001").strip()
-    bind_ip = (os.environ.get("BACKEND_PRIVATE_BIND_IP") or "").strip()
+    net_env = _read_network_env()
+    port = (os.environ.get("MARKET_INGEST_PORT") or net_env.get("MARKET_INGEST_PORT") or "8001").strip()
+    bind_ip = (os.environ.get("BACKEND_PRIVATE_BIND_IP") or net_env.get("MAIN_NETBIRD_IP") or "").strip()
     if bind_ip and bind_ip not in ("0.0.0.0", "::", "*"):
         return f"http://{bind_ip}:{port}"
     return f"http://127.0.0.1:{port}"

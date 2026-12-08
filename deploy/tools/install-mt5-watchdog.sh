@@ -11,6 +11,12 @@ sudo chmod +x "${INSTALL_DIR}/mt5-watchdog.py"
 
 if [[ ! -f /etc/huseynovlar/watchdog.env ]]; then
   sudo mkdir -p /etc/huseynovlar
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [[ -z "${BACKEND_PRIVATE_BIND_IP:-}" && -f "${SCRIPT_DIR}/../network.env" ]]; then
+    # shellcheck source=deploy/network.env
+    source "${SCRIPT_DIR}/../network.env"
+    BACKEND_PRIVATE_BIND_IP="${MAIN_NETBIRD_IP:-}"
+  fi
   DEFAULT_API_URL="${TERMINAL_API_URL:-}"
   if [[ -z "$DEFAULT_API_URL" && -n "${BACKEND_PRIVATE_BIND_IP:-}" ]]; then
     DEFAULT_API_URL="http://${BACKEND_PRIVATE_BIND_IP}:${BACKEND_PORT:-8000}/api/v1"
