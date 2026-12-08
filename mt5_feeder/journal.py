@@ -144,7 +144,13 @@ class OrderedJournal:
         self.spool_segments_pruned: int = 0
         self.spool_segments_retained_unacked: int = 0
         self.spool_disk_backpressure: bool = False
+        self.durability_compromised: bool = False
         self._last_disk_bp_log_mono: float = 0.0
+
+        self._spool_io_lock = threading.Lock()
+        self._checkpoint_io_lock = threading.Lock()
+        self._pending_retry_lines: deque[str] = deque()
+        self._max_retry_lines: int = max(1024, int(spool_queue_max) * 4)
 
         self._spool_q: queue.Queue[list[str] | None] | None = None
         self._spool_stop = threading.Event()
@@ -340,34 +346,70 @@ class OrderedJournal:
         except OSError as exc:
             logger.warning("mt5_journal: spool rotation error: %s", exc)
 
-    def _write_spool_lines_sync(self, lines: list[str]) -> None:
-        if not lines or self._spool_path is None:
+    def _buffer_lines_for_retry_locked(self, lines: list[str]) -> None:
+        """Retain unwritten spool lines in bounded FIFO retry buffer; explicitly flag durability loss only if all buffers exhaust."""
+        if not lines:
             return
-        try:
-            self._rotate_spool_if_needed()
-            if self.spool_disk_backpressure:
-                self._prune_fully_acked_segments()
+        available = self._max_retry_lines - len(self._pending_retry_lines)
+        if available >= len(lines):
+            self._pending_retry_lines.extend(lines)
+            return
+        if available > 0:
+            self._pending_retry_lines.extend(lines[:available])
+        overflow = len(lines) - max(0, available)
+        if overflow > 0:
+            self.spool_dropped_writes += overflow
+            self.durability_compromised = True
+            logger.critical(
+                "mt5_journal: ALL durability buffers exhausted (retry_cap=%d, overflow=%d); "
+                "cannot guarantee persistence of new records until disk space / ACK recovers",
+                self._max_retry_lines,
+                overflow,
+            )
+
+    def _write_spool_lines_sync(self, lines: list[str]) -> bool:
+        """Persist `lines` (plus any previously deferred retry lines) to disk spool.
+
+        Returns True iff all lines were written to disk; returns False if deferred to
+        `_pending_retry_lines` due to disk backpressure or OSError/ENOSPC (NEVER silently drops).
+        """
+        if self._spool_path is None:
+            return True
+        with self._spool_io_lock:
+            combined: list[str] = list(self._pending_retry_lines)
+            if lines:
+                combined.extend(lines)
+            if not combined:
+                return True
+            self._pending_retry_lines.clear()
+            try:
+                self._rotate_spool_if_needed()
                 if self.spool_disk_backpressure:
-                    self.spool_dropped_writes += len(lines)
-                    return
-            with self._spool_path.open("a", encoding="utf-8") as fh:
-                fh.write("\n".join(lines) + "\n")
-                now_m = time.monotonic()
-                if self._fsync_policy == "batch" or (
-                    self._fsync_policy == "periodic"
-                    and (now_m - self._last_fsync_mono) >= self._fsync_interval_sec
-                ):
-                    fh.flush()
-                    os.fsync(fh.fileno())
-                    self._last_fsync_mono = now_m
-            if self.spool_size_bytes() >= self._max_total_spool_bytes:
-                self._prune_fully_acked_segments()
-        except OSError as exc:
-            if getattr(exc, "errno", None) == 28:  # ENOSPC
+                    self._prune_fully_acked_segments()
+                    if self.spool_disk_backpressure:
+                        self._buffer_lines_for_retry_locked(combined)
+                        return False
+                with self._spool_path.open("a", encoding="utf-8") as fh:
+                    fh.write("\n".join(combined) + "\n")
+                    now_m = time.monotonic()
+                    if self._fsync_policy == "batch" or (
+                        self._fsync_policy == "periodic"
+                        and (now_m - self._last_fsync_mono) >= self._fsync_interval_sec
+                    ):
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                        self._last_fsync_mono = now_m
+                if self.spool_size_bytes() >= self._max_total_spool_bytes:
+                    self._prune_fully_acked_segments()
+                return True
+            except OSError as exc:
+                if getattr(exc, "errno", None) == 28:  # ENOSPC
+                    self.spool_disk_full_events += 1
+                    self._prune_fully_acked_segments()
                 self.spool_disk_backpressure = True
-                self.spool_disk_full_events += 1
-                self._prune_fully_acked_segments()
-            logger.warning("mt5_journal: spool write failed: %s", exc)
+                self._buffer_lines_for_retry_locked(combined)
+                logger.warning("mt5_journal: spool write deferred for retry (%s)", exc)
+                return False
 
     def _spool_writer_loop(self) -> None:
         assert self._spool_q is not None
@@ -375,6 +417,8 @@ class OrderedJournal:
             try:
                 first = self._spool_q.get(timeout=0.2)
             except queue.Empty:
+                if self._pending_retry_lines:
+                    self._write_spool_lines_sync([])
                 continue
             if first is None:
                 break
@@ -390,26 +434,37 @@ class OrderedJournal:
                 batch.extend(nxt)
             self._write_spool_lines_sync(batch)
 
-    def _enqueue_spool_lines(self, lines: list[str]) -> None:
+    def can_accept_durable(self) -> bool:
+        """Return True iff the journal can accept a new batch without violating disk/queue durability bounds."""
+        if self._spool_path is None:
+            return True
+        if self.spool_disk_backpressure or self._pending_retry_lines:
+            return False
+        if self._spool_q is not None:
+            high_water = max(1, int(self._spool_q.maxsize * 0.9))
+            if self._spool_q.qsize() >= high_water:
+                return False
+        return True
+
+    def _enqueue_spool_lines(self, lines: list[str]) -> bool:
         if not lines or self._spool_path is None:
-            return
+            return True
         if self._spool_q is not None:
             try:
                 self._spool_q.put_nowait(lines)
+                return True
             except queue.Full:
-                # Synchronous fallback instead of silently dropping durability records
-                self.spool_dropped_writes += 0
-                self._write_spool_lines_sync(lines)
-        else:
-            self._write_spool_lines_sync(lines)
+                return self._write_spool_lines_sync(lines)
+        return self._write_spool_lines_sync(lines)
 
     def flush_spool(self, timeout_sec: float = 2.0) -> None:
-        """Wait briefly for async spool queue to drain (used before disk replay, tests, and shutdown)."""
-        if self._spool_q is None:
-            return
-        deadline = time.monotonic() + max(0.05, timeout_sec)
-        while not self._spool_q.empty() and time.monotonic() < deadline:
-            time.sleep(0.005)
+        """Wait briefly for async spool queue and retry buffer to drain."""
+        if self._spool_q is not None:
+            deadline = time.monotonic() + max(0.05, timeout_sec)
+            while not self._spool_q.empty() and time.monotonic() < deadline:
+                time.sleep(0.005)
+        if self._pending_retry_lines:
+            self._write_spool_lines_sync([])
 
     def spool_size_bytes(self) -> int:
         total = 0
@@ -424,32 +479,36 @@ class OrderedJournal:
     # Checkpoints & Epoch Rotation
     # ------------------------------------------------------------------
     def save_checkpoints(self) -> None:
-        """Persist current acked_seq, resolved_seq, next_seq, and missing_ranges atomically with fsync."""
+        """Persist current acked_seq, resolved_seq, next_seq, and missing_ranges atomically with fsync.
+
+        Serialized via `_checkpoint_io_lock` to prevent concurrent `.tmp` collisions or epoch races.
+        """
         if self._checkpoint_path is None:
             return
-        with self._lock:
-            payload = {
-                "feed_id": self.feed_id,
-                "stream_epoch": self.stream_epoch,
-                "saved_utc_ms": int(time.time() * 1000),
-                "acked_seq": dict(self._acked_seq),
-                "resolved_seq": dict(self._resolved_seq),
-                "next_seq": dict(self._next_seq),
-                "missing_ranges": {k: [list(r) for r in v] for k, v in self._missing_ranges.items() if v},
-                "archived_epochs": list(self._archived_epochs),
-            }
-        try:
-            self._checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._checkpoint_path.with_suffix(".tmp")
-            raw = dumps_strict(payload)
-            with tmp.open("w", encoding="utf-8") as fh:
-                fh.write(raw)
-                fh.flush()
-                if self._fsync_policy != "none":
-                    os.fsync(fh.fileno())
-            tmp.replace(self._checkpoint_path)
-        except OSError as exc:
-            logger.warning("mt5_journal: checkpoint save failed: %s", exc)
+        with self._checkpoint_io_lock:
+            with self._lock:
+                payload = {
+                    "feed_id": self.feed_id,
+                    "stream_epoch": self.stream_epoch,
+                    "saved_utc_ms": int(time.time() * 1000),
+                    "acked_seq": dict(self._acked_seq),
+                    "resolved_seq": dict(self._resolved_seq),
+                    "next_seq": dict(self._next_seq),
+                    "missing_ranges": {k: [list(r) for r in v] for k, v in self._missing_ranges.items() if v},
+                    "archived_epochs": list(self._archived_epochs),
+                }
+            try:
+                self._checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self._checkpoint_path.with_name(f"{self._checkpoint_path.name}.tmp.{threading.get_ident()}")
+                raw = dumps_strict(payload)
+                with tmp.open("w", encoding="utf-8") as fh:
+                    fh.write(raw)
+                    fh.flush()
+                    if self._fsync_policy != "none":
+                        os.fsync(fh.fileno())
+                tmp.replace(self._checkpoint_path)
+            except OSError as exc:
+                logger.warning("mt5_journal: checkpoint save failed: %s", exc)
 
     def rotate_epoch(self, new_epoch: str, *, carry_over_unacked: bool = True) -> dict[str, Any]:
         """Transition to a new `stream_epoch` WITHOUT destroying unacked events or breaking monotonic seqs.
@@ -763,7 +822,9 @@ class OrderedJournal:
                 self._next_seq[instrument_id] = seq + 1
                 event = {**event, "seq": seq}
 
-            if len(buf) >= self._max_per_inst:
+            # NEVER evict unacked events from RAM while disk persistence is deferred/under backpressure
+            can_evict_ram = not self.spool_disk_backpressure and not self._pending_retry_lines
+            if len(buf) >= self._max_per_inst and can_evict_ram:
                 evicted = buf.popleft()
                 self._evicted_before_seq[instrument_id] = max(
                     self._evicted_before_seq.get(instrument_id, 1),
@@ -800,18 +861,41 @@ class OrderedJournal:
         events: list[dict[str, Any]],
         *,
         now_utc_ms: int | None = None,
+        require_durable: bool = False,
     ) -> list[int]:
-        """Append multiple ordered events for one instrument under a single lock & non-blocking spool enqueue."""
+        """Append multiple ordered events for one instrument under a single lock.
+
+        When `require_durable=True` (used by Native IPC ACK path):
+        - Rejects BEFORE allocating seqs or mutating RAM if disk/queue backpressure is active.
+        - Serializes disk write/enqueue and atomically rolls back RAM + seq allocation if
+          persistence fails (ENOSPC / queue full / disk limit), eliminating ACK/seq races.
+        """
         if not events:
             return []
         ts = int(now_utc_ms if now_utc_ms is not None else time.time() * 1000)
         seqs: list[int] = []
         spool_lines: list[str] = []
+        prev_next_seq: int | None = None
+        prev_active_max: int | None = None
+        prev_unacked_cnt: int | None = None
+        prev_oldest_ts: int | None = None
+        had_oldest_ts = False
+        appended_cnt = 0
+
         with self._lock:
+            if require_durable and not self.can_accept_durable():
+                return []
             buf = self._buffers.get(instrument_id)
             if buf is None:
                 buf = deque()
                 self._buffers[instrument_id] = buf
+            prev_next_seq = self._next_seq.get(instrument_id)
+            prev_active_max = self._active_seg_max_seq.get(instrument_id)
+            prev_unacked_cnt = self._unacked_count_by_inst.get(instrument_id)
+            had_oldest_ts = instrument_id in self._oldest_unacked_ts_by_inst
+            prev_oldest_ts = self._oldest_unacked_ts_by_inst.get(instrument_id)
+
+            can_evict_ram = not require_durable and not self.spool_disk_backpressure and not self._pending_retry_lines
             for event in events:
                 last_stored = buf[-1].seq if buf else 0
                 expected_seq = self._next_seq.get(instrument_id, 1)
@@ -824,13 +908,14 @@ class OrderedJournal:
                     seq = max(expected_seq, last_stored + 1)
                     self._next_seq[instrument_id] = seq + 1
                     event = {**event, "seq": seq}
-                if len(buf) >= self._max_per_inst:
+                if len(buf) >= self._max_per_inst and can_evict_ram:
                     evicted = buf.popleft()
                     self._evicted_before_seq[instrument_id] = max(
                         self._evicted_before_seq.get(instrument_id, 1),
                         evicted.seq + 1,
                     )
                 buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event))
+                appended_cnt += 1
                 seqs.append(seq)
                 if seq > self._active_seg_max_seq.get(instrument_id, 0):
                     self._active_seg_max_seq[instrument_id] = seq
@@ -852,8 +937,54 @@ class OrderedJournal:
                     self._unacked_count_by_inst[instrument_id] = max(0, seqs[-1] - resolved)
                     if instrument_id not in self._oldest_unacked_ts_by_inst:
                         self._oldest_unacked_ts_by_inst[instrument_id] = ts
+
         if spool_lines:
-            self._enqueue_spool_lines(spool_lines)
+            if require_durable:
+                # Guarantee durable persistence (or safe bounded enqueue) BEFORE returning seqs.
+                # On failure (ENOSPC / disk limit / queue full), roll back RAM & seqs cleanly so
+                # retry from source never allocates duplicate/gapped seqs.
+                persisted = self._write_spool_lines_sync(spool_lines)
+                if not persisted:
+                    with self._lock:
+                        buf = self._buffers.get(instrument_id)
+                        if buf is not None:
+                            for _ in range(appended_cnt):
+                                if buf:
+                                    buf.pop()
+                        if prev_next_seq is None:
+                            self._next_seq.pop(instrument_id, None)
+                        else:
+                            self._next_seq[instrument_id] = prev_next_seq
+                        if prev_active_max is None:
+                            self._active_seg_max_seq.pop(instrument_id, None)
+                        else:
+                            self._active_seg_max_seq[instrument_id] = prev_active_max
+                        if prev_unacked_cnt is None:
+                            self._unacked_count_by_inst.pop(instrument_id, None)
+                        else:
+                            self._unacked_count_by_inst[instrument_id] = prev_unacked_cnt
+                        if not had_oldest_ts:
+                            self._oldest_unacked_ts_by_inst.pop(instrument_id, None)
+                        elif prev_oldest_ts is not None:
+                            self._oldest_unacked_ts_by_inst[instrument_id] = prev_oldest_ts
+                    # Remove the rolled-back lines from _pending_retry_lines so they aren't written twice on retry
+                    with self._spool_io_lock:
+                        for _ in range(len(spool_lines)):
+                            if self._pending_retry_lines:
+                                self._pending_retry_lines.pop()
+                    return []
+                # Safe to enforce RAM cap now that lines are durably written to disk
+                with self._lock:
+                    buf = self._buffers.get(instrument_id)
+                    if buf is not None:
+                        while len(buf) > self._max_per_inst:
+                            evicted = buf.popleft()
+                            self._evicted_before_seq[instrument_id] = max(
+                                self._evicted_before_seq.get(instrument_id, 1),
+                                evicted.seq + 1,
+                            )
+            else:
+                self._enqueue_spool_lines(spool_lines)
         return seqs
 
     # ------------------------------------------------------------------
@@ -891,8 +1022,10 @@ class OrderedJournal:
             self._prune_acked_ram_locked(instrument_id)
             self._recompute_inst_stats_locked(instrument_id)
             out_resolved = self._resolved_seq.get(instrument_id, 0)
-        if self.spool_disk_backpressure and out_resolved > prev_res:
+        if (self.spool_disk_backpressure or self._pending_retry_lines) and out_resolved > prev_res:
             self._prune_fully_acked_segments()
+            if not self.spool_disk_backpressure and self._pending_retry_lines:
+                self._write_spool_lines_sync([])
         return out_resolved
 
     def mark_unrecoverable_gap_declared(self, instrument_id: str, from_seq: int, to_seq: int) -> None:
@@ -1139,6 +1272,8 @@ class OrderedJournal:
             "spool_disk_reads": self.spool_disk_reads,
             "spool_disk_full_events": self.spool_disk_full_events,
             "spool_disk_backpressure": self.spool_disk_backpressure,
+            "spool_retry_pending": len(self._pending_retry_lines),
+            "durability_compromised": self.durability_compromised,
             "spool_dropped_writes": self.spool_dropped_writes,
             "spool_segments_pruned": self.spool_segments_pruned,
             "spool_segments_retained_unacked": self.spool_segments_retained_unacked,

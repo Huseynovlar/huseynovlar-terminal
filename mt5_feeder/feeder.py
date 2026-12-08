@@ -857,12 +857,13 @@ class MT5MarketFeeder:
 
         msg_type = frame.get("type")
         if msg_type == "tick_batch":
-            if self.journal.spool_disk_backpressure:
-                # Disk spool is at capacity with unacked segments retained; withhold Native IPC ACK
-                # so MQ5 applies backpressure instead of advancing past unpersisted ticks.
+            if not self.journal.can_accept_durable():
+                # Disk spool or writer queue is under backpressure; withhold Native IPC ACK
+                # BEFORE mutating watermarks or allocating seqs so MQ5 retries cleanly.
                 self.metrics.inc("queue_overloaded_count")
                 return False
             inst_id = str(frame["instrument_id"])
+            wm_snap = self.source_controller.snapshot_watermark(inst_id)
             filtered = self.source_controller.filter_and_record_events(
                 inst_id, list(frame["events"]), source="native"
             )
@@ -871,12 +872,17 @@ class MT5MarketFeeder:
             cap_ms = int(time.time() * 1000)
             # Strip native-local seq so OrderedJournal allocates contiguous monotonic seq atomically under lock
             staged = [{k: v for k, v in ev.items() if k != "seq"} for ev in filtered]
-            seqs = self.journal.append_batch(inst_id, staged, now_utc_ms=cap_ms)
-            if seqs:
-                self.source_controller.record_published_seq(inst_id, seqs[-1])
-                self.metrics.inc("events_captured", len(seqs))
-                self.metrics.inc("events_durable", len(seqs))
-                self.metrics.mark_symbol_received(inst_id)
+            seqs = self.journal.append_batch(inst_id, staged, now_utc_ms=cap_ms, require_durable=True)
+            if not seqs:
+                # Durable persistence failed (e.g. ENOSPC / disk limit hit concurrently):
+                # roll back dedup watermark so retry from MQ5 is never misclassified as duplicate.
+                self.source_controller.restore_watermark(inst_id, wm_snap)
+                self.metrics.inc("queue_overloaded_count")
+                return False
+            self.source_controller.record_published_seq(inst_id, seqs[-1])
+            self.metrics.inc("events_captured", len(seqs))
+            self.metrics.inc("events_durable", len(seqs))
+            self.metrics.mark_symbol_received(inst_id)
             # Keep AuthoritativeBarTracker aware of ticking instruments in Native Mode
             self.bar_tracker.note_tick_activity(inst_id)
             self._urgent_flush_event.set()
@@ -2945,9 +2951,21 @@ class MT5MarketFeeder:
                                     logger.warning("mt5_feeder: background bars poller error (%s)", exc)
                                 await asyncio.sleep(0.25)
 
+                        async def _checkpoint_saver() -> None:
+                            """Single bounded background writer for periodic journal checkpoints (zero polling loop wait)."""
+                            while not self._stop_event.is_set():
+                                await asyncio.sleep(15.0)
+                                if self._stop_event.is_set():
+                                    break
+                                try:
+                                    await asyncio.to_thread(self.journal.save_checkpoints)
+                                except asyncio.CancelledError:
+                                    raise
+                                except (OSError, RuntimeError, ValueError) as exc:
+                                    logger.warning("mt5_feeder: background checkpoint save error (%s)", exc)
+
                         async def _streamer() -> None:
                             last_hb = time.monotonic()
-                            last_cp = last_hb
                             while not self._stop_event.is_set():
                                 cycle_start = time.monotonic()
                                 await self.poll_once(_send, include_bars=False)
@@ -2955,9 +2973,6 @@ class MT5MarketFeeder:
                                 if self.config.is_v2_active and (now_m - last_hb) >= self.config.heartbeat_sec:
                                     await _send(self.build_heartbeat_v2())
                                     last_hb = now_m
-                                if (now_m - last_cp) >= 15.0:
-                                    await asyncio.to_thread(self.journal.save_checkpoints)
-                                    last_cp = now_m
                                 self.maybe_emit_shadow_report(now_mono=now_m)
 
                                 # Cooperative deadline-driven sleep:
@@ -2975,7 +2990,8 @@ class MT5MarketFeeder:
 
                         reader_task = asyncio.create_task(_reader())
                         streamer_task = asyncio.create_task(_streamer())
-                        active_tasks: set[asyncio.Task[Any]] = {reader_task, streamer_task}
+                        checkpoint_task = asyncio.create_task(_checkpoint_saver())
+                        active_tasks: set[asyncio.Task[Any]] = {reader_task, streamer_task, checkpoint_task}
                         if self.config.is_v2_active:
                             active_tasks.add(asyncio.create_task(_urgent_flusher()))
                             active_tasks.add(asyncio.create_task(_bars_poller()))

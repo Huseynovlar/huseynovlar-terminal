@@ -873,3 +873,109 @@ def test_13_journal_preserves_unacked_segments_under_disk_limit(tmp_path: Path) 
     finally:
         j.close()
 
+
+# ---------------------------------------------------------------------------
+# Test 14: Zero silent drops on disk backpressure/ENOSPC, atomic rollback & retry
+# ---------------------------------------------------------------------------
+def test_14_durable_append_no_drop_retry_and_rollback_on_enospc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+
+    spool = tmp_path / "durable_bp.jsonl"
+    cp = tmp_path / "durable_bp_cp.json"
+    j = OrderedJournal(
+        feed_id="f1",
+        stream_epoch="ep-dur",
+        spool_path=str(spool),
+        checkpoint_path=str(cp),
+        max_events_per_instrument=10,
+        max_spool_bytes=64 * 1024,
+        max_total_spool_bytes=128 * 1024,
+        fsync_policy="none",
+        async_spool=False,
+    )
+    try:
+        # 1. Trigger disk backpressure with unacked segments
+        for i in range(1, 320):
+            j.append("XAUUSD", {"bid": 2650.0 + i * 0.01, "ask": 2650.2 + i * 0.01, "pad": "x" * 512})
+        assert j.spool_disk_backpressure is True
+        assert j.spool_dropped_writes == 0
+
+        # Additional non-require_durable appends MUST be retained in retry queue (NEVER dropped)
+        before_latest = j.latest_seq("XAUUSD")
+        s_extra = j.append("XAUUSD", {"bid": 2699.0, "ask": 2699.2})
+        assert s_extra == before_latest + 1
+        assert j.spool_dropped_writes == 0
+        assert j.diagnostic_snapshot()["spool_retry_pending"] >= 1
+        assert j.durability_compromised is False
+
+        # Durable require_durable=True batch MUST be rejected BEFORE allocating seqs
+        seqs_rejected = j.append_batch("XAUUSD", [{"bid": 2700.0, "ask": 2700.2}], require_durable=True)
+        assert seqs_rejected == []
+        assert j.latest_seq("XAUUSD") == s_extra
+
+        # Once ACK frees segments, deferred retry lines flush cleanly to disk
+        j.ack("XAUUSD", before_latest)
+        assert j.spool_disk_backpressure is False
+        assert j.diagnostic_snapshot()["spool_retry_pending"] == 0
+        assert j.spool_dropped_writes == 0
+
+        # 2. Simulate sudden ENOSPC during require_durable=True write in feeder._on_native_frame
+        cfg = FeederConfig(
+            ws_url="ws://127.0.0.1:9/ws",
+            api_key="test",
+            market_data_v2_enabled=True,
+            capture_mode="native",
+            journal_spool_path=str(tmp_path / "enospc_feeder.jsonl"),
+            journal_fsync_policy="batch",
+            use_ipc_owner_thread=False,
+        )
+        feeder = MT5MarketFeeder(cfg, _DummyAdapter(["XAUUSDm"]))
+        try:
+            assert feeder.source_controller is not None
+            feeder.source_controller.active_source = "native"
+            monkeypatch.setattr(feeder, "_sync_native_source_state", lambda: None)
+            now_ms = int(time.time() * 1000)
+            frame = {
+                "type": "tick_batch",
+                "schema_version": 2,
+                "feed_id": cfg.feed_id,
+                "stream_epoch": feeder.stream_epoch,
+                "instrument_id": "XAUUSD",
+                "events": [
+                    {
+                        "seq": 1,
+                        "bid": 2655.0,
+                        "ask": 2655.2,
+                        "source_time_ms_raw": now_ms,
+                        "source_time_utc_ms": now_ms,
+                        "capture_time_utc_ms": now_ms,
+                    }
+                ],
+            }
+
+            orig_open = Path.open
+
+            def _raise_enospc(self_p: Path, *args: Any, **kwargs: Any) -> Any:
+                if self_p.name == "enospc_feeder.jsonl":
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                return orig_open(self_p, *args, **kwargs)
+
+            monkeypatch.setattr(Path, "open", _raise_enospc)
+            # Must withhold ACK (return False), roll back seq & dedup watermark
+            assert asyncio.run(feeder._on_native_frame(frame)) is False
+            assert feeder.journal.latest_seq("XAUUSD") == 0
+            assert feeder.journal.spool_disk_backpressure is True
+
+            # Restore disk & clear backpressure -> retry of the EXACT SAME frame must succeed with seq=1
+            monkeypatch.setattr(Path, "open", orig_open)
+            feeder.journal.spool_disk_backpressure = False
+            assert asyncio.run(feeder._on_native_frame(frame)) is True
+            assert feeder.journal.latest_seq("XAUUSD") == 1
+        finally:
+            feeder.journal.close()
+    finally:
+        j.close()
+
+

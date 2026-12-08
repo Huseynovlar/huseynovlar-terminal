@@ -510,8 +510,13 @@ ulong NowUtcMs()
 long BrokerTzOffsetMs()
 {
    // Quantize (TimeTradeServer() - TimeGMT()) to 15-minute (900s) timezone increments
-   // so MqlTick.time_msc (broker server time) is cleanly converted to UTC without DST/TZ bias.
-   long diff_sec = (long)TimeTradeServer() - (long)TimeGMT();
+   // so MqlTick.time_msc (broker server time) is converted to UTC for latency telemetry ONLY
+   // (original tick timestamps emitted in FormatTickEventV2 are NEVER modified).
+   long srv_sec = (long)TimeTradeServer();
+   long gmt_sec = (long)TimeGMT();
+   if(srv_sec <= 0 || gmt_sec <= 0)
+      return 0;
+   long diff_sec = srv_sec - gmt_sec;
    if(diff_sec > 50400 || diff_sec < -50400)
       return 0;
    long q_15m = (long)MathRound((double)diff_sec / 900.0);
@@ -3211,6 +3216,7 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
    g_metrics.rate_window_ticks += (ulong)accepted_cnt;
 
    // Separate latency metrics for live capture vs historical recovery
+   // (original MqlTick.time_msc emitted on the wire is NEVER modified)
    if(staged_time_msc > 0)
    {
       long tz_ms       = BrokerTzOffsetMs();
@@ -3223,17 +3229,9 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
       }
       else
       {
-         // Track negative broker-vs-host clock skew transparently (bounded to +-5s)
-         // so live_capture_latency_ms is not distorted by broker server clock running ahead.
-         if(raw_lag_ms < 0 && raw_lag_ms > -5000)
-         {
-            if(raw_lag_ms < g_metrics.broker_clock_skew_ms)
-               g_metrics.broker_clock_skew_ms = raw_lag_ms;
-         }
-         double adj_lag_ms = (double)(raw_lag_ms - g_metrics.broker_clock_skew_ms);
-         if(adj_lag_ms < 0.0 && raw_lag_ms > -5000)
-            adj_lag_ms = 0.0;
-         LatencyObserve(g_lat_live_capture_ms, adj_lag_ms);
+         // Report signed broker-vs-host clock skew transparently without masking or inflating latency
+         g_metrics.broker_clock_skew_ms = (raw_lag_ms < 0 && raw_lag_ms > -5000) ? raw_lag_ms : 0;
+         LatencyObserve(g_lat_live_capture_ms, (double)raw_lag_ms);
       }
    }
 

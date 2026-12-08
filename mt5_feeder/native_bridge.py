@@ -272,6 +272,28 @@ class ActiveSourceController:
             ):
                 cur.last_ms_records = list(wm.last_ms_identities)
 
+    def snapshot_watermark(self, instrument_id: str) -> tuple[int | None, list[tuple[Any, ...]], bool, int]:
+        """Capture current watermark state for transactional rollback if durable journal append fails."""
+        wm = self.watermark_for(instrument_id)
+        return (
+            wm.last_time_msc,
+            list(wm.last_ms_identities),
+            wm.pending_switch_reconcile,
+            self.filtered_duplicates_on_switch,
+        )
+
+    def restore_watermark(
+        self,
+        instrument_id: str,
+        snap: tuple[int | None, list[tuple[Any, ...]], bool, int],
+    ) -> None:
+        """Restore watermark state after a rejected/rolled-back durable append so retries are never misclassified."""
+        wm = self.watermark_for(instrument_id)
+        wm.last_time_msc = snap[0]
+        wm.last_ms_identities = list(snap[1])
+        wm.pending_switch_reconcile = snap[2]
+        self.filtered_duplicates_on_switch = snap[3]
+
     def filter_and_record_events(
         self,
         instrument_id: str,

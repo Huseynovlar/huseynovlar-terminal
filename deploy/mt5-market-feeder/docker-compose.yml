@@ -1,0 +1,31 @@
+# Canonical Docker Compose specification for standalone `mt5-market-feeder` on MAIN.
+#
+# Invariants:
+#   - Strictly separate from `deploy/docker-compose.yml` and NEVER touches `mt5-xau`.
+#   - Permanently pins RAM limit to 6 GiB (mem_limit + memswap_limit + deploy.resources.limits.memory)
+#     so 6 GiB survives container recreation (not solely ephemeral `docker update`).
+#   - Preserves XFCE + Xvfb + MT5 + `market-feeder`; publishes ZERO VNC/RDP/noVNC ports.
+#   - Connects to the internal `exness_mt5_ingest` network for private Market Ingest traffic.
+services:
+  mt5-market-feeder:
+    image: ${MT5_FEEDER_IMAGE:-mt5-market-feeder:latest}
+    container_name: mt5-market-feeder
+    restart: unless-stopped
+    mem_limit: 6g
+    memswap_limit: 6g
+    deploy:
+      resources:
+        limits:
+          memory: 6G
+    environment:
+      DISABLE_VNC: "1"
+      DISABLE_NOVNC: "1"
+      DISABLE_XRDP: "1"
+    volumes:
+      - ${MT5_FEEDER_DATA_DIR:-/opt/mt5/mt5_market_feeder}:/config
+    networks:
+      - exness_mt5_ingest
+
+networks:
+  exness_mt5_ingest:
+    external: true
