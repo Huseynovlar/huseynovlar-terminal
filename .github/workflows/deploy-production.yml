@@ -417,6 +417,10 @@ jobs:
           set -euo pipefail
           T0=$(date +%s)
           mkdir -p bundle out
+          # Single-pass compression: unpack intermediate .tar.gz into .tar before tar -czf release.tgz
+          # (smaller bundle + 100% compatible with both existing and updated /usr/local/bin/huseynovlar-terminal-deploy)
+          [ -f bundle/backend.tar.gz ] && gzip -df bundle/backend.tar.gz
+          [ -f bundle/frontend.tar.gz ] && gzip -df bundle/frontend.tar.gz
           cp deploy/docker-compose.yml bundle/docker-compose.yml
           cp deploy/scripts/deploy.sh bundle/deploy.sh
           cp deploy/scripts/deploy-feeder.sh bundle/deploy-feeder.sh
