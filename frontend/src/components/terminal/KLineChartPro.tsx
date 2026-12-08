@@ -713,7 +713,6 @@ export function KLineChartPro({
 
   // Part 3: Candle Countdown (MM:SS / HH:MM:SS to bar close), paused while tab is hidden (zero React re-renders)
   const countdownHeaderRef = useRef<HTMLSpanElement | null>(null);
-  const countdownPillRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const tfSecMap: Record<string, number> = {
       M1: 60,
@@ -736,7 +735,6 @@ export function KLineChartPro({
       const pad = (n: number) => String(n).padStart(2, "0");
       const text = hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
       if (countdownHeaderRef.current) countdownHeaderRef.current.textContent = text;
-      if (countdownPillRef.current) countdownPillRef.current.textContent = text;
     };
     updateCountdown();
     const id = window.setInterval(updateCountdown, 1000);
@@ -2630,14 +2628,6 @@ export function KLineChartPro({
               <span className="text-[var(--bear)]">Put Wall: ${gexLevels.put_wall_usd.toLocaleString()}</span>
             </div>
           ) : null}
-
-          {/* Floating Candle Countdown pill beside price axis */}
-          <div
-            ref={countdownPillRef}
-            className="pointer-events-none absolute right-2 bottom-7 z-20 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums"
-          >
-            --:--
-          </div>
 
           {/* Clean institutional chart loading skeleton (grid + smooth shimmer wave + price/time axes) */}
           {loadingBars ? (
