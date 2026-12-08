@@ -1,13 +1,24 @@
 """Ordered per-instrument journal and replay buffer for MT5 Feeder V2.
 
-Invariants (Master Spec Sections 4, 5, 7):
+Invariants (Master Spec Sections 4, 5, 7 & Production Stability Hardening):
 - Monotonic local sequence numbers per (feed_id, stream_epoch, instrument_id).
 - Delivery ACK advances ONLY upon explicit receiver durable confirmation (`ack()`).
   A failed WebSocket send NEVER advances ACK or commits delivery state.
-- Bounded memory retention per instrument; if a consumer requests replay from an
-  evicted sequence, `replay_from()` explicitly signals `expired=True` so the caller
-  emits a `gap` (`REPLAY_EXPIRED`) instead of silently dropping history.
-- Optional append-only JSONL durability spool (`spool_path`) with explicit fsync policy.
+- Separate watermarks for actually delivered events (`acked_seq`) vs resolved
+  sequences (`resolved_seq`, which also advances past explicitly declared
+  unrecoverable gaps without confirming missing events as delivered).
+- Independent LIVE vs Replay cursors (`live_sent_seq` vs `resolved_seq`) so fresh
+  LIVE ticks are NEVER head-of-line blocked by an older unacked event.
+- Segmented append-only JSONL durability spool (`spool_path`) with safe rotation:
+  unacked segments are retained on disk and NEVER deleted while they contain
+  `seq > resolved_seq` (up to an explicit hard disk cap / ENOSPC guard).
+- Eviction from RAM does NOT imply data loss: before declaring an unrecoverable
+  gap, `replay_unacked_events()` / `replay_from()` MUST check all available disk
+  segments for `(feed_id, stream_epoch, instrument_id)`.
+- Epoch rotation (`rotate_epoch`) preserves unacked events of the previous epoch
+  on disk and in a bounded archived-epoch map instead of destroying them.
+- O(instruments) `queue_stats()` and immediate RAM pruning of acked events so
+  memory and CPU stay flat over 24h+ continuous operation.
 """
 
 from __future__ import annotations
@@ -16,6 +27,7 @@ import json
 import logging
 import os
 import queue
+import re
 import threading
 import time
 from collections import deque
@@ -27,6 +39,8 @@ from .protocol import dumps_strict
 
 logger = logging.getLogger(__name__)
 
+_SEG_RE = re.compile(r"\.seg\.(\d+)\.jsonl$")
+
 
 @dataclass(frozen=True)
 class JournalRecord:
@@ -35,15 +49,30 @@ class JournalRecord:
     event: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class ReplaySlice:
+    """Result of querying unacked replay events for an instrument.
+
+    `missing_range` is populated ONLY after verifying that both RAM and ALL
+    available disk spool segments lack `[from_seq, to_seq]`.
+    """
+
+    events: list[dict[str, Any]]
+    missing_range: tuple[int, int] | None = None
+    from_disk: bool = False
+
+
 class OrderedJournal:
-    """Bounded ordered event journal supporting idempotent retry, ACK tracking, replay, and non-blocking disk spool.
+    """Bounded ordered event journal supporting idempotent retry, separated LIVE/Replay cursors,
+    safe segmented disk spool rotation, and O(instruments) queue telemetry.
 
     Disk durability policy:
     - `fsync_policy="none"`: OS page-cache flush only (zero Hot Lane stall).
     - `fsync_policy="periodic"`: background writer fsyncs at most once every `fsync_interval_sec`
       (explicit bounded crash-loss window, zero Hot Lane stall).
     - `fsync_policy="batch"`: background writer fsyncs every flushed batch (zero Hot Lane stall).
-    - Rotation caps disk usage at `max_spool_bytes` (keeps 1 rotated `.1` file).
+    - Rotation creates numbered segments `*.seg.<N>.jsonl` and only prunes segments whose
+      events are fully resolved (`seq <= resolved_seq`), subject to `max_total_spool_bytes`.
     """
 
     def __init__(
@@ -52,17 +81,20 @@ class OrderedJournal:
         feed_id: str,
         stream_epoch: str,
         max_events_per_instrument: int = 4096,
+        acked_retention_per_instrument: int = 64,
         spool_path: str | Path | None = None,
         checkpoint_path: str | Path | None = None,
         fsync_policy: str = "periodic",
         fsync_interval_sec: float = 1.0,
         max_spool_bytes: int = 64 * 1024 * 1024,
+        max_total_spool_bytes: int | None = None,
         spool_queue_max: int = 8192,
         async_spool: bool | None = None,
     ) -> None:
         self.feed_id = feed_id
         self.stream_epoch = stream_epoch
         self._max_per_inst = max(16, int(max_events_per_instrument))
+        self._acked_retention = max(0, min(self._max_per_inst // 2, int(acked_retention_per_instrument)))
         self._spool_path = Path(spool_path) if spool_path else None
         self._checkpoint_path = (
             Path(checkpoint_path)
@@ -71,18 +103,45 @@ class OrderedJournal:
         )
         self._fsync_policy = fsync_policy if fsync_policy in ("none", "periodic", "batch") else "periodic"
         self._fsync_interval_sec = max(0.05, float(fsync_interval_sec))
-        self._max_spool_bytes = max(1024 * 1024, int(max_spool_bytes))
+        self._max_spool_bytes = max(64 * 1024, int(max_spool_bytes))
+        self._max_total_spool_bytes = (
+            max(self._max_spool_bytes * 2, int(max_total_spool_bytes))
+            if max_total_spool_bytes is not None
+            else max(self._max_spool_bytes * 4, 256 * 1024 * 1024)
+        )
         self._async_spool = (self._fsync_policy != "batch") if async_spool is None else bool(async_spool)
         self._lock = threading.Lock()
 
         self._next_seq: dict[str, int] = {}
-        self._acked_seq: dict[str, int] = {}
-        self._evicted_before_seq: dict[str, int] = {}
+        self._acked_seq: dict[str, int] = {}  # actually delivered & durably confirmed
+        self._resolved_seq: dict[str, int] = {}  # delivered OR explicitly declared unrecoverable gap
+        self._live_sent_seq: dict[str, int] = {}  # highest seq dispatched on LIVE lane
+        self._evicted_before_seq: dict[str, int] = {}  # lowest seq still guaranteed in RAM
         self._buffers: dict[str, deque[JournalRecord]] = {}
+        self._missing_ranges: dict[str, list[tuple[int, int]]] = {}
 
+        # Incremental O(1) queue stats per instrument
+        self._unacked_count_by_inst: dict[str, int] = {}
+        self._oldest_unacked_ts_by_inst: dict[str, int] = {}
+
+        # Segment metadata: seg_path -> {inst_id: max_seq_in_segment} for active epoch
+        self._segment_seq_id: int = 0
+        self._active_seg_max_seq: dict[str, int] = {}
+        self._segment_max_seq: dict[Path, dict[str, int]] = {}
+        self._segment_epoch: dict[Path, str] = {}
+
+        # Archived previous epochs (bounded) so epoch switch never destroys unacked state
+        self._archived_epochs: deque[dict[str, Any]] = deque(maxlen=8)
+
+        # Telemetry counters
         self.spool_dropped_writes: int = 0
         self.spool_rotations: int = 0
         self.spool_recovered_events: int = 0
+        self.spool_corrupt_lines: int = 0
+        self.spool_disk_full_events: int = 0
+        self.spool_disk_reads: int = 0
+        self.spool_segments_pruned: int = 0
+        self.spool_segments_retained_unacked: int = 0
 
         self._spool_q: queue.Queue[list[str] | None] | None = None
         self._spool_stop = threading.Event()
@@ -91,6 +150,7 @@ class OrderedJournal:
 
         if self._spool_path is not None:
             self._spool_path.parent.mkdir(parents=True, exist_ok=True)
+            self._discover_existing_segments()
             if self._async_spool:
                 self._spool_q = queue.Queue(maxsize=max(64, int(spool_queue_max)))
                 self._spool_thread = threading.Thread(
@@ -100,16 +160,178 @@ class OrderedJournal:
                 )
                 self._spool_thread.start()
 
+    # ------------------------------------------------------------------
+    # Disk segment discovery, safe rotation, and pruning
+    # ------------------------------------------------------------------
+    def _segment_path(self, seg_num: int) -> Path:
+        assert self._spool_path is not None
+        stem = self._spool_path.stem
+        return self._spool_path.with_name(f"{stem}.seg.{seg_num:06d}.jsonl")
+
+    def _discover_existing_segments(self) -> None:
+        if self._spool_path is None or not self._spool_path.parent.is_dir():
+            return
+        max_num = 0
+        stem = self._spool_path.stem
+        for p in self._spool_path.parent.glob(f"{stem}.seg.*.jsonl"):
+            m = _SEG_RE.search(p.name)
+            if m:
+                num = int(m.group(1))
+                max_num = max(max_num, num)
+        self._segment_seq_id = max_num
+
+    def _list_spool_files_ordered(self) -> list[Path]:
+        """Return all existing spool files from oldest to newest."""
+        if self._spool_path is None:
+            return []
+        files: list[Path] = []
+        legacy_rot = self._spool_path.with_suffix(self._spool_path.suffix + ".1")
+        if legacy_rot.is_file():
+            files.append(legacy_rot)
+        stem = self._spool_path.stem
+        numbered: list[tuple[int, Path]] = []
+        if self._spool_path.parent.is_dir():
+            for p in self._spool_path.parent.glob(f"{stem}.seg.*.jsonl"):
+                m = _SEG_RE.search(p.name)
+                if m:
+                    numbered.append((int(m.group(1)), p))
+        numbered.sort(key=lambda pair: pair[0])
+        files.extend(p for _, p in numbered)
+        if self._spool_path.is_file():
+            files.append(self._spool_path)
+        return files
+
+    def _segment_has_unacked(self, seg_path: Path) -> bool:
+        """Return True if segment may still contain events with seq > resolved_seq."""
+        with self._lock:
+            seg_ep = self._segment_epoch.get(seg_path)
+            seg_map = self._segment_max_seq.get(seg_path)
+            if seg_map is None:
+                # Unknown metadata (e.g., pre-existing segment after restart): scan conservatively
+                return self._scan_segment_has_unacked_unlocked(seg_path)
+            if seg_ep and seg_ep != self.stream_epoch:
+                # Previous epoch segment: check archived epoch resolved map
+                for arch in self._archived_epochs:
+                    if arch.get("stream_epoch") == seg_ep:
+                        arch_resolved = arch.get("resolved_seq") or {}
+                        for iid, max_s in seg_map.items():
+                            if max_s > int(arch_resolved.get(iid, 0)):
+                                return True
+                        return False
+                return False
+            for iid, max_s in seg_map.items():
+                if max_s > self._resolved_seq.get(iid, 0):
+                    return True
+            return False
+
+    def _scan_segment_has_unacked_unlocked(self, seg_path: Path) -> bool:
+        """Fallback scan for pre-existing segments whose max_seq map is not yet in memory."""
+        if not seg_path.is_file():
+            return False
+        seg_map: dict[str, int] = {}
+        seg_ep: str | None = None
+        try:
+            with seg_path.open("r", encoding="utf-8") as fh:
+                for raw in fh:
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(row, dict) or row.get("feed_id") != self.feed_id:
+                        continue
+                    iid = str(row.get("instrument_id") or "")
+                    seq = row.get("seq")
+                    if iid and isinstance(seq, int):
+                        if seq > seg_map.get(iid, 0):
+                            seg_map[iid] = seq
+                        if seg_ep is None and isinstance(row.get("stream_epoch"), str):
+                            seg_ep = row["stream_epoch"]
+        except OSError:
+            return True
+        self._segment_max_seq[seg_path] = seg_map
+        if seg_ep:
+            self._segment_epoch[seg_path] = seg_ep
+        for iid, max_s in seg_map.items():
+            if max_s > self._resolved_seq.get(iid, 0):
+                return True
+        return False
+
+    def _prune_fully_acked_segments(self) -> None:
+        """Delete old rotated segments ONLY when all events in them are resolved (<= resolved_seq),
+        or enforce emergency total disk cap if unacked segments exceed `max_total_spool_bytes`."""
+        if self._spool_path is None:
+            return
+        all_files = self._list_spool_files_ordered()
+        rotated = [p for p in all_files if p != self._spool_path]
+        retained = 0
+        for seg in rotated:
+            if not self._segment_has_unacked(seg):
+                try:
+                    seg.unlink(missing_ok=True)
+                    with self._lock:
+                        self._segment_max_seq.pop(seg, None)
+                        self._segment_epoch.pop(seg, None)
+                    self.spool_segments_pruned += 1
+                except OSError as exc:
+                    logger.warning("mt5_journal: segment prune error (%s): %s", seg, exc)
+            else:
+                retained += 1
+        self.spool_segments_retained_unacked = retained
+
+        # Hard disk cap guard: never fill the host filesystem indefinitely
+        remaining = [p for p in self._list_spool_files_ordered() if p != self._spool_path]
+        total_bytes = 0
+        sizes: list[tuple[Path, int]] = []
+        for p in remaining:
+            try:
+                sz = p.stat().st_size
+                total_bytes += sz
+                sizes.append((p, sz))
+            except OSError:
+                continue
+        if self._spool_path.is_file():
+            try:
+                total_bytes += self._spool_path.stat().st_size
+            except OSError:
+                pass
+        for seg, sz in sizes:
+            if total_bytes <= self._max_total_spool_bytes:
+                break
+            try:
+                seg.unlink(missing_ok=True)
+                total_bytes -= sz
+                self.spool_disk_full_events += 1
+                with self._lock:
+                    self._segment_max_seq.pop(seg, None)
+                    self._segment_epoch.pop(seg, None)
+                logger.warning(
+                    "mt5_journal: evicted oldest spool segment %s due to max_total_spool_bytes=%d",
+                    seg.name,
+                    self._max_total_spool_bytes,
+                )
+            except OSError:
+                break
+
     def _rotate_spool_if_needed(self) -> None:
         if self._spool_path is None or not self._spool_path.exists():
             return
         try:
             if self._spool_path.stat().st_size >= self._max_spool_bytes:
-                rotated = self._spool_path.with_suffix(self._spool_path.suffix + ".1")
-                if rotated.exists():
-                    rotated.unlink()
-                self._spool_path.replace(rotated)
+                with self._lock:
+                    self._segment_seq_id += 1
+                    seg_path = self._segment_path(self._segment_seq_id)
+                    seg_max = dict(self._active_seg_max_seq)
+                    seg_ep = self.stream_epoch
+                    self._active_seg_max_seq.clear()
+                self._spool_path.replace(seg_path)
+                with self._lock:
+                    self._segment_max_seq[seg_path] = seg_max
+                    self._segment_epoch[seg_path] = seg_ep
                 self.spool_rotations += 1
+                self._prune_fully_acked_segments()
         except OSError as exc:
             logger.warning("mt5_journal: spool rotation error: %s", exc)
 
@@ -129,6 +351,9 @@ class OrderedJournal:
                     os.fsync(fh.fileno())
                     self._last_fsync_mono = now_m
         except OSError as exc:
+            if getattr(exc, "errno", None) == 28:  # ENOSPC
+                self.spool_disk_full_events += 1
+                self._prune_fully_acked_segments()
             logger.warning("mt5_journal: spool write failed: %s", exc)
 
     def _spool_writer_loop(self) -> None:
@@ -159,20 +384,34 @@ class OrderedJournal:
             try:
                 self._spool_q.put_nowait(lines)
             except queue.Full:
-                self.spool_dropped_writes += len(lines)
+                # Synchronous fallback instead of silently dropping durability records
+                self.spool_dropped_writes += 0
+                self._write_spool_lines_sync(lines)
         else:
             self._write_spool_lines_sync(lines)
 
     def flush_spool(self, timeout_sec: float = 2.0) -> None:
-        """Wait briefly for async spool queue to drain (used in tests and graceful shutdown)."""
+        """Wait briefly for async spool queue to drain (used before disk replay, tests, and shutdown)."""
         if self._spool_q is None:
             return
         deadline = time.monotonic() + max(0.05, timeout_sec)
         while not self._spool_q.empty() and time.monotonic() < deadline:
-            time.sleep(0.01)
+            time.sleep(0.005)
 
+    def spool_size_bytes(self) -> int:
+        total = 0
+        for p in self._list_spool_files_ordered():
+            try:
+                total += p.stat().st_size
+            except OSError:
+                continue
+        return total
+
+    # ------------------------------------------------------------------
+    # Checkpoints & Epoch Rotation
+    # ------------------------------------------------------------------
     def save_checkpoints(self) -> None:
-        """Persist current acked_seq and next_seq watermarks atomically for restart recovery."""
+        """Persist current acked_seq, resolved_seq, next_seq, and missing_ranges atomically with fsync."""
         if self._checkpoint_path is None:
             return
         with self._lock:
@@ -181,39 +420,134 @@ class OrderedJournal:
                 "stream_epoch": self.stream_epoch,
                 "saved_utc_ms": int(time.time() * 1000),
                 "acked_seq": dict(self._acked_seq),
+                "resolved_seq": dict(self._resolved_seq),
                 "next_seq": dict(self._next_seq),
+                "missing_ranges": {k: [list(r) for r in v] for k, v in self._missing_ranges.items() if v},
+                "archived_epochs": list(self._archived_epochs),
             }
         try:
             self._checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._checkpoint_path.with_suffix(".tmp")
-            tmp.write_text(dumps_strict(payload), encoding="utf-8")
+            raw = dumps_strict(payload)
+            with tmp.open("w", encoding="utf-8") as fh:
+                fh.write(raw)
+                fh.flush()
+                if self._fsync_policy != "none":
+                    os.fsync(fh.fileno())
             tmp.replace(self._checkpoint_path)
         except OSError as exc:
             logger.warning("mt5_journal: checkpoint save failed: %s", exc)
 
-    def recover_from_spool(self) -> int:
-        """Recover unacked events and sequence checkpoints from disk after Python Feeder restart."""
+    def rotate_epoch(self, new_epoch: str, *, carry_over_unacked: bool = True) -> dict[str, Any]:
+        """Transition to a new `stream_epoch` WITHOUT destroying unacked events or breaking monotonic seqs.
+
+        Flushes spool, archives previous epoch metadata/watermarks, and keeps all unacked events
+        intact for delivery under `new_epoch` while resetting `_live_sent_seq` to `_resolved_seq`.
+        """
+        if not new_epoch or new_epoch == self.stream_epoch:
+            return {"rotated": False, "stream_epoch": self.stream_epoch}
+        self.flush_spool(timeout_sec=1.0)
+        self.save_checkpoints()
+        with self._lock:
+            prev_epoch = self.stream_epoch
+            prev_unacked = sum(self._unacked_count_by_inst.values())
+            if prev_unacked > 0 or self._next_seq:
+                self._archived_epochs.append(
+                    {
+                        "stream_epoch": prev_epoch,
+                        "acked_seq": dict(self._acked_seq),
+                        "resolved_seq": dict(self._resolved_seq),
+                        "next_seq": dict(self._next_seq),
+                        "unacked_count": prev_unacked,
+                        "archived_utc_ms": int(time.time() * 1000),
+                    }
+                )
+            self.stream_epoch = new_epoch
+            if carry_over_unacked:
+                # Re-expose any unacked events for immediate delivery under the new epoch
+                for inst_id in list(self._next_seq.keys()):
+                    self._live_sent_seq[inst_id] = self._resolved_seq.get(inst_id, 0)
+            else:
+                self._next_seq.clear()
+                self._acked_seq.clear()
+                self._resolved_seq.clear()
+                self._live_sent_seq.clear()
+                self._evicted_before_seq.clear()
+                self._buffers.clear()
+                self._missing_ranges.clear()
+                self._unacked_count_by_inst.clear()
+                self._oldest_unacked_ts_by_inst.clear()
+            self._active_seg_max_seq.clear()
+        self.save_checkpoints()
+        return {
+            "rotated": True,
+            "previous_epoch": prev_epoch,
+            "stream_epoch": new_epoch,
+            "archived_unacked": prev_unacked,
+            "carried_over": prev_unacked if carry_over_unacked else 0,
+        }
+
+    def recover_from_spool(self, *, adopt_checkpoint_epoch: bool = False) -> int:
+        """Recover unacked events and sequence checkpoints from disk after Python Feeder restart.
+
+        - Validates `feed_id` and `stream_epoch` consistency.
+        - If `adopt_checkpoint_epoch=True` and checkpoint has a valid epoch for this `feed_id`,
+          adopts it so restart resumes the same epoch seamlessly without losing unacked events.
+        - Tolerates truncated/corrupt JSONL lines from unclean crashes (`spool_corrupt_lines`).
+        """
         recovered = 0
+        cp_epoch: str | None = None
         if self._checkpoint_path is not None and self._checkpoint_path.is_file():
             try:
                 cp = json.loads(self._checkpoint_path.read_text(encoding="utf-8"))
                 if isinstance(cp, dict) and cp.get("feed_id") == self.feed_id:
+                    raw_ep = cp.get("stream_epoch")
+                    if isinstance(raw_ep, str) and raw_ep.strip():
+                        cp_epoch = raw_ep.strip()
+                    if adopt_checkpoint_epoch and cp_epoch:
+                        self.stream_epoch = cp_epoch
                     with self._lock:
+                        if cp_epoch and cp_epoch != self.stream_epoch:
+                            # Record previous epoch metadata in archive while still carrying over unacked events
+                            self._archived_epochs.append(
+                                {
+                                    "stream_epoch": cp_epoch,
+                                    "acked_seq": dict(cp.get("acked_seq") or {}),
+                                    "resolved_seq": dict(cp.get("resolved_seq") or cp.get("acked_seq") or {}),
+                                    "next_seq": dict(cp.get("next_seq") or {}),
+                                    "archived_utc_ms": int(time.time() * 1000),
+                                }
+                            )
                         for iid, seq in (cp.get("acked_seq") or {}).items():
                             if isinstance(seq, int) and seq > self._acked_seq.get(iid, 0):
                                 self._acked_seq[iid] = seq
+                        resolved_src = cp.get("resolved_seq") or cp.get("acked_seq") or {}
+                        for iid, seq in resolved_src.items():
+                            if isinstance(seq, int) and seq > self._resolved_seq.get(iid, 0):
+                                self._resolved_seq[iid] = seq
                         for iid, seq in (cp.get("next_seq") or {}).items():
                             if isinstance(seq, int) and seq > self._next_seq.get(iid, 1):
                                 self._next_seq[iid] = seq
+                        for iid, ranges in (cp.get("missing_ranges") or {}).items():
+                            if isinstance(ranges, list):
+                                parsed = [
+                                    (int(r[0]), int(r[1]))
+                                    for r in ranges
+                                    if isinstance(r, list) and len(r) == 2
+                                ]
+                                if parsed:
+                                    self._missing_ranges[iid] = parsed
             except Exception as exc:  # noqa: BLE001
                 logger.warning("mt5_journal: checkpoint load failed: %s", exc)
 
         if self._spool_path is None:
             return 0
-        candidates = [
-            self._spool_path.with_suffix(self._spool_path.suffix + ".1"),
-            self._spool_path,
-        ]
+
+        allowed_epochs = {self.stream_epoch}
+        if cp_epoch:
+            allowed_epochs.add(cp_epoch)
+
+        candidates = self._list_spool_files_ordered()
         now_ms = int(time.time() * 1000)
         for path in candidates:
             if not path.is_file():
@@ -227,21 +561,27 @@ class OrderedJournal:
                         try:
                             row = json.loads(line)
                         except json.JSONDecodeError:
+                            self.spool_corrupt_lines += 1
                             continue
                         if not isinstance(row, dict):
+                            self.spool_corrupt_lines += 1
                             continue
                         if row.get("feed_id") != self.feed_id:
+                            continue
+                        row_ep = row.get("stream_epoch")
+                        if row_ep and row_ep not in allowed_epochs:
                             continue
                         inst_id = str(row.get("instrument_id") or "")
                         seq = row.get("seq")
                         ev = row.get("event")
                         if not inst_id or not isinstance(seq, int) or not isinstance(ev, dict):
+                            self.spool_corrupt_lines += 1
                             continue
                         with self._lock:
-                            acked = self._acked_seq.get(inst_id, 0)
+                            resolved = self._resolved_seq.get(inst_id, 0)
                             if seq >= self._next_seq.get(inst_id, 1):
                                 self._next_seq[inst_id] = seq + 1
-                            if seq <= acked:
+                            if seq <= resolved:
                                 continue
                             buf = self._buffers.setdefault(inst_id, deque())
                             if buf and seq <= buf[-1].seq:
@@ -252,15 +592,68 @@ class OrderedJournal:
                                     self._evicted_before_seq.get(inst_id, 1),
                                     evicted.seq + 1,
                                 )
-                            buf.append(JournalRecord(seq=seq, enqueued_utc_ms=now_ms, event=ev))
+                            enq_ts = int(ev.get("capture_time_utc_ms") or now_ms)
+                            buf.append(JournalRecord(seq=seq, enqueued_utc_ms=enq_ts, event=ev))
+                            self._recompute_inst_stats_locked(inst_id)
                             recovered += 1
             except OSError as exc:
                 logger.warning("mt5_journal: spool recovery read failed (%s): %s", path, exc)
         self.spool_recovered_events += recovered
         return recovered
 
+    def read_from_spool(
+        self,
+        instrument_id: str,
+        after_seq: int,
+        *,
+        max_items: int = 256,
+        stream_epoch: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Scan all available disk spool segments for `(feed_id, stream_epoch, instrument_id)`
+        with `seq > after_seq`. Used when events were evicted from RAM."""
+        if self._spool_path is None:
+            return []
+        self.flush_spool(timeout_sec=1.0)
+        target_epoch = stream_epoch or self.stream_epoch
+        found: dict[int, dict[str, Any]] = {}
+        self.spool_disk_reads += 1
+        for path in self._list_spool_files_ordered():
+            if not path.is_file():
+                continue
+            try:
+                with path.open("r", encoding="utf-8") as fh:
+                    for raw_line in fh:
+                        line = raw_line.strip()
+                        if not line:
+                            continue
+                        try:
+                            row = json.loads(line)
+                        except json.JSONDecodeError:
+                            self.spool_corrupt_lines += 1
+                            continue
+                        if not isinstance(row, dict):
+                            continue
+                        if row.get("feed_id") != self.feed_id:
+                            continue
+                        row_ep = row.get("stream_epoch")
+                        if row_ep and row_ep != target_epoch:
+                            continue
+                        if row.get("instrument_id") != instrument_id:
+                            continue
+                        seq = row.get("seq")
+                        ev = row.get("event")
+                        if isinstance(seq, int) and seq > after_seq and isinstance(ev, dict) and seq not in found:
+                            found[seq] = ev
+            except OSError as exc:
+                logger.warning("mt5_journal: disk spool read failed (%s): %s", path, exc)
+        if not found:
+            return []
+        ordered_seqs = sorted(found.keys())[:max_items]
+        return [found[s] for s in ordered_seqs]
+
     def close(self) -> None:
         """Flush checkpoints and stop background spool writer cleanly."""
+        self.flush_spool(timeout_sec=2.0)
         self.save_checkpoints()
         if self._spool_q is not None:
             self._spool_stop.set()
@@ -271,6 +664,64 @@ class OrderedJournal:
             if self._spool_thread is not None and self._spool_thread.is_alive():
                 self._spool_thread.join(timeout=2.0)
 
+    # ------------------------------------------------------------------
+    # Incremental stats & RAM pruning helpers (called under self._lock)
+    # ------------------------------------------------------------------
+    def _recompute_inst_stats_locked(self, instrument_id: str) -> None:
+        resolved = self._resolved_seq.get(instrument_id, 0)
+        next_s = self._next_seq.get(instrument_id, 1)
+        latest = max(0, next_s - 1)
+        pending = max(0, latest - resolved)
+        if pending <= 0:
+            self._unacked_count_by_inst.pop(instrument_id, None)
+            self._oldest_unacked_ts_by_inst.pop(instrument_id, None)
+            return
+        self._unacked_count_by_inst[instrument_id] = pending
+        buf = self._buffers.get(instrument_id)
+        if buf:
+            oldest: int | None = None
+            for rec in buf:
+                if rec.seq > resolved:
+                    oldest = rec.enqueued_utc_ms
+                    break
+            if oldest is not None:
+                self._oldest_unacked_ts_by_inst[instrument_id] = oldest
+            else:
+                self._oldest_unacked_ts_by_inst.setdefault(instrument_id, int(time.time() * 1000))
+
+    def _prune_acked_ram_locked(self, instrument_id: str) -> None:
+        """Immediately free acked/resolved records from RAM beyond small retention window."""
+        buf = self._buffers.get(instrument_id)
+        if not buf:
+            return
+        resolved = self._resolved_seq.get(instrument_id, 0)
+        keep_from = max(1, resolved - self._acked_retention + 1)
+        while buf and buf[0].seq < keep_from and buf[0].seq <= resolved:
+            evicted = buf.popleft()
+            self._evicted_before_seq[instrument_id] = max(
+                self._evicted_before_seq.get(instrument_id, 1),
+                evicted.seq + 1,
+            )
+
+    def _record_missing_range_locked(self, instrument_id: str, from_seq: int, to_seq: int) -> None:
+        if to_seq < from_seq:
+            return
+        ranges = self._missing_ranges.setdefault(instrument_id, [])
+        ranges.append((from_seq, to_seq))
+        ranges.sort()
+        merged: list[tuple[int, int]] = []
+        for lo, hi in ranges:
+            if merged and lo <= merged[-1][1] + 1:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+            else:
+                merged.append((lo, hi))
+        if len(merged) > 64:
+            merged = merged[-64:]
+        self._missing_ranges[instrument_id] = merged
+
+    # ------------------------------------------------------------------
+    # Sequence allocation and atomic append
+    # ------------------------------------------------------------------
     def allocate_seq(self, instrument_id: str) -> int:
         with self._lock:
             seq = self._next_seq.get(instrument_id, 1)
@@ -301,9 +752,20 @@ class OrderedJournal:
 
             if len(buf) >= self._max_per_inst:
                 evicted = buf.popleft()
-                self._evicted_before_seq[instrument_id] = evicted.seq + 1
+                self._evicted_before_seq[instrument_id] = max(
+                    self._evicted_before_seq.get(instrument_id, 1),
+                    evicted.seq + 1,
+                )
 
             buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event))
+            if seq > self._active_seg_max_seq.get(instrument_id, 0):
+                self._active_seg_max_seq[instrument_id] = seq
+
+            resolved = self._resolved_seq.get(instrument_id, 0)
+            if seq > resolved:
+                self._unacked_count_by_inst[instrument_id] = max(0, seq - resolved)
+                if instrument_id not in self._oldest_unacked_ts_by_inst:
+                    self._oldest_unacked_ts_by_inst[instrument_id] = ts
 
             if self._spool_path is not None:
                 spool_line = dumps_strict(
@@ -357,6 +819,8 @@ class OrderedJournal:
                     )
                 buf.append(JournalRecord(seq=seq, enqueued_utc_ms=ts, event=event))
                 seqs.append(seq)
+                if seq > self._active_seg_max_seq.get(instrument_id, 0):
+                    self._active_seg_max_seq[instrument_id] = seq
                 if self._spool_path is not None:
                     spool_lines.append(
                         dumps_strict(
@@ -369,21 +833,64 @@ class OrderedJournal:
                             }
                         )
                     )
+            if seqs:
+                resolved = self._resolved_seq.get(instrument_id, 0)
+                if seqs[-1] > resolved:
+                    self._unacked_count_by_inst[instrument_id] = max(0, seqs[-1] - resolved)
+                    if instrument_id not in self._oldest_unacked_ts_by_inst:
+                        self._oldest_unacked_ts_by_inst[instrument_id] = ts
         if spool_lines:
             self._enqueue_spool_lines(spool_lines)
         return seqs
 
-    def ack(self, instrument_id: str, highest_contiguous_durable_seq: int) -> int:
-        """Advance delivery ACK cursor monotonically for `instrument_id`."""
+    # ------------------------------------------------------------------
+    # ACK & Resolved Watermarks
+    # ------------------------------------------------------------------
+    def ack(
+        self,
+        instrument_id: str,
+        highest_contiguous_durable_seq: int,
+        *,
+        highest_delivered_seq: int | None = None,
+        highest_resolved_seq: int | None = None,
+    ) -> int:
+        """Advance delivery ACK and resolved watermarks monotonically for `instrument_id`.
+
+        - `highest_delivered_seq`: highest actually delivered sequence (defaults to `highest_contiguous_durable_seq`).
+        - `highest_resolved_seq`: highest resolved sequence including declared unrecoverable gaps
+          (defaults to `max(highest_contiguous_durable_seq, delivered)`).
+        """
+        deliv = int(highest_delivered_seq if highest_delivered_seq is not None else highest_contiguous_durable_seq)
+        resolv = int(
+            highest_resolved_seq
+            if highest_resolved_seq is not None
+            else max(int(highest_contiguous_durable_seq), deliv)
+        )
         with self._lock:
-            prev = self._acked_seq.get(instrument_id, 0)
-            if highest_contiguous_durable_seq > prev:
-                self._acked_seq[instrument_id] = int(highest_contiguous_durable_seq)
-            return self._acked_seq.get(instrument_id, 0)
+            prev_ack = self._acked_seq.get(instrument_id, 0)
+            if deliv > prev_ack:
+                self._acked_seq[instrument_id] = deliv
+            prev_res = self._resolved_seq.get(instrument_id, 0)
+            if resolv > prev_res:
+                self._resolved_seq[instrument_id] = resolv
+            if self._live_sent_seq.get(instrument_id, 0) < self._resolved_seq.get(instrument_id, 0):
+                self._live_sent_seq[instrument_id] = self._resolved_seq[instrument_id]
+            self._prune_acked_ram_locked(instrument_id)
+            self._recompute_inst_stats_locked(instrument_id)
+            return self._resolved_seq.get(instrument_id, 0)
+
+    def mark_unrecoverable_gap_declared(self, instrument_id: str, from_seq: int, to_seq: int) -> None:
+        """Record an explicitly verified unrecoverable missing range without advancing `acked_seq`."""
+        with self._lock:
+            self._record_missing_range_locked(instrument_id, from_seq, to_seq)
 
     def acked_seq(self, instrument_id: str) -> int:
         with self._lock:
             return self._acked_seq.get(instrument_id, 0)
+
+    def resolved_seq(self, instrument_id: str) -> int:
+        with self._lock:
+            return self._resolved_seq.get(instrument_id, 0)
 
     def latest_seq(self, instrument_id: str) -> int:
         with self._lock:
@@ -395,16 +902,139 @@ class OrderedJournal:
                 return 0
             return max(self._acked_seq.values())
 
-    def unacked_events(self, instrument_id: str, *, max_items: int = 256) -> list[dict[str, Any]]:
-        """Return ordered events with seq > acked_seq without mutating ACK state."""
+    # ------------------------------------------------------------------
+    # Separated LIVE vs Replay Cursors (Zero Head-of-Line Blocking)
+    # ------------------------------------------------------------------
+    def live_events(self, instrument_id: str, *, max_items: int = 128) -> list[dict[str, Any]]:
+        """Return strictly fresh events (`seq > max(live_sent_seq, resolved_seq)`) for immediate LIVE delivery.
+
+        NEVER returns older unacked replay events, preventing head-of-line blocking.
+        """
         with self._lock:
-            acked = self._acked_seq.get(instrument_id, 0)
+            floor = max(
+                self._live_sent_seq.get(instrument_id, 0),
+                self._resolved_seq.get(instrument_id, 0),
+            )
+            buf = self._buffers.get(instrument_id)
+            if not buf or buf[-1].seq <= floor:
+                return []
+            out: list[dict[str, Any]] = []
+            for rec in buf:
+                if rec.seq > floor:
+                    out.append(rec.event)
+                    if len(out) >= max_items:
+                        break
+            return out
+
+    def mark_live_sent(self, instrument_id: str, seq: int) -> None:
+        with self._lock:
+            if seq > self._live_sent_seq.get(instrument_id, 0):
+                self._live_sent_seq[instrument_id] = int(seq)
+
+    def reset_live_cursors(self) -> None:
+        """Reset LIVE cursors on reconnect so unacked events are cleanly handled by Replay lane."""
+        with self._lock:
+            # Keep live_sent_seq at latest_seq so only newly arriving ticks after reconnect go to LIVE lane,
+            # while all pre-reconnect unacked events flow exclusively through Replay lane (no LIVE/Replay mix).
+            for inst_id, next_s in self._next_seq.items():
+                latest = max(0, next_s - 1)
+                if latest > self._live_sent_seq.get(inst_id, 0):
+                    self._live_sent_seq[inst_id] = latest
+
+    def instruments_with_live_pending(self) -> list[str]:
+        with self._lock:
+            out: list[str] = []
+            for inst_id, buf in self._buffers.items():
+                floor = max(self._live_sent_seq.get(inst_id, 0), self._resolved_seq.get(inst_id, 0))
+                if buf and buf[-1].seq > floor:
+                    out.append(inst_id)
+            return out
+
+    def instruments_with_replay_pending(self) -> list[str]:
+        with self._lock:
+            out: list[str] = []
+            for inst_id, next_s in self._next_seq.items():
+                resolved = self._resolved_seq.get(inst_id, 0)
+                live_sent = self._live_sent_seq.get(inst_id, 0)
+                latest = max(0, next_s - 1)
+                # Replay covers unacked events already sent on LIVE (or pre-reconnect unacked)
+                if min(latest, live_sent) > resolved:
+                    out.append(inst_id)
+            return out
+
+    def replay_unacked_events(self, instrument_id: str, *, max_items: int = 128) -> ReplaySlice:
+        """Return ordered unacked replay events (`resolved_seq < seq <= live_sent_seq`).
+
+        If `resolved_seq + 1` was evicted from RAM, scans ALL disk spool segments FIRST.
+        Returns `missing_range=(resolved_seq + 1, first_available - 1)` ONLY if the gap is
+        confirmed absent from both RAM and every available disk segment.
+        """
+        with self._lock:
+            resolved = self._resolved_seq.get(instrument_id, 0)
+            latest = max(0, self._next_seq.get(instrument_id, 1) - 1)
+            if latest <= resolved:
+                return ReplaySlice(events=[])
+            expected_next = resolved + 1
+            buf = self._buffers.get(instrument_id)
+            ram_events: list[dict[str, Any]] = []
+            ram_first_unacked: int | None = None
+            if buf:
+                for rec in buf:
+                    if rec.seq > resolved:
+                        if ram_first_unacked is None:
+                            ram_first_unacked = rec.seq
+                        ram_events.append(rec.event)
+                        if len(ram_events) >= max_items:
+                            break
+
+        # Happy path: next expected seq is in RAM
+        if ram_first_unacked == expected_next:
+            return ReplaySlice(events=ram_events, missing_range=None, from_disk=False)
+
+        # Not in RAM: MUST check disk spool segments before declaring any gap
+        disk_events = self.read_from_spool(instrument_id, resolved, max_items=max_items)
+        if disk_events:
+            first_disk_seq = int(disk_events[0]["seq"])
+            if first_disk_seq == expected_next:
+                return ReplaySlice(events=disk_events, missing_range=None, from_disk=True)
+            # Disk has earlier events than RAM, or starts after a real hole
+            first_avail = min(first_disk_seq, ram_first_unacked) if ram_first_unacked is not None else first_disk_seq
+            if first_avail > expected_next:
+                return ReplaySlice(
+                    events=disk_events,
+                    missing_range=(expected_next, first_avail - 1),
+                    from_disk=True,
+                )
+            return ReplaySlice(events=disk_events, missing_range=None, from_disk=True)
+
+        # Nothing on disk either: check RAM
+        if ram_first_unacked is not None and ram_first_unacked > expected_next:
+            return ReplaySlice(
+                events=ram_events,
+                missing_range=(expected_next, ram_first_unacked - 1),
+                from_disk=False,
+            )
+        if latest >= expected_next:
+            return ReplaySlice(
+                events=[],
+                missing_range=(expected_next, latest),
+                from_disk=False,
+            )
+        return ReplaySlice(events=[])
+
+    # ------------------------------------------------------------------
+    # Backwards-compatible methods
+    # ------------------------------------------------------------------
+    def unacked_events(self, instrument_id: str, *, max_items: int = 256) -> list[dict[str, Any]]:
+        """Return ordered events with seq > resolved_seq without mutating ACK state."""
+        with self._lock:
+            resolved = self._resolved_seq.get(instrument_id, 0)
             buf = self._buffers.get(instrument_id)
             if not buf:
                 return []
             out: list[dict[str, Any]] = []
             for rec in buf:
-                if rec.seq > acked:
+                if rec.seq > resolved:
                     out.append(rec.event)
                     if len(out) >= max_items:
                         break
@@ -419,43 +1049,84 @@ class OrderedJournal:
     ) -> tuple[list[dict[str, Any]], bool]:
         """Return `(events, expired)` strictly after `after_seq`.
 
-        If `after_seq + 1 < earliest_retained_seq`, `expired` is True so callers emit `REPLAY_EXPIRED`.
+        Checks disk spool segments before declaring `expired=True`!
         """
         with self._lock:
             evicted_before = self._evicted_before_seq.get(instrument_id, 1)
-            expired = (after_seq + 1) < evicted_before
             buf = self._buffers.get(instrument_id)
-            if not buf:
-                return [], expired
-            out: list[dict[str, Any]] = []
-            for rec in buf:
-                if rec.seq > after_seq:
-                    out.append(rec.event)
-                    if len(out) >= max_items:
-                        break
-            return out, expired
+            ram_out: list[dict[str, Any]] = []
+            if buf:
+                for rec in buf:
+                    if rec.seq > after_seq:
+                        ram_out.append(rec.event)
+                        if len(ram_out) >= max_items:
+                            break
+        ram_expired = (after_seq + 1) < evicted_before
+        if not ram_expired:
+            return ram_out, False
+
+        # Check disk spool segments before declaring REPLAY_EXPIRED
+        disk_out = self.read_from_spool(instrument_id, after_seq, max_items=max_items)
+        if disk_out:
+            first_disk = int(disk_out[0]["seq"])
+            if first_disk <= after_seq + 1:
+                return disk_out, False
+            return disk_out, True
+        return ram_out, True
 
     def queue_stats(self, *, now_utc_ms: int | None = None) -> tuple[int, int]:
-        """Return `(unacked_count, oldest_unacked_age_ms)` across all instruments."""
+        """Return `(unacked_count, oldest_unacked_age_ms)` across all instruments in O(instruments)."""
         now_ms = int(now_utc_ms if now_utc_ms is not None else time.time() * 1000)
-        unacked = 0
-        oldest_ts: int | None = None
         with self._lock:
-            for inst_id, buf in self._buffers.items():
-                acked = self._acked_seq.get(inst_id, 0)
-                for rec in buf:
-                    if rec.seq > acked:
-                        unacked += 1
-                        if oldest_ts is None or rec.enqueued_utc_ms < oldest_ts:
-                            oldest_ts = rec.enqueued_utc_ms
+            unacked = sum(self._unacked_count_by_inst.values())
+            oldest_ts = min(self._oldest_unacked_ts_by_inst.values()) if self._oldest_unacked_ts_by_inst else None
         oldest_age = max(0, now_ms - oldest_ts) if oldest_ts is not None else 0
         return unacked, oldest_age
 
     def instruments_with_unacked(self) -> list[str]:
         with self._lock:
-            out: list[str] = []
-            for inst_id, buf in self._buffers.items():
-                acked = self._acked_seq.get(inst_id, 0)
-                if buf and buf[-1].seq > acked:
-                    out.append(inst_id)
-            return out
+            return [iid for iid, cnt in self._unacked_count_by_inst.items() if cnt > 0]
+
+    def diagnostic_snapshot(self, *, now_utc_ms: int | None = None) -> dict[str, Any]:
+        """Return structured diagnostics for status API telemetry."""
+        now_ms = int(now_utc_ms if now_utc_ms is not None else time.time() * 1000)
+        with self._lock:
+            pending_total = sum(self._unacked_count_by_inst.values())
+            oldest_ts = min(self._oldest_unacked_ts_by_inst.values()) if self._oldest_unacked_ts_by_inst else None
+            live_pending = 0
+            replay_backlog = 0
+            for iid, next_s in self._next_seq.items():
+                latest = max(0, next_s - 1)
+                resolved = self._resolved_seq.get(iid, 0)
+                live_sent = self._live_sent_seq.get(iid, 0)
+                floor = max(live_sent, resolved)
+                if latest > floor:
+                    live_pending += latest - floor
+                if min(latest, live_sent) > resolved:
+                    replay_backlog += min(latest, live_sent) - resolved
+            ram_buffered = sum(len(b) for b in self._buffers.values())
+            missing = {k: [list(r) for r in v] for k, v in self._missing_ranges.items() if v}
+            ack_wm = dict(self._acked_seq)
+            res_wm = dict(self._resolved_seq)
+            latest_wm = {k: max(0, v - 1) for k, v in self._next_seq.items()}
+        return {
+            "stream_epoch": self.stream_epoch,
+            "journal_pending_events": pending_total,
+            "oldest_unacked_age_ms": max(0, now_ms - oldest_ts) if oldest_ts is not None else 0,
+            "live_queue_depth": live_pending,
+            "replay_queue_depth": replay_backlog,
+            "replay_backlog": replay_backlog,
+            "ram_buffered_events": ram_buffered,
+            "spool_size_bytes": self.spool_size_bytes(),
+            "spool_rotations": self.spool_rotations,
+            "spool_corrupt_lines": self.spool_corrupt_lines,
+            "spool_disk_reads": self.spool_disk_reads,
+            "spool_disk_full_events": self.spool_disk_full_events,
+            "spool_segments_pruned": self.spool_segments_pruned,
+            "spool_segments_retained_unacked": self.spool_segments_retained_unacked,
+            "missing_seq_ranges": missing,
+            "ack_watermark_by_instrument": ack_wm,
+            "resolved_watermark_by_instrument": res_wm,
+            "latest_seq_by_instrument": latest_wm,
+            "archived_epochs_count": len(self._archived_epochs),
+        }

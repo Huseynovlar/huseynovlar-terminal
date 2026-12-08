@@ -28,7 +28,7 @@ if ! docker inspect "$FEEDER_CONTAINER" >/dev/null 2>&1; then
   exit 1
 fi
 
-GUI_PROGS=(xfce4 xfce xfwm4 xfdesktop xfce4-panel x11vnc vnc novnc websockify xrdp)
+GUI_PROGS=(x11vnc vnc novnc websockify xrdp)
 
 case "$MODE" in
   --status)
@@ -39,32 +39,31 @@ case "$MODE" in
     ;;
 
   --apply|--disable-vnc)
-    echo "Applying persistent headless optimization on '$FEEDER_CONTAINER' (preserving Xvfb + MT5 + market-feeder)..."
+    echo "Applying persistent headless optimization on '$FEEDER_CONTAINER' (preserving Xvfb + XFCE + MT5 + market-feeder; disabling VNC/RDP/noVNC only)..."
     docker exec "$FEEDER_CONTAINER" bash -lc '
       set -e
-      GUI_PAT="xfce|xfwm4|xfdesktop|x11vnc|novnc|websockify|xrdp|vnc"
-      # 1. Stop unnecessary GUI supervisor programs if managed by supervisord
+      VNC_PAT="x11vnc|novnc|websockify|xrdp|vnc"
+      # 1. Stop remote-desktop supervisor programs if managed by supervisord (NEVER stop Xvfb, XFCE, MT5, or market-feeder)
       if command -v supervisorctl >/dev/null 2>&1; then
-        for prog in $(supervisorctl status 2>/dev/null | awk "{print \$1}" | grep -iE "$GUI_PAT" || true); do
+        for prog in $(supervisorctl status 2>/dev/null | awk "{print \$1}" | grep -iE "$VNC_PAT" || true); do
           echo "  Stopping supervisor program: $prog"
           supervisorctl stop "$prog" || true
         done
       fi
-      # 2. Persist autostart=false in supervisor config files for GUI/VNC programs (with backup)
+      # 2. Persist autostart=false in supervisor config files for VNC/RDP/noVNC programs only
       for conf in /etc/supervisor/conf.d/*.conf /etc/supervisord.conf; do
         [ -f "$conf" ] || continue
-        if grep -qiE "^\[program:.*($GUI_PAT)" "$conf"; then
-          cp -n "$conf" "${conf}.bak.pre-headless" 2>/dev/null || true
+        if grep -qiE "^\[program:.*($VNC_PAT)" "$conf"; then
           python3 - "$conf" << "PYEOF"
 import re, sys
 p = sys.argv[1]
 text = open(p, encoding="utf-8").read()
-gui_re = re.compile(r"(xfce|xfwm4|xfdesktop|x11vnc|novnc|websockify|xrdp|vnc)", re.I)
+vnc_re = re.compile(r"(x11vnc|novnc|websockify|xrdp|vnc)", re.I)
 blocks = re.split(r"(?m)(?=^\[)", text)
 out = []
 for blk in blocks:
     header = blk.splitlines()[0] if blk.splitlines() else ""
-    if header.startswith("[program:") and gui_re.search(header):
+    if header.startswith("[program:") and vnc_re.search(header):
         if re.search(r"(?m)^autostart\s*=", blk):
             blk = re.sub(r"(?m)^autostart\s*=.*$", "autostart=false", blk)
         else:
@@ -72,14 +71,14 @@ for blk in blocks:
     out.append(blk)
 open(p, "w", encoding="utf-8").write("".join(out))
 PYEOF
-          echo "  Persisted autostart=false for GUI/VNC in $conf"
+          echo "  Persisted autostart=false for VNC/RDP/noVNC in $conf"
         fi
       done
-      # 3. Stop any stray desktop/VNC processes (NEVER touch Xvfb, terminal64.exe, wineserver, market-feeder)
-      for proc in xfwm4 xfdesktop xfce4-panel xfce4-session x11vnc websockify xrdp; do
+      # 3. Stop any stray VNC/RDP processes (NEVER touch Xvfb, XFCE, terminal64.exe, wineserver, market-feeder)
+      for proc in x11vnc websockify xrdp; do
         pkill -TERM -x "$proc" 2>/dev/null || true
       done
-      echo "Headless optimization applied. Xvfb & MT5 remain running."
+      echo "Headless VNC/RDP optimization applied. Xvfb, XFCE, MT5 & market-feeder remain running."
     '
     ;;
 

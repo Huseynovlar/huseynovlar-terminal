@@ -357,14 +357,17 @@ class NativeIpcBridge:
 
         # Durable ACK tracking per (native_epoch, instrument_id) for resume on MQ5 reconnect
         self._native_acked_seq: dict[tuple[str, str], int] = {}
+        self._native_ooo_intervals: dict[tuple[str, str], list[tuple[int, int]]] = {}
+        self._max_native_ooo_intervals: int = 256
+        self._seen_native_epochs: deque[str] = deque(maxlen=4)
 
-        # Telemetry & bounded inbound buffer
+        # Telemetry & bounded diagnostic ring (strictly capped to prevent RAM growth)
         self.frames_received: int = 0
         self.frames_rejected: int = 0
         self.auth_failures: int = 0
         self.acks_sent: int = 0
         self.resumes_sent: int = 0
-        self.recent_frames: deque[dict[str, Any]] = deque(maxlen=4096)
+        self.recent_frames: deque[dict[str, Any]] = deque(maxlen=64)
 
         self._shadow_path = Path(config.shadow_log_path) if config.shadow_log_path else None
         if self._shadow_path is not None:
@@ -467,6 +470,56 @@ class NativeIpcBridge:
         with contextlib.suppress(OSError), self._shadow_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(frame, allow_nan=False, separators=(",", ":")) + "\n")
 
+    def _advance_native_contiguous_ack(self, key: tuple[str, str], events: list[dict[str, Any]]) -> int:
+        """Advance contiguous durable ACK for `(native_epoch, instrument_id)` using bounded intervals."""
+        highest = self._native_acked_seq.get(key)
+        intervals = self._native_ooo_intervals.setdefault(key, [])
+        for ev in events:
+            seq_raw = ev.get("seq")
+            if not isinstance(seq_raw, int) or seq_raw < 1:
+                continue
+            seq = int(seq_raw)
+            if highest is None:
+                highest = seq
+                continue
+            if seq <= highest:
+                continue
+            if seq == highest + 1:
+                highest = seq
+                while intervals and intervals[0][0] <= highest + 1:
+                    lo, hi = intervals.pop(0)
+                    highest = max(highest, hi)
+                continue
+            # Out-of-order seq: merge into compact interval list
+            inserted = False
+            for idx, (lo, hi) in enumerate(intervals):
+                if lo <= seq <= hi:
+                    inserted = True
+                    break
+                if seq == lo - 1:
+                    intervals[idx] = (seq, hi)
+                    inserted = True
+                    break
+                if seq == hi + 1:
+                    intervals[idx] = (lo, seq)
+                    if idx + 1 < len(intervals) and intervals[idx + 1][0] <= seq + 1:
+                        _, next_hi = intervals.pop(idx + 1)
+                        intervals[idx] = (lo, max(seq, next_hi))
+                    inserted = True
+                    break
+                if seq < lo:
+                    if len(intervals) < self._max_native_ooo_intervals:
+                        intervals.insert(idx, (seq, seq))
+                    inserted = True
+                    break
+            if not inserted and len(intervals) < self._max_native_ooo_intervals:
+                intervals.append((seq, seq))
+        if highest is not None:
+            self._native_acked_seq[key] = highest
+        if not intervals:
+            self._native_ooo_intervals.pop(key, None)
+        return highest if highest is not None else 0
+
     async def _handle_connection(self, websocket: Any) -> None:
         # Close any superseded connection so only one MQ5 adapter session is active at a time
         if self._active_ws is not None and self._active_ws is not websocket:
@@ -511,6 +564,15 @@ class NativeIpcBridge:
                 if msg_type == "hello":
                     self.native_feed_id = feed_id
                     self.native_stream_epoch = stream_epoch
+                    if stream_epoch not in self._seen_native_epochs:
+                        self._seen_native_epochs.append(stream_epoch)
+                        keep_epochs = set(self._seen_native_epochs)
+                        for k in list(self._native_acked_seq.keys()):
+                            if k[0] not in keep_epochs:
+                                self._native_acked_seq.pop(k, None)
+                        for k in list(self._native_ooo_intervals.keys()):
+                            if k[0] not in keep_epochs:
+                                self._native_ooo_intervals.pop(k, None)
                     self.hello_received = True
                     if self.catalog_received and self.handshake_completed_since_mono is None:
                         self.handshake_completed_since_mono = time.monotonic()
@@ -555,25 +617,30 @@ class NativeIpcBridge:
                 elif msg_type == "heartbeat" and isinstance(frame.get("metrics"), dict):
                     self.last_heartbeat_metrics = dict(frame["metrics"])
 
-                # Forward to feeder callback (active publish or shadow comparison)
+                # Forward to feeder callback (active publish or shadow comparison).
+                # Native IPC ACK is sent ONLY after guaranteed durable acceptance into the journal.
+                durable_accepted = True
                 if self._on_frame is not None:
-                    res = self._on_frame(frame)
-                    if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
-                        await res
+                    try:
+                        res = self._on_frame(frame)
+                        if asyncio.iscoroutine(res) or isinstance(res, Awaitable):
+                            res = await res
+                        if res is False:
+                            durable_accepted = False
+                    except Exception as exc:  # noqa: BLE001
+                        durable_accepted = False
+                        logger.warning("native_bridge: on_frame failed; withholding native ACK (%s)", exc)
 
-                # Send durable ACK back to MQ5 for tick_batch
-                if msg_type == "tick_batch":
+                # Send contiguous durable ACK back to MQ5 for tick_batch ONLY when durably accepted
+                if msg_type == "tick_batch" and durable_accepted:
                     inst_id = frame["instrument_id"]
-                    highest_seq = int(frame["events"][-1]["seq"])
                     key = (stream_epoch, inst_id)
-                    prev = self._native_acked_seq.get(key, 0)
-                    if highest_seq > prev:
-                        self._native_acked_seq[key] = highest_seq
+                    highest = self._advance_native_contiguous_ack(key, frame["events"])
                     ack_msg = build_ack(
                         feed_id=feed_id,
                         stream_epoch=stream_epoch,
                         instrument_id=inst_id,
-                        highest_contiguous_durable_seq=self._native_acked_seq[key],
+                        highest_contiguous_durable_seq=highest,
                     )
                     ack_raw = dumps_strict(ack_msg)
                     async with self._send_lock:

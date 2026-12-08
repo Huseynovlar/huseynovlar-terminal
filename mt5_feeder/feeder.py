@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import json
 import logging
 import math
@@ -24,6 +25,7 @@ import random
 import signal
 import socket
 import sys
+import threading
 import time
 import uuid
 from collections import deque
@@ -678,8 +680,10 @@ class MT5MarketFeeder:
             fsync_policy=config.journal_fsync_policy,
             max_spool_bytes=config.journal_max_spool_bytes,
         )
-        recovered_cnt = self.journal.recover_from_spool()
+        recovered_cnt = self.journal.recover_from_spool(adopt_checkpoint_epoch=True)
+        self.stream_epoch = self.journal.stream_epoch
         if recovered_cnt > 0:
+            self.journal.reset_live_cursors()
             self.metrics.inc("spool_recovered_events", recovered_cnt)
         self.cursor_engine = TickCursorEngine(metrics=self.metrics)
         self.active_scheduler = ActiveInstrumentScheduler(target_interval_ms=config.active_poll_ms)
@@ -724,6 +728,15 @@ class MT5MarketFeeder:
         self._native_flush_lock = asyncio.Lock()
         self._pending_native_catalog: dict[str, Any] | None = None
         self._inflight_sent: dict[str, tuple[int, float]] = {}
+        # Replay lane exponential backoff & idempotent unrecoverable-gap notification state
+        self._replay_backoff: dict[str, tuple[int, float]] = {}  # inst_id -> (attempts, next_retry_mono)
+        self._unacked_gap_notified: dict[str, tuple[int, int, float]] = {}  # inst_id -> (from_s, to_s, last_mono)
+        self._replay_rr_idx: int = 0
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
+        self._rpc_max_concurrent: int = 8
+        self._last_proc_cpu_sec: float = time.process_time()
+        self._last_proc_cpu_mono: float = time.monotonic()
+        self._last_proc_cpu_pct: float = 0.0
         if config.is_native_bridge_enabled:
             self.source_controller = ActiveSourceController(
                 mode=config.capture_mode,
@@ -809,15 +822,21 @@ class MT5MarketFeeder:
         )
         if transition is not None:
             self.stream_epoch = self.source_controller.current_epoch
-            self.journal.stream_epoch = self.stream_epoch
+            self.journal.rotate_epoch(self.stream_epoch)
             self._inflight_sent.clear()
+            self._replay_backoff.clear()
+            self._unacked_gap_notified.clear()
             # Purge stale old-epoch native outbound frames so old-epoch frames never leak across transitions
             self._purge_stale_native_queues(clear_all=(transition == "failover_to_python"))
             self.metrics.set_gauge("active_capture_source", self.source_controller.active_source)
         return transition
 
-    async def _on_native_frame(self, frame: dict[str, Any]) -> None:
-        """Handle a validated Protocol V2 frame received from HuseynovlarFeedAdapter.mq5 over 127.0.0.1."""
+    async def _on_native_frame(self, frame: dict[str, Any]) -> bool:
+        """Handle a validated Protocol V2 frame received from HuseynovlarFeedAdapter.mq5 over 127.0.0.1.
+
+        Returns True once the frame has been durably accepted (for tick_batch, appended to OrderedJournal),
+        so NativeIpcBridge only sends Native IPC ACK after durable acceptance.
+        """
         if self.config.capture_mode == "native_shadow":
             if self.shadow_reporter is not None:
                 if frame.get("type") == "catalog_snapshot":
@@ -827,14 +846,14 @@ class MT5MarketFeeder:
                 self.shadow_comparator.record_native_frame(frame)
             if frame.get("type") == "heartbeat" and isinstance(frame.get("metrics"), dict):
                 self.metrics.set_gauge("native_metrics", dict(frame["metrics"]))
-            return
+            return True
 
         if self.config.capture_mode != "native" or self.source_controller is None:
-            return
+            return False
 
         self._sync_native_source_state()
         if self.source_controller.active_source != "native":
-            return
+            return False
 
         msg_type = frame.get("type")
         if msg_type == "tick_batch":
@@ -843,19 +862,20 @@ class MT5MarketFeeder:
                 inst_id, list(frame["events"]), source="native"
             )
             if not filtered:
-                return
+                return True
             cap_ms = int(time.time() * 1000)
-            for ev in filtered:
-                seq = self.journal.allocate_seq(inst_id)
-                ev_copy = {**ev, "seq": seq}
-                self.journal.append(inst_id, ev_copy, now_utc_ms=cap_ms)
-                self.source_controller.record_published_seq(inst_id, seq)
-                self.metrics.inc("events_captured")
-                self.metrics.inc("events_durable")
+            # Strip native-local seq so OrderedJournal allocates contiguous monotonic seq atomically under lock
+            staged = [{k: v for k, v in ev.items() if k != "seq"} for ev in filtered]
+            seqs = self.journal.append_batch(inst_id, staged, now_utc_ms=cap_ms)
+            if seqs:
+                self.source_controller.record_published_seq(inst_id, seqs[-1])
+                self.metrics.inc("events_captured", len(seqs))
+                self.metrics.inc("events_durable", len(seqs))
                 self.metrics.mark_symbol_received(inst_id)
             # Keep AuthoritativeBarTracker aware of ticking instruments in Native Mode
             self.bar_tracker.note_tick_activity(inst_id)
             self._urgent_flush_event.set()
+            return True
         elif msg_type == "dom_snapshot":
             inst_id = str(frame.get("instrument_id") or "")
             if inst_id:
@@ -879,6 +899,7 @@ class MT5MarketFeeder:
             )
         elif msg_type == "heartbeat" and isinstance(frame.get("metrics"), dict):
             self.metrics.set_gauge("native_metrics", dict(frame["metrics"]))
+        return True
 
     def maybe_emit_shadow_report(
         self,
@@ -1156,7 +1177,7 @@ class MT5MarketFeeder:
                 rec.broker_symbol for rec in records if rec.instrument_id in active_ids
             )
             with contextlib.suppress(RuntimeError):
-                asyncio.get_running_loop().create_task(
+                t = asyncio.get_running_loop().create_task(
                     self.native_bridge.send_control(
                         {
                             "type": "active_subscriptions_sync",
@@ -1165,6 +1186,8 @@ class MT5MarketFeeder:
                         }
                     )
                 )
+                self._bg_tasks.add(t)
+                t.add_done_callback(self._bg_tasks.discard)
         return active_ids
 
     def _subscribe_dom_idempotent(self, canon: str, broker_sym: str) -> bool:
@@ -1235,7 +1258,18 @@ class MT5MarketFeeder:
                 )
             return
 
-        # Protocol V2 control messages: ack, resume, rpc_request
+        # Protocol V2 control messages: hello_ack, ack, resume, rpc_request
+        if msg_type == "hello_ack":
+            if msg.get("stream_epoch") == self.stream_epoch:
+                acked_map = msg.get("durable_acked_seq")
+                if isinstance(acked_map, dict):
+                    for inst_id, seq_val in acked_map.items():
+                        if isinstance(inst_id, str) and isinstance(seq_val, int) and seq_val > 0:
+                            self.journal.ack(inst_id, seq_val)
+                            self._replay_backoff.pop(inst_id, None)
+                            self._unacked_gap_notified.pop(inst_id, None)
+            return
+
         if msg_type == "ack":
             try:
                 ack_msg = validate_ack(msg)
@@ -1243,9 +1277,20 @@ class MT5MarketFeeder:
                 return
             if ack_msg["stream_epoch"] == self.stream_epoch:
                 inst_id = ack_msg["instrument_id"]
-                acked = self.journal.ack(inst_id, ack_msg["highest_contiguous_durable_seq"])
+                prev_resolved = self.journal.resolved_seq(inst_id)
+                resolved = self.journal.ack(
+                    inst_id,
+                    ack_msg["highest_contiguous_durable_seq"],
+                    highest_delivered_seq=ack_msg.get("highest_delivered_seq"),
+                    highest_resolved_seq=ack_msg.get("highest_resolved_seq"),
+                )
+                if resolved > prev_resolved:
+                    self._replay_backoff.pop(inst_id, None)
+                    prev_gap = self._unacked_gap_notified.get(inst_id)
+                    if prev_gap is not None and resolved >= prev_gap[1]:
+                        self._unacked_gap_notified.pop(inst_id, None)
                 prev_inflight = self._inflight_sent.get(inst_id)
-                if prev_inflight is not None and acked >= prev_inflight[0]:
+                if prev_inflight is not None and resolved >= prev_inflight[0]:
                     self._inflight_sent.pop(inst_id, None)
             return
 
@@ -1259,17 +1304,21 @@ class MT5MarketFeeder:
                 after_seq = cur["after_seq"]
                 events, expired = self.journal.replay_from(inst_id, after_seq, max_items=self.config.batch_max_events)
                 if expired:
-                    await send_fn(
-                        build_gap(
-                            feed_id=self.config.feed_id,
-                            stream_epoch=self.stream_epoch,
-                            instrument_id=inst_id,
-                            from_seq=after_seq + 1,
-                            to_seq=events[0]["seq"] - 1 if events else None,
-                            reason="REPLAY_EXPIRED",
-                            recoverable=False,
+                    to_seq = events[0]["seq"] - 1 if events else self.journal.latest_seq(inst_id)
+                    if to_seq >= after_seq + 1:
+                        self.journal.mark_unrecoverable_gap_declared(inst_id, after_seq + 1, to_seq)
+                        await send_fn(
+                            build_gap(
+                                feed_id=self.config.feed_id,
+                                stream_epoch=self.stream_epoch,
+                                instrument_id=inst_id,
+                                from_seq=after_seq + 1,
+                                to_seq=to_seq,
+                                reason="REPLAY_EXPIRED",
+                                recoverable=False,
+                                evidence={"verified_disk_spool": True},
+                            )
                         )
-                    )
                 if events:
                     rec = self.catalog.entries.get(inst_id)
                     broker_sym = rec.broker_symbol if rec else inst_id.rsplit(":", 1)[-1]
@@ -1281,6 +1330,7 @@ class MT5MarketFeeder:
                             provider_id=PROVIDER_ID,
                             broker_symbol=broker_sym,
                             events=events,
+                            is_replay=True,
                         )
                     )
             return
@@ -1616,10 +1666,10 @@ class MT5MarketFeeder:
         asks = tuple((lvl["price"], lvl["size"], lvl["book_type"]) for lvl in (dom.get("asks") or []))
         return (str(dom["depth_mode"]), bids, asks, tuple(dom.get("quality_flags") or ()))
 
-    async def poll_once(self, send_fn: Any, *, include_bars: bool = True) -> int:
+    async def poll_once(self, send_fn: Any, *, include_bars: bool = True, flush_outbound: bool = True) -> int:
         """Poll all active symbols and immediately push any changed ticks and subscribed DOM snapshots."""
         if self.config.is_v2_active:
-            return await self.poll_once_v2(send_fn, include_bars=include_bars)
+            return await self.poll_once_v2(send_fn, include_bars=include_bars, flush_outbound=flush_outbound)
 
         t0 = time.monotonic()
         sent = 0
@@ -1768,37 +1818,33 @@ class MT5MarketFeeder:
 
         return sent
 
-    async def _flush_unacked_journal_v2(
+    async def _flush_live_journal_v2(
         self,
         send_fn: Any,
         *,
         instrument_ids: list[str] | None = None,
         max_batches: int = 256,
         now_mono: float | None = None,
-        force_replay: bool = False,
     ) -> int:
-        """Flush unacked journal ticks in bounded batches with retry cooldown and zero ACK advancement on error."""
+        """Flush strictly fresh LIVE ticks (`seq > max(live_sent_seq, resolved_seq)`) with zero HOL blocking.
+
+        Prioritizes active subscribed instruments first and NEVER mixes Replay ticks into a LIVE batch.
+        """
         mono = now_mono if now_mono is not None else time.monotonic()
-        now_utc_ms = int(time.time() * 1000)
-        retry_sec = max(0.0, float(self.config.unacked_retry_sec))
-        targets = instrument_ids if instrument_ids is not None else self.journal.instruments_with_unacked()
+        targets = instrument_ids if instrument_ids is not None else self.journal.instruments_with_live_pending()
+        if not targets:
+            return 0
+        if instrument_ids is None and len(targets) > 1 and self._active_subscriptions:
+            active_keys = set(self._active_subscriptions.keys())
+            targets = sorted(targets, key=lambda iid: (0 if iid in active_keys else 1))
         sent = 0
         for inst_id in targets:
             if sent >= max_batches:
                 break
-            unacked = self.journal.unacked_events(inst_id, max_items=self.config.batch_max_events)
-            if not unacked:
-                self._inflight_sent.pop(inst_id, None)
+            fresh = self.journal.live_events(inst_id, max_items=self.config.batch_max_events)
+            if not fresh:
                 continue
-            top_seq = int(unacked[-1]["seq"])
-            prev_inflight = self._inflight_sent.get(inst_id)
-            if prev_inflight is not None and prev_inflight[0] >= top_seq and (mono - prev_inflight[1]) < retry_sec:
-                continue
-
-            oldest_cap = unacked[0].get("capture_time_utc_ms")
-            is_aged_spool = isinstance(oldest_cap, int) and (now_utc_ms - oldest_cap) > 5_000
-            batch_is_replay = bool(force_replay or (prev_inflight is not None) or is_aged_spool)
-
+            top_seq = int(fresh[-1]["seq"])
             rec = self.catalog.entries.get(inst_id)
             broker_sym = rec.broker_symbol if rec is not None else inst_id.rsplit(":", 1)[-1]
             batch_msg = build_tick_batch(
@@ -1807,23 +1853,162 @@ class MT5MarketFeeder:
                 instrument_id=inst_id,
                 provider_id=PROVIDER_ID,
                 broker_symbol=broker_sym,
-                events=unacked,
-                is_replay=batch_is_replay,
+                events=fresh,
+                is_replay=False,
             )
             send_t0 = time.monotonic()
             await send_fn(batch_msg)
-            self._inflight_sent[inst_id] = (top_seq, mono)
+            self.journal.mark_live_sent(inst_id, top_seq)
+            if inst_id not in self._inflight_sent:
+                self._inflight_sent[inst_id] = (top_seq, mono)
             if self.shadow_reporter is not None:
                 self.shadow_reporter.record_python_frame(batch_msg)
             elif self.shadow_comparator is not None:
                 self.shadow_comparator.record_python_frame(batch_msg)
-            if batch_is_replay:
-                self.metrics.inc("replay_batches_sent")
-                self.metrics.inc("replay_events_sent", len(unacked))
-            else:
-                self.metrics.capture_to_send_ms.observe((time.monotonic() - send_t0) * 1000.0)
-            self.metrics.inc("events_delivered", len(unacked))
+            self.metrics.capture_to_send_ms.observe((time.monotonic() - send_t0) * 1000.0)
+            self.metrics.inc("live_batches_sent")
+            self.metrics.inc("live_events_sent", len(fresh))
+            self.metrics.inc("events_delivered", len(fresh))
             sent += 1
+        return sent
+
+    async def _flush_replay_journal_v2(
+        self,
+        send_fn: Any,
+        *,
+        instrument_ids: list[str] | None = None,
+        max_batches: int = 8,
+        time_budget_ms: float = 15.0,
+        now_mono: float | None = None,
+        force_replay: bool = False,
+    ) -> int:
+        """Flush unacked Replay ticks with guaranteed bounded budget, exponential backoff,
+        disk-verified unrecoverable gap reporting, and strict `is_replay=True` labeling."""
+        mono = now_mono if now_mono is not None else time.monotonic()
+        deadline = time.monotonic() + max(0.001, float(time_budget_ms) / 1000.0)
+        base_retry = max(0.0, float(self.config.unacked_retry_sec))
+        targets = instrument_ids if instrument_ids is not None else self.journal.instruments_with_replay_pending()
+        if not targets:
+            return 0
+        if instrument_ids is None and len(targets) > 1:
+            start = self._replay_rr_idx % len(targets)
+            targets = targets[start:] + targets[:start]
+            self._replay_rr_idx = (start + 1) % len(targets)
+
+        sent = 0
+        for inst_id in targets:
+            if sent >= max_batches:
+                break
+            if sent > 0 and time.monotonic() >= deadline:
+                break
+
+            # Respect exponential retry backoff unless force_replay=True
+            prev_inflight = self._inflight_sent.get(inst_id)
+            backoff_state = self._replay_backoff.get(inst_id)
+            if not force_replay:
+                if backoff_state is not None and mono < backoff_state[1]:
+                    continue
+                if backoff_state is None and prev_inflight is not None and (mono - prev_inflight[1]) < base_retry:
+                    continue
+
+            rslice = self.journal.replay_unacked_events(inst_id, max_items=self.config.batch_max_events)
+            if not rslice.events and rslice.missing_range is None:
+                self._inflight_sent.pop(inst_id, None)
+                self._replay_backoff.pop(inst_id, None)
+                self._unacked_gap_notified.pop(inst_id, None)
+                continue
+
+            # If a verified missing range exists (absent from both RAM and ALL disk segments),
+            # emit an idempotent `gap(recoverable=False)` frame so Ingest can register the gap
+            # and advance resolved_seq without falsely confirming lost events as delivered.
+            if rslice.missing_range is not None:
+                from_s, to_s = rslice.missing_range
+                prev_gap = self._unacked_gap_notified.get(inst_id)
+                should_emit_gap = (
+                    force_replay
+                    or prev_gap is None
+                    or prev_gap[0] != from_s
+                    or prev_gap[1] != to_s
+                    or (mono - prev_gap[2]) >= max(base_retry, 2.0)
+                )
+                if should_emit_gap:
+                    self.journal.mark_unrecoverable_gap_declared(inst_id, from_s, to_s)
+                    gap_msg = build_gap(
+                        feed_id=self.config.feed_id,
+                        stream_epoch=self.stream_epoch,
+                        instrument_id=inst_id,
+                        from_seq=from_s,
+                        to_seq=to_s,
+                        reason="JOURNAL_SEQ_GAP",
+                        recoverable=False,
+                        evidence={"verified_disk_spool": True, "from_disk": rslice.from_disk},
+                    )
+                    await send_fn(gap_msg)
+                    self._unacked_gap_notified[inst_id] = (from_s, to_s, mono)
+                    self.metrics.inc("unrecoverable_gaps_emitted")
+                    sent += 1
+
+            if rslice.events and sent < max_batches:
+                top_seq = int(rslice.events[-1]["seq"])
+                rec = self.catalog.entries.get(inst_id)
+                broker_sym = rec.broker_symbol if rec is not None else inst_id.rsplit(":", 1)[-1]
+                batch_msg = build_tick_batch(
+                    feed_id=self.config.feed_id,
+                    stream_epoch=self.stream_epoch,
+                    instrument_id=inst_id,
+                    provider_id=PROVIDER_ID,
+                    broker_symbol=broker_sym,
+                    events=rslice.events,
+                    is_replay=True,
+                )
+                await send_fn(batch_msg)
+                self._inflight_sent[inst_id] = (top_seq, mono)
+                attempts = (backoff_state[0] + 1) if backoff_state is not None else 1
+                delay = min(30.0, max(base_retry, 0.25) * (2 ** min(attempts - 1, 4)))
+                self._replay_backoff[inst_id] = (attempts, mono + delay)
+                if self.shadow_reporter is not None:
+                    self.shadow_reporter.record_python_frame(batch_msg)
+                elif self.shadow_comparator is not None:
+                    self.shadow_comparator.record_python_frame(batch_msg)
+                self.metrics.inc("replay_batches_sent")
+                self.metrics.inc("replay_events_sent", len(rslice.events))
+                self.metrics.inc("retry_batches_sent")
+                self.metrics.inc("events_delivered", len(rslice.events))
+                sent += 1
+        return sent
+
+    async def _flush_unacked_journal_v2(
+        self,
+        send_fn: Any,
+        *,
+        instrument_ids: list[str] | None = None,
+        max_batches: int = 256,
+        now_mono: float | None = None,
+        force_replay: bool = False,
+        replay_max_batches: int = 8,
+        replay_time_budget_ms: float = 15.0,
+    ) -> int:
+        """Flush LIVE lane first (zero HOL blocking), then bounded Replay lane."""
+        mono = now_mono if now_mono is not None else time.monotonic()
+        sent = 0
+        if not force_replay:
+            sent += await self._flush_live_journal_v2(
+                send_fn,
+                instrument_ids=instrument_ids,
+                max_batches=max_batches,
+                now_mono=mono,
+            )
+        rem_budget = max(0, max_batches - sent)
+        if rem_budget > 0:
+            rep_cap = rem_budget if force_replay else min(rem_budget, replay_max_batches)
+            sent += await self._flush_replay_journal_v2(
+                send_fn,
+                instrument_ids=instrument_ids,
+                max_batches=rep_cap,
+                time_budget_ms=replay_time_budget_ms,
+                now_mono=mono,
+                force_replay=force_replay,
+            )
         return sent
 
     async def _poll_single_active_record_v2(
@@ -1901,10 +2086,11 @@ class MT5MarketFeeder:
             elif new_active_sig is not None:
                 self._last_active_tick_sig[inst_id] = new_active_sig
             if raw_rows:
+                _tmp_seq = itertools.count(1)
                 adv = self.cursor_engine.ingest_raw_ticks(
                     inst_id,
                     raw_rows,
-                    seq_allocator=self.journal.allocate_seq,
+                    seq_allocator=lambda _iid, _c=_tmp_seq: next(_c),
                     capture_time_utc_ms=cap_ms,
                 )
                 for gap in adv.gaps:
@@ -1928,7 +2114,8 @@ class MT5MarketFeeder:
                         inst_id, accepted, source=self.source_controller.active_source
                     )
                 if accepted:
-                    seqs = self.journal.append_batch(inst_id, accepted, now_utc_ms=cap_ms)
+                    staged = [{k: v for k, v in ev.items() if k != "seq"} for ev in accepted]
+                    seqs = self.journal.append_batch(inst_id, staged, now_utc_ms=cap_ms)
                     if self.source_controller is not None and seqs:
                         self.source_controller.record_published_seq(inst_id, seqs[-1])
                     self.metrics.inc("events_durable", len(accepted))
@@ -1951,9 +2138,8 @@ class MT5MarketFeeder:
                     raw_tick.get("flags"),
                 )
                 if self._last_tick_sig.get(inst_id) != sig:
-                    seq = self.journal.allocate_seq(inst_id)
                     ev = normalize_raw_tick(
-                        seq=seq,
+                        seq=1,
                         capture_time_utc_ms=cap_ms,
                         bid=raw_tick.get("bid"),
                         ask=raw_tick.get("ask"),
@@ -1971,7 +2157,8 @@ class MT5MarketFeeder:
                         else [ev]
                     )
                     if filtered_single:
-                        self.journal.append(inst_id, filtered_single[0], now_utc_ms=cap_ms)
+                        ev_clean = {k: v for k, v in filtered_single[0].items() if k != "seq"}
+                        seq = self.journal.append(inst_id, ev_clean, now_utc_ms=cap_ms)
                         if self.source_controller is not None:
                             self.source_controller.record_published_seq(inst_id, seq)
                         self.metrics.inc("events_captured")
@@ -2094,6 +2281,7 @@ class MT5MarketFeeder:
         *,
         now_mono: float | None = None,
         include_bars: bool = True,
+        flush_outbound: bool = True,
     ) -> int:
         """Protocol V2 capture cycle: independent ACTIVE Hot Lane interleaved with background scan + DOM + bars."""
         t0 = time.monotonic()
@@ -2104,7 +2292,7 @@ class MT5MarketFeeder:
         # Evaluate Native MQ5 <-> Python Capture source state & epoch fencing
         if self.source_controller is not None:
             self._sync_native_source_state(now_mono=mono)
-            if self.source_controller.consume_epoch_changed():
+            if flush_outbound and self.source_controller.consume_epoch_changed():
                 await send_fn(
                     build_hello(
                         feed_id=self.config.feed_id,
@@ -2115,14 +2303,18 @@ class MT5MarketFeeder:
                 )
                 sent += 1
 
-            # Single Active Publisher invariant: when Native MQ5 is active, flush native control frames,
-            # unacked journal ticks, and bounded authoritative CopyRates bars (NO Python tick/DOM polling!)
+            # Single Active Publisher invariant: when Native MQ5 is active, keep active subscriptions
+            # synced to MQ5, flush native control frames, LIVE ticks first, bounded Replay, and CopyRates bars.
             if self.config.capture_mode == "native" and self.source_controller.active_source == "native":
                 self.metrics.inc("native_primary_python_poll_skipped")
-                sent += await self._flush_native_control_frames_v2(send_fn, max_frames=256)
-                sent += await self._flush_unacked_journal_v2(send_fn, max_batches=256, now_mono=mono)
-                if include_bars:
-                    sent += await self.poll_authoritative_bars_v2(send_fn, now_mono=mono)
+                records_native = list(self.catalog.entries.values())
+                if records_native:
+                    self._effective_active_instrument_ids(records_native, now_mono=mono)
+                if flush_outbound:
+                    sent += await self._flush_native_control_frames_v2(send_fn, max_frames=256)
+                    sent += await self._flush_unacked_journal_v2(send_fn, max_batches=256, now_mono=mono)
+                    if include_bars:
+                        sent += await self.poll_authoritative_bars_v2(send_fn, now_mono=mono)
 
                 q_depth, q_age = self.journal.queue_stats()
                 self.metrics.set_gauge("queue_depth", q_depth)
@@ -2241,10 +2433,11 @@ class MT5MarketFeeder:
                     inst_id = rec.instrument_id
                     accepted_cnt = 0
                     if raw_rows:
+                        _tmp_bg_seq = itertools.count(1)
                         adv = self.cursor_engine.ingest_raw_ticks(
                             inst_id,
                             raw_rows,
-                            seq_allocator=self.journal.allocate_seq,
+                            seq_allocator=lambda _iid, _c=_tmp_bg_seq: next(_c),
                             capture_time_utc_ms=cap_ms,
                         )
                         for gap in adv.gaps:
@@ -2258,7 +2451,8 @@ class MT5MarketFeeder:
                                 recoverable=gap.recoverable,
                                 evidence=gap.evidence,
                             )
-                            await send_fn(gap_msg)
+                            if flush_outbound:
+                                await send_fn(gap_msg)
                             if self.shadow_reporter is not None:
                                 self.shadow_reporter.record_python_frame(gap_msg)
                             sent += 1
@@ -2268,7 +2462,8 @@ class MT5MarketFeeder:
                                 inst_id, accepted, source=self.source_controller.active_source
                             )
                         if accepted:
-                            seqs = self.journal.append_batch(inst_id, accepted, now_utc_ms=cap_ms)
+                            staged = [{k: v for k, v in ev.items() if k != "seq"} for ev in accepted]
+                            seqs = self.journal.append_batch(inst_id, staged, now_utc_ms=cap_ms)
                             if self.source_controller is not None and seqs:
                                 self.source_controller.record_published_seq(inst_id, seqs[-1])
                             self.metrics.inc("events_durable", len(accepted))
@@ -2277,17 +2472,18 @@ class MT5MarketFeeder:
                     self.scheduler.record_poll(inst_id, accepted_cnt, now_mono=mono)
                     self.metrics.inc("background_polls")
 
-                    flushed = await self._flush_unacked_journal_v2(
-                        send_fn,
-                        instrument_ids=[inst_id],
-                        max_batches=1,
-                        now_mono=mono,
-                    )
-                    sent += flushed
-                    if flushed > 0:
-                        self.metrics.background_capture_to_send_ms.observe(
-                            max(0.0, (time.time() * 1000.0) - cap_ms)
+                    if flush_outbound:
+                        flushed = await self._flush_live_journal_v2(
+                            send_fn,
+                            instrument_ids=[inst_id],
+                            max_batches=1,
+                            now_mono=mono,
                         )
+                        sent += flushed
+                        if flushed > 0:
+                            self.metrics.background_capture_to_send_ms.observe(
+                                max(0.0, (time.time() * 1000.0) - cap_ms)
+                            )
             elif callable(get_raw_fn):
                 def _fetch_raw_chunk(batch_recs: list[Any] = chunk) -> list[tuple[Any, Any]]:
                     return [(r, get_raw_fn(r.broker_symbol)) for r in batch_recs]
@@ -2309,9 +2505,8 @@ class MT5MarketFeeder:
                             raw_tick.get("flags"),
                         )
                         if self._last_tick_sig.get(inst_id) != sig:
-                            seq = self.journal.allocate_seq(inst_id)
                             ev = normalize_raw_tick(
-                                seq=seq,
+                                seq=1,
                                 capture_time_utc_ms=cap_ms,
                                 bid=raw_tick.get("bid"),
                                 ask=raw_tick.get("ask"),
@@ -2329,7 +2524,8 @@ class MT5MarketFeeder:
                                 else [ev]
                             )
                             if filtered_single:
-                                self.journal.append(inst_id, filtered_single[0], now_utc_ms=cap_ms)
+                                ev_clean = {k: v for k, v in filtered_single[0].items() if k != "seq"}
+                                seq = self.journal.append(inst_id, ev_clean, now_utc_ms=cap_ms)
                                 if self.source_controller is not None:
                                     self.source_controller.record_published_seq(inst_id, seq)
                                 self.metrics.inc("events_captured")
@@ -2341,17 +2537,18 @@ class MT5MarketFeeder:
                     self.scheduler.record_poll(inst_id, accepted_cnt, now_mono=mono)
                     self.metrics.inc("background_polls")
 
-                    flushed = await self._flush_unacked_journal_v2(
-                        send_fn,
-                        instrument_ids=[inst_id],
-                        max_batches=1,
-                        now_mono=mono,
-                    )
-                    sent += flushed
-                    if flushed > 0:
-                        self.metrics.background_capture_to_send_ms.observe(
-                            max(0.0, (time.time() * 1000.0) - cap_ms)
+                    if flush_outbound:
+                        flushed = await self._flush_live_journal_v2(
+                            send_fn,
+                            instrument_ids=[inst_id],
+                            max_batches=1,
+                            now_mono=mono,
                         )
+                        sent += flushed
+                        if flushed > 0:
+                            self.metrics.background_capture_to_send_ms.observe(
+                                max(0.0, (time.time() * 1000.0) - cap_ms)
+                            )
 
             await asyncio.sleep(0)
 
@@ -2365,15 +2562,16 @@ class MT5MarketFeeder:
                 get_dom_raw_fn=get_dom_raw_fn,
             )
 
-        # Flush any remaining unacked journal instruments (e.g., symbols not yet in catalog after failover)
-        sent += await self._flush_unacked_journal_v2(send_fn, max_batches=64, now_mono=mono)
+        # Flush any remaining unacked journal instruments (LIVE first, then bounded Replay)
+        if flush_outbound:
+            sent += await self._flush_unacked_journal_v2(send_fn, max_batches=64, now_mono=mono)
 
         # 3. Bounded authoritative OHLCV bar_update reconciliation (CopyRates)
-        if include_bars:
+        if flush_outbound and include_bars:
             sent += await self.poll_authoritative_bars_v2(send_fn, now_mono=mono)
 
         # Final ACTIVE check if bar polling pushed past an active deadline
-        if active_ids:
+        if flush_outbound and active_ids:
             sent += await self._drain_due_active_v2(
                 rec_by_id,
                 send_fn,
@@ -2440,6 +2638,33 @@ class MT5MarketFeeder:
                 sent += 1
         return sent
 
+    def _sample_process_telemetry(self) -> dict[str, Any]:
+        now_mono = time.monotonic()
+        cpu_now = time.process_time()
+        dt_mono = now_mono - self._last_proc_cpu_mono
+        if dt_mono >= 0.25:
+            dt_cpu = max(0.0, cpu_now - self._last_proc_cpu_sec)
+            self._last_proc_cpu_pct = round((dt_cpu / dt_mono) * 100.0, 2)
+            self._last_proc_cpu_sec = cpu_now
+            self._last_proc_cpu_mono = now_mono
+        rss_mb: float | None = None
+        try:
+            with open("/proc/self/statm", encoding="utf-8") as fh:
+                parts = fh.read().split()
+                if len(parts) >= 2:
+                    rss_mb = round((int(parts[1]) * os.sysconf("SC_PAGE_SIZE")) / (1024.0 * 1024.0), 2)
+        except OSError:
+            pass
+        active_tasks = 0
+        with contextlib.suppress(RuntimeError):
+            active_tasks = len(asyncio.all_tasks())
+        return {
+            "process_cpu_pct": self._last_proc_cpu_pct,
+            "process_rss_mb": rss_mb,
+            "python_threads": threading.active_count(),
+            "active_asyncio_tasks": active_tasks,
+        }
+
     def build_heartbeat_v2(self) -> dict[str, Any]:
         q_depth, q_age = self.journal.queue_stats()
         ipc_state = (
@@ -2452,6 +2677,9 @@ class MT5MarketFeeder:
             if self.ipc_owner
             else self.metrics.gauges.get("last_successful_ipc_utc_ms")
         )
+        snap = self.metrics.snapshot()
+        snap["journal_diagnostics"] = self.journal.diagnostic_snapshot()
+        snap["process"] = self._sample_process_telemetry()
         return build_heartbeat(
             feed_id=self.config.feed_id,
             stream_epoch=self.stream_epoch,
@@ -2462,11 +2690,14 @@ class MT5MarketFeeder:
             queue_depth=q_depth,
             queue_oldest_age_ms=q_age,
             latest_acked_seq=self.journal.latest_global_acked_seq(),
-            metrics=self.metrics.snapshot(),
+            metrics=snap,
         )
 
     async def _run_urgent_flusher(self, send_fn: Any) -> None:
-        """Event-driven immediate push loop: wakes instantly on native tick/DOM arrival."""
+        """Event-driven immediate push loop: wakes instantly on native tick/DOM arrival.
+
+        Flushes ONLY control frames and strictly fresh LIVE ticks (zero Replay HOL blocking).
+        """
         while not self._stop_event.is_set():
             await self._urgent_flush_event.wait()
             self._urgent_flush_event.clear()
@@ -2481,7 +2712,7 @@ class MT5MarketFeeder:
             ):
                 continue
             await self._flush_native_control_frames_v2(send_fn, max_frames=256)
-            await self._flush_unacked_journal_v2(send_fn, max_batches=256)
+            await self._flush_live_journal_v2(send_fn, max_batches=256)
 
     async def run_forever(self) -> None:
         """Maintain a persistent WebSocket connection with exponential backoff and micro-loop streaming."""
@@ -2516,6 +2747,9 @@ class MT5MarketFeeder:
                         self._last_active_tick_sig.clear()
                         self._last_dom_sig.clear()
                         self._inflight_sent.clear()
+                        self._replay_backoff.clear()
+                        self._unacked_gap_notified.clear()
+                        self.journal.reset_live_cursors()
                         self.bar_tracker.mark_reconnect()
                         logger.info(
                             "mt5_feeder: connected to %s (v2=%s, mode=%s)",
@@ -2574,8 +2808,10 @@ class MT5MarketFeeder:
                             )
 
                         rpc_tasks: set[asyncio.Task[Any]] = set()
+                        rpc_sem = asyncio.Semaphore(self._rpc_max_concurrent)
                         fast_cmds = frozenset(
                             {
+                                "hello_ack",
                                 "ack",
                                 "subscribe_dom",
                                 "unsubscribe_dom",
@@ -2587,13 +2823,18 @@ class MT5MarketFeeder:
                             }
                         )
 
-                        async def _run_rpc_bg(cmd_data: dict[str, Any], send_cb: Any = _send) -> None:
-                            try:
-                                await self.handle_command(cmd_data, send_cb)
-                            except asyncio.CancelledError:
-                                raise
-                            except Exception as exc:  # noqa: BLE001
-                                logger.warning("mt5_feeder: background command error (%s)", exc)
+                        async def _run_rpc_bg(
+                            cmd_data: dict[str, Any],
+                            send_cb: Any = _send,
+                            _sem: asyncio.Semaphore = rpc_sem,
+                        ) -> None:
+                            async with _sem:
+                                try:
+                                    await self.handle_command(cmd_data, send_cb)
+                                except asyncio.CancelledError:
+                                    raise
+                                except Exception as exc:  # noqa: BLE001
+                                    logger.warning("mt5_feeder: background command error (%s)", exc)
 
                         async def _reader(
                             _fast_cmds: frozenset[str] = fast_cmds,
@@ -2611,6 +2852,9 @@ class MT5MarketFeeder:
                                 if cmd_type in _fast_cmds:
                                     await self.handle_command(data, _send_cb)
                                 else:
+                                    if len(_rpc_tasks) >= self._rpc_max_concurrent * 4:
+                                        self.metrics.inc("queue_overloaded_count")
+                                        continue
                                     t = asyncio.create_task(_run_rpc_bg(data, _send_cb))
                                     _rpc_tasks.add(t)
                                     t.add_done_callback(_rpc_tasks.discard)
@@ -2625,7 +2869,7 @@ class MT5MarketFeeder:
                                         await self.poll_authoritative_bars_v2(_send_cb)
                                 except asyncio.CancelledError:
                                     raise
-                                except Exception as exc:  # noqa: BLE001
+                                except Exception as exc:
                                     if _is_connection_error(exc):
                                         # Socket is gone (e.g. 1012 service restart): fail the connection so the
                                         # supervisor loop reconnects, instead of spinning on a dead socket.
@@ -2702,7 +2946,7 @@ class MT5MarketFeeder:
                             break
                         if self.config.is_v2_active:
                             with contextlib.suppress(Exception):
-                                await self.poll_once(_offline_noop_send, include_bars=False)
+                                await self.poll_once(_offline_noop_send, include_bars=False, flush_outbound=False)
                         with contextlib.suppress(TimeoutError):
                             await asyncio.wait_for(
                                 self._stop_event.wait(),
@@ -2711,6 +2955,12 @@ class MT5MarketFeeder:
                     self.journal.save_checkpoints()
                     backoff = min(self.config.reconnect_max_sec, backoff * 2.0)
         finally:
+            for t in list(self._bg_tasks):
+                if not t.done():
+                    t.cancel()
+            if self._bg_tasks:
+                await asyncio.gather(*list(self._bg_tasks), return_exceptions=True)
+                self._bg_tasks.clear()
             self.journal.close()
             if self.native_bridge is not None:
                 await self.native_bridge.stop()

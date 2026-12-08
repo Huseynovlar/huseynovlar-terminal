@@ -627,8 +627,10 @@ def build_ack(
     stream_epoch: str,
     instrument_id: str,
     highest_contiguous_durable_seq: int,
+    highest_delivered_seq: int | None = None,
+    highest_resolved_seq: int | None = None,
 ) -> dict[str, Any]:
-    msg = {
+    msg: dict[str, Any] = {
         "type": "ack",
         "schema_version": SCHEMA_VERSION,
         "feed_id": feed_id,
@@ -636,6 +638,10 @@ def build_ack(
         "instrument_id": instrument_id,
         "highest_contiguous_durable_seq": int(highest_contiguous_durable_seq),
     }
+    if highest_delivered_seq is not None:
+        msg["highest_delivered_seq"] = int(highest_delivered_seq)
+    if highest_resolved_seq is not None:
+        msg["highest_resolved_seq"] = int(highest_resolved_seq)
     return validate_ack(msg)
 
 
@@ -930,6 +936,8 @@ def validate_ack(msg: dict[str, Any]) -> dict[str, Any]:
     _validate_envelope_base(msg, "ack")
     _req_str(msg, "instrument_id")
     _req_int(msg, "highest_contiguous_durable_seq", minimum=0)
+    _opt_int_field(msg, "highest_delivered_seq", minimum=0)
+    _opt_int_field(msg, "highest_resolved_seq", minimum=0)
     return msg
 
 

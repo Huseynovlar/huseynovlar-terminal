@@ -384,8 +384,13 @@ class MT5FeedManager:
         self._active_stream_epoch: str | None = None
         self._active_epochs: dict[str, str] = {}  # feed_id -> current stream_epoch
         self._fenced_epochs: dict[str, set[str]] = {}  # feed_id -> retired stream_epochs
-        self._durable_acked_seq: dict[tuple[str, str, str], int] = {}  # (feed_id, epoch, inst_id) -> seq
-        self._pending_ooo_seqs: dict[tuple[str, str, str], set[int]] = {}
+        self._durable_acked_seq: dict[tuple[str, str, str], int] = {}  # (feed_id, epoch, inst_id) -> resolved seq
+        self._durable_delivered_seq: dict[tuple[str, str, str], int] = {}  # (feed_id, epoch, inst_id) -> delivered seq
+        self._pending_ooo_intervals: dict[tuple[str, str, str], list[tuple[int, int]]] = {}
+        self._resolved_gap_intervals: dict[tuple[str, str, str], list[tuple[int, int]]] = {}
+        self._missing_seq_ranges: dict[tuple[str, str, str], list[tuple[int, int]]] = {}
+        self._max_ooo_intervals: int = 512
+        self._ooo_interval_overflow_count: int = 0
         self._catalog_by_id: dict[str, dict[str, Any]] = {}
         self._catalog_by_canon: dict[str, dict[str, Any]] = {}
         self._catalog_revision: int = 0
@@ -413,6 +418,10 @@ class MT5FeedManager:
         self._client_render_latency_samples_ms: deque[float] = deque(maxlen=4_000)
         self._source_age_samples_ms: deque[float] = deque(maxlen=10_000)
         self._msg_timestamps_mono: deque[float] = deque(maxlen=2000)
+        self._live_event_timestamps_mono: deque[float] = deque(maxlen=4000)
+        self._replay_event_timestamps_mono: deque[float] = deque(maxlen=4000)
+        self._symbol_last_live_ms: dict[str, int] = {}  # canon -> last live received_utc_ms
+        self._symbol_last_source_ms: dict[str, int] = {}  # canon -> last live source_time_utc_ms
         self._subscribed_active: dict[str, dict[str, Any]] = {}  # canon_or_id -> {provider_id, symbol, instrument_id}
         self._last_feeder_metrics: dict[str, Any] = {}
 
@@ -439,7 +448,11 @@ class MT5FeedManager:
         self._active_epochs.clear()
         self._fenced_epochs.clear()
         self._durable_acked_seq.clear()
-        self._pending_ooo_seqs.clear()
+        self._durable_delivered_seq.clear()
+        self._pending_ooo_intervals.clear()
+        self._resolved_gap_intervals.clear()
+        self._missing_seq_ranges.clear()
+        self._ooo_interval_overflow_count = 0
         self._catalog_by_id.clear()
         self._catalog_by_canon.clear()
         self._catalog_revision = 0
@@ -463,6 +476,10 @@ class MT5FeedManager:
         self._client_render_latency_samples_ms.clear()
         self._source_age_samples_ms.clear()
         self._msg_timestamps_mono.clear()
+        self._live_event_timestamps_mono.clear()
+        self._replay_event_timestamps_mono.clear()
+        self._symbol_last_live_ms.clear()
+        self._symbol_last_source_ms.clear()
 
     def record_history_rpc_latency(self, duration_ms: float) -> None:
         if math.isfinite(duration_ms) and 0.0 <= duration_ms <= 600_000.0:
@@ -507,15 +524,48 @@ class MT5FeedManager:
             return "L1"
         return "L1" if self.is_connected() else "none"
 
-    def _measured_msg_per_sec(self) -> float:
+    @staticmethod
+    def _measured_rate(buf: deque[float]) -> float:
         now_mono = time.monotonic()
         cutoff = now_mono - 10.0
-        while self._msg_timestamps_mono and self._msg_timestamps_mono[0] < cutoff:
-            self._msg_timestamps_mono.popleft()
-        if not self._msg_timestamps_mono:
+        while buf and buf[0] < cutoff:
+            buf.popleft()
+        if not buf:
             return 0.0
-        span = max(1.0, min(10.0, now_mono - self._msg_timestamps_mono[0]))
-        return round(len(self._msg_timestamps_mono) / span, 2)
+        span = max(1.0, min(10.0, now_mono - buf[0]))
+        return round(len(buf) / span, 2)
+
+    def _measured_msg_per_sec(self) -> float:
+        return self._measured_rate(self._msg_timestamps_mono)
+
+    def _per_symbol_freshness(self, now_ms: int, stale_ms: int) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        targets = set(self._symbol_last_live_ms.keys())
+        for info in self._subscribed_active.values():
+            sym = str(info.get("symbol") or "").strip().upper()
+            if sym:
+                targets.add(sym)
+        for sym in sorted(targets):
+            last_rx = self._symbol_last_live_ms.get(sym)
+            last_src = self._symbol_last_source_ms.get(sym)
+            rx_age = (now_ms - last_rx) if last_rx is not None else None
+            src_age = (now_ms - last_src) if last_src is not None else None
+            if rx_age is None:
+                st = "NO_NEW_TICKS"
+            elif rx_age > stale_ms:
+                st = "STALE"
+            elif src_age is not None and src_age > 2000:
+                st = "DELAYED"
+            else:
+                st = "LIVE"
+            out[sym] = {
+                "status": st,
+                "last_live_received_ms": last_rx,
+                "last_source_utc_ms": last_src,
+                "receive_age_ms": rx_age,
+                "source_age_ms": src_age,
+            }
+        return out
 
     def _classify_diagnostic_state(self, *, connected: bool, fresh: bool) -> str:
         if not connected:
@@ -527,6 +577,33 @@ class MT5FeedManager:
             return "RECOVERING"
         if not fresh:
             return "STALE"
+        # Check active instrument freshness specifically when active subscriptions exist
+        if self._subscribed_active:
+            now_ms = int(time.time() * 1000)
+            stale_ms = max(3, int(get_settings().mt5_feeder_stale_sec or 15)) * 1000
+            active_syms = {
+                str(info.get("symbol") or "").strip().upper()
+                for info in self._subscribed_active.values()
+                if info.get("symbol")
+            }
+            if active_syms:
+                fresh_any = False
+                delayed_any = False
+                seen_any = False
+                for sym in active_syms:
+                    last_rx = self._symbol_last_live_ms.get(sym)
+                    if last_rx is None:
+                        continue
+                    seen_any = True
+                    if (now_ms - last_rx) <= stale_ms:
+                        fresh_any = True
+                        last_src = self._symbol_last_source_ms.get(sym)
+                        if last_src is not None and (now_ms - last_src) > 2000:
+                            delayed_any = True
+                if seen_any and not fresh_any:
+                    return "STALE"
+                if delayed_any:
+                    return "DELAYED"
         if self._latency_ms is not None and self._latency_ms > 2000:
             return "DELAYED"
         if self._measured_msg_per_sec() <= 0.0:
@@ -569,6 +646,52 @@ class MT5FeedManager:
         client_render_pct = _compute_percentiles(list(self._client_render_latency_samples_ms))
         source_age_pct = _compute_percentiles(list(self._source_age_samples_ms))
 
+        now_ms = int(time.time() * 1000)
+        stale_ms = max(3, int(cfg.mt5_feeder_stale_sec or 15)) * 1000
+        active_fid = self._active_feed_id
+        active_ep = self._active_stream_epoch
+
+        ack_wm_by_inst = {
+            inst_id: seq
+            for (fid, ep, inst_id), seq in self._durable_delivered_seq.items()
+            if (active_fid is None or fid == active_fid) and (active_ep is None or ep == active_ep)
+        }
+        resolved_wm_by_inst = {
+            inst_id: seq
+            for (fid, ep, inst_id), seq in self._durable_acked_seq.items()
+            if (active_fid is None or fid == active_fid) and (active_ep is None or ep == active_ep)
+        }
+        missing_ranges_out = {
+            inst_id: [list(r) for r in ranges]
+            for (fid, ep, inst_id), ranges in self._missing_seq_ranges.items()
+            if ranges and (active_fid is None or fid == active_fid) and (active_ep is None or ep == active_ep)
+        }
+        ooo_intervals_total = sum(len(iv) for iv in self._pending_ooo_intervals.values())
+        ooo_events_total = sum(
+            sum((hi - lo + 1) for lo, hi in iv) for iv in self._pending_ooo_intervals.values()
+        )
+
+        feeder_jdiag = (
+            self._last_feeder_metrics.get("journal_diagnostics")
+            if isinstance(self._last_feeder_metrics, dict)
+            else None
+        ) or {}
+        feeder_proc = (
+            self._last_feeder_metrics.get("process")
+            if isinstance(self._last_feeder_metrics, dict)
+            else None
+        ) or {}
+        feeder_counters = (
+            self._last_feeder_metrics.get("counters")
+            if isinstance(self._last_feeder_metrics, dict)
+            else None
+        ) or {}
+
+        ws_metrics = ws_hub.get_metrics()
+        active_tasks_local = 0
+        with contextlib.suppress(RuntimeError):
+            active_tasks_local = len(asyncio.all_tasks())
+
         return {
             "provider": PROVIDER_ID,
             "instrument_type": INSTRUMENT_TYPE,
@@ -604,15 +727,39 @@ class MT5FeedManager:
             "replay_ingest_latency": replay_ingest_pct,
             "backend_dispatch_latency": dispatch_pct,
             "client_render_latency": client_render_pct,
+            "redis_hop_latency": ws_metrics.get("redis_hop_ms") or {},
             "feeder_metrics": dict(self._last_feeder_metrics),
             "source_age_p50_ms": source_age_pct["p50_ms"],
             "source_age_p95_ms": source_age_pct["p95_ms"],
             "source_age_p99_ms": source_age_pct["p99_ms"],
             "msg_per_sec": self._measured_msg_per_sec(),
+            "live_events_per_sec": self._measured_rate(self._live_event_timestamps_mono),
+            "replay_events_per_sec": self._measured_rate(self._replay_event_timestamps_mono),
             "last_message_at": self._last_message_at,
             "last_successful_ipc_utc_ms": self._last_successful_ipc_utc_ms,
             "queue_depth": self._feeder_queue_depth,
             "queue_oldest_age_ms": self._feeder_queue_oldest_age_ms,
+            "journal_pending_events": feeder_jdiag.get("journal_pending_events", self._feeder_queue_depth),
+            "oldest_unacked_age_ms": feeder_jdiag.get("oldest_unacked_age_ms", self._feeder_queue_oldest_age_ms),
+            "live_queue_depth": feeder_jdiag.get("live_queue_depth", 0),
+            "replay_queue_depth": feeder_jdiag.get("replay_queue_depth", 0),
+            "replay_backlog": feeder_jdiag.get("replay_backlog", 0),
+            "retry_batches_sent": feeder_counters.get("retry_batches_sent", 0),
+            "ack_watermark_by_instrument": ack_wm_by_inst,
+            "resolved_watermark_by_instrument": resolved_wm_by_inst,
+            "latest_seq_by_instrument": feeder_jdiag.get("latest_seq_by_instrument", {}),
+            "missing_seq_ranges": missing_ranges_out,
+            "ooo_buffer_size": {
+                "intervals": ooo_intervals_total,
+                "events": ooo_events_total,
+                "overflows": self._ooo_interval_overflow_count,
+            },
+            "symbol_freshness": self._per_symbol_freshness(now_ms, stale_ms),
+            "active_asyncio_tasks": {
+                "ingest": active_tasks_local,
+                "feeder": feeder_proc.get("active_asyncio_tasks"),
+            },
+            "feeder_process": feeder_proc,
             "fenced_epoch_rejects": self._fenced_epoch_rejects,
             "duplicate_events": self._duplicate_events_count,
             "gaps_reported": self._gaps_reported_count,
@@ -621,7 +768,7 @@ class MT5FeedManager:
             "connected_at": self._connected_at,
             "reconnect_count": self._reconnect_count,
             "via_redis_control_plane": False,
-            "ws_hub_metrics": ws_hub.get_metrics(),
+            "ws_hub_metrics": ws_metrics,
             "control_plane": market_control_plane.get_metrics(),
         }
 
@@ -1005,54 +1152,194 @@ class MT5FeedManager:
             return False
         return True
 
-    def _advance_durable_ack(self, feed_id: str, stream_epoch: str, instrument_id: str, seq: int) -> tuple[bool, int]:
-        """Track idempotent sequence ingestion and contiguous durable watermark.
+    @staticmethod
+    def _interval_contains(intervals: list[tuple[int, int]], seq: int) -> bool:
+        for lo, hi in intervals:
+            if seq < lo:
+                return False
+            if lo <= seq <= hi:
+                return True
+        return False
 
-        Returns `(accepted_as_new, highest_contiguous_durable_seq)`.
+    @staticmethod
+    def _interval_insert(
+        intervals: list[tuple[int, int]],
+        from_seq: int,
+        to_seq: int,
+        *,
+        max_intervals: int,
+    ) -> bool:
+        """Insert `[from_seq, to_seq]` into sorted disjoint intervals, merging adjacent/overlapping ranges.
+
+        Returns False ONLY if `max_intervals` would be exceeded by a new disjoint interval.
         """
+        if to_seq < from_seq:
+            return True
+        new_lo, new_hi = from_seq, to_seq
+        out: list[tuple[int, int]] = []
+        inserted = False
+        for lo, hi in intervals:
+            if hi < new_lo - 1:
+                out.append((lo, hi))
+            elif lo > new_hi + 1:
+                if not inserted:
+                    out.append((new_lo, new_hi))
+                    inserted = True
+                out.append((lo, hi))
+            else:
+                new_lo = min(new_lo, lo)
+                new_hi = max(new_hi, hi)
+        if not inserted:
+            out.append((new_lo, new_hi))
+        if len(out) > max_intervals:
+            return False
+        intervals[:] = out
+        return True
+
+    def _collapse_resolved_frontier(self, key: tuple[str, str, str]) -> tuple[int, int]:
+        """Advance resolved watermark across contiguous OOO delivered intervals and declared gap intervals.
+
+        Delivered watermark ONLY advances for actually received OOO intervals, NEVER for missing gaps!
+        """
+        if not hasattr(self, "_durable_delivered_seq"):
+            self._durable_delivered_seq = {}
+        if not hasattr(self, "_pending_ooo_intervals"):
+            self._pending_ooo_intervals = {}
+        if not hasattr(self, "_resolved_gap_intervals"):
+            self._resolved_gap_intervals = {}
+
+        resolved = self._durable_acked_seq.get(key, 0)
+        delivered = self._durable_delivered_seq.get(key, 0)
+        ooo = self._pending_ooo_intervals.get(key)
+        gaps = self._resolved_gap_intervals.get(key)
+
+        progressed = True
+        while progressed:
+            progressed = False
+            if ooo:
+                while ooo and ooo[0][0] <= resolved + 1:
+                    lo, hi = ooo.pop(0)
+                    if hi > resolved:
+                        resolved = hi
+                        progressed = True
+                    if hi > delivered:
+                        delivered = hi
+            if gaps:
+                while gaps and gaps[0][0] <= resolved + 1:
+                    lo, hi = gaps.pop(0)
+                    if hi > resolved:
+                        resolved = hi
+                        progressed = True
+                    # NOTE: gaps NEVER advance `delivered`!
+
+        self._durable_acked_seq[key] = resolved
+        if delivered > 0 or key in self._durable_delivered_seq:
+            self._durable_delivered_seq[key] = delivered
+        if ooo is not None and not ooo:
+            self._pending_ooo_intervals.pop(key, None)
+            self._ooo_max_seq.pop(key, None)
+        if gaps is not None and not gaps:
+            self._resolved_gap_intervals.pop(key, None)
+        return delivered, resolved
+
+    def _advance_durable_ack(self, feed_id: str, stream_epoch: str, instrument_id: str, seq: int) -> tuple[bool, int]:
+        """Track idempotent sequence ingestion and contiguous resolved/delivered watermarks.
+
+        Uses compact disjoint intervals so >4096 contiguous OOO events take O(1) memory with zero
+        silent drops and zero duplicate Redis publishes.
+        Returns `(accepted_as_new, highest_contiguous_resolved_seq)`.
+        """
+        if not hasattr(self, "_durable_delivered_seq"):
+            self._durable_delivered_seq = {}
+        if not hasattr(self, "_pending_ooo_intervals"):
+            self._pending_ooo_intervals = {}
+        if not hasattr(self, "_resolved_gap_intervals"):
+            self._resolved_gap_intervals = {}
+        if not hasattr(self, "_max_ooo_intervals"):
+            self._max_ooo_intervals = 512
+        if not hasattr(self, "_ooo_interval_overflow_count"):
+            self._ooo_interval_overflow_count = 0
+
         key = (feed_id, stream_epoch, instrument_id)
         highest = self._durable_acked_seq.get(key)
         if highest is not None and seq <= highest:
             self._duplicate_events_count += 1
             return False, highest
 
-        ooo = self._pending_ooo_seqs.setdefault(key, set())
-        if seq in ooo:
+        ooo = self._pending_ooo_intervals.setdefault(key, [])
+        if self._interval_contains(ooo, seq):
             self._duplicate_events_count += 1
             return False, highest if highest is not None else 0
 
         if highest is None:
             # First sequence observed for this (feed_id, epoch, instrument_id)
             self._durable_acked_seq[key] = seq
+            self._durable_delivered_seq[key] = seq
             return True, seq
 
         if seq == highest + 1:
-            highest = seq
-            while (highest + 1) in ooo:
-                ooo.discard(highest + 1)
-                highest += 1
-            if not ooo:
-                self._ooo_max_seq.pop(key, None)
-            self._durable_acked_seq[key] = highest
-            return True, highest
+            self._durable_acked_seq[key] = seq
+            prev_deliv = self._durable_delivered_seq.get(key, 0)
+            if seq > prev_deliv:
+                self._durable_delivered_seq[key] = seq
+            _, resolved = self._collapse_resolved_frontier(key)
+            return True, resolved
 
-        # Out-of-order future seq (gap between highest and seq): buffer seq without advancing contiguous ACK.
-        # Count a gap only when a NEW hole opens (first future seq, or a jump beyond the buffered
-        # run). Every subsequent in-run tick above an open hole is not a new gap; previously each
-        # such tick incremented the counter, inflating gaps_reported (Gap Storm counter inflation).
-        # Real holes are still counted; the per-tick tail is exposed as ooo_buffered_events.
+        # Out-of-order future seq (gap between highest and seq): merge into compact interval list.
+        # Count a gap only when a NEW hole opens (first future seq, or a jump beyond the buffered run).
         self._ooo_buffered_count += 1
         ooo_max = self._ooo_max_seq.get(key)
         if not ooo or ooo_max is None or seq > ooo_max + 1:
             self._gaps_reported_count += 1
         if ooo_max is None or seq > ooo_max:
             self._ooo_max_seq[key] = seq
-        if len(ooo) < 4096:
-            ooo.add(seq)
+        ok = self._interval_insert(ooo, seq, seq, max_intervals=self._max_ooo_intervals)
+        if not ok:
+            self._ooo_interval_overflow_count += 1
+            logger.warning(
+                "mt5_feed: OOO interval cap (%d) reached for %s (seq=%d, highest=%d)",
+                self._max_ooo_intervals,
+                instrument_id,
+                seq,
+                highest,
+            )
         return True, highest
+
+    def _resolve_unrecoverable_gap(
+        self,
+        feed_id: str,
+        stream_epoch: str,
+        instrument_id: str,
+        from_seq: int,
+        to_seq: int,
+    ) -> tuple[int, int]:
+        """Idempotently register an explicitly declared unrecoverable gap `[from_seq, to_seq]`.
+
+        NEVER marks missing sequences as delivered (`_durable_delivered_seq` is NOT advanced for the gap),
+        while allowing the resolved sequence frontier (`_durable_acked_seq`) to step past the gap and
+        collapse any buffered OOO delivered sequences above `to_seq`.
+        Returns `(highest_delivered_seq, highest_resolved_seq)`.
+        """
+        key = (feed_id, stream_epoch, instrument_id)
+        if to_seq < from_seq:
+            return self._durable_delivered_seq.get(key, 0), self._durable_acked_seq.get(key, 0)
+
+        missing = self._missing_seq_ranges.setdefault(key, [])
+        self._interval_insert(missing, from_seq, to_seq, max_intervals=64)
+
+        gaps = self._resolved_gap_intervals.setdefault(key, [])
+        self._interval_insert(gaps, from_seq, to_seq, max_intervals=self._max_ooo_intervals)
+
+        if key not in self._durable_acked_seq:
+            self._durable_acked_seq[key] = 0
+            self._durable_delivered_seq.setdefault(key, 0)
+        return self._collapse_resolved_frontier(key)
 
     def get_durable_ack_seq(self, feed_id: str, stream_epoch: str, instrument_id: str) -> int | None:
         return self._durable_acked_seq.get((feed_id, stream_epoch, instrument_id))
+
+    def get_durable_delivered_seq(self, feed_id: str, stream_epoch: str, instrument_id: str) -> int | None:
+        return self._durable_delivered_seq.get((feed_id, stream_epoch, instrument_id))
 
     async def handle_message(self, msg: dict[str, Any]) -> dict[str, Any] | None:
         now_ms = int(time.time() * 1000)
@@ -1084,7 +1371,7 @@ class MT5FeedManager:
             return self._handle_v2_heartbeat(msg)
 
         if msg_type == "gap":
-            return self._handle_v2_gap(msg)
+            return await self._handle_v2_gap(msg)
 
         if msg_type == "rpc_response":
             req_id = str(msg.get("req_id") or "")
@@ -1145,6 +1432,7 @@ class MT5FeedManager:
                 "stream_epoch": stream_epoch,
                 "capabilities": self._negotiated_capabilities,
                 "resume_cursors": resume_cursors,
+                "durable_acked_seq": {c["instrument_id"]: c["after_seq"] for c in resume_cursors},
                 "server_time_utc_ms": now_ms,
             }
             await self._send_json(ack)
@@ -1260,6 +1548,13 @@ class MT5FeedManager:
                     self._latency_ms = age_ms if -60_000 <= age_ms <= 600_000 else None
                     if -60_000 <= age_ms <= 600_000:
                         self._source_age_samples_ms.append(float(age_ms))
+                    self._symbol_last_source_ms[canon] = src_utc_int
+
+            if is_replay_batch:
+                self._replay_event_timestamps_mono.append(time.monotonic())
+            else:
+                self._live_event_timestamps_mono.append(time.monotonic())
+                self._symbol_last_live_ms[canon] = now_ms
 
             flags_int: int | None = None
             if ev.get("flags") is not None:
@@ -1319,10 +1614,15 @@ class MT5FeedManager:
             )
             if entry is not None:
                 entry["broker_symbol"] = broker_symbol
-                await ws_hub.publish_market_event("tick", entry, symbol=canon)
-                self._backend_dispatch_samples_ms.append(
-                    max(0.0, (time.monotonic() - t_dispatch_start) * 1000.0)
-                )
+                if is_replay_batch:
+                    # Replay goes strictly to the historical channel and replay_store;
+                    # NEVER floods the LIVE tick stream or overwrites live Bid/Ask/freshness.
+                    await ws_hub.publish_market_event("tick_replay", entry, symbol=canon)
+                else:
+                    await ws_hub.publish_market_event("tick", entry, symbol=canon)
+                    self._backend_dispatch_samples_ms.append(
+                        max(0.0, (time.monotonic() - t_dispatch_start) * 1000.0)
+                    )
                 if cfg.market_replay_enabled:
                     await ws_hub.replay_store.append_event(
                         provider_id=provider_id,
@@ -1334,13 +1634,18 @@ class MT5FeedManager:
                         payload=entry,
                     )
 
+        key = (feed_id, stream_epoch, instrument_id)
+        highest_delivered = self._durable_delivered_seq.get(key, 0)
+        highest_resolved = self._durable_acked_seq.get(key, highest_acked)
         ack = {
             "type": "ack",
             "schema_version": 2,
             "feed_id": feed_id,
             "stream_epoch": stream_epoch,
             "instrument_id": instrument_id,
-            "highest_contiguous_durable_seq": highest_acked,
+            "highest_contiguous_durable_seq": highest_resolved,
+            "highest_delivered_seq": highest_delivered,
+            "highest_resolved_seq": highest_resolved,
         }
         await self._send_json(ack)
         return ack
@@ -1510,20 +1815,52 @@ class MT5FeedManager:
             self._last_feeder_metrics = raw_metrics
         return None
 
-    def _handle_v2_gap(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+    async def _handle_v2_gap(self, msg: dict[str, Any]) -> dict[str, Any] | None:
         feed_id = str(msg.get("feed_id") or "").strip()
         stream_epoch = str(msg.get("stream_epoch") or "").strip()
         if not self._check_epoch_fence(feed_id, stream_epoch):
             return {"type": "error", "error_code": "FENCED_EPOCH"}
+        inst_id = str(msg.get("instrument_id") or "").strip()
+        recoverable = bool(msg.get("recoverable", True))
+        from_seq = msg.get("from_seq")
+        to_seq = msg.get("to_seq")
+
         self._gaps_reported_count += 1
         logger.warning(
             "mt5_feed: gap reported inst=%s reason=%s recoverable=%s seq=%s..%s",
-            msg.get("instrument_id"),
+            inst_id,
             msg.get("reason"),
-            msg.get("recoverable"),
-            msg.get("from_seq"),
-            msg.get("to_seq"),
+            recoverable,
+            from_seq,
+            to_seq,
         )
+
+        if (
+            not recoverable
+            and inst_id
+            and isinstance(from_seq, int)
+            and isinstance(to_seq, int)
+            and 1 <= from_seq <= to_seq
+        ):
+            delivered, resolved = self._resolve_unrecoverable_gap(
+                feed_id,
+                stream_epoch,
+                inst_id,
+                from_seq,
+                to_seq,
+            )
+            ack = {
+                "type": "ack",
+                "schema_version": 2,
+                "feed_id": feed_id,
+                "stream_epoch": stream_epoch,
+                "instrument_id": inst_id,
+                "highest_contiguous_durable_seq": resolved,
+                "highest_delivered_seq": delivered,
+                "highest_resolved_seq": resolved,
+            }
+            await self._send_json(ack)
+            return ack
         return None
 
     async def _handle_v1_tick(self, msg: dict[str, Any], now_ms: int) -> None:

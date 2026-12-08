@@ -2,14 +2,15 @@
 //| HuseynovlarFeedAdapter.mq5                                       |
 //| READ-ONLY · ZERO DLL IMPORTS · WINE-COMPATIBLE · PROTOCOL V2     |
 //|                                                                  |
-//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.14)  |
+//| Native Multi-Symbol Market Data Capture Adapter for MT5 (v2.16)  |
 //| - Strictly READ-ONLY: zero order/position/account mutations.     |
 //| - Pure non-blocking RFC 6455 WebSocket client over native MQL5   |
 //|   sockets (SocketCreate/Connect/TlsHandshake/Send/Read/Close).   |
 //| - Monotonic sub-second NowUtcMs() calibration (eliminates        |
 //|   negative capture latency while preserving real clock skew).    |
-//| - Transactional cursor advancement with false-positive           |
-//|   ambiguous_overlap & Gap Storm elimination.                     |
+//| - Transactional cursor advancement with honest same-ms           |
+//|   classification (multiset reorder vs signature mismatch vs      |
+//|   count shrink) & Gap Storm elimination.                         |
 //| - Four-stage watermarks: captured / queued / transmitted / acked |
 //|   with exact acked-only dirty checkpointing for crash safety.    |
 //| - Independent multi-chunk gap recovery cursor with separated     |
@@ -31,7 +32,7 @@
 //|   transport, scan duration, timer jitter, and polling lag.       |
 //+------------------------------------------------------------------+
 #property copyright "Huseynovlar Terminal"
-#property version   "2.14"
+#property version   "2.16"
 #property strict
 
 //--- Input parameters (read-only capture & local IPC knobs; NEVER hardcode secrets)
@@ -253,12 +254,16 @@ struct CaptureMetrics
    ulong    ticks_enqueue_rejected;
    ulong    recovered_ticks;
 
-   // Separate GAP counters (no storm)
+   // Separate GAP & same-ms classification counters (honest, no storm, no suppression)
    ulong    gaps_detected;
    ulong    gaps_coalesced;
    ulong    gaps_enqueued;
    ulong    gaps_sent;
    ulong    gaps_dropped;
+   ulong    same_ms_reordered;
+   ulong    same_ms_sig_mismatches;
+   ulong    same_ms_count_shrinks;
+   ulong    unrecoverable_overlap_gaps;
 
    // Scheduler & backpressure telemetry
    ulong    max_polling_age_ms;
@@ -1358,7 +1363,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.14: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.16: SocketCreate failed err=%d attempts=%u (check Tools->Options->Expert Advisors->Allow WebRequest/loopback)", err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1369,7 +1374,7 @@ void WsBeginConnect()
       int err = GetLastError();
       s_connect_failures++;
       if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-         PrintFormat("HuseynovlarFeedAdapter v2.14: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
+         PrintFormat("HuseynovlarFeedAdapter v2.16: SocketConnect(%s:%d) failed err=%d attempts=%u", InpBridgeHost, InpBridgePort, err, s_connect_failures);
       WsDisconnect(true);
       return;
    }
@@ -1382,7 +1387,7 @@ void WsBeginConnect()
          int err = GetLastError();
          s_connect_failures++;
          if(s_connect_failures == 1 || (s_connect_failures % 10) == 0)
-            PrintFormat("HuseynovlarFeedAdapter v2.14: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
+            PrintFormat("HuseynovlarFeedAdapter v2.16: SocketTlsHandshake(%s) failed err=%d attempts=%u", InpBridgeHost, err, s_connect_failures);
          WsDisconnect(true);
          return;
       }
@@ -1390,7 +1395,7 @@ void WsBeginConnect()
 
    if(s_connect_failures > 0)
    {
-      PrintFormat("HuseynovlarFeedAdapter v2.14: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
+      PrintFormat("HuseynovlarFeedAdapter v2.16: TCP connected to %s:%d after %u failed attempts", InpBridgeHost, InpBridgePort, s_connect_failures);
       s_connect_failures = 0;
    }
 
@@ -1982,7 +1987,7 @@ void EnqueueHelloAndCatalog()
       "{\"type\":\"hello\",\"schema_version\":2,\"feed_id\":\"%s\","
       "\"stream_epoch\":\"%s\","
       "\"capabilities\":[\"tick_batch\",\"catalog_snapshot\",\"dom_snapshot\",\"heartbeat\",\"ack\",\"resume\",\"gap\"],"
-      "\"catalog_revision\":%d,\"implementation_version\":\"mql5-native-2.1.0\"}",
+      "\"catalog_revision\":%d,\"implementation_version\":\"mql5-native-2.16.0\"}",
       JsonEscape(InpFeedId),
       JsonEscape(g_stream_epoch),
       g_catalog_revision
@@ -2792,7 +2797,7 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
    {
       if(same_ms_cnt == 0 && newer_cnt > 0)
       {
-         // v2.12/v2.14: Eliminate false-positive ambiguous_overlap & Gap Storm:
+         // v2.12/v2.16: Eliminate false-positive ambiguous_overlap & Gap Storm:
          // 1) If from_msc > base_time_msc, scan_floor legitimately advanced across a quiet interval.
          // 2) If base_time_msc is older than 60s (broker buffer eviction / quiet hours), advance cleanly.
          // 3) If base_time_msc IS within active window yet missing from MT5 CopyTicksRange, emit ONE
@@ -2803,14 +2808,15 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
          if(base_in_window && !base_aged_out && !is_recovery)
          {
             g_cursors[idx].ambiguous_overlaps++;
+            g_metrics.unrecoverable_overlap_gaps++;
             // Report a missing base tick ONCE per base ms; never re-open the same gap on later polls.
             if(g_cursors[idx].last_overlap_gap_msc != base_time_msc)
             {
                g_cursors[idx].last_overlap_gap_msc = base_time_msc;
                OpenOrCoalesceGap(
-               idx, "ambiguous_overlap", false, 0, 0,
-               base_time_msc, g_scratch_ticks[g_scratch_newer_idx[0]].time_msc,
-               false
+                  idx, "unrecoverable_overlap_missing_base", false, 0, 0,
+                  base_time_msc, g_scratch_ticks[g_scratch_newer_idx[0]].time_msc,
+                  false
                );
             }
             else
@@ -2861,35 +2867,120 @@ int PollSymbolTransactional(const int idx, const bool is_recovery, bool &out_rea
          }
          else
          {
-            g_cursors[idx].ambiguous_overlaps++;
-            // Delivered ticks of the base ms are MISSING from the broker buffer only if the count shrank.
-            // Same count with different content is a broker revision: nothing is lost and a recovery
-            // re-read would return the identical data (futile), so it must not open a gap.
-            bool ticks_missing = (same_ms_cnt < base_ms_count);
+            // v2.16: NEVER assume same tick count with different content is a safe broker revision.
+            // Preserve original signatures before any resync and classify honestly:
+            //   1) Pure multiset reorder (all original signatures still present): not a loss, emit only new ticks.
+            //   2) Count shrink (same_ms_cnt < base_ms_count): real loss -> missing_same_ms_ticks + bounded recovery.
+            //   3) Signature content mismatch (same_ms_cnt >= base_ms_count, not a reorder): explicit
+            //      same_ms_signature_mismatch gap notice (deduplicated per base_time_msc) with preserved
+            //      original signatures, then re-anchor cursor so it never enters a Gap Storm.
+            bool ticks_missing    = (same_ms_cnt < base_ms_count);
             bool already_reported = (g_cursors[idx].last_overlap_gap_msc == base_time_msc);
-            if(!is_recovery && ticks_missing && !already_reported)
+
+            // Check multiset match when signature arrays are available (base_ms_count <= MAX_SAME_MS_SIGS)
+            bool multiset_reorder = false;
+            bool curr_matched[];
+            if(!ticks_missing && base_ms_count <= MAX_SAME_MS_SIGS && same_ms_cnt <= MAX_SAME_MS_SIGS)
             {
-               g_cursors[idx].last_overlap_gap_msc = base_time_msc;
-               // Real loss: hold committed cursor once and schedule bounded recovery
-               OpenOrCoalesceGap(
-                  idx, "ambiguous_overlap", true, 0, 0,
-                  base_time_msc,
-                  (newer_cnt > 0) ? g_scratch_ticks[g_scratch_newer_idx[0]].time_msc : base_time_msc,
-                  true
-               );
-               return 0;
+               ArrayResize(curr_matched, same_ms_cnt);
+               ArrayInitialize(curr_matched, false);
+               string curr_sigs[];
+               ArrayResize(curr_sigs, same_ms_cnt);
+               for(int j = 0; j < same_ms_cnt; j++)
+                  curr_sigs[j] = BuildTickSig(g_scratch_ticks[g_scratch_same_idx[j]], digits);
+
+               int matched_orig = 0;
+               for(int k = 0; k < base_ms_count; k++)
+               {
+                  string orig_sig = is_recovery
+                                    ? g_cursors[idx].rec_cursor_ms_sigs[k]
+                                    : g_cursors[idx].committed_ms_sigs[k];
+                  for(int j = 0; j < same_ms_cnt; j++)
+                  {
+                     if(!curr_matched[j] && curr_sigs[j] == orig_sig)
+                     {
+                        curr_matched[j] = true;
+                        matched_orig++;
+                        break;
+                     }
+                  }
+               }
+               if(matched_orig == base_ms_count)
+                  multiset_reorder = true;
             }
-            if(!is_recovery && ticks_missing)
-               g_metrics.gaps_coalesced++;   // same gap seen again: coalesced, not a new gap
-            // Re-anchor the cursor on current broker data and accept the remaining same-ms/newer ticks.
-            ResyncSameMsCursor(idx, is_recovery, same_ms_cnt, digits, base_ms_count, base_ms_hash);
-            int start_k = MathMin(base_ms_count, same_ms_cnt);
-            for(int k = start_k; k < same_ms_cnt; k++)
-               g_scratch_accept_idx[accepted_cnt++] = g_scratch_same_idx[k];
-            if(accepted_cnt == 0 && newer_cnt == 0 && is_recovery && to_msc >= target_end)
+
+            if(multiset_reorder)
             {
-               out_reached_end = true;
-               return 0;
+               g_metrics.same_ms_reordered++;
+               // Re-anchor on current ordering and emit ONLY unmatched genuinely new ticks
+               ResyncSameMsCursor(idx, is_recovery, same_ms_cnt, digits, base_ms_count, base_ms_hash);
+               for(int j = 0; j < same_ms_cnt; j++)
+               {
+                  if(!curr_matched[j])
+                     g_scratch_accept_idx[accepted_cnt++] = g_scratch_same_idx[j];
+               }
+            }
+            else if(ticks_missing)
+            {
+               g_cursors[idx].ambiguous_overlaps++;
+               g_metrics.same_ms_count_shrinks++;
+               if(!is_recovery && !already_reported)
+               {
+                  g_cursors[idx].last_overlap_gap_msc = base_time_msc;
+                  OpenOrCoalesceGap(
+                     idx, "missing_same_ms_ticks", true, 0, 0,
+                     base_time_msc,
+                     (newer_cnt > 0) ? g_scratch_ticks[g_scratch_newer_idx[0]].time_msc : base_time_msc,
+                     true
+                  );
+                  return 0;
+               }
+               if(!is_recovery)
+                  g_metrics.gaps_coalesced++;
+               ResyncSameMsCursor(idx, is_recovery, same_ms_cnt, digits, base_ms_count, base_ms_hash);
+               if(accepted_cnt == 0 && newer_cnt == 0 && is_recovery && to_msc >= target_end)
+               {
+                  out_reached_end = true;
+                  return 0;
+               }
+            }
+            else
+            {
+               // Same or larger count, but signature content changed (NOT a reorder):
+               // Preserve first original signature for diagnostics and report explicitly ONCE per base_time_msc.
+               g_cursors[idx].ambiguous_overlaps++;
+               g_metrics.same_ms_sig_mismatches++;
+               string preserved_orig_sig = (base_ms_count > 0)
+                                           ? (is_recovery ? g_cursors[idx].rec_cursor_ms_sigs[0] : g_cursors[idx].committed_ms_sigs[0])
+                                           : "";
+               string curr_first_sig = BuildTickSig(g_scratch_ticks[g_scratch_same_idx[0]], digits);
+               if(!is_recovery && !already_reported)
+               {
+                  g_cursors[idx].last_overlap_gap_msc = base_time_msc;
+                  PrintFormat(
+                     "HuseynovlarFeedAdapter v2.16: same_ms_signature_mismatch sym=%s ms=%I64d base_cnt=%d curr_cnt=%d orig_sig=%s curr_sig=%s",
+                     g_cursors[idx].broker_symbol, base_time_msc, base_ms_count, same_ms_cnt, preserved_orig_sig, curr_first_sig
+                  );
+                  OpenOrCoalesceGap(
+                     idx, "same_ms_signature_mismatch", false, 0, 0,
+                     base_time_msc,
+                     (newer_cnt > 0) ? g_scratch_ticks[g_scratch_newer_idx[0]].time_msc : base_time_msc,
+                     false
+                  );
+               }
+               else if(!is_recovery)
+               {
+                  g_metrics.gaps_coalesced++;
+               }
+               ResyncSameMsCursor(idx, is_recovery, same_ms_cnt, digits, base_ms_count, base_ms_hash);
+               int start_k = MathMin(base_ms_count, same_ms_cnt);
+               for(int k = start_k; k < same_ms_cnt; k++)
+                  g_scratch_accept_idx[accepted_cnt++] = g_scratch_same_idx[k];
+               if(accepted_cnt == 0 && newer_cnt == 0 && is_recovery && to_msc >= target_end)
+               {
+                  out_reached_end = true;
+                  return 0;
+               }
             }
          }
       }
@@ -3477,6 +3568,10 @@ void MaybeEmitHeartbeat(const ulong now_tick_ms)
       "\"gaps_enqueued\":%I64u,"
       "\"gaps_sent\":%I64u,"
       "\"gaps_dropped\":%I64u,"
+      "\"same_ms_reordered\":%I64u,"
+      "\"same_ms_sig_mismatches\":%I64u,"
+      "\"same_ms_count_shrinks\":%I64u,"
+      "\"unrecoverable_overlap_gaps\":%I64u,"
       "\"max_polling_age_ms\":%I64u,"
       "\"starvation_count\":%I64u,"
       "\"inflight_requeued\":%I64u,"
@@ -3524,6 +3619,10 @@ void MaybeEmitHeartbeat(const ulong now_tick_ms)
       g_metrics.gaps_enqueued,
       g_metrics.gaps_sent,
       g_metrics.gaps_dropped,
+      g_metrics.same_ms_reordered,
+      g_metrics.same_ms_sig_mismatches,
+      g_metrics.same_ms_count_shrinks,
+      g_metrics.unrecoverable_overlap_gaps,
       g_metrics.max_polling_age_ms,
       g_metrics.starvation_count,
       g_metrics.inflight_requeued_on_disconnect,
@@ -3602,7 +3701,7 @@ int OnInit()
    LoadCheckpoint();
 
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.14 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d pinned_ms=%d ontick_flush_us=%d",
+      "HuseynovlarFeedAdapter v2.16 OnInit: host=%s port=%d path=%s tls=%s token_loaded=%s symbols=%d chart=%s scan_ms=%d pinned_ms=%d ontick_flush_us=%d",
       InpBridgeHost,
       InpBridgePort,
       InpBridgePath,
@@ -3621,7 +3720,7 @@ int OnInit()
 }
 
 //+------------------------------------------------------------------+
-//| OnTick — Event-Driven Capture & Bounded Non-Blocking Flush (v2.14)|
+//| OnTick — Event-Driven Capture & Bounded Non-Blocking Flush (v2.16)|
 //| Uses bounded CopyTicksRange + <=300us non-blocking flush (1-2     |
 //| frames) ONLY when SocketIsWritable(g_socket) so live ticks never  |
 //| wait for the next OnTimer() tick.                                 |
@@ -3647,7 +3746,7 @@ void OnTick()
 }
 
 //+------------------------------------------------------------------+
-//| OnTimer — Unified Adaptive Cycle Deadline (v2.14)                 |
+//| OnTimer — Unified Adaptive Cycle Deadline (v2.16)                 |
 //+------------------------------------------------------------------+
 void OnTimer()
 {
@@ -3737,7 +3836,7 @@ void OnTimer()
 void OnDeinit(const int reason)
 {
    PrintFormat(
-      "HuseynovlarFeedAdapter v2.14 OnDeinit: reason=%d symbols=%d transmitted=%I64u dropped_overflow=%I64u copyticks_err=%I64u",
+      "HuseynovlarFeedAdapter v2.16 OnDeinit: reason=%d symbols=%d transmitted=%I64u dropped_overflow=%I64u copyticks_err=%I64u",
       reason,
       g_symbol_count,
       g_metrics.frames_transmitted,
