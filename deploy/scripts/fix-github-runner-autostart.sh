@@ -30,11 +30,26 @@ Cmd: {{json .Config.Cmd}}
 User: {{.Config.User}}
 Mounts: {{range .Mounts}}{{.Source}}->{{.Destination}} {{end}}
 Networks: {{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+    echo "=== Runner.Listener processes inside $CONTAINER ==="
+    LISTENER_CNT="$(docker exec "$CONTAINER" pgrep -fc 'Runner\.Listener' 2>/dev/null || echo 0)"
+    echo "Container Runner.Listener count: $LISTENER_CNT"
+    docker exec "$CONTAINER" ps -eo pid,ppid,etime,cmd 2>/dev/null | grep -E 'Runner\.(Listener|Worker)|run\.sh|sleep' | grep -v grep || true
+    echo "=== Host-wide Runner.Listener / systemd duplicate check ==="
+    HOST_LISTENERS="$(pgrep -fc 'Runner\.Listener' 2>/dev/null || echo 0)"
+    echo "Host total Runner.Listener count (including containers): $HOST_LISTENERS"
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl list-units --type=service --all 'actions.runner.*' --no-pager 2>/dev/null || true
+    fi
     ;;
 
   --apply)
     if [ ! -f "$ENTRYPOINT_SRC" ]; then
       echo "ERROR: Missing $ENTRYPOINT_SRC" >&2
+      exit 1
+    fi
+    # Guard against a second conflicting host systemd runner service
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet 'actions.runner.*' 2>/dev/null; then
+      echo "ERROR: An active host systemd actions.runner.* service was detected. Stop/disable duplicate runner first." >&2
       exit 1
     fi
     install -m 0755 "$ENTRYPOINT_SRC" "$ENTRYPOINT_HOST"
@@ -79,7 +94,12 @@ for extra_net in nets[1:]:
     subprocess.check_call(["docker", "network", "connect", extra_net, cname])
 print(f"[OK] {cname} recreated with restart=unless-stopped and auto-start entrypoint.")
 PYEOF
-    sleep 3
+    sleep 4
+    LISTENER_CNT="$(docker exec "$CONTAINER" pgrep -fc 'Runner\.Listener' 2>/dev/null || echo 0)"
+    echo "Verified Runner.Listener count inside $CONTAINER: $LISTENER_CNT"
+    if [ "$LISTENER_CNT" -ne 1 ]; then
+      echo "WARN: Expected exactly 1 Runner.Listener inside $CONTAINER, found $LISTENER_CNT" >&2
+    fi
     docker logs --tail 15 "$CONTAINER" || true
     ;;
 

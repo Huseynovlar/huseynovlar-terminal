@@ -29,6 +29,17 @@ fi
 
 cd "$RUNNER_DIR"
 
+# Prevent duplicate Runner.Listener processes inside the container
+exec 9>"$RUNNER_DIR/.runner-autostart.lock"
+if ! flock -n 9; then
+  echo "ERROR: Another runner entrypoint instance already holds $RUNNER_DIR/.runner-autostart.lock" >&2
+  exit 1
+fi
+if pgrep -f "Runner\.Listener" >/dev/null 2>&1; then
+  echo "ERROR: Duplicate Runner.Listener process already running; refusing to start a second listener." >&2
+  exit 1
+fi
+
 # Wait briefly for Docker socket / network readiness after host reboot
 for _ in $(seq 1 30); do
   if [ ! -S /var/run/docker.sock ] || docker info >/dev/null 2>&1; then
@@ -37,5 +48,5 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-echo "[github-runner] Starting registered runner in $RUNNER_DIR (auto-start enabled)..."
+echo "[github-runner] Starting registered runner in $RUNNER_DIR (auto-start enabled, single-listener lock held)..."
 exec ./run.sh

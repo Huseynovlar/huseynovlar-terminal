@@ -52,7 +52,7 @@ def test_mq5_v211_structural_fixes_and_safety_invariants() -> None:
     src = MQ5_PATH.read_text(encoding="utf-8")
 
     # Version & read-only / zero-DLL invariants
-    assert '#property version   "2.16"' in src
+    assert '#property version   "2.17"' in src
     assert "#property strict" in src
     assert "#import" not in src
     assert "OrderSend" not in src

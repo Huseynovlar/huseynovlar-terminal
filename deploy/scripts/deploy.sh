@@ -13,23 +13,156 @@ TAG="${SSH_ORIGINAL_COMMAND:-}"
 exec 9>"$BASE/.deploy.lock"
 flock -n 9 || { echo "another deploy is running" >&2; exit 1; }
 
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-tar -xzf - -C "$TMP" --no-same-owner --no-same-permissions
+WORKDIR="$(mktemp -d)"; trap 'rm -rf "$WORKDIR"' EXIT
+ARCHIVE="$WORKDIR/release.tgz"
+TMP="$WORKDIR/pkg"
+mkdir -p "$TMP"
+
+# Buffer stdin to archive file first so we can inspect members BEFORE extraction
+cat > "$ARCHIVE"
+[ -s "$ARCHIVE" ] || { echo "ERROR: Empty release archive on stdin." >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
-# 0. Artifact integrity verification (SHA256SUMS) & stale-release protection
+# 0a. Pre-extraction archive security scan (block path traversal, symlinks, hardlinks, devices)
 # ---------------------------------------------------------------------------
-if [ -f "$TMP/SHA256SUMS" ]; then
-  echo "Verifying release bundle SHA256SUMS..."
-  (cd "$TMP" && sha256sum -c SHA256SUMS --quiet)
-fi
+tar -tvzf "$ARCHIVE" | python3 -c '
+import re, sys
+count = 0
+for raw in sys.stdin:
+    line = raw.rstrip("\r\n")
+    if not line:
+        continue
+    count += 1
+    ftype = line[0]
+    if ftype not in ("-", "d"):
+        raise SystemExit(f"ERROR: Forbidden archive entry type ({ftype!r}) in release.tgz: {line}")
+    parts = line.split(None, 5)
+    if len(parts) < 6:
+        raise SystemExit(f"ERROR: Malformed tar listing line: {line}")
+    name = parts[5]
+    if " -> " in name:
+        raise SystemExit(f"ERROR: Symlink/hardlink target forbidden in release.tgz: {name}")
+    norm = name[2:] if name.startswith("./") else name
+    if norm.startswith("/") or re.search(r"(^|/)\.\.(/|$)", norm):
+        raise SystemExit(f"ERROR: Path traversal forbidden in release.tgz: {name}")
+if count == 0:
+    raise SystemExit("ERROR: Empty tar archive.")
+'
 
-COMMIT_EPOCH=""
-FORCE_DEPLOY="0"
-if [ -f "$TMP/release_meta.env" ]; then
-  # shellcheck disable=SC1091
-  source "$TMP/release_meta.env"
-fi
+tar -xzf "$ARCHIVE" -C "$TMP" --no-same-owner --no-same-permissions
+rm -f "$ARCHIVE"
+
+# ---------------------------------------------------------------------------
+# 0b. Mandatory SHA256SUMS & release-manifest.json verification (NO `source release_meta.env`)
+# ---------------------------------------------------------------------------
+[ -f "$TMP/SHA256SUMS" ] && [ ! -L "$TMP/SHA256SUMS" ] || {
+  echo "ERROR: Missing mandatory SHA256SUMS in release bundle." >&2
+  exit 1
+}
+[ -f "$TMP/release-manifest.json" ] && [ ! -L "$TMP/release-manifest.json" ] || {
+  echo "ERROR: Missing mandatory release-manifest.json in release bundle." >&2
+  exit 1
+}
+
+echo "Verifying mandatory release bundle SHA256SUMS..."
+python3 - "$TMP/SHA256SUMS" << 'PYEOF'
+import re, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    for ln_no, raw in enumerate(fh, 1):
+        line = raw.rstrip("\r\n")
+        if not line:
+            continue
+        m = re.match(r"^([0-9a-f]{64})  ([^/\r\n]+)$", line)
+        if not m or m.group(2) in (".", ".."):
+            raise SystemExit(f"ERROR: Unsafe or malformed entry in SHA256SUMS line {ln_no}: {line!r}")
+PYEOF
+(cd "$TMP" && sha256sum -c SHA256SUMS --strict --quiet)
+
+# Validate release-manifest.json against TAG, SHA256SUMS, and component declarations
+MANIFEST_OUT="$(python3 - "$TMP/release-manifest.json" "$TMP/SHA256SUMS" "$TMP" "$TAG" << 'PYEOF'
+import hashlib, json, os, re, sys
+
+manifest_path, sums_path, pkg_dir, expected_tag = sys.argv[1:5]
+with open(manifest_path, encoding="utf-8") as fh:
+    m = json.load(fh)
+
+tag = str(m.get("tag") or "")
+commit_sha = str(m.get("commit_sha") or "")
+commit_epoch = m.get("commit_epoch")
+force_deploy = bool(m.get("force_deploy", False))
+
+if tag != expected_tag:
+    raise SystemExit(f"ERROR: Manifest tag ({tag!r}) != SSH tag ({expected_tag!r})")
+if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or not commit_sha.startswith(expected_tag):
+    raise SystemExit(f"ERROR: Manifest commit_sha ({commit_sha!r}) does not match tag ({expected_tag!r})")
+if not isinstance(commit_epoch, int) or commit_epoch <= 0:
+    raise SystemExit(f"ERROR: Invalid commit_epoch in manifest: {commit_epoch!r}")
+
+checksummed = {}
+with open(sums_path, encoding="utf-8") as fh:
+    for line in fh:
+        line = line.strip()
+        if not line:
+            continue
+        h, fname = line.split(None, 1)
+        checksummed[fname] = h
+
+for req in ("release-manifest.json", "docker-compose.yml", "deploy.sh", "market_ingest.sha256"):
+    if req not in checksummed:
+        raise SystemExit(f"ERROR: Required file {req!r} missing from SHA256SUMS")
+
+deploy_sha_manifest = str(m.get("deploy_script_sha256") or "")
+if deploy_sha_manifest and deploy_sha_manifest != checksummed["deploy.sh"]:
+    raise SystemExit("ERROR: deploy_script_sha256 in manifest does not match deploy.sh in SHA256SUMS")
+
+comps = m.get("components") or {}
+be = comps.get("backend") or {}
+fe = comps.get("frontend") or {}
+be_built = bool(be.get("built", False))
+fe_built = bool(fe.get("built", False))
+be_digest = str(be.get("digest") or "")
+fe_digest = str(fe.get("digest") or "")
+
+if be_built:
+    if "backend.tar" not in checksummed and "backend.tar.gz" not in checksummed:
+        raise SystemExit("ERROR: Manifest declares backend built=true, but backend image tar missing from SHA256SUMS")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", be_digest):
+        raise SystemExit(f"ERROR: Invalid backend digest in manifest: {be_digest!r}")
+elif os.path.exists(os.path.join(pkg_dir, "backend.tar")) or os.path.exists(os.path.join(pkg_dir, "backend.tar.gz")):
+    raise SystemExit("ERROR: Unexpected backend image tar present when manifest declares built=false")
+
+if fe_built:
+    if "frontend.tar" not in checksummed and "frontend.tar.gz" not in checksummed:
+        raise SystemExit("ERROR: Manifest declares frontend built=true, but frontend image tar missing from SHA256SUMS")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", fe_digest):
+        raise SystemExit(f"ERROR: Invalid frontend digest in manifest: {fe_digest!r}")
+elif os.path.exists(os.path.join(pkg_dir, "frontend.tar")) or os.path.exists(os.path.join(pkg_dir, "frontend.tar.gz")):
+    raise SystemExit("ERROR: Unexpected frontend image tar present when manifest declares built=false")
+
+# Emit strictly validated newline-delimited scalar values (never shell-sourced!)
+print(commit_sha)
+print(commit_epoch)
+print("1" if force_deploy else "0")
+print("1" if be_built else "0")
+print(be_digest)
+print("1" if fe_built else "0")
+print(fe_digest)
+print(checksummed["deploy.sh"])
+PYEOF
+)"
+
+{
+  read -r COMMIT_SHA
+  read -r COMMIT_EPOCH
+  read -r FORCE_DEPLOY
+  read -r MANIFEST_BE_BUILT
+  read -r MANIFEST_BE_DIGEST
+  read -r MANIFEST_FE_BUILT
+  read -r MANIFEST_FE_DIGEST
+  read -r MANIFEST_DEPLOY_SHA
+} <<< "$MANIFEST_OUT"
+
+echo "Verified release manifest: tag=$TAG commit=$COMMIT_SHA epoch=$COMMIT_EPOCH be_built=$MANIFEST_BE_BUILT fe_built=$MANIFEST_FE_BUILT"
 
 if [ -n "$COMMIT_EPOCH" ] && [ "$FORCE_DEPLOY" != "1" ] && [ -f "$BASE/current_commit_epoch" ]; then
   CUR_EPOCH="$(cat "$BASE/current_commit_epoch" 2>/dev/null || echo 0)"
@@ -118,26 +251,44 @@ PREV_INGEST_TAG="$(cat "$MARKET_INGEST_TAG_FILE" 2>/dev/null || echo "$PREV_BACK
 BACKEND_TAG="$PREV_BACKEND_TAG"
 FRONTEND_TAG="$PREV_FRONTEND_TAG"
 
-if [ -f "$TMP/backend.tar.gz" ]; then
-  echo "Loading backend image ($TAG, gzip)..."
-  gzip -dc "$TMP/backend.tar.gz" | docker load
+if [ "$MANIFEST_BE_BUILT" = "1" ]; then
+  if [ -f "$TMP/backend.tar.gz" ]; then
+    echo "Loading backend image ($TAG, gzip)..."
+    gzip -dc "$TMP/backend.tar.gz" | docker load
+  elif [ -f "$TMP/backend.tar" ]; then
+    echo "Loading backend image ($TAG)..."
+    docker load -i "$TMP/backend.tar"
+  else
+    echo "ERROR: Manifest requires backend image tar, but file is missing." >&2
+    exit 1
+  fi
   BACKEND_TAG="$TAG"
-elif [ -f "$TMP/backend.tar" ]; then
-  echo "Loading backend image ($TAG)..."
-  docker load -i "$TMP/backend.tar"
-  BACKEND_TAG="$TAG"
+  LOADED_BE_ID="$(docker image inspect "huseynovlar-terminal-backend:$BACKEND_TAG" --format='{{.Id}}')"
+  if [ "$LOADED_BE_ID" != "$MANIFEST_BE_DIGEST" ]; then
+    echo "ERROR: Loaded backend image digest ($LOADED_BE_ID) != manifest digest ($MANIFEST_BE_DIGEST)." >&2
+    exit 1
+  fi
 else
   echo "INFO: Backend image omitted from selective bundle; reusing existing tag '$BACKEND_TAG'."
 fi
 
-if [ -f "$TMP/frontend.tar.gz" ]; then
-  echo "Loading frontend image ($TAG, gzip)..."
-  gzip -dc "$TMP/frontend.tar.gz" | docker load
+if [ "$MANIFEST_FE_BUILT" = "1" ]; then
+  if [ -f "$TMP/frontend.tar.gz" ]; then
+    echo "Loading frontend image ($TAG, gzip)..."
+    gzip -dc "$TMP/frontend.tar.gz" | docker load
+  elif [ -f "$TMP/frontend.tar" ]; then
+    echo "Loading frontend image ($TAG)..."
+    docker load -i "$TMP/frontend.tar"
+  else
+    echo "ERROR: Manifest requires frontend image tar, but file is missing." >&2
+    exit 1
+  fi
   FRONTEND_TAG="$TAG"
-elif [ -f "$TMP/frontend.tar" ]; then
-  echo "Loading frontend image ($TAG)..."
-  docker load -i "$TMP/frontend.tar"
-  FRONTEND_TAG="$TAG"
+  LOADED_FE_ID="$(docker image inspect "huseynovlar-terminal-frontend:$FRONTEND_TAG" --format='{{.Id}}')"
+  if [ "$LOADED_FE_ID" != "$MANIFEST_FE_DIGEST" ]; then
+    echo "ERROR: Loaded frontend image digest ($LOADED_FE_ID) != manifest digest ($MANIFEST_FE_DIGEST)." >&2
+    exit 1
+  fi
 else
   echo "INFO: Frontend image omitted from selective bundle; reusing existing tag '$FRONTEND_TAG'."
 fi
@@ -341,18 +492,46 @@ rollback_deploy() {
   fi
 }
 
+atomic_write() {
+  local dest="$1" content="$2" tmpf
+  tmpf="$(mktemp "${dest}.tmp.XXXXXX")"
+  printf '%s\n' "$content" > "$tmpf"
+  mv -f "$tmpf" "$dest"
+}
+
 if dc_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" up -d --remove-orphans --wait --wait-timeout 150 && verify_private_ingest; then
-  echo "$PREV" > "$BASE/previous_tag"
-  echo "$TAG" > "$BASE/current_tag"
-  echo "$BACKEND_TAG" > "$BASE/backend_tag"
-  echo "$FRONTEND_TAG" > "$BASE/frontend_tag"
-  echo "$INGEST_TAG" > "$MARKET_INGEST_TAG_FILE"
-  [ -n "$COMMIT_EPOCH" ] && echo "$COMMIT_EPOCH" > "$BASE/current_commit_epoch"
-  [ -f "$TMP/market_ingest.sha256" ] && cp "$TMP/market_ingest.sha256" "$MARKET_INGEST_HASH_FILE"
+  atomic_write "$BASE/previous_tag" "$PREV"
+  atomic_write "$BASE/current_tag" "$TAG"
+  atomic_write "$BASE/backend_tag" "$BACKEND_TAG"
+  atomic_write "$BASE/frontend_tag" "$FRONTEND_TAG"
+  atomic_write "$MARKET_INGEST_TAG_FILE" "$INGEST_TAG"
+  [ -n "$COMMIT_EPOCH" ] && atomic_write "$BASE/current_commit_epoch" "$COMMIT_EPOCH"
+  if [ -f "$TMP/market_ingest.sha256" ]; then
+    cp "$TMP/market_ingest.sha256" "${MARKET_INGEST_HASH_FILE}.tmp.$$"
+    mv -f "${MARKET_INGEST_HASH_FILE}.tmp.$$" "$MARKET_INGEST_HASH_FILE"
+  fi
   echo "Deployed huseynovlar-terminal:$TAG (backend=$BACKEND_TAG frontend=$FRONTEND_TAG ingest=$INGEST_TAG, bind=$BIND_IP)"
 
   # -------------------------------------------------------------------------
-  # 5. Post-success cleanup: disable & remove legacy temporary proxy files
+  # 5. Stage verified deploy.sh for admin-controlled promotion (zero privilege escalation)
+  # -------------------------------------------------------------------------
+  if [ -f "$TMP/deploy.sh" ] && [ -n "$MANIFEST_DEPLOY_SHA" ]; then
+    STAGED_DIR="$BASE/staged-deploy"
+    mkdir -p "$STAGED_DIR"
+    cp "$TMP/deploy.sh" "$STAGED_DIR/deploy.sh.tmp.$$"
+    mv -f "$STAGED_DIR/deploy.sh.tmp.$$" "$STAGED_DIR/deploy.sh"
+    cp "$TMP/release-manifest.json" "$STAGED_DIR/release-manifest.json.tmp.$$"
+    mv -f "$STAGED_DIR/release-manifest.json.tmp.$$" "$STAGED_DIR/release-manifest.json"
+    atomic_write "$STAGED_DIR/deploy.sh.sha256" "${MANIFEST_DEPLOY_SHA}  deploy.sh"
+    INSTALLED_SHA="$(sha256sum /usr/local/bin/huseynovlar-terminal-deploy 2>/dev/null | awk '{print $1}' || true)"
+    if [ -n "$INSTALLED_SHA" ] && [ "$INSTALLED_SHA" != "$MANIFEST_DEPLOY_SHA" ]; then
+      echo "INFO: Verified deploy.sh updated in release $TAG (installed=${INSTALLED_SHA:0:12} -> staged=${MANIFEST_DEPLOY_SHA:0:12})."
+      echo "INFO: Promote atomically as admin: sudo /usr/local/sbin/huseynovlar-install-deploy-script --from-staged --expected-sha256 $MANIFEST_DEPLOY_SHA"
+    fi
+  fi
+
+  # -------------------------------------------------------------------------
+  # 6. Post-success cleanup: disable & remove legacy temporary proxy files
   # -------------------------------------------------------------------------
   if [ "$PROXY_WAS_ACTIVE" -eq 1 ] || [ "$PROXY_FILES_PRESENT" -eq 1 ]; then
     if run_privileged systemctl disable "$PROXY_SOCKET" "$PROXY_SERVICE" 2>/dev/null || true; then
@@ -368,7 +547,7 @@ if dc_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" up -d --remove-or
   fi
 
   # -------------------------------------------------------------------------
-  # 6. Staged MT5 Feeder rollout (SHA256-verified, restarts market-feeder ONLY if code changed)
+  # 7. Staged MT5 Feeder rollout (SHA256-verified, restarts market-feeder ONLY if code changed)
   # -------------------------------------------------------------------------
   if [ -d "$TMP/mt5_feeder" ] && [ -f "$TMP/deploy-feeder.sh" ]; then
     FEEDER_COMMIT="$(cat "$TMP/mt5_feeder.commit_sha" 2>/dev/null || echo "$TAG")"
@@ -383,10 +562,11 @@ else
   exit 1
 fi
 
-# Prune only stale old images (keep last 5 tags per repo, never remove currently pinned tags)
+# Prune only stale old images (keep last 5 tags per repo, NEVER remove active or previous rollback tags)
 for repo in huseynovlar-terminal-backend huseynovlar-terminal-frontend; do
   docker images "$repo" --format '{{.Tag}}' | tail -n +6 | while read -r t; do
-    if [ "$t" != "$BACKEND_TAG" ] && [ "$t" != "$FRONTEND_TAG" ] && [ "$t" != "$INGEST_TAG" ]; then
+    if [ "$t" != "$BACKEND_TAG" ] && [ "$t" != "$FRONTEND_TAG" ] && [ "$t" != "$INGEST_TAG" ] && \
+       [ "$t" != "$PREV_BACKEND_TAG" ] && [ "$t" != "$PREV_FRONTEND_TAG" ] && [ "$t" != "$PREV_INGEST_TAG" ]; then
       docker rmi "$repo:$t" >/dev/null 2>&1 || true
     fi
   done
