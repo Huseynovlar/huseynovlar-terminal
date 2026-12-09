@@ -44,3 +44,7 @@
 ## 2. Next Roadmap Stages (Out of Scope for Stage 5.1)
 - **Stage 5H:** Balance Ledger
 - **Stage 5I:** Exness MT5 Monitoring Only & Broker Gateway
+
+## Stage 5.2 — Asset Terminal workspace polish (partial)
+- Done: standalone `WorkspaceToolbar` removed from Asset Terminal; new `AssetWorkspaceBar` (40px: accounts + HUD left, panel toggles + Focus right); layout actions (MultiChart handoff with symbol+TF, presets select/save/delete, reset) moved into the Asset Header `⋮` Portal dropdown; MTF strip removed from the account row (equivalent data already in Asset Intelligence «Технический анализ»). `WorkspaceToolbar` kept for other pages.
+- NOT done / BLOCKED: §12 Asset Intelligence live-WSS audit and tests, DATA_INTEGRATION/Master Guide architecture notes, runtime Light/Dark & resize checks, Chart Toolbar audit, Tauri checks.

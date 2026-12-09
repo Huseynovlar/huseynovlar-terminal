@@ -18,6 +18,7 @@ import {
   Minimize2,
   MoreVertical,
   Pencil,
+  RotateCcw,
   Star,
   Trash2,
   X,
@@ -30,11 +31,11 @@ import {
   TerminalButton,
   useWorkspaceLayout,
   type WorkspacePanelConfig,
-  WorkspaceToolbar,
 } from "@/design-system";
 import type { WorkspaceFocusTarget } from "@/framework/templates/TerminalWorkspaceShell";
 
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
+import { AssetWorkspaceBar } from "@/components/terminal/AssetWorkspaceBar";
 import { AssetIntelligencePanel } from "@/components/terminal/AssetIntelligencePanel";
 import {
   filterRoundTripDeals,
@@ -388,6 +389,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   });
   const pendingDealFocusRef = useRef<{ dealId: string; ticket: string; fetchedFallback?: boolean } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [presetName, setPresetName] = useState("");
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switcherQuery, setSwitcherQuery] = useState("");
   const [switcherOptions, setSwitcherOptions] = useState<Array<{ code: string; name: string; group: string }>>([]);
@@ -1720,32 +1722,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       dockVisible={dockPanel?.visible ?? true}
       onDockResizeStart={startDockResize}
       focusedPanel={(workspace.state.focusedPanelId as WorkspaceFocusTarget) ?? null}
-      workspaceToolbar={
-        <WorkspaceToolbar
-          panels={workspace.state.panels}
-          onTogglePanel={workspace.togglePanel}
-          focusedPanelId={workspace.state.focusedPanelId}
-          onFocusChart={() => workspace.focusPanel("chart")}
-          onExitFocus={() => workspace.focusPanel(null)}
-          extraActions={
-            <TerminalButton
-              size="sm"
-              variant="ghost"
-              leftIcon={<LayoutGrid />}
-              onClick={handleOpenMultiChart}
-              title={`Открыть ${displayCode} (${chartTimeframe}) в MultiChart`}
-            >
-              MultiChart
-            </TerminalButton>
-          }
-          presets={workspace.state.presets}
-          activePresetId={workspace.state.activePresetId}
-          onSelectPreset={workspace.selectPreset}
-          onSavePreset={workspace.savePreset}
-          onResetLayout={workspace.resetLayout}
-          className="border-0 bg-transparent px-0.5"
-        />
-      }
       leftPane={
         <AssetIntelligencePanel
           symbol={displayCode}
@@ -1973,25 +1949,103 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   {addingPortfolio ? "Добавление…" : "Добавить в Мой портфель"}
                 </button>
               )
-            ) : (
-              <TerminalDropdown
-                open={Boolean(menuOpen && hub)}
-                onOpenChange={setMenuOpen}
-                align="right"
-                widthClassName="w-48"
-                trigger={
+            ) : null}
+            <TerminalDropdown
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              align="right"
+              widthClassName="w-60"
+              trigger={
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  icon={<MoreVertical />}
+                  label="Действия актива и раскладка"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuOpen((v) => !v)}
+                />
+              }
+            >
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                Раскладка
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  handleOpenMultiChart();
+                }}
+                className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
+              >
+                <LayoutGrid className="size-3 text-[var(--text-secondary)]" />
+                {`Открыть в MultiChart (${displayCode} · ${chartTimeframe})`}
+              </button>
+              <div className="px-2 pt-1.5 text-[10px] text-[var(--text-secondary)]">Сохранённые раскладки</div>
+              {workspace.state.presets.map((preset) => (
+                <div key={preset.id} className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setMenuOpen((v) => !v)}
-                    className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
-                    title="Действия актива"
+                    onClick={() => {
+                      workspace.selectPreset(preset.id);
+                      setMenuOpen(false);
+                    }}
+                    aria-current={workspace.state.activePresetId === preset.id}
+                    className={`flex min-w-0 flex-1 items-center gap-2 rounded-[2px] px-2 py-1.5 text-left hover:bg-[var(--bg-toolbar)] ${
+                      workspace.state.activePresetId === preset.id
+                        ? "font-semibold text-[var(--color-primary)]"
+                        : "text-[var(--text-primary)]"
+                    }`}
                   >
-                    <MoreVertical className="size-3.5" />
+                    <span className="truncate">{preset.name}</span>
                   </button>
-                }
+                  {preset.id !== "default" ? (
+                    <IconButton
+                      size="xs"
+                      variant="ghost"
+                      icon={<Trash2 />}
+                      label={`Удалить раскладку: ${preset.name}`}
+                      onClick={() => workspace.deletePreset(preset.id)}
+                    />
+                  ) : null}
+                </div>
+              ))}
+              <form
+                className="flex items-center gap-1 px-1 py-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const name = presetName.trim();
+                  if (!name) return;
+                  workspace.savePreset(name);
+                  setPresetName("");
+                  setMenuOpen(false);
+                }}
               >
-                {hub ? (
-                  <>
+                <input
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder="Сохранить как новую…"
+                  aria-label="Название новой раскладки"
+                  className="h-[var(--control-xs)] min-w-0 flex-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
+                />
+                <TerminalButton size="xs" variant="primary" type="submit" disabled={!presetName.trim()}>
+                  OK
+                </TerminalButton>
+              </form>
+              <button
+                type="button"
+                onClick={() => {
+                  workspace.resetLayout();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
+              >
+                <RotateCcw className="size-3 text-[var(--text-secondary)]" />
+                Восстановить стандартную раскладку
+              </button>
+              {hub ? (
+                <>
+                  <div className="my-1 h-px bg-[var(--border-subtle)]" />
                     <Link
                       to="/dashboard/hubs/$code/edit"
                       params={{ code: hub.code }}
@@ -2026,10 +2080,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       <Trash2 className="size-3" />
                       Удалить актив
                     </button>
-                  </>
-                ) : null}
-              </TerminalDropdown>
-            )}
+                </>
+              ) : null}
+            </TerminalDropdown>
           </div>
         </>
       }
@@ -2061,91 +2114,26 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       }
       mainPane={
         <div className="flex h-full min-h-0 flex-col">
-          {/* N×M Account Context Switcher + Live MTF Confluence Strip (M5 | M15 | H1 | H4 | D1) */}
-          <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px]">
-            <div className="flex flex-wrap items-center gap-1">
-              {effectiveMode === "portfolio" && hub && hub.accounts.length > 0 ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedAccountId("ALL");
-                      setSelectedRobotId(null);
-                    }}
-                    title={`Показать все подключённые счета (${hub.accounts.length})`}
-                    className={`inline-flex h-[var(--control-xs)] items-center rounded-[var(--radius-control)] border-0 px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ${
-                      selectedAccountId === "ALL"
-                        ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
-                        : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    Все счета
-                  </button>
-                  {hub.accounts.map((acc) => {
-                    const accRobot = hub.robots.find((r) => r.account_id === acc.id);
-                    const isAct = selectedAccountId === acc.id;
-                    const shortLabel = acc.name && acc.name.trim() ? acc.name.trim() : `#${acc.mt5_login}`;
-                    const fullTooltip = `${shortLabel}${acc.mt5_login && shortLabel !== `#${acc.mt5_login}` ? ` (#${acc.mt5_login})` : ""}${accRobot ? ` · EA #${accRobot.magic_number}` : ""}`;
-                    return (
-                      <button
-                        key={acc.id}
-                        type="button"
-                        title={fullTooltip}
-                        onClick={() => {
-                          setSelectedAccountId(acc.id);
-                          setSelectedRobotId(accRobot?.id ?? null);
-                        }}
-                        className={`inline-flex h-[var(--control-xs)] max-w-[160px] items-center truncate rounded-[var(--radius-control)] border-0 px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ${
-                          isAct
-                            ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
-                            : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        <span className="truncate">{shortLabel}</span>
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => setEpIpcOpen(true)}
-                    className="inline-flex h-[var(--control-xs)] items-center rounded-[var(--radius-control)] border-0 bg-transparent px-2 text-[11px] font-medium text-[var(--color-primary)] transition-colors duration-[var(--motion-micro)] hover:bg-[var(--bg-selected)]"
-                    title="Открыть полный инспектор телеметрии ep_ipc"
-                  >
-                    HUD
-                  </button>
-                </>
-              ) : (
-                <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
-                  MTF Confluence
-                </span>
-              )}
-            </div>
-
-            {mtfConfluence && mtfConfluence.timeframes.length > 0 ? (
-              <div className="flex items-center gap-1 text-[10px] tabular-nums">
-                <span className="font-medium text-[var(--text-secondary)]">MTF:</span>
-                {mtfConfluence.timeframes.map((tf) => {
-                  const isBull = tf.bias === "BULL";
-                  const isBear = tf.bias === "BEAR";
-                  return (
-                    <span
-                      key={tf.timeframe}
-                      title={`${tf.timeframe}: EMA ${tf.ema_trend} · RSI ${tf.rsi} · ADX ${tf.adx} · ST ${tf.supertrend}`}
-                      className={`inline-flex items-center gap-0.5 rounded-[2px] border px-1.5 py-0.5 font-semibold ${
-                        isBull
-                          ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
-                          : isBear
-                            ? "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
-                      }`}
-                    >
-                      {tf.timeframe} {isBull ? "▲" : isBear ? "▼" : "•"}
-                    </span>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
+          <AssetWorkspaceBar
+            accounts={effectiveMode === "portfolio" && hub ? hub.accounts : []}
+            selectedAccountId={selectedAccountId}
+            onSelectAll={() => {
+              setSelectedAccountId("ALL");
+              setSelectedRobotId(null);
+            }}
+            onSelectAccount={(accId) => {
+              const accRobot = hub?.robots.find((r) => r.account_id === accId);
+              setSelectedAccountId(accId);
+              setSelectedRobotId(accRobot?.id ?? null);
+            }}
+            robots={hub?.robots ?? []}
+            onOpenHud={() => setEpIpcOpen(true)}
+            panels={workspace.state.panels}
+            onTogglePanel={workspace.togglePanel}
+            focusedPanelId={workspace.state.focusedPanelId}
+            onFocus={() => workspace.focusPanel("chart")}
+            onExitFocus={() => workspace.focusPanel(null)}
+          />
 
           <div className="min-h-0 flex-1 overflow-hidden">
             <KLineChartPro
