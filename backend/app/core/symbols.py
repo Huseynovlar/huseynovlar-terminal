@@ -206,6 +206,11 @@ def expand_symbol_variants(code: str, extra_symbols: list[str] | None = None) ->
     return sorted(variants)
 
 
+def broker_symbol_key(symbol: str) -> str:
+    """Case-insensitive broker spelling, including the entire suffix."""
+    return symbol.strip().upper()
+
+
 def symbol_matches_asset(
     candidate_symbol: str | None,
     asset_code: str,
@@ -213,7 +218,7 @@ def symbol_matches_asset(
 ) -> bool:
     if not candidate_symbol or not candidate_symbol.strip():
         return False
-    cand_up = candidate_symbol.strip().upper()
+    cand_up = broker_symbol_key(candidate_symbol)
     variants = set(expand_symbol_variants(asset_code, broker_symbols))
     if cand_up in variants:
         return True

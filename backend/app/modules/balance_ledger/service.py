@@ -9,6 +9,7 @@ from decimal import Decimal
 from sqlalchemy import BigInteger, Column, MetaData, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.symbols import broker_symbol_key
 from app.db.models import Deal, TradingAccount
 from app.modules.balance_ledger import schema_v1 as s
 from app.modules.balance_ledger.domain import classify, money
@@ -109,6 +110,8 @@ def conflicts(left, right):
     # Legacy BalanceOperation lacks raw MT5 type, entry and execution identifiers.
     for key in ("time_msc", "deal_type", "entry_type", "position_id", "order_ticket", "magic_number", "symbol"):
         a, b = left.get(key), right.get(key)
+        if key == "symbol" and isinstance(a, str) and isinstance(b, str):
+            a, b = broker_symbol_key(a), broker_symbol_key(b)
         if key == "deal_type" and -1 in (a, b):
             continue
         if a is not None and b is not None and a != b:
@@ -141,6 +144,66 @@ def legacy_raw(row):
     }
 
 
+async def repair_symbol_conflict(db, account, row):
+    """Under the account lock, require a complete wire witness for every supplied fact."""
+    if row["source"] != "MT5" or not row["conflict"]:
+        return False
+    evidence = (await db.execute(select(s.evidence).where(s.evidence.c.event_id == row["id"]))).mappings().all()
+    payloads = [item["payload"] for item in evidence]
+    if row["components"] not in payloads or any(
+        not isinstance(raw, dict)
+        or raw.get("ticket") != row["ticket"]
+        or not isinstance(raw.get("components"), dict)
+        or digest(raw) != item["digest"]
+        for item, raw in zip(evidence, payloads, strict=True)
+    ):
+        return False
+    for item in evidence:
+        wire = item["payload"]
+        if item["origin"] != "bridge" or wire.get("precision") != "WIRE_DECIMAL" or not wire.get("symbol"):
+            continue
+        if any(
+            wire.get(key) is None
+            for key in ("time_msc", "deal_type", "entry_type", "position_id", "order_ticket", "magic_number")
+        ):
+            continue
+        if wire["deal_type"] == -1 or any(wire["components"].get(key) is None for key in COMPONENTS):
+            continue
+        if not any(
+            raw.get("precision") == "LEGACY_FLOAT" and raw.get("symbol") and raw["symbol"] != wire["symbol"]
+            for raw in payloads
+        ):
+            continue
+        if any(conflicts(wire, raw) for raw in payloads):
+            return False
+        amounts = {key: money(wire["components"][key]) for key in COMPONENTS}
+        kind, delta = classify(wire["deal_type"], wire["entry_type"], amounts)
+        if row["balance_delta"] is not None and delta is not None and row["balance_delta"] != delta:
+            return False
+        # The worker uses REPEATABLE READ. Concurrent account writes fence this
+        # snapshot at lock acquisition and the next cycle retries serialization failures.
+        ledger = await lock_account(db, account)
+        if row["ledger_account_id"] != ledger["id"]:
+            return False
+        revision = await invalidate(db, ledger, row["time_msc"], row["id"], "UNVERIFIED")
+        await db.execute(
+            update(s.events)
+            .where(s.events.c.id == row["id"])
+            .values(
+                components=wire,
+                kind=kind if row["kind"] == "UNKNOWN" else row["kind"],
+                balance_delta=delta if delta is not None else row["balance_delta"],
+                conflict=False,
+                balance_before=None,
+                balance_after=None,
+                status="UNVERIFIED",
+                revision=revision,
+            )
+        )
+        return True
+    return False
+
+
 async def record(db, account, raw, *, origin, reference, source="MT5"):
     ledger = await lock_account(db, account)
     ticket = str(raw["ticket"])
@@ -166,6 +229,8 @@ async def record(db, account, raw, *, origin, reference, source="MT5"):
             s.evidence.c.digest == checksum,
         )
     ):
+        if row["conflict"]:
+            await repair_symbol_conflict(db, account, row)
         return row["id"]
     components = {k: money(v) if v is not None else None for k, v in raw["components"].items()}
     kind, delta = classify(raw["deal_type"], raw["entry_type"], components)
@@ -230,6 +295,8 @@ async def record(db, account, raw, *, origin, reference, source="MT5"):
     await db.execute(
         insert(s.evidence).values(event_id=event_id, origin=origin, reference=reference, digest=checksum, payload=raw)
     )
+    if row and row["conflict"]:
+        await repair_symbol_conflict(db, account, row)
     return event_id
 
 

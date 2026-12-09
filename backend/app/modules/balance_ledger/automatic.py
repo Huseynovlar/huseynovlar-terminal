@@ -13,7 +13,7 @@ from app.modules.balance_ledger import schema_v1 as s
 from app.modules.balance_ledger.domain import add
 from app.modules.balance_ledger.flags import allowed_accounts
 from app.modules.balance_ledger.history_sync import confirmed, sync
-from app.modules.balance_ledger.service import digest
+from app.modules.balance_ledger.service import digest, repair_symbol_conflict
 from app.modules.balance_ledger.service import observation_anchors as anchors
 
 AUTHORITY = "bridge-observation-v1"
@@ -292,13 +292,35 @@ async def reconcile_accounts(factory):
                 )
                 if not ledger:
                     continue
+                candidates = (
+                    (
+                        await db.execute(
+                            select(s.events)
+                            .where(
+                                s.events.c.ledger_account_id == ledger["id"],
+                                s.events.c.source == "MT5",
+                                s.events.c.conflict,
+                            )
+                            .order_by(s.events.c.id)
+                        )
+                    )
+                    .mappings()
+                    .all()
+                )
+                account = await db.get(TradingAccount, account_id)
+                repaired = False
+                for row in candidates:
+                    repaired = await repair_symbol_conflict(db, account, row)
+                    if repaired:
+                        # Commit the invalidation before the following reconciliation cycle.
+                        break
+                if repaired:
+                    continue
                 delivery = (
                     (await db.execute(select(sync).where(sync.c.ledger_account_id == ledger["id"]))).mappings().first()
                 )
-                if delivery:
-                    account = await db.get(TradingAccount, account_id)
-                    if not await refresh_statement(db, account, ledger):
-                        await assess(db, ledger, delivery)
+                if delivery and not await refresh_statement(db, account, ledger):
+                    await assess(db, ledger, delivery)
         except Exception:
             logger.exception("Automatic ledger reconciliation failed for %s", account_id)
 

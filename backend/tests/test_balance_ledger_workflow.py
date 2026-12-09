@@ -466,3 +466,104 @@ async def test_dense_window_restart_and_account_isolation(factory, monkeypatch):
         assert await db.scalar(select(func.count()).select_from(s.events)) == 5001
         assert await db.scalar(select(func.count()).select_from(s.evidence)) == 5001
         assert (await h.state(db, await db.get(TradingAccount, "b")))["window_from_msc"] == 1
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("symbol", "XAUUSD"),
+        ("symbol", "XAUUSDm"),
+        ("symbol", "GOLD"),
+        ("symbol", "XAGUSDc"),
+        ("position_id", "123"),
+        ("order_ticket", "123"),
+        ("magic_number", "123"),
+        ("time_msc", 123),
+        ("deal_type", 4),
+        ("entry_type", 3),
+    ],
+)
+def test_evidence_symbol_identity(key, value):
+    from app.modules.balance_ledger.service import conflicts
+
+    wire = dict(raw("1", 1000, "1.230000000000"), symbol="XAUUSDc")
+    legacy = dict(wire, symbol="XAUUSDC", components=dict(wire["components"], profit="1.23"))
+    assert not conflicts(wire, legacy)
+    assert conflicts(wire, dict(legacy, **{key: value}))
+
+
+@pytest.mark.asyncio
+async def test_repair_legacy_case_conflicts(factory, monkeypatch):
+    from sqlalchemy import update
+
+    from app.modules.balance_ledger import automatic
+    from app.modules.balance_ledger import history_sync as h
+
+    monkeypatch.setattr(automatic, "allowed_accounts", lambda: {"a"})
+    async with factory.kw["bind"].begin() as conn:
+        await conn.run_sync(h.metadata.create_all)
+    async with factory.begin() as db:
+        account = await db.get(TradingAccount, "a")
+        for ticket in ("1984723349", "1985044431", "1994906504", "4", "5"):
+            legacy = dict(raw(ticket, 1000, "1.25"), symbol="XAUUSDC", precision="LEGACY_FLOAT")
+            wire = dict(raw(ticket, 1000, "1.250000000000"), symbol="XAUUSDc")
+            event_id = await record(db, account, legacy, origin="deals", reference=ticket)
+            if ticket != "5":
+                await record(db, account, wire, origin="bridge", reference=ticket)
+            if ticket == "4":
+                disagree = dict(wire, components=dict(wire["components"], commission="-1"))
+                await record(db, account, disagree, origin="bridge", reference=ticket)
+            # Reproduce pre-fix canonical state, retaining every original payload.
+            await db.execute(
+                update(s.events)
+                .where(s.events.c.id == event_id)
+                .values(components=legacy, status="MISMATCH", conflict=True)
+            )
+        before = await db.scalar(select(s.accounts.c.revision))
+        evidence = (await db.execute(select(s.evidence).order_by(s.evidence.c.id))).all()
+    for _ in range(5):
+        await automatic.reconcile_accounts(factory)
+    async with factory.begin() as db:
+        events = (await db.execute(select(s.events))).mappings().all()
+        assert len(events) == 5
+        assert {r["ticket"] for r in events if r["conflict"]} == {"4", "5"}
+        repaired = [r for r in events if not r["conflict"]]
+        assert all(
+            r["status"] == "UNVERIFIED"
+            and r["balance_before"] is None
+            and r["balance_after"] is None
+            and r["components"]["symbol"] == "XAUUSDc"
+            for r in repaired
+        )
+        assert await db.scalar(select(s.accounts.c.revision)) == before + 3
+        notices = (await db.execute(select(s.outbox).where(s.outbox.c.revision > before))).mappings().all()
+        assert {n["event_id"] for n in notices} == {r["id"] for r in repaired}
+        assert all(n["status"] == "UNVERIFIED" and not n["sent"] for n in notices)
+        assert (await db.execute(select(s.evidence).order_by(s.evidence.c.id))).all() == evidence
+
+
+@pytest.mark.asyncio
+async def test_backend_replay_invalidates_segment_then_reconciles(factory):
+    from sqlalchemy import update
+
+    from app.modules.balance_ledger.automatic import refresh_statement
+    from app.modules.balance_ledger.service import lock_account
+
+    async with factory.begin() as db:
+        account = await db.get(TradingAccount, "a")
+        wire = dict(raw("1", 1000, "1.000000000000"), symbol="XAUUSDc")
+        legacy = dict(raw("1", 1000, "1.0"), symbol="XAUUSDC", precision="LEGACY_FLOAT")
+        first = await record(db, account, legacy, origin="deals", reference="d")
+        await record(db, account, wire, origin="bridge", reference="1")
+        await record(db, account, raw("2", 2000, "2"), origin="bridge", reference="2")
+        assert not await db.scalar(select(s.events.c.conflict).where(s.events.c.id == first))
+        statement = dict(account_uuid="a", currency="USD", start_utc_msc=1000, end_utc_msc=2000,
+                         tickets=["1", "2"], postings={"1": {"utc_msc": 1000}, "2": {"utc_msc": 2000}},
+                         complete=True, opening="10", closing="13", authority="fixture")
+        assert (await reconcile_statement(db, account, statement))["status"] == "VERIFIED"
+        await db.execute(update(s.events).where(s.events.c.id == first).values(conflict=True, status="MISMATCH"))
+        await record(db, account, wire, origin="bridge", reference="1")
+        rows = (await db.execute(select(s.events))).mappings().all()
+        assert all(r["status"] == "UNVERIFIED" and r["balance_after"] is None for r in rows)
+        assert await refresh_statement(db, account, await lock_account(db, account))
+        assert (await summary("a", db))["status"] == "VERIFIED"
