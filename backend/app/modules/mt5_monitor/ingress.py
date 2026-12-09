@@ -189,6 +189,17 @@ class Position(BaseModel):
     comment: str = Field(max_length=255)
 
 
+class PendingOrder(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    ticket: int = Field(gt=0)
+    symbol: str = Field(min_length=1, max_length=64)
+    type: int = Field(ge=0)
+    state: int = Field(ge=0)
+    price_open: float
+    volume_current: float = Field(ge=0)
+    time_expiration: int = Field(ge=0)
+
+
 class LiveSnapshot(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: Literal["account.state"]
@@ -206,7 +217,7 @@ class LiveSnapshot(BaseModel):
     margin_free: str
     margin_level: str
     positions: list[Position] = Field(max_length=4096)
-    orders: list[dict] = Field(max_length=4096)
+    orders: list[PendingOrder] = Field(max_length=4096)
 
     @field_validator("balance", "equity", "credit", "profit", "margin", "margin_free", "margin_level")
     @classmethod
@@ -361,6 +372,7 @@ async def accept_snapshot(db, grant, snapshot, settings):
             "ts": stamp.isoformat(),
             "portfolio": portfolio,
             "positions": positions,
+            "pending_orders": [order.model_dump() for order in snapshot.orders],
             "open_count": len(positions),
             "source": "MT5_MONITORING",
             "margin_level": float(snapshot.margin_level),

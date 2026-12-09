@@ -1874,6 +1874,15 @@ async def get_account(
         for v in sorted(sym_map.values(), key=lambda x: x["symbol"])
     ]
 
+    monitor_fields = {}
+    if settings.mt5_monitor_enabled:
+        from app.modules.mt5_monitor.schema_v1 import connections
+
+        projection = await db.scalar(select(connections.c.projection).where(connections.c.account_id == account.id))
+        if projection and projection.get("source") == "MT5_MONITORING":
+            monitor_fields = {key: projection[key] for key in ("pending_orders", "margin_usd", "free_margin_usd")
+                              if key in projection}
+
     return {
         **_serialize_account(
             account,
@@ -1884,6 +1893,7 @@ async def get_account(
             master_key=settings.vault_master_key,
         ),
         "profile": _serialize_profile(profile, master_key=settings.vault_master_key) if profile else None,
+        **monitor_fields,
         "deals_count": deals_cnt,
         "symbol_breakdown": symbol_breakdown,
         "open_positions": [

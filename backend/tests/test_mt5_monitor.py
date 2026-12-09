@@ -310,9 +310,10 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
     )
     test_settings.mt5_monitor_profile_id = "profile"
     test_settings.mt5_monitor_enabled = True
-    operator = await client.post("/api/v1/auth/bootstrap", json={
-        "username": "owner", "email": "monitor@example.org", "password": "FixtureOnly12345!"
-    })
+    operator = await client.post(
+        "/api/v1/auth/bootstrap",
+        json={"username": "owner", "email": "monitor@example.org", "password": "FixtureOnly12345!"},
+    )
     headers = {"Authorization": "Bearer " + operator.json()["access_token"]}
 
     async def broadcast(*args):
@@ -352,7 +353,9 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
             margin="5",
             margin_free="105",
             margin_level="2200",
-            orders=[],
+            orders=[
+                dict(ticket=57, symbol="EURUSD", type=2, state=1, price_open=1, volume_current=0.1, time_expiration=0)
+            ],
             positions=[
                 dict(
                     ticket=42,
@@ -406,6 +409,7 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
     assert len(saved) == 1 and saved[0]["balance_usd"] == 1
     assert saved[0]["positions"][0]["position_ticket"] == 42
     detail = await get("accounts/" + account.id)
+    assert [order["ticket"] for order in detail["pending_orders"]] == [57]
     assert detail["last_balance_usd"] == 1 and detail["mt5_login"] == "123"
 
 

@@ -23,13 +23,22 @@ export const Route = createFileRoute("/(main)/dashboard/accounts/$accountId/")({
   component: AccountDetailPage,
 });
 
+interface PendingOrder {
+  ticket: number;
+  symbol: string;
+  volume_current: number;
+  price_open: number;
+}
+
+type AccountDetail = TradingAccountItem & { pending_orders?: PendingOrder[] };
+
 function AccountDetailPage() {
   const { accountId } = Route.useParams();
   const { t } = useI18n();
   const navigate = useNavigate();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
 
-  const [account, setAccount] = useState<TradingAccountItem | null>(null);
+  const [account, setAccount] = useState<AccountDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -39,7 +48,7 @@ function AccountDetailPage() {
   const loadAccount = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest<TradingAccountItem>(`/accounts/${encodeURIComponent(accountId)}`);
+      const res = await apiRequest<AccountDetail>(`/accounts/${encodeURIComponent(accountId)}`);
       setAccount(res);
     } catch (err) {
       notify.error(t.common.errorTitle, err instanceof Error ? err.message : String(err));
@@ -63,6 +72,8 @@ function AccountDetailPage() {
       if (!previous || previous.id !== data.account_id) return previous;
       return {
         ...previous,
+        pending_orders: Array.isArray(data.pending_orders) ? data.pending_orders : undefined,
+        last_margin_level: typeof data.margin_level === "number" ? data.margin_level : previous.last_margin_level,
         has_balance: previous.has_balance || typeof data.balance_usd === "number",
         last_balance_usd: typeof data.balance_usd === "number" ? data.balance_usd : previous.last_balance_usd,
         last_equity_usd: typeof data.equity_usd === "number" ? data.equity_usd : previous.last_equity_usd,
@@ -188,9 +199,25 @@ function AccountDetailPage() {
         <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Balance</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? formatUsd(account.last_balance_usd, privacyMode) : "—"}</div></CardContent></Card>
         <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Equity</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? formatUsd(account.last_equity_usd, privacyMode) : "—"}</div></CardContent></Card>
         <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Floating PnL</div><div className={`mt-1 font-mono text-lg font-bold ${account.last_floating_pnl_usd >= 0 ? "text-emerald-500" : "text-rose-500"}`}>{account.has_balance ? formatSignedUsd(account.last_floating_pnl_usd, privacyMode) : "—"}</div></CardContent></Card>
-        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Margin Level</div><div className="mt-1 font-mono text-lg font-bold">{account.last_margin_level.toFixed(1)}%</div></CardContent></Card>
+        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Margin Level</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? `${account.last_margin_level.toFixed(1)}%` : "—"}</div></CardContent></Card>
       </div>
 
+      {account.pending_orders && (
+        <Card>
+          <CardHeader><CardTitle>Отложенные ордера</CardTitle></CardHeader>
+          <CardContent>
+            {account.pending_orders.length ? (
+              <table className="w-full text-left text-sm">
+                <thead><tr><th>Тикет</th><th>Инструмент</th><th>Объём</th><th>Цена</th></tr></thead>
+                <tbody>{account.pending_orders.map(order => (
+                  <tr key={order.ticket}><td>{order.ticket}</td><td>{order.symbol}</td>
+                    <td>{privacyMode ? "•••" : order.volume_current}</td><td>{order.price_open}</td></tr>
+                ))}</tbody>
+              </table>
+            ) : <p>Открытых ордеров нет</p>}
+          </CardContent>
+        </Card>
+      )}
       {account.ledger_enabled && <AccountBalanceLedger key={account.id} accountId={account.id} masked={privacyMode} />}
       <Card className="border-border/70">
         <CardHeader className="pb-2">

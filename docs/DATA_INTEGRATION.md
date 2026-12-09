@@ -103,3 +103,5 @@ The disabled-by-default monitoring control plane uses HTTPS for password registr
 Stage 7 source selection and cursor recovery use migration 0012. See [gateway contracts and rollback](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md).
 
 Migration 0013 persists backfill pause across restarts. Accounts monitoring status includes history_paused.
+
+Account Details reads pending_orders from the canonical monitoring projection and replaces the order list on each full account update. An observed empty list clears the table. Missing order coverage leaves it unavailable. Margin and free margin use the same attested observation.
