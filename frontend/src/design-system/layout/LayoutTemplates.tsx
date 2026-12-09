@@ -1,0 +1,323 @@
+import * as React from "react";
+
+import { cn } from "cn";
+import { Columns2, Eye, EyeOff, LayoutGrid, Maximize2, Minimize2, RotateCcw, Save, Square } from "lucide-react";
+
+import { SegmentedControl } from "@/design-system/primitives/PageTabs";
+import { ScrollArea } from "@/design-system/primitives/Panel";
+import { IconButton, TerminalButton } from "@/design-system/primitives/TerminalButton";
+import type { ViewMode } from "@/design-system/tokens";
+import type { WorkspacePanelConfig, WorkspacePreset } from "./workspace-store";
+
+/* ============================================================================
+ * 1. FixedLayout (MD §10):
+ *    Fixed height workspace; header/filters/column header/footer stay visible;
+ *    table rows are the sole scroll owner inside `children`.
+ * ========================================================================== */
+export interface FixedLayoutProps {
+  header?: React.ReactNode;
+  kpi?: React.ReactNode;
+  toolbar?: React.ReactNode;
+  /** Optional right-side docked RecordInspector */
+  inspector?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export function FixedLayout({ header, kpi, toolbar, inspector, children, className }: FixedLayoutProps) {
+  return (
+    <div
+      data-layout-kind="fixed"
+      className={cn(
+        "flex h-full min-h-0 min-w-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden",
+        className,
+      )}
+    >
+      {header ? <div className="flex-none">{header}</div> : null}
+      {kpi ? <div className="flex-none">{kpi}</div> : null}
+      {toolbar ? <div className="flex-none">{toolbar}</div> : null}
+      <div className="flex min-h-0 min-w-0 flex-1 gap-[var(--panel-gap)] overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
+        {inspector}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 2. AnalyticsLayout (MD §10):
+ *    PageHeader and primary tabs stay fixed; a single vertical scroll owner
+ *    scrolls sequential analytical blocks (MetricGrid, charts, summary tables).
+ * ========================================================================== */
+export interface AnalyticsLayoutProps {
+  header?: React.ReactNode;
+  tabs?: React.ReactNode;
+  filters?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  bodyClassName?: string;
+}
+
+export function AnalyticsLayout({
+  header,
+  tabs,
+  filters,
+  children,
+  className,
+  bodyClassName,
+}: AnalyticsLayoutProps) {
+  return (
+    <div
+      data-layout-kind="analytics"
+      className={cn(
+        "flex h-full min-h-0 min-w-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden",
+        className,
+      )}
+    >
+      {header ? <div className="flex-none">{header}</div> : null}
+      {tabs ? <div className="flex-none">{tabs}</div> : null}
+      {filters ? <div className="flex-none">{filters}</div> : null}
+      <ScrollArea
+        axis="y"
+        className={cn("flex-1 pr-0.5", bodyClassName)}
+      >
+        <div className="flex flex-col gap-[var(--panel-gap)] pb-2">{children}</div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 3. MultiPaneLayout (MD §10, §12):
+ *    Docked or independent trading/analytical panes with explicit per-pane
+ *    scroll owners, Focus Mode of any chosen pane, and clean restore.
+ * ========================================================================== */
+export interface MultiPaneLayoutProps {
+  header?: React.ReactNode;
+  toolbar?: React.ReactNode;
+  /** When true, applies a shared outer border for docked trading workspaces (gap 0, radius 0 internally) */
+  docked?: boolean;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export function MultiPaneLayout({
+  header,
+  toolbar,
+  docked = false,
+  children,
+  className,
+}: MultiPaneLayoutProps) {
+  return (
+    <div
+      data-layout-kind="multipane"
+      className={cn(
+        "flex h-full min-h-0 min-w-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden",
+        className,
+      )}
+    >
+      {header ? <div className="flex-none">{header}</div> : null}
+      {toolbar ? <div className="flex-none">{toolbar}</div> : null}
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 overflow-hidden",
+          docked
+            ? "rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
+            : "gap-[var(--panel-gap)]",
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 4. DashboardLayout (MD §8, §10):
+ *    Widget grid with its own internal vertical scroll (never global body scroll).
+ * ========================================================================== */
+export interface DashboardLayoutProps {
+  header?: React.ReactNode;
+  toolbar?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export function DashboardLayout({ header, toolbar, children, className }: DashboardLayoutProps) {
+  return (
+    <div
+      data-layout-kind="dashboard"
+      className={cn(
+        "flex h-full min-h-0 min-w-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden",
+        className,
+      )}
+    >
+      {header ? <div className="flex-none">{header}</div> : null}
+      {toolbar ? <div className="flex-none">{toolbar}</div> : null}
+      <ScrollArea axis="y" className="flex-1 pr-0.5">
+        <div className="pb-3">{children}</div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 5. WorkspaceToolbar (MD §12):
+ *    Single / Split / Multi view mode selector, Focus / Restore toggle,
+ *    independent panel visibility toggles, and Named Workspace Presets.
+ * ========================================================================== */
+export interface WorkspaceToolbarProps {
+  mode?: ViewMode;
+  onModeChange?: (mode: ViewMode) => void;
+  panels?: readonly WorkspacePanelConfig[];
+  onTogglePanel?: (panelId: string) => void;
+  focusedPanelId?: string | null;
+  onExitFocus?: () => void;
+  presets?: readonly WorkspacePreset[];
+  activePresetId?: string;
+  onSelectPreset?: (presetId: string) => void;
+  onSavePreset?: (name: string) => void;
+  onResetLayout?: () => void;
+  className?: string;
+}
+
+const VIEW_MODE_ITEMS: ReadonlyArray<{ id: ViewMode; label: string; icon: React.ReactNode }> = [
+  { id: "single", label: "Single", icon: <Square /> },
+  { id: "split", label: "Split", icon: <Columns2 /> },
+  { id: "multi", label: "Multi", icon: <LayoutGrid /> },
+];
+
+export function WorkspaceToolbar({
+  mode,
+  onModeChange,
+  panels,
+  onTogglePanel,
+  focusedPanelId,
+  onExitFocus,
+  presets,
+  activePresetId,
+  onSelectPreset,
+  onSavePreset,
+  onResetLayout,
+  className,
+}: WorkspaceToolbarProps) {
+  const [saving, setSaving] = React.useState(false);
+  const [presetName, setPresetName] = React.useState("");
+
+  const handleSaveSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!presetName.trim() || !onSavePreset) return;
+    onSavePreset(presetName.trim());
+    setPresetName("");
+    setSaving(false);
+  };
+
+  return (
+    <div
+      className={cn(
+        "flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] px-2.5",
+        className,
+      )}
+    >
+      {/* Left: Panel visibility toggles (accessible even when all panels are hidden — MD §12) */}
+      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
+        {panels && onTogglePanel
+          ? panels.map((panel) => (
+              <TerminalButton
+                key={panel.id}
+                size="sm"
+                variant={panel.visible ? "secondary" : "ghost"}
+                leftIcon={panel.visible ? <Eye /> : <EyeOff />}
+                onClick={() => onTogglePanel(panel.id)}
+                aria-pressed={panel.visible}
+                title={panel.visible ? `Скрыть: ${panel.label}` : `Показать: ${panel.label}`}
+              >
+                {panel.label}
+              </TerminalButton>
+            ))
+          : null}
+      </div>
+
+      {/* Right: Single/Split/Multi, Focus, Named Presets, Reset */}
+      <div className="flex shrink-0 items-center gap-1.5">
+        {mode && onModeChange ? (
+          <SegmentedControl
+            size="sm"
+            aria-label="Режим рабочего пространства"
+            items={VIEW_MODE_ITEMS}
+            value={mode}
+            onChange={onModeChange}
+          />
+        ) : null}
+
+        {focusedPanelId && onExitFocus ? (
+          <TerminalButton
+            size="sm"
+            variant="primary"
+            leftIcon={<Minimize2 />}
+            onClick={onExitFocus}
+            title="Восстановить раскладку (Esc)"
+          >
+            Выйти из Focus
+          </TerminalButton>
+        ) : null}
+
+        {presets && presets.length > 0 && onSelectPreset ? (
+          <select
+            aria-label="Сохранённые рабочие пространства"
+            value={activePresetId ?? "default"}
+            onChange={(e) => onSelectPreset(e.target.value)}
+            className="h-[var(--control-sm)] rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--focus-ring)]"
+          >
+            {presets.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+
+        {onSavePreset ? (
+          saving ? (
+            <form onSubmit={handleSaveSubmit} className="inline-flex items-center gap-1">
+              <input
+                type="text"
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                placeholder="Имя раскладки…"
+                autoFocus
+                className="h-[var(--control-sm)] w-32 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--focus-ring)]"
+              />
+              <TerminalButton size="sm" variant="primary" type="submit">
+                ОК
+              </TerminalButton>
+              <TerminalButton size="sm" variant="ghost" onClick={() => setSaving(false)}>
+                Отмена
+              </TerminalButton>
+            </form>
+          ) : (
+            <IconButton
+              size="sm"
+              variant="secondary"
+              label="Сохранить текущую раскладку"
+              icon={<Save />}
+              onClick={() => setSaving(true)}
+            />
+          )
+        ) : null}
+
+        {onResetLayout ? (
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label="Сбросить раскладку по умолчанию"
+            icon={<RotateCcw />}
+            onClick={onResetLayout}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export { Maximize2 };
