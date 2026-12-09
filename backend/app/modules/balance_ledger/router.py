@@ -94,8 +94,9 @@ async def entries(
         query = query.where(e.time_msc >= from_msc)
     if to_msc is not None:
         query = query.where(e.time_msc < to_msc)
-    fence = digest({"account": account_id, "kind": kind, "source": source, "status": status,
-                    "from": from_msc, "to": to_msc})[:24]
+    fence = digest(
+        {"account": account_id, "kind": kind, "source": source, "status": status, "from": from_msc, "to": to_msc}
+    )[:24]
     if cursor:
         try:
             scope, rev, time_text, last_id = cursor.split("/")
@@ -116,7 +117,9 @@ async def entries(
         "schema_version": 1,
         "revision": str(ledger["revision"]),
         "items": page,
-        "next_cursor": f"{fence}/{ledger['revision']}/{last['time_msc']}/{last['event_id']}" if len(rows) > limit else None,
+        "next_cursor": f"{fence}/{ledger['revision']}/{last['time_msc']}/{last['event_id']}"
+        if len(rows) > limit
+        else None,
     }
 
 

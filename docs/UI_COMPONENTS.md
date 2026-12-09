@@ -85,3 +85,7 @@
 - **AssetWorkspaceBar (Stage 5.2):** `AssetWorkspaceBar` (`accounts`, `robots`, `selectedAccountId`, `onSelectAll`, `onSelectAccount`, `onOpenHud`, `panels`, `onTogglePanel`, `focusedPanelId`, `onFocus`, `onExitFocus`) — 40px unified Asset Terminal row. `WorkspaceToolbar` is no longer rendered on Asset Terminal (kept for other pages). `AssetIntelligencePanel` additionally takes `lastTickAt`, `lastTickTimeMs`, `feedHealth`, `timeframe`, is `React.memo`, and shows LIVE/STALE/SNAPSHOT in the header meta.
 
 Accounts and external accounts share the 32px segmented archive filter. A 32px chart toolbar contains 24px tools. Named workspace edits are compared to the saved mode, visibility and sizes; focusing a pane does not change that comparison.
+
+## Stage 6 balance ledger
+
+AccountBalanceLedger renders masked native values, revision-fenced pages and a step chart with segment breaks. [Contract and rollout gates](./BALANCE_LEDGER.md)

@@ -83,3 +83,7 @@
   2. `robot_state` отправлять пакетом: только при изменении (`lastStateJson`) или смене STATE/Wait/Pos, либо не чаще раза в 5–10 с из `OnTimer()` (не из `OnTick()`).
   3. В `ExecuteSlicedOrder` замерять `GetTickCount64()` до/после `OrderSend()`, буферизовать результаты и вызывать `EP_ReportExecution()/EP_ReportError()` после цикла слайсов.
   4. `ExnessPanelBridge.mq5`: читать `events_<login>.jsonl` с сохранённым смещением (`FileSeek`), раз в сутки архивировать/обрезать файл.
+
+## Stage 6 balance ledger
+
+Verify broker statements, PostgreSQL concurrency and load, bridge compilation and desktop recovery before enabling the ledger. [Contract and rollout gates](./BALANCE_LEDGER.md)

@@ -90,3 +90,7 @@ In headless cloud VMs without a display server, Tauri WebView runtime, or live P
 2. At 1280×720 and 150% scale, then 1920×1080 and ultrawide, scroll ordinary tables. Check that headers/footer stay fixed and only rows scroll. Open tooltips and the Asset Terminal overflow menu at the right edge and dismiss with Escape.
 3. Save a named layout, resize/hide panes, focus/restore and restart. Verify modified marker, restored working sizes, original saved preset, immutable Default. Open MultiChart and compare symbol and timeframe.
 4. With a read-only feed or replay compare chart and intelligence OHLC through late/duplicate ticks, gaps, UTC midnight, timeframe/provider change and reconnect. Compare only matching indicator methods/volume types. Keep the quote live while EA and account data pause; status should age independently. Switch accounts and instruments and verify positions, P&L, levels and heartbeat against their respective sources. Record source timestamps, screenshots and runtime/build version.
+
+## Stage 6 balance ledger
+
+Run test_balance_ledger.py and test_balance_ledger_workflow.py offline. test_balance_ledger_postgres.py requires a disposable PostgreSQL database and explicit authorization. [Contract and rollout gates](./BALANCE_LEDGER.md)

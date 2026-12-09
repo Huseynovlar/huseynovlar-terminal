@@ -184,3 +184,7 @@ npm run build:vite
 - **Freshness:** `resolveIntelligenceFreshness` → LIVE only for connected feed + tick ≤30 s; otherwise last values stay with `STALE`; no tick yet → `SNAPSHOT`; never `0` for missing data (`MISSING_VALUE`). A 5 s clock ages the badge on a quiet stream. Skeleton only when there is no data at all.
 - **Context switch:** on symbol/mode change `latestBars`, `liveTick`, MTF, calendar, stats are reset and the throttle cancelled; account switch re-filters robots/positions; reconnect triggers `ht:ws-resync` → silent `loadData`.
 - Panel is `React.memo`; re-renders ≤1 Hz from ticks.
+
+## Stage 6 balance ledger
+
+Financial projections use account-scoped native postings, independent broker evidence and revision-fenced reads. [Contract and rollout gates](./BALANCE_LEDGER.md)

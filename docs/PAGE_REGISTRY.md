@@ -83,3 +83,7 @@ Authoritative registry of all production routes, secondary Tauri windows, error/
 
 ### Stage 5.3 coverage
 Static TSX control inventory traversed all 129 route files plus shared TSX, including auth, dashboard, settings, popovers, Asset Terminal and MultiChart. Accounts and Asset Terminal received targeted changes. Static inspection cannot establish computed geometry, clipping, keyboard interaction, or coverage of every mounted state. Runtime coverage for these routes remains **BLOCKED**; use the matrix above and the checklist in TESTING_STANDARD.md.
+
+## Stage 6 balance ledger
+
+Account detail displays balance history for approved accounts. Journal and Asset Terminal use closing-execution boundaries. [Contract and rollout gates](./BALANCE_LEDGER.md)

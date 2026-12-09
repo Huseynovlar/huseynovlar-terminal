@@ -1,0 +1,39 @@
+# Stage 6 balance ledger
+
+Local implementation. Production rollout and broker reconciliation are pending.
+
+## Startup and migration ownership
+
+Backend and worker serialize initialization on PostgreSQL advisory lock 884210. Initialization fills absent legacy tables, columns and indexes. The standalone market ingest lifespan starts its own transport and does not initialize the database. Neither deploy.sh nor ordinary app startup invokes the ledger migrations or importer.
+
+Revision 0007 inspects account history foreign keys and nullability. It preserves compatible constraints and adds the robot validity check as NOT VALID when absent. Revision 0008 owns the ledger metadata. Application rollback disables the feature and retains evidence. Before approving migration, verify backup restoration, current Alembic revision, account FK definitions, disk budget and DDL lock duration on a representative isolated database.
+
+Legacy cleanup is an OS administrator procedure. Running python -m app.db.maintenance previews matching robot and RSS counts. Applying requires --confirm apply-legacy-cleanup. Each apply transaction records the operator and affected counts in audit_logs. Review dependent records before approving deletion.
+
+## Capture, evidence and projection
+
+BALANCE_LEDGER_ENABLED and BALANCE_LEDGER_READS default to false. BALANCE_LEDGER_ACCOUNTS defaults to an empty comma-separated UUID list. Capture requires the first flag and a listed account. Reading additionally requires the reads flag. Configure these independently in each authorized process. Keep all gates closed in production.
+
+| Table | Contents |
+|---|---|
+| ledger_accounts | Immutable source account UUID, original broker identity and currency, nullable current account FK, revision |
+| ledger_events | Unique source-domain ticket per ledger account, native components, nullable before/delta/after, conflict and segment |
+| ledger_evidence | Source row or adapter reference, preserved payload, checksum |
+| ledger_anchors | Native broker reading, effective time, statement boundary or unbounded snapshot |
+| ledger_coverage, ledger_reconciliations | Statement manifest, interval, ticket count, digest, expected/reported difference and revision |
+| ledger_transfer_legs | Statement-linked counterparties, native fee and FX evidence |
+| ledger_outbox, ledger_import_checkpoints | Transactional notifications and resumable per-source import position |
+
+MT5 buy/sell entries use signed profit, swap, commission and fee. Missing components leave the posting unresolved. A balance operation with explicit zero ancillary components can use its native profit field. Credit, bonus, commission variants, cancellations and unknown postings require independent evidence for cash impact. Manual entries use a separate source domain. Imported binary floats carry a legacy precision label. Exact wire values and authoritative amounts use decimal text, native storage NUMERIC(38,12). USC 4305.99 translates to USD 43.0599 before presentation. Other currencies require historical rate evidence.
+
+## Administrative use after approval
+
+From backend, python -m app.modules.balance_ledger.admin import --account UUID previews source counts and unassigned rows. After approval, --confirm apply processes batches of 250, committing the checkpoint with evidence. Null-account history stays unassigned. Review epoch changes manually. For reconciliation use the reconcile operation with --statement FILE. The manifest includes account_uuid, currency, authority, start_utc_msc, end_utc_msc, complete, ticket strings, postings keyed by ticket with confirmed utc_msc, and opening/closing native decimal strings or null. Maximum segment size is 5000. Supply statement balance_delta for legacy floats. Confirmed transfer statements use the transfer operation, broker_reference and one or two legs with account_uuid, ticket, currency and signed amount.
+
+## Read contracts
+
+Authenticated GET /api/v1/accounts/{id}/balance-ledger returns a revision-fenced cursor, native amount strings and nullable boundaries. The /history and /summary subresources expose chronological observations and broker-versus-ledger status. GET /api/v1/balance-ledger/events/{event_id} returns evidence references. GET /api/v1/balance-ledger/portfolio/summary uses the approved account perimeter. Filtered results retain account-wide boundaries. Journal roundtrips reference the closing execution. Existing /ws/live carries ledger.updated with account_id, event_id, revision, affected time and status. Consumers refetch after reconnect or cursor conflict.
+
+## Outstanding acceptance
+
+Production activation requires isolated PostgreSQL migration, locking and load measurements, broker statement comparison, MQL compilation and owner-approved physical QA. Check light/dark mode, privacy, account switching, history gaps, reconnect and desktop relay. Stage 5.3 physical QA and DX versus Wilder ADX remain open. Stage 7 may reuse stable UUIDs and evidence arbitration after these gates.

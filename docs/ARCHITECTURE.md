@@ -116,3 +116,7 @@ Huseynovlar/huseynovlar-terminal/
 - **Секреты хоста (`/opt/huseynovlar-terminal/.env`, права `0640`):** `GEMINI_API_KEY`, `TELEGRAM_WEBHOOK_URL`, `TELEGRAM_WEBHOOK_SECRET`, `IP_GEO_API_URL`. Уведомления в Telegram делегированы `server_telegram_bot` (`POST /internal/webhooks/trading` с заголовком `X-Trading-Webhook-Secret`).
 - **Схема БД (`backend/app/db/schema_sync.py`):** идемпотентная реконсиляция под `pg_advisory_xact_lock(884210)`.
 - **MQL5 Dual-EA:** торговый робот работает на вкладке графика 1 (0 сетевых вызовов), `ExnessPanelBridge.mq5` — на вкладке 2 (`<1ms` HTTP ingest через `ingest.terminal.local` + опциональный `ExnessPanelHook.mqh` через `ep_ipc` за `<0.05ms`). Подробнее: [`MT5_AND_KEYS_GUIDE_RU.md`](./MT5_AND_KEYS_GUIDE_RU.md) и [`DATA_INTEGRATION.md`](./DATA_INTEGRATION.md).
+
+## Stage 6 balance ledger
+
+Backend and worker perform additive legacy initialization. Alembic owns ledger schema and the admin CLI owns legacy maintenance. [Contract and rollout gates](./BALANCE_LEDGER.md)

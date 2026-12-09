@@ -56,3 +56,7 @@ Implemented in addition to the earlier partial entry: live architecture for Asse
 Base `9e117b8`. Source changes cover control sizing, workspace dirty state, canonical chart-to-intelligence bars, UTC-day metrics and independent source status. Contracts and known MTF limitations are in DATA_INTEGRATION.md. Browser/Tauri live-feed, all-route computed styles, display scale and restart acceptance are **BLOCKED** pending the owner checklist in TESTING_STANDARD.md. No deployment or trading write paths changed.
 
 Validation: 34 targeted tests passed; full frontend regression 127/127 with zero skipped. `npm run lint:safety`, `npm run typecheck`, Node unit/governance tests and `npm run build:vite` all exited 0. Source inventory examined 332 TSX files and 1,629 control-like JSX elements for explicit legacy heights. This covers literal size classes, not runtime computed styles or indirect component composition.
+
+## Stage 6 balance ledger
+
+Stage 6 is awaiting integration and runtime acceptance. [Contract and rollout gates](./BALANCE_LEDGER.md)

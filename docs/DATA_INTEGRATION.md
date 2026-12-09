@@ -83,3 +83,7 @@ All REST endpoints are mounted under `/api/v1/` (default JSON encoder: `Terminal
 Rules: no dedicated WSS; one `useMarketStream` per Asset Terminal (asserted by test); no REST per tick; symbol/account switch resets context; reconnect → `ht:ws-resync`; disconnect → last values `STALE`, never zero-filled; don't mark LIVE where the source is periodic. Helpers: `src/framework/asset-intelligence-live.ts`. Tests: `stage5_2-asset-intelligence-live.test.ts`.
 
 Bundle bar time is Unix **seconds**; tracked chart bars are UTC milliseconds. Convert once at the chart callback. Display throttling follows aggregation, so closing one bucket and opening another between renders retains both. ATR is the arithmetic mean of the last 14 true ranges. UTC-day VWAP uses HLC3 and tick volume, and is unavailable for missing volume provenance. Session VWAP and UTC-day VWAP are distinct. MTF receipt time describes a REST snapshot. The API computes RSI using simple 14-change averages, and its `adx` field is directional index (DX), without Wilder ADX smoothing. A neutral tuple returned for insufficient history is ambiguous and withheld. Full numerical parity with indicators using other methods is unverified.
+
+## Stage 6 balance ledger
+
+The authenticated account balance-ledger resources use decimal strings and ledger.updated on the existing socket. [Contract and rollout gates](./BALANCE_LEDGER.md)
