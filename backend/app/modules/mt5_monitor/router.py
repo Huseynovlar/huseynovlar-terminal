@@ -41,6 +41,7 @@ public = tuple(
         "account_id",
         "captured_at_ms",
         "history_until",
+        "history_paused",
         "pending_source",
     )
 )
@@ -228,9 +229,9 @@ async def register(
 
 @router.get("/financial-snapshot")
 async def financial_snapshot(_=Depends(get_current_user), db=Depends(get_db)):
-    rows = await db.execute(select(connections.c.projection, connections.c.projection_cursor).where(
-        connections.c.projection.is_not(None)
-    ))
+    rows = await db.execute(
+        select(connections.c.projection, connections.c.projection_cursor).where(connections.c.projection.is_not(None))
+    )
     return {"accounts": [dict(payload, financial_cursor=cursor) for payload, cursor in rows]}
 
 
@@ -253,7 +254,18 @@ async def status(connection_id: UUID, _=Depends(get_current_user), db=Depends(ge
 @router.post("/{connection_id}/{action}", status_code=202, dependencies=[Depends(secure_request)])
 async def operate(
     connection_id: UUID,
-    action: Literal["start", "stop", "reconnect", "resync", "rotate", "disconnect", "prefer-monitor", "prefer-bridge"],
+    action: Literal[
+        "start",
+        "stop",
+        "reconnect",
+        "resync",
+        "rotate",
+        "disconnect",
+        "prefer-monitor",
+        "prefer-bridge",
+        "pause-history",
+        "resume-history",
+    ],
     request: Request,
     idempotency_key: UUID = Header(),
     user=Depends(require_admin),
@@ -288,6 +300,9 @@ async def operate(
             pending_source="MT5_MONITORING" if action == "prefer-monitor" else "TRADING_BRIDGE",
             actual="PROVISIONING" if row["desired"] == "RUNNING" else "STOPPED",
         )
+    elif action in {"pause-history", "resume-history"}:
+        if row["history_paused"] != (action == "pause-history"):
+            changes["history_paused"] = action == "pause-history"
     elif action == "rotate":
         version = row["credential_version"] + 1
         changes.update(
@@ -298,7 +313,8 @@ async def operate(
     elif action in {"stop", "disconnect"}:
         if row["desired"] != "STOPPED":
             changes.update(
-                desired="STOPPED", actual="STOPPED",
+                desired="STOPPED",
+                actual="STOPPED",
                 pending_source="TRADING_BRIDGE" if row["source_override"] == "MT5_MONITORING" else None,
             )
         if action == "disconnect" and row["credential"] is not None:
@@ -310,7 +326,7 @@ async def operate(
     elif action != "start" or row["desired"] != "RUNNING":
         changes.update(desired="RUNNING", actual="BACKFILLING" if action == "resync" else "PROVISIONING")
     if action == "resync":
-        changes["history_until"] = None
+        changes.update(history_until=None, history_paused=False)
     if changes:
         changes.update(lease_owner=None, lease_expires=None, stream_session=None)
         await db.execute(update(connections).where(connections.c.id == cid).values(**changes, epoch=row["epoch"] + 1))

@@ -18,6 +18,7 @@ interface Connection {
   captured_at_ms: number | null;
   desired: string;
   history_until: number | null;
+  history_paused: boolean;
   pending_source: string | null;
   primary_source: string | null;
 }
@@ -43,6 +44,8 @@ const actions = {
   reconnect: "Переподключить",
   "prefer-monitor": "Переключить на MT5 Monitoring",
   "prefer-bridge": "Переключить на Trading Bridge",
+  "pause-history": "Приостановить загрузку истории",
+  "resume-history": "Продолжить загрузку истории",
   resync: "Сверить историю",
   rotate: "Заменить пароль",
   disconnect: "Отключить",
@@ -161,7 +164,7 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
                   <option
                     key={id}
                     value={id}
-                    disabled={id === "resync" && current.actual !== "LIVE"}
+                    disabled={(id === "resync" && current.actual !== "LIVE") || (id === "pause-history" && current.history_paused) || (id === "resume-history" && !current.history_paused)}
                   >
                     {label}
                   </option>

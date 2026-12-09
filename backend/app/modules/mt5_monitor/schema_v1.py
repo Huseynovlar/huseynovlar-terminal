@@ -1,6 +1,18 @@
 """Additive monitor control state. Each installation owns a dedicated database."""
 
-from sqlalchemy import JSON, BigInteger, Column, DateTime, Integer, MetaData, String, Table, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    UniqueConstraint,
+    false,
+)
 
 metadata = MetaData()
 connections = Table(
@@ -22,6 +34,7 @@ connections = Table(
     Column("live_session", String(36)),
     Column("stream_session", String(36)),
     Column("account_id", String(36)),
+    Column("history_paused", Boolean, nullable=False, server_default=false()),
     Column("history_until", BigInteger),
     Column("captured_at_ms", BigInteger),
     Column("snapshot", JSON(none_as_null=True)),

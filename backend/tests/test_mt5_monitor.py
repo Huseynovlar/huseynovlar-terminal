@@ -99,6 +99,11 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     cid = result.json()["connection_id"]
     status = await client.get(f"{path}/{cid}/status", headers=headers)
     assert status.json()["actual"] == "PROVISIONING" and "credential" not in status.text
+    for action, paused in (("pause-history", True), ("resume-history", False)):
+        headers["Idempotency-Key"] = str(uuid4())
+        assert (await client.post(f"{path}/{cid}/{action}", headers=headers)).status_code == 202
+        state = (await client.get(f"{path}/{cid}/status", headers=headers)).json()
+        assert state["desired"] == "RUNNING" and state["history_paused"] is paused
     for action in ("stop", "rotate", "start", "reconnect", "disconnect"):
         headers["Idempotency-Key"] = str(uuid4())
         body = {"investor_password": "replacement-fixture"} if action == "rotate" else None
@@ -108,7 +113,7 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     assert (await client.post(f"{path}/{cid}/start", headers=headers)).status_code == 409
     async with get_session_factory()() as db:
         row = (await db.execute(select(connections))).mappings().one()
-        assert row["credential"] is None and row["epoch"] == 6
+        assert row["credential"] is None and row["epoch"] == 8
 
 
 def test_slot_reconciliation_and_expired_assignment(tmp_path):
@@ -298,6 +303,11 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
         server="fixture",
     )
     test_settings.mt5_monitor_profile_id = "profile"
+    test_settings.mt5_monitor_enabled = True
+    operator = await client.post("/api/v1/auth/bootstrap", json={
+        "username": "owner", "email": "monitor@example.org", "password": "FixtureOnly12345!"
+    })
+    headers = {"Authorization": "Bearer " + operator.json()["access_token"]}
 
     async def broadcast(*args):
         pass
@@ -373,6 +383,24 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
         assert account.last_balance == 100
         assert await db.scalar(select(func.count()).select_from(TradingAccount)) == 1
         assert await db.scalar(select(func.count()).select_from(OpenPositionLive)) == 1
+
+    async def get(path):
+        response = await client.get("/api/v1/" + path, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    summary = await get("accounts/summary?env=demo")
+    assert summary["accounts_count"] == 1 and summary["active_robots_count"] == 0
+    assert summary["total_balance_usd"] == 1 and summary["total_equity_usd"] == 1.1
+    assert summary["open_positions_count"] == 1
+    assert summary["accounts"][0]["id"] == account.id
+    cards = await get("accounts?env=demo")
+    assert [card["id"] for card in cards] == [account.id]
+    saved = (await get("accounts/monitoring/financial-snapshot"))["accounts"]
+    assert len(saved) == 1 and saved[0]["balance_usd"] == 1
+    assert saved[0]["positions"][0]["position_ticket"] == 42
+    detail = await get("accounts/" + account.id)
+    assert detail["last_balance_usd"] == 1 and detail["mt5_login"] == "123"
 
 
 def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypatch):

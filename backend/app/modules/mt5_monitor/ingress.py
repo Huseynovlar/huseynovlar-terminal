@@ -102,6 +102,8 @@ async def claim(db, grant):
     except IntegrityError:
         raise HTTPException(403) from None
     values = dict(lease_owner=str(grant.sub), lease_expires=grant.exp)
+    if grant.scope == "investor-history" and row["history_paused"]:
+        raise HTTPException(409, "History paused")
     if grant.scope != "credential":
         values["live_session" if grant.scope == "investor-live" else "stream_session"] = str(grant.jti)
     else:

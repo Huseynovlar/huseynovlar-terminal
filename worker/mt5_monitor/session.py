@@ -60,7 +60,7 @@ def main():
         else int(os.environ.get("MONITOR_HISTORY_START", 946684800))
     )
     start = max(0, min(cursor, now) - 120)
-    packet["history_window"] = [start, min(now, start + 86400)]
+    packet["history_window"] = None if assignment.get("history_paused") else [start, min(now, start + 86400)]
     child = subprocess.run(
         ["xvfb-run", "-a", "wine", str(python), r"C:\monitor-tools\collector.py"],
         input=json.dumps(packet).encode() + b"\n",
@@ -112,6 +112,8 @@ def main():
                 return 1
             endpoint = "wss://" + origin.removeprefix("https://").rstrip("/") + "/api/v1/ws/account-monitor"
             asyncio.run(publish_snapshot(endpoint, token, assignment, result))
+            if history is None:
+                return 0
             from spool import Spool
             from transport import replay
 

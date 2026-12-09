@@ -35,6 +35,51 @@ def check_identity(mt5, expected):
     return account
 
 
+def capture_history(mt5, window):
+    if window is None:
+        return None
+    start, end = window
+    if not 0 < end - start <= 86400 or end > time.time() + 1:
+        raise ValueError("INVALID_INTERVAL")
+    deals = mt5.history_deals_get(datetime.fromtimestamp(start, UTC), datetime.fromtimestamp(end, UTC))
+    historical = mt5.history_orders_get(datetime.fromtimestamp(start, UTC), datetime.fromtimestamp(end, UTC))
+    if deals is None or historical is None:
+        raise ValueError("HISTORY_UNAVAILABLE")
+    events = []
+    for deal in sorted(deals, key=lambda d: (d.time_msc, d.ticket)):
+        if start * 1000 <= deal.time_msc < end * 1000:
+            events.append(
+                {
+                    "mt5_deal_ticket": deal.ticket,
+                    "order_ticket": deal.order,
+                    "position_id": deal.position_id,
+                    "magic_number": deal.magic,
+                    "symbol": deal.symbol,
+                    "volume": str(deal.volume),
+                    "price": str(deal.price),
+                    "comment": str(deal.comment)[:255],
+                    "reason": int(deal.reason),
+                    "deal_type": deal.type,
+                    "entry_type": deal.entry,
+                    "time_msc": deal.time_msc,
+                    "ledger_components": {
+                        key: format(Decimal(str(getattr(deal, key))), "f")
+                        for key in ("profit", "commission", "fee", "swap")
+                    },
+                }
+            )
+    return {
+        "start": start,
+        "end": end,
+        "events": events,
+        "orders": [
+            {"ticket": item.ticket, "time_done_msc": item.time_done_msc, "details": item._asdict()}
+            for item in historical
+            if start * 1000 <= item.time_done_msc < end * 1000
+        ],
+    }
+
+
 def capture(mt5, request):
     expected = (int(request["login"]), request["server"], request["company"])
     journal = TERMINAL.parent / "logs" / (datetime.now().strftime("%Y%m%d") + ".log")
@@ -65,36 +110,7 @@ def capture(mt5, request):
         raise ValueError("INVESTOR_ACCESS_UNVERIFIED")
     positions = mt5.positions_get()
     orders = mt5.orders_get()
-    start, end = request["history_window"]
-    if not 0 < end - start <= 86400 or end > time.time() + 1:
-        raise ValueError("INVALID_INTERVAL")
-    deals = mt5.history_deals_get(datetime.fromtimestamp(start, UTC), datetime.fromtimestamp(end, UTC))
-    historical = mt5.history_orders_get(datetime.fromtimestamp(start, UTC), datetime.fromtimestamp(end, UTC))
-    if deals is None or historical is None:
-        raise ValueError("HISTORY_UNAVAILABLE")
-    events = []
-    for deal in sorted(deals, key=lambda d: (d.time_msc, d.ticket)):
-        if start * 1000 <= deal.time_msc < end * 1000:
-            events.append(
-                {
-                    "mt5_deal_ticket": deal.ticket,
-                    "order_ticket": deal.order,
-                    "position_id": deal.position_id,
-                    "magic_number": deal.magic,
-                    "symbol": deal.symbol,
-                    "volume": str(deal.volume),
-                    "price": str(deal.price),
-                    "comment": str(deal.comment)[:255],
-                    "reason": int(deal.reason),
-                    "deal_type": deal.type,
-                    "entry_type": deal.entry,
-                    "time_msc": deal.time_msc,
-                    "ledger_components": {
-                        key: format(Decimal(str(getattr(deal, key))), "f")
-                        for key in ("profit", "commission", "fee", "swap")
-                    },
-                }
-            )
+    history = capture_history(mt5, request["history_window"])
     account = check_identity(mt5, expected)
     if positions is None or orders is None:
         raise ValueError("SNAPSHOT_UNAVAILABLE")
@@ -107,16 +123,7 @@ def capture(mt5, request):
     return {
         "type": "account.state",
         "challenge": request["challenge"],
-        "history": {
-            "start": start,
-            "end": end,
-            "events": events,
-            "orders": [
-                {"ticket": item.ticket, "time_done_msc": item.time_done_msc, "details": item._asdict()}
-                for item in historical
-                if start * 1000 <= item.time_done_msc < end * 1000
-            ],
-        },
+        "history": history,
         "captured_at_ms": time.time_ns() // 1000000,
         "currency": account.currency,
         "is_demo": account.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO,

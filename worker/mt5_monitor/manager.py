@@ -41,6 +41,7 @@ def credential_assignment(row, directory):
     key = Path("/run/secrets/monitor_signer").read_bytes()
     return {
         "worker_id": claim["sub"],
+        "history_paused": row.get("history_paused", False),
         "history_until": row.get("history_until"),
         "credential_permit": jwt.encode(claim, key, algorithm="EdDSA"),
         "diagnostic_permit": jwt.encode({**claim, "scope": "diagnostic", "jti": str(uuid4())}, key, algorithm="EdDSA"),

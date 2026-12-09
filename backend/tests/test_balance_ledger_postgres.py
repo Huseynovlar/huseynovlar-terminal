@@ -194,7 +194,7 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
     from sqlalchemy import func, insert
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    from app.db.models import ExnessProfile, TradingAccount
+    from app.db.models import BalanceOperation, Deal, ExnessProfile, TradingAccount
     from app.modules.balance_ledger import schema_v1 as ledger
     from app.modules.balance_ledger.service import event_payload, record
     from app.modules.mt5_monitor import ingress
@@ -267,8 +267,22 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
                 position_id=1,
                 magic_number=0,
                 symbol="XAUm",
+                volume="0.1",
+                price="1.25",
                 ledger_components=dict(profit="1.25", commission="0", fee="0", swap="0"),
-            )
+            ),
+            dict(
+                mt5_deal_ticket=43,
+                time_msc=101,
+                deal_type=2,
+                entry_type=0,
+                order_ticket=0,
+                position_id=0,
+                magic_number=0,
+                symbol="",
+                comment="deposit",
+                ledger_components=dict(profit="50", commission="0", fee="0", swap="0"),
+            ),
         ],
     )
     settings = SimpleNamespace(mt5_monitor_profile_id="profile")
@@ -281,10 +295,19 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
         ack = await ingress.accept_batch(db, grant, batch, settings)
     async with factory() as db:
         assert await ingress.accept_batch(db, grant, batch, settings) == ack
-        assert await db.scalar(select(func.count()).select_from(ledger.events)) == 1
-        assert await db.scalar(select(func.count()).select_from(ledger.evidence)) == 2
+        assert await db.scalar(select(func.count()).select_from(ledger.events)) == 2
+        assert await db.scalar(select(func.count()).select_from(ledger.evidence)) == 3
         assert await db.scalar(select(func.count()).select_from(monitor.receipts)) == 1
         assert await db.scalar(select(monitor.historical_orders.c.details)) == {"symbol": "XAUm"}
+        trade = (await db.scalars(select(Deal))).one()
+        cash = (await db.scalars(select(BalanceOperation))).one()
+        assert (trade.account_id, trade.magic_number, trade.symbol, trade.net_profit_usd) == (
+            "account",
+            0,
+            "XAUm",
+            1.25,
+        )
+        assert (cash.account_id, cash.mt5_deal_ticket, cash.amount_usd) == ("account", 43, 50)
         with pytest.raises(HTTPException, match="Sequence gap"):
             await ingress.accept_batch(db, grant, batch.model_copy(update={"seq": 3}), settings)
 
@@ -303,11 +326,21 @@ async def test_bridge_tick_waits_for_atomic_source_transfer(pg_engine, monkeypat
     factory = async_sessionmaker(pg_engine)
     async with pg_engine.begin() as db:
         await db.run_sync(metadata.create_all)
-        await db.execute(connections.insert().values(
-            id=str(uuid4()), account_id="account", login="123", server="demo", name="demo",
-            epoch=2, credential_version=1, desired="RUNNING", actual="LIVE",
-            source_override="MT5_MONITORING", pending_source="TRADING_BRIDGE",
-        ))
+        await db.execute(
+            connections.insert().values(
+                id=str(uuid4()),
+                account_id="account",
+                login="123",
+                server="demo",
+                name="demo",
+                epoch=2,
+                credential_version=1,
+                desired="RUNNING",
+                actual="LIVE",
+                source_override="MT5_MONITORING",
+                pending_source="TRADING_BRIDGE",
+            )
+        )
     full = ingest.SnapshotPayload(balance=100, equity=99, open_positions=[])
     partial = ingest.SnapshotPayload(balance=100, equity=99)
     async with factory.begin() as publisher, factory.begin() as tick:
@@ -334,10 +367,19 @@ async def test_financial_projection_cursor_survives_reconnect_and_rollback(pg_en
     factory = async_sessionmaker(pg_engine)
     async with pg_engine.begin() as db:
         await db.run_sync(metadata.create_all)
-        await db.execute(connections.insert().values(
-            id=str(uuid4()), account_id="account", login="123", server="demo", name="demo",
-            epoch=1, credential_version=1, desired="RUNNING", actual="LIVE",
-        ))
+        await db.execute(
+            connections.insert().values(
+                id=str(uuid4()),
+                account_id="account",
+                login="123",
+                server="demo",
+                name="demo",
+                epoch=1,
+                credential_version=1,
+                desired="RUNNING",
+                actual="LIVE",
+            )
+        )
     async with factory.begin() as db:
         await store_projection(db, "account", {"account_id": "account", "balance_usd": 12})
     async with factory.begin() as writer, factory.begin() as reader:
