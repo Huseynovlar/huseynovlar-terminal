@@ -1,0 +1,577 @@
+"""Financial history transport for attested workers. The verifier signing key lives outside the API."""
+
+import asyncio
+import json
+import time
+from datetime import UTC, datetime
+from typing import Literal
+from uuid import UUID
+
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from app.core.config import get_settings
+from app.core.crypto import generate_account_api_key
+from app.core.database import get_db, get_session_factory
+from app.core.money import account_amount_to_usd
+from app.core.ws_hub import ws_hub
+from app.db.models import BalanceOperation, Deal, ExnessProfile, OpenPositionLive, TradingAccount
+from app.modules.balance_ledger.domain import money
+from app.modules.balance_ledger.flags import capture
+from app.modules.balance_ledger.history_sync import HistoryEvent
+from app.modules.balance_ledger.service import digest, event_payload, record, record_observed_anchor
+from app.modules.mt5_monitor.router import vault_key
+from app.modules.mt5_monitor.schema_v1 import connections, historical_orders, permits, receipts
+from app.modules.mt5_monitor.vault import unseal
+
+router = APIRouter(tags=["monitor-worker"])
+
+
+class Permit(BaseModel):
+    sub: UUID
+    jti: UUID
+    connection_id: UUID
+    epoch: int = Field(gt=0)
+    iat: int
+    exp: int
+    scope: Literal["credential", "investor-history", "investor-live", "diagnostic"]
+    capture_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    login: str
+    server: str
+
+
+def authorize(headers, scheme, scope, settings):
+    key = (
+        settings.mt5_monitor_assignment_key
+        if scope in {"credential", "diagnostic"}
+        else settings.mt5_monitor_verifier_key
+    )
+    if not settings.mt5_monitor_enabled or not key or scheme not in {"https", "wss"}:
+        raise HTTPException(403)
+    prefix, _, token = headers.get("authorization", "").partition(" ")
+    if prefix != "Bearer" or not token or len(token) > 4096 or not settings.mt5_monitor_installation:
+        raise HTTPException(403)
+    try:
+        claims = jwt.decode(
+            token,
+            key,
+            algorithms=["EdDSA"],
+            issuer=settings.mt5_monitor_installation,
+            audience="mt5-monitor-worker",
+            options={"require": ["exp", "iat", "sub", "jti", "aud", "iss"]},
+        )
+        permit = Permit.model_validate(claims)
+    except (ValueError, jwt.PyJWTError):
+        raise HTTPException(403) from None
+    if permit.scope != scope or not 0 < permit.exp - permit.iat <= 120:
+        raise HTTPException(403)
+    return permit
+
+
+async def locked(db, grant):
+    row = (
+        (await db.execute(select(connections).where(connections.c.id == str(grant.connection_id)).with_for_update()))
+        .mappings()
+        .one_or_none()
+    )
+    if (
+        not row
+        or row["desired"] != "RUNNING"
+        or row["epoch"] != grant.epoch
+        or row["credential"] is None
+        or row["login"] != grant.login
+        or row["server"] != grant.server
+        or grant.exp <= time.time()
+    ):
+        raise HTTPException(403)
+    return row
+
+
+async def claim(db, grant):
+    row = await locked(db, grant)
+    now = int(time.time())
+    if row["lease_expires"] and row["lease_expires"] > now and row["lease_owner"] != str(grant.sub):
+        raise HTTPException(409, "Lease held")
+    await db.execute(delete(permits).where(permits.c.expires <= now))
+    try:
+        await db.execute(insert(permits).values(jti=str(grant.jti), expires=grant.exp))
+    except IntegrityError:
+        raise HTTPException(403) from None
+    values = dict(lease_owner=str(grant.sub), lease_expires=grant.exp)
+    if grant.scope != "credential":
+        values["live_session" if grant.scope == "investor-live" else "stream_session"] = str(grant.jti)
+    else:
+        values.update(actual="AUTHENTICATING", stream_session=None, live_session=None)
+    await db.execute(update(connections).where(connections.c.id == row["id"]).values(**values))
+    return row
+
+
+@router.post("/internal/mt5-monitor/credential", include_in_schema=False)
+async def worker_credential(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
+    grant = authorize(request.headers, request.url.scheme, "credential", settings)
+    row = await claim(db, grant)
+    envelope = row["credential"]
+    if envelope["key_id"] != settings.mt5_monitor_key_id:
+        raise HTTPException(503, "Credential key unavailable")
+    try:
+        password = unseal(
+            envelope,
+            vault_key(settings),
+            installation=settings.mt5_monitor_installation,
+            version=row["credential_version"],
+            connection=row["id"],
+        ).decode()
+    except (ValueError, KeyError):
+        raise HTTPException(503, "Credential unavailable") from None
+    await db.commit()
+    return JSONResponse({"investor_password": password}, headers={"Cache-Control": "no-store"})
+
+
+class Diagnostic(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    state: Literal[
+        "AUTH_FAILED", "INVESTOR_ACCESS_UNVERIFIED", "IDENTITY_MISMATCH", "DISCONNECTED", "ERROR", "SPOOL_FULL"
+    ]
+
+
+@router.post("/internal/mt5-monitor/diagnostic", status_code=204)
+async def diagnostic(body: Diagnostic, request: Request, db=Depends(get_db), settings=Depends(get_settings)):
+    grant = authorize(request.headers, request.url.scheme, "diagnostic", settings)
+    row = await locked(db, grant)
+    if row["lease_owner"] != str(grant.sub):
+        raise HTTPException(403)
+    try:
+        await db.execute(insert(permits).values(jti=str(grant.jti), expires=grant.exp))
+    except IntegrityError:
+        raise HTTPException(403) from None
+    await db.execute(
+        update(connections)
+        .where(connections.c.id == row["id"])
+        .values(actual=body.state, live_session=None, stream_session=None)
+    )
+    await db.commit()
+
+
+class Position(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    ticket: int = Field(gt=0, lt=2**63)
+    type: Literal[0, 1]
+    magic: int
+    symbol: str = Field(min_length=1, max_length=32)
+    volume: float = Field(gt=0)
+    price_open: float
+    price_current: float
+    sl: float
+    tp: float
+    swap: float
+    profit: float
+    time: int = Field(ge=0)
+    comment: str = Field(max_length=255)
+
+
+class LiveSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["account.state"]
+    connection_id: UUID
+    epoch: int = Field(gt=0)
+    captured_at_ms: int = Field(gt=0)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    leverage: int = Field(ge=0)
+    is_demo: bool
+    balance: str
+    equity: str
+    credit: str
+    profit: str
+    margin: str
+    margin_free: str
+    margin_level: str
+    positions: list[Position] = Field(max_length=4096)
+    orders: list[dict] = Field(max_length=4096)
+
+    @field_validator("balance", "equity", "credit", "profit", "margin", "margin_free", "margin_level")
+    @classmethod
+    def exact_amount(cls, value):
+        money(value)
+        return value
+
+
+async def accept_snapshot(db, grant, snapshot, settings):
+    row = await locked(db, grant)
+    if (
+        grant.scope != "investor-live"
+        or row["live_session"] != str(grant.jti)
+        or row["lease_owner"] != str(grant.sub)
+        or snapshot.connection_id != grant.connection_id
+        or snapshot.epoch != grant.epoch
+    ):
+        raise HTTPException(403)
+    age = int(time.time() * 1000) - snapshot.captured_at_ms
+    if not 0 <= age <= 30000 or snapshot.captured_at_ms <= (row["captured_at_ms"] or 0):
+        raise HTTPException(409, "Stale account snapshot")
+    profile = await db.scalar(
+        select(ExnessProfile)
+        .where(ExnessProfile.id == settings.mt5_monitor_profile_id, ExnessProfile.is_archived.is_(False))
+        .with_for_update()
+    )
+    if profile is None:
+        raise HTTPException(409, "Exness profile unavailable")
+    account = await db.scalar(
+        select(TradingAccount)
+        .where(TradingAccount.mt5_login == row["login"], TradingAccount.mt5_server == row["server"])
+        .with_for_update()
+    )
+    if account is None:
+        if row["account_id"]:
+            raise HTTPException(409, "Canonical account was removed")
+        _, _, digest_key = generate_account_api_key()
+        account = TradingAccount(
+            profile_id=profile.id,
+            platform="MT5",
+            name=row["name"],
+            mt5_login=row["login"],
+            mt5_server=row["server"],
+            currency=snapshot.currency,
+            is_demo=snapshot.is_demo,
+            currency_divisor=100 if snapshot.currency == "USC" else 1,
+            account_type="STANDARD_CENT" if snapshot.currency == "USC" else "UNKNOWN",
+            api_key_prefix="monitor-only",
+            api_key_hash=digest_key,
+        )
+        db.add(account)
+        await db.flush()
+    if (
+        account.profile_id != profile.id
+        or account.platform != "MT5"
+        or account.currency != snapshot.currency
+        or account.is_demo != snapshot.is_demo
+        or row["account_id"] not in {None, account.id}
+    ):
+        raise HTTPException(409, "Account identity conflict")
+    if capture(account.id):
+        from app.modules.ingest.router import LedgerSnapshot
+
+        observation = LedgerSnapshot(
+            reference=f"mt5-monitor/{row['id']}/{snapshot.captured_at_ms}",
+            time_msc=snapshot.captured_at_ms,
+            balance=snapshot.balance,
+            equity=snapshot.equity,
+            credit=snapshot.credit,
+        )
+        await record_observed_anchor(db, account, observation)
+    # Issuing a Bridge key replaces the marker and gives the Bridge precedence.
+    if account.api_key_prefix == "monitor-only":
+        account.last_seen_at = datetime.fromtimestamp(snapshot.captured_at_ms / 1000, UTC)
+        account.last_heartbeat_at = account.last_seen_at
+        account.terminal_connected = True
+        account.last_balance = float(snapshot.balance)
+        account.last_equity = float(snapshot.equity)
+        account.last_margin_level = float(snapshot.margin_level)
+        account.last_floating_pnl = float(snapshot.profit)
+        account.leverage = snapshot.leverage
+        await db.execute(delete(OpenPositionLive).where(OpenPositionLive.account_id == account.id))
+        for position in snapshot.positions:
+            db.add(
+                OpenPositionLive(
+                    account_id=account.id,
+                    position_ticket=position.ticket,
+                    magic_number=position.magic,
+                    symbol=position.symbol,
+                    side="BUY" if position.type == 0 else "SELL",
+                    volume=position.volume,
+                    open_price=position.price_open,
+                    current_price=position.price_current,
+                    sl=position.sl,
+                    tp=position.tp,
+                    swap=position.swap,
+                    profit=position.profit,
+                    open_time=position.time,
+                    comment=position.comment,
+                    profit_usd=account_amount_to_usd(
+                        position.profit + position.swap, account.currency, account.currency_divisor, decimals=4
+                    ),
+                )
+            )
+    await db.execute(
+        update(connections)
+        .where(connections.c.id == row["id"])
+        .values(
+            account_id=account.id,
+            snapshot=snapshot.model_dump(mode="json"),
+            actual="LIVE",
+            captured_at_ms=snapshot.captured_at_ms,
+        )
+    )
+    await db.commit()
+    if account.api_key_prefix == "monitor-only":
+        from app.modules.ingest.router import _live_portfolio
+
+        stamp = datetime.fromtimestamp(snapshot.captured_at_ms / 1000, UTC)
+        portfolio = await _live_portfolio(db, datetime.now(UTC))
+        positions = [
+            {
+                "account_id": account.id,
+                "position_ticket": p.ticket,
+                "ticket": p.ticket,
+                "magic_number": p.magic,
+                "symbol": p.symbol,
+                "side": "BUY" if p.type == 0 else "SELL",
+                "volume": p.volume,
+                "open_price": p.price_open,
+                "current_price": p.price_current,
+                "sl": p.sl,
+                "tp": p.tp,
+                "profit": p.profit,
+                "swap": p.swap,
+                "open_time": p.time,
+            }
+            for p in snapshot.positions
+        ]
+        payload = {
+            "account_id": account.id,
+            "account_name": account.name,
+            "currency": account.currency,
+            "terminal_connected": True,
+            "ts": stamp.isoformat(),
+            "portfolio": portfolio,
+            "positions": positions,
+            "open_count": len(positions),
+            "source": "MT5_MONITORING",
+            "balance_usd": account_amount_to_usd(snapshot.balance, account.currency, account.currency_divisor),
+            "equity_usd": account_amount_to_usd(snapshot.equity, account.currency, account.currency_divisor),
+            "floating_pnl_usd": account_amount_to_usd(snapshot.profit, account.currency, account.currency_divisor),
+        }
+        await ws_hub.broadcast("account_update", payload)
+        await ws_hub.broadcast("positions_update", {"account_id": account.id, "positions": positions})
+    await ws_hub.broadcast_entity_changed("account", "updated", account.id, {"id": account.id})
+    return {"type": "state.accepted", "captured_at_ms": snapshot.captured_at_ms}
+
+
+class MonitorDeal(HistoryEvent):
+    volume: str | None = None
+    price: str | None = None
+    comment: str = Field(default="", max_length=255)
+    reason: int | None = None
+
+    @field_validator("volume", "price")
+    @classmethod
+    def validate_observed_decimal(cls, value):
+        if value is not None:
+            money(value)
+        return value
+
+
+async def project_history(db, account, item):
+    # Older envelopes may have ledger evidence without execution fields.
+    common = dict(
+        account_id=account.id,
+        mt5_deal_ticket=item.mt5_deal_ticket,
+        time_msc=item.time_msc,
+        account_name_snapshot=account.name,
+        mt5_login_snapshot=account.mt5_login,
+        currency_snapshot=account.currency,
+        currency_divisor_snapshot=account.currency_divisor,
+        comment=item.comment,
+    )
+    components = item.ledger_components.model_dump()
+    if item.deal_type in (0, 1):
+        if item.volume is None or item.price is None or any(v is None for v in components.values()):
+            return
+        if await db.scalar(
+            select(Deal.id).where(Deal.account_id == account.id, Deal.mt5_deal_ticket == item.mt5_deal_ticket)
+        ):
+            return
+        native = {k: money(v) for k, v in components.items()}
+        net = sum(native.values())
+        db.add(
+            Deal(
+                **common,
+                order_ticket=item.order_ticket,
+                position_id=item.position_id,
+                magic_number=item.magic_number,
+                symbol=item.symbol,
+                entry_type=item.entry_type,
+                deal_type=item.deal_type,
+                volume=float(item.volume),
+                price=float(item.price),
+                **{k: float(v) for k, v in native.items()},
+                net_profit=float(net),
+                net_profit_usd=account_amount_to_usd(net, account.currency, account.currency_divisor),
+                tags=[f"mt5-reason:{item.reason}"] if item.reason is not None else [],
+            )
+        )
+    elif item.deal_type == 2 and components["profit"] is not None:
+        from app.modules.ingest.router import _classify_balance_op
+
+        if await db.scalar(
+            select(BalanceOperation.id).where(
+                BalanceOperation.account_id == account.id, BalanceOperation.mt5_deal_ticket == item.mt5_deal_ticket
+            )
+        ):
+            return
+        amount = money(components["profit"])
+        db.add(
+            BalanceOperation(
+                **common,
+                op_kind=_classify_balance_op(float(amount), item.comment),
+                amount=float(amount),
+                amount_usd=account_amount_to_usd(amount, account.currency, account.currency_divisor),
+            )
+        )
+
+
+class HistoricalOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ticket: int = Field(gt=0, lt=2**63)
+    time_done_msc: int = Field(gt=0)
+    details: dict[str, str | int | float | None] = Field(max_length=64)
+
+
+class Batch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    schema_version: Literal[1]
+    type: Literal["deals.batch"]
+    connection_id: UUID
+    epoch: int = Field(gt=0)
+    seq: int = Field(gt=0, lt=2**63)
+    event_id: str = Field(pattern=r"^[a-zA-Z0-9._-]{1,64}$")
+    events: list[MonitorDeal] = Field(max_length=256)
+    orders: list[HistoricalOrder] = Field(default_factory=list, max_length=128)
+    window_start: int | None = Field(default=None, ge=0)
+    window_end: int | None = Field(default=None, ge=1)
+    complete: bool = False
+
+
+async def watermark(db, grant):
+    return (
+        await db.scalar(
+            select(func.max(receipts.c.seq)).where(
+                receipts.c.connection_id == str(grant.connection_id), receipts.c.epoch == grant.epoch
+            )
+        )
+        or 0
+    )
+
+
+async def accept_batch(db, grant, batch, settings):
+    row = await locked(db, grant)
+    if (
+        row["stream_session"] != str(grant.jti)
+        or row["lease_owner"] != str(grant.sub)
+        or batch.connection_id != grant.connection_id
+        or batch.epoch != grant.epoch
+    ):
+        raise HTTPException(403)
+    account = await db.scalar(
+        select(TradingAccount)
+        .where(
+            TradingAccount.mt5_server == row["server"],
+            TradingAccount.mt5_login == row["login"],
+            TradingAccount.profile_id == settings.mt5_monitor_profile_id,
+            TradingAccount.platform == "MT5",
+        )
+        .with_for_update()
+    )
+    if not account or not capture(account.id) or row["account_id"] not in {None, account.id}:
+        raise HTTPException(409, "Canonical account unavailable")
+    if (
+        batch.window_start is not None
+        or batch.window_end is not None
+        or batch.complete
+        or batch.orders
+        or not batch.events
+    ):
+        if (
+            batch.window_start is None
+            or batch.window_end is None
+            or not 0 < batch.window_end - batch.window_start <= 86400
+            or batch.window_end > time.time() + 1
+            or (not batch.events and not batch.orders and not batch.complete)
+            or any(
+                not batch.window_start * 1000 <= order.time_done_msc < batch.window_end * 1000 for order in batch.orders
+            )
+            or any(not batch.window_start * 1000 <= event.time_msc < batch.window_end * 1000 for event in batch.events)
+        ):
+            raise HTTPException(422, "Invalid history interval")
+        if row["history_until"] is not None and batch.window_start > row["history_until"]:
+            raise HTTPException(409, "History interval gap")
+    checksum = digest(batch.model_dump(mode="json"))
+    fields = dict(connection_id=row["id"], epoch=grant.epoch, seq=batch.seq, event_id=batch.event_id)
+    table = receipts.c
+    previous = (
+        (
+            await db.execute(
+                select(receipts).where(
+                    table.connection_id == row["id"], table.epoch == grant.epoch, table.seq == batch.seq
+                )
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if previous:
+        if previous["digest"] != checksum:
+            raise HTTPException(409, "Replay conflict")
+    else:
+        if batch.seq != await watermark(db, grant) + 1:
+            raise HTTPException(409, "Sequence gap")
+        for item in batch.events:
+            await project_history(db, account, item)
+            await record(db, account, event_payload(item), origin="mt5-monitor", reference=str(item.mt5_deal_ticket))
+        for order in batch.orders:
+            match = (historical_orders.c.account_id == account.id, historical_orders.c.ticket == order.ticket)
+            values = dict(time_done_msc=order.time_done_msc, details=order.details)
+            existing = await db.execute(update(historical_orders).where(*match).values(**values))
+            if existing.rowcount == 0:
+                await db.execute(insert(historical_orders).values(account_id=account.id, ticket=order.ticket, **values))
+        if batch.complete:
+            await db.execute(
+                update(connections)
+                .where(connections.c.id == row["id"])
+                .values(history_until=max(row["history_until"] or 0, batch.window_end))
+            )
+        await db.execute(insert(receipts).values(**fields, digest=checksum))
+        await db.execute(update(connections).where(connections.c.id == row["id"]).values(account_id=account.id))
+    await db.commit()
+    return {"type": "ack", **fields}
+
+
+@router.websocket("/ws/account-monitor")
+async def ingest(socket: WebSocket, settings=Depends(get_settings)):
+    try:
+        scope = socket.headers.get("x-monitor-scope", "investor-history")
+        if scope not in {"investor-history", "investor-live"}:
+            raise HTTPException(403)
+        grant = authorize(socket.headers, socket.url.scheme, scope, settings)
+        factory = get_session_factory()
+        async with factory() as db:
+            await claim(db, grant)
+            cursor = await watermark(db, grant)
+            await db.commit()
+        await socket.accept()
+        await socket.send_json({"type": "resume", "epoch": grant.epoch, "seq": cursor})
+        while grant.exp > time.time():
+            async with asyncio.timeout(min(30, max(0, grant.exp - time.time()))):
+                message = await socket.receive_text()
+            if len(message.encode()) > 262144:
+                await socket.close(code=1009)
+                return
+            async with factory() as db:
+                if scope == "investor-live":
+                    wire = json.loads(message)
+                    if not isinstance(wire, dict) or grant.capture_digest != digest(
+                        {k: v for k, v in wire.items() if k not in {"connection_id", "epoch"}}
+                    ):
+                        raise HTTPException(403)
+                    ack = await accept_snapshot(db, grant, LiveSnapshot.model_validate(wire), settings)
+                else:
+                    ack = await accept_batch(db, grant, Batch.model_validate_json(message), settings)
+            await socket.send_json(ack)
+        await socket.close(code=1008)
+    except WebSocketDisconnect:
+        return
+    except (TimeoutError, ValidationError, HTTPException, SQLAlchemyError, ValueError):
+        await socket.close(code=1008)

@@ -1,0 +1,447 @@
+import os
+import sqlite3
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from cryptography.exceptions import InvalidTag
+from sqlalchemy import select
+from worker.mt5_monitor.probe import inspect_session
+from worker.mt5_monitor.spool import Spool
+
+from app.core.database import get_session_factory
+from app.modules.mt5_monitor.schema_v1 import connections, metadata
+from app.modules.mt5_monitor.vault import load_key, seal, unseal
+
+
+def test_private_vault_bound_to_installation_connection_and_version(tmp_path):
+    path = tmp_path / "key"
+    path.write_bytes(os.urandom(32))
+    path.chmod(0o644)
+    with pytest.raises(ValueError):
+        load_key(str(path))
+    path.chmod(0o600)
+    key = load_key(str(path))
+    scope = {"installation": "test-install", "connection": "a", "version": 2}
+    envelope = seal("synthetic-test-only", key, key_id="test", **scope)
+    assert unseal(envelope, key, **scope) == b"synthetic-test-only"
+    for field, value in (("installation", "other"), ("connection", "b"), ("version", 1)):
+        with pytest.raises(InvalidTag):
+            unseal(envelope, key, **{**scope, field: value})
+
+
+def test_durable_replay_disk_full_and_fencing(tmp_path):
+    def reopen():
+        return Spool(tmp_path / "queue", "c", 1, max_bytes=65536)
+
+    spool = reopen()
+    assert spool.append("d1", b"x") == spool.append("d1", b"x") == 1
+    with pytest.raises(ValueError):
+        spool.append("d1", b"changed")
+    with pytest.raises(sqlite3.OperationalError, match="full"):
+        spool.append("too-large", bytes(100000))
+    assert reopen().append("d2", b"y") == 2
+    for args in (("other", 1, 1, "d1"), ("c", 2, 1, "d1"), ("c", 1, 2, "d2"), ("c", 1, 1, "wrong")):
+        with pytest.raises(ValueError):
+            spool.acknowledge(*args)
+    assert reopen().pending() == [(1, "d1", b"x"), (2, "d2", b"y")]
+    spool.acknowledge("c", 1, 1, "d1")
+    reopen().acknowledge("c", 1, 1, "d1")
+    assert reopen().pending() == [(2, "d2", b"y")]
+
+
+def test_disabled_trading_cannot_prove_investor_rights(tmp_path):
+    a = SimpleNamespace(
+        login=123, server="Exness-Test", company="Demo", trade_mode=0, trade_allowed=False, trade_expert=False
+    )
+    t = SimpleNamespace(connected=True, path=tmp_path, data_path=tmp_path, trade_allowed=False, build=1)
+    opts = dict(login=123, server=a.server, company=a.company, directory=tmp_path, demo_mode=0)
+    assert inspect_session(a, t, **opts)["result"] == "READ_ONLY_UNVERIFIED"
+    a.trade_allowed = True
+    assert inspect_session(a, t, **opts)["result"] == "TRADE_ALLOWED"
+    a.login += 1
+    assert inspect_session(a, t, **opts)["result"] == "IDENTITY_MISMATCH"
+
+
+async def test_monitor_control_plane(client, test_settings, tmp_path):
+    path = "https://testserver/api/v1/accounts/monitoring"
+    assert (await client.get(path)).status_code == 404
+    user = await client.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "username": "owner",
+            "email": "fixture@example.org",
+            "password": "FixtureOnly12345!",
+            "display_name": "Fixture",
+        },
+    )
+    token = user.json()["access_token"]
+    headers = {"Authorization": "Bearer " + token, "Idempotency-Key": str(uuid4())}
+    test_settings.mt5_monitor_enabled = True
+    test_settings.mt5_monitor_installation = "fixture"
+    test_settings.mt5_monitor_key_id = "test-key"
+    test_settings.mt5_monitor_servers = "Exness-Test"
+    key = tmp_path / "kek"
+    key.write_bytes(os.urandom(32))
+    key.chmod(0o600)
+    test_settings.mt5_monitor_kek_file = str(key)
+    async with get_session_factory()() as db:
+        await (await db.connection()).run_sync(metadata.create_all)
+        await db.commit()
+    registration = dict(login="101", name="Fixture", server="Exness-Test", investor_password="fixture-only")
+    assert (await client.post(path.replace("https:", "http:"), headers=headers, json=registration)).status_code == 403
+    invalid = await client.post(path, headers=headers, json={**registration, "login": "invalid"})
+    assert invalid.status_code == 422 and "fixture-only" not in invalid.text
+    result = await client.post(path, headers=headers, json=registration)
+    assert result.status_code == 202, result.text
+    assert (await client.post(path, headers=headers, json=registration)).json() == result.json()
+    assert (await client.post(path, headers=headers, json={**registration, "name": "other"})).status_code == 409
+    cid = result.json()["connection_id"]
+    status = await client.get(f"{path}/{cid}/status", headers=headers)
+    assert status.json()["actual"] == "PROVISIONING" and "credential" not in status.text
+    for action in ("stop", "rotate", "start", "reconnect", "disconnect"):
+        headers["Idempotency-Key"] = str(uuid4())
+        body = {"investor_password": "replacement-fixture"} if action == "rotate" else None
+        response = await client.post(f"{path}/{cid}/{action}", headers=headers, json=body)
+        assert response.status_code == 202
+    headers["Idempotency-Key"] = str(uuid4())
+    assert (await client.post(f"{path}/{cid}/start", headers=headers)).status_code == 409
+    async with get_session_factory()() as db:
+        row = (await db.execute(select(connections))).mappings().one()
+        assert row["credential"] is None and row["epoch"] == 6
+
+
+def test_slot_reconciliation_and_expired_assignment(tmp_path):
+    import json
+
+    from worker.mt5_monitor.manager import reconcile
+    from worker.mt5_monitor.supervisor import desired
+
+    cid = str(uuid4())
+    directory = tmp_path / "slot-01"
+    directory.mkdir()
+    row = {"id": cid, "epoch": 1, "desired": "RUNNING"}
+    assert reconcile(tmp_path, 1, [row, {**row, "id": str(uuid4())}]) == 1
+    assignment = directory / "desired.json"
+    assert desired(assignment) == (cid, 1)
+    assert reconcile(tmp_path, 1, [{**row, "epoch": 2}]) == 0
+    assert desired(assignment) == (cid, 2)
+    doc = json.loads(assignment.read_text())
+    assignment.write_text(json.dumps({**doc, "expires_at": 1}))
+    assert desired(assignment) is None
+    reconcile(tmp_path, 1, [])
+    assert desired(assignment) is None
+    assert (directory / "owner").read_text() == cid
+
+
+def test_monitor_half_open_history_window_and_ipc_failure():
+    from datetime import UTC, datetime, timedelta
+
+    from worker.mt5_monitor.history import read_deals
+
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    end = start + timedelta(seconds=1)
+
+    def fixture(ticket, when):
+        return SimpleNamespace(
+            ticket=ticket,
+            time_msc=int(when.timestamp() * 1000),
+            type=0,
+            entry=1,
+            order=1,
+            position_id=2,
+            magic=0,
+            symbol="XAU.s",
+            profit=1.25,
+            fee=0,
+            commission=0,
+        )
+
+    terminal = SimpleNamespace(history_deals_get=lambda *_: [fixture(3, end), fixture(2, start), fixture(1, start)])
+    events = read_deals(terminal, start, end)
+    assert [e.mt5_deal_ticket for e in events] == [1, 2]
+    assert events[0].ledger_components.profit == "1.25" and events[0].ledger_components.swap is None
+    terminal.history_deals_get = lambda *_: None
+    with pytest.raises(RuntimeError):
+        read_deals(terminal, start, end)
+
+
+def test_spool_epoch_transition_retains_unacknowledged_events(tmp_path):
+    spool = Spool(tmp_path / "queue", "connection", 1, max_bytes=65536)
+    spool.append("first", b"one")
+    spool.append("second", b"two")
+    spool.acknowledge("connection", 1, 1, "first")
+    stale = Spool(tmp_path / "queue", "connection", 1, max_bytes=65536)
+    spool.advance_epoch(2)
+    assert spool.pending() == [(1, "second", b"two")]
+    with pytest.raises(ValueError):
+        stale.advance_epoch(3)
+    with pytest.raises(ValueError):
+        spool.acknowledge("connection", 1, 1, "second")
+    assert Spool(tmp_path / "queue", "connection", 2, max_bytes=65536).pending() == [(1, "second", b"two")]
+
+
+def test_history_checkpoint_advances_only_after_durable_enqueue(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from worker.mt5_monitor.history import sync_window
+
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    end = start + timedelta(minutes=1)
+    event = SimpleNamespace(
+        ticket=1,
+        time_msc=int(start.timestamp() * 1000),
+        type=0,
+        entry=1,
+        order=1,
+        position_id=1,
+        magic=0,
+        symbol="EURUSD",
+        profit=1,
+        fee=0,
+        commission=0,
+        swap=0,
+    )
+    terminal = SimpleNamespace(history_deals_get=lambda *_: [event])
+    checkpoint = tmp_path / "checkpoint.json"
+    spool = Spool(tmp_path / "spool", "account", 1, max_bytes=65536)
+    assert sync_window(terminal, spool, checkpoint, start, end) == 1
+    saved = checkpoint.read_text()
+    assert len(spool.pending()) == 1
+    terminal.history_deals_get = lambda *_: None
+    with pytest.raises(RuntimeError):
+        sync_window(terminal, spool, checkpoint, end, end + timedelta(minutes=1))
+    assert checkpoint.read_text() == saved
+
+
+def test_investor_marker_requires_terminal_network_record_for_exact_login():
+    from worker.mt5_monitor.collector import investor_marker
+
+    message = "'42': trading has been disabled - investor mode"
+    assert investor_marker(["AB\t0\t12:00:00\tNetwork\t" + message], 42)
+    assert not investor_marker(["AB\t0\t12:00:00\tExpert\t" + message], 42)
+    assert not investor_marker(["AB\t0\t12:00:00\tNetwork\t" + message], 4)
+    assert not investor_marker([message], 42)
+
+
+def test_assignment_signer_cannot_authorize_live_data(test_settings):
+    import time
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    from fastapi import HTTPException
+
+    from app.modules.mt5_monitor.ingress import authorize
+
+    assignment = Ed25519PrivateKey.generate()
+    verifier = Ed25519PrivateKey.generate()
+    test_settings.mt5_monitor_enabled = True
+    test_settings.mt5_monitor_installation = "installation"
+    test_settings.mt5_monitor_assignment_key = (
+        assignment.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+    )
+    test_settings.mt5_monitor_verifier_key = (
+        verifier.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+    )
+    now = int(time.time())
+    claims = dict(
+        iss="installation",
+        aud="mt5-monitor-worker",
+        sub=str(uuid4()),
+        jti=str(uuid4()),
+        iat=now,
+        exp=now + 30,
+        login="123",
+        server="fixture",
+        epoch=1,
+        connection_id=str(uuid4()),
+        scope="investor-live",
+    )
+    with pytest.raises(HTTPException):
+        authorize(
+            {"authorization": "Bearer " + jwt.encode(claims, assignment, algorithm="EdDSA")},
+            "wss",
+            "investor-live",
+            test_settings,
+        )
+    grant = authorize(
+        {"authorization": "Bearer " + jwt.encode(claims, verifier, algorithm="EdDSA")},
+        "wss",
+        "investor-live",
+        test_settings,
+    )
+    assert grant.scope == "investor-live"
+
+
+async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, test_settings, monkeypatch):
+    import time
+
+    from fastapi import HTTPException
+    from sqlalchemy import func, insert
+
+    from app.db.models import ExnessProfile, OpenPositionLive, TradingAccount
+    from app.modules.mt5_monitor import ingress
+
+    cid = uuid4()
+    owner = uuid4()
+    now = int(time.time())
+    permit = ingress.Permit(
+        connection_id=cid,
+        sub=owner,
+        jti=uuid4(),
+        epoch=1,
+        iat=now,
+        exp=now + 60,
+        scope="investor-live",
+        login="123",
+        server="fixture",
+    )
+    test_settings.mt5_monitor_profile_id = "profile"
+
+    async def broadcast(*args):
+        pass
+
+    monkeypatch.setattr(ingress.ws_hub, "broadcast_entity_changed", broadcast)
+    async with get_session_factory()() as db:
+        await (await db.connection()).run_sync(metadata.create_all)
+        db.add(ExnessProfile(id="profile", name="Fixture"))
+        await db.execute(
+            insert(connections).values(
+                id=str(cid),
+                name="Fixture",
+                login="123",
+                server="fixture",
+                actual="AUTHENTICATING",
+                desired="RUNNING",
+                epoch=1,
+                credential_version=1,
+                credential={"fixture": True},
+            )
+        )
+        await ingress.claim(db, permit)
+        await db.commit()
+        snapshot = ingress.LiveSnapshot(
+            type="account.state",
+            connection_id=cid,
+            epoch=1,
+            captured_at_ms=now * 1000,
+            currency="USC",
+            is_demo=True,
+            leverage=100,
+            balance="100",
+            equity="110",
+            credit="0",
+            profit="10",
+            margin="5",
+            margin_free="105",
+            margin_level="2200",
+            orders=[],
+            positions=[
+                dict(
+                    ticket=42,
+                    type=0,
+                    magic=0,
+                    symbol="EURUSD",
+                    volume=0.1,
+                    price_open=1,
+                    price_current=1.1,
+                    sl=0,
+                    tp=0,
+                    swap=0,
+                    profit=10,
+                    time=now,
+                    comment="",
+                )
+            ],
+        )
+        await ingress.accept_snapshot(db, permit, snapshot, test_settings)
+        account = (await db.scalars(select(TradingAccount))).one()
+        assert account.last_balance == 100 and account.currency_divisor == 100
+        assert await db.scalar(select(func.count()).select_from(OpenPositionLive)) == 1
+        with pytest.raises(HTTPException, match="Stale"):
+            await ingress.accept_snapshot(db, permit, snapshot, test_settings)
+        account.api_key_prefix = "bridge-key"
+        await db.commit()
+        await ingress.accept_snapshot(
+            db,
+            permit,
+            snapshot.model_copy(update={"captured_at_ms": now * 1000 + 1, "balance": "999", "positions": []}),
+            test_settings,
+        )
+        await db.refresh(account)
+        assert account.last_balance == 100
+        assert await db.scalar(select(func.count()).select_from(TradingAccount)) == 1
+        assert await db.scalar(select(func.count()).select_from(OpenPositionLive)) == 1
+
+
+def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypatch):
+    import importlib
+    import json
+    import time
+    from datetime import datetime
+    from pathlib import Path
+
+    import jwt
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2] / "worker" / "mt5_monitor"))
+    verifier = importlib.import_module("verifier")
+    now = int(time.time())
+    cid = str(uuid4())
+    worker = str(uuid4())
+    assignment = {
+        "state": "RUNNING",
+        "expires_at": now + 30,
+        "connection_id": cid,
+        "epoch": 1,
+        "company": "Demo",
+        "server": "Fixture",
+        "login": "123",
+        "worker_id": worker,
+    }
+    (tmp_path / "desired.json").write_text(json.dumps(assignment))
+    monkeypatch.setattr(verifier, "ASSIGNMENT", tmp_path / "desired.json")
+    monkeypatch.setattr(verifier, "TERMINAL", tmp_path)
+    monkeypatch.setenv("MT5_MONITOR_INSTALLATION", "fixture")
+    (tmp_path / "terminal64.exe").write_bytes(b"test")
+    (tmp_path / "logs").mkdir()
+    journal = tmp_path / "logs" / (datetime.now().strftime("%Y%m%d") + ".log")
+    auth = "'123': authorized on Fixture"
+    marker = "'123': trading has been disabled - investor mode"
+    lines = ("A\t0\t12:00\tNetwork\t" + auth + "\r\nA\t0\t12:00\tNetwork\t" + marker + "\r\n").encode("utf-16-le")
+    journal.write_bytes(lines)
+    approval = {
+        "server": "Fixture",
+        "company": "Demo",
+        "status": "ACCEPTED",
+        "valid_until": now + 60,
+        "authorization_record": "'{login}': authorized on {server}",
+        "terminal_sha256": verifier.hashlib.sha256(b"test").hexdigest(),
+    }
+    (tmp_path / "runtime_approval").write_text(json.dumps(approval))
+    private = Ed25519PrivateKey.generate()
+    (tmp_path / "financial_signer").write_bytes(
+        private.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+    )
+    monkeypatch.setattr(verifier, "Path", lambda path: tmp_path / Path(path).name)
+    handler = object.__new__(verifier.Handler)
+    handler.server = SimpleNamespace(pending=None)
+    base = {"connection_id": cid, "epoch": 1}
+    nonce = handler.process({**base, "scope": "begin"})
+    message = {**base, "challenge": nonce, "scope": "investor-live", "capture_digest": "0" * 64}
+    with pytest.raises(ValueError):
+        handler.process(message)
+    with journal.open("ab") as file:
+        file.write(lines)
+    token = handler.process(message)
+    assert jwt.decode(token, private.public_key(), algorithms=["EdDSA"], audience="mt5-monitor-worker")["sub"] == worker
+    with pytest.raises(ValueError):
+        handler.process(message)
+    with journal.open("ab") as file:
+        file.write(lines)
+    with pytest.raises(ValueError):
+        handler.process({**message, "scope": "investor-history"})

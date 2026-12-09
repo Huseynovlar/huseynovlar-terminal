@@ -95,3 +95,7 @@ The history handshake accepts optional recheck and force_range booleans. Recheck
 Stage 6D account delivery diagnostics use the authenticated account ledger-sync resource. The Bridge may include an optional broker-second clock in ledger_snapshot and report lease-fenced retry diagnostics. The periodic worker runs with capture enabled even when monetary ledger reads are off. See [delivery, reconciliation and rollout](./BALANCE_LEDGER.md).
 
 The account list includes ledger_enabled only for accounts visible under both ledger gates. Journal and Treasury expose the selected account’s canonical financial history separately from reconstructed execution round trips and editable treasury operations. Statement CSV/XLSX include recovered MT5 events without a matching legacy account/ticket. Missing execution details remain empty. Account and portfolio equity come from backend telemetry.
+
+### Stage 7 MT5 monitoring gateway
+
+The disabled-by-default monitoring control plane uses HTTPS for password registration and replacement. Durable history uses a separate worker WSS on the backend and Stage 6 ledger evidence. See the [gateway contract, feature flags and outstanding runtime checks](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md).

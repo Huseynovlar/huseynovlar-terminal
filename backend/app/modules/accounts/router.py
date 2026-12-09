@@ -35,8 +35,14 @@ from app.modules.balance_ledger import schema_v1 as ledger_schema
 from app.modules.balance_ledger.flags import visible
 from app.modules.balance_ledger.router import enrich
 from app.modules.brokers import ExnessApiAdapter
+from app.modules.mt5_monitor.ingress import router as monitor_ingress
+from app.modules.mt5_monitor.router import catalog_router
+from app.modules.mt5_monitor.router import router as monitor_router
 
 router = APIRouter(tags=["accounts"])
+router.include_router(catalog_router)
+router.include_router(monitor_router)
+router.include_router(monitor_ingress)
 router.include_router(extra_router)
 
 _INVALID_ROBOT_NAMES = {"", "null", "(null)", "none", "unknown"}

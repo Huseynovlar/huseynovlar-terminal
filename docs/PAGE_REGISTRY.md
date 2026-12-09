@@ -91,3 +91,5 @@ Account detail displays balance history for approved accounts. Journal and Asset
 The selected account on Accounts & Brokers includes Ledger delivery progress, durable checkpoint, gaps and a separate financial assessment. [Status contract](./BALANCE_LEDGER.md)
 
 Account Details and the selected account on Accounts & Brokers use the same Balance Ledger history. Journal and Treasury expose that history for the selected account when reads are enabled. Portfolio uses the existing hub route and the ledger portfolio summary.
+
+Accounts & Brokers includes the Exness read-only connection form inside Add Account when the monitoring catalog supplies allowed servers. See the [Stage 7 contract](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md).

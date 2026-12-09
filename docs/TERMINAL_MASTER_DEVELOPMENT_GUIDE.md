@@ -194,3 +194,7 @@ Stage 6D.1 exposes account-scoped Bridge history delivery through the ingest API
 Stage 6D.4–6 adds periodic native financial comparison, Accounts & Brokers operational status and migration 0010. [Operator rollout, verification and rollback](./BALANCE_LEDGER.md#production-rollout-and-rollback-operator-procedure)
 
 The [financial surface checklist](./BALANCE_LEDGER.md#financial-surface-acceptance) covers account-scoped history, statement exports, reconnect and LIVE account versus portfolio scope.
+
+## Stage 7 Exness MT5 monitoring
+
+The [gateway implementation and acceptance record](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md) tracks the separate Compose project on huseynovlar-main, installation-level isolation, monitoring lifecycle and financial history delivery. Keep MT5_MONITOR_ENABLED off pending isolated acceptance.

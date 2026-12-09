@@ -1,0 +1,239 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+
+import { FormField, TerminalButton, TerminalInput } from "@/design-system";
+import { apiRequest } from "@/framework/api-client";
+
+interface Connection {
+  id: string;
+  name: string;
+  login: string;
+  server: string;
+  actual: string;
+  captured_at_ms: number | null;
+  desired: string;
+  history_until: number | null;
+  primary_source: string | null;
+}
+
+const path = "/accounts/monitoring";
+const statuses: Record<string, string> = {
+  PROVISIONING: "Ожидает назначения коллектора",
+  AUTHENTICATING: "Проверяется вход в MT5",
+  INVESTOR_ACCESS_UNVERIFIED: "Доступ инвестора не подтверждён",
+  AUTH_FAILED: "MT5 отклонил вход",
+  IDENTITY_MISMATCH: "Счёт или сервер не совпадает",
+  BACKFILLING: "Загружается история",
+  DISCONNECTED: "Соединение потеряно",
+  LIVE: "Данные поступают",
+  STOPPED: "Мониторинг остановлен",
+  STALE: "Данные устарели",
+  SPOOL_FULL: "Очередь заполнена, сбор остановлен",
+  ERROR: "Ошибка коллектора",
+};
+const actions = {
+  start: "Запустить",
+  stop: "Остановить",
+  reconnect: "Переподключить",
+  resync: "Сверить историю",
+  rotate: "Заменить пароль",
+  disconnect: "Отключить",
+} as const;
+
+export function MonitorConnections({ servers }: { servers: string[] }) {
+  const [rows, setRows] = useState<Connection[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState("");
+  const [action, setAction] = useState<keyof typeof actions>("start");
+  const operation = useRef<string | null>(null);
+  const refresh = useCallback(async () => {
+    setRows(await apiRequest<Connection[]>(path, { cache: "no-store" }));
+  }, []);
+  useEffect(() => {
+    const update = () => {
+      void refresh().catch(() => setError("Не удалось получить список подключений."));
+    };
+    update();
+    const interval = window.setInterval(update, 5000);
+    return () => window.clearInterval(interval);
+  }, [refresh]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const password = form.elements.namedItem(
+      "investor_password",
+    ) as HTMLInputElement | null;
+    if (password) password.value = "";
+    setBusy(true);
+    setError("");
+    operation.current ??= crypto.randomUUID();
+    const body =
+      selected && action !== "rotate"
+        ? undefined
+        : JSON.stringify(Object.fromEntries(values));
+    try {
+      await apiRequest(selected ? `${path}/${selected}/${action}` : path, {
+        method: "POST",
+        headers: { "Idempotency-Key": operation.current },
+        body,
+      });
+      operation.current = null;
+      form.reset();
+      await refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось обновить подключение.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const current = rows.find((row) => row.id === selected);
+  const selectStyle =
+    "h-[var(--control-md)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-control)] px-2 text-sm";
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={submit}
+      onChange={() => {
+        operation.current = null;
+      }}
+    >
+      <fieldset className="flex flex-col gap-3" disabled={busy}>
+        <FormField label="Подключение" htmlFor="monitor-connection">
+          <select
+            id="monitor-connection"
+            className={selectStyle}
+            value={selected}
+            onChange={(event) => {
+              setSelected(event.target.value);
+              setAction("start");
+              setError("");
+            }}
+          >
+            <option value="">Новый счёт Exness MT5</option>
+            {rows.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.name} · {row.login} · {row.server}
+              </option>
+            ))}
+          </select>
+        </FormField>
+        {current ? (
+          <>
+            <p role="status">
+              {statuses[current.actual] ?? current.actual}
+              {current.captured_at_ms && (
+                <time dateTime={new Date(current.captured_at_ms).toISOString()}>
+                  {" · "}{new Date(current.captured_at_ms).toLocaleString()}
+                </time>
+              )}
+            </p>
+            <p>
+              Основной источник: {current.primary_source === "TRADING_BRIDGE" ? "Trading Bridge" : current.primary_source === "MT5_MONITORING" ? "MT5 Monitoring" : "—"}
+              <br />
+              История проверена до: {current.history_until == null ? "—" : new Date(current.history_until * 1000).toLocaleString()}
+            </p>
+            <FormField label="Действие" htmlFor="monitor-action">
+              <select
+                id="monitor-action"
+                className={selectStyle}
+                value={action}
+                onChange={(event) =>
+                  setAction(event.target.value as keyof typeof actions)
+                }
+              >
+                {Object.entries(actions).map(([id, label]) => (
+                  <option
+                    key={id}
+                    value={id}
+                    disabled={id === "resync" && current.actual !== "LIVE"}
+                  >
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </>
+        ) : (
+          <>
+            <FormField label="Название счёта" htmlFor="monitor-name">
+              <TerminalInput
+                id="monitor-name"
+                name="name"
+                maxLength={120}
+                required
+              />
+            </FormField>
+            <FormField label="Логин MT5" htmlFor="monitor-login">
+              <TerminalInput
+                id="monitor-login"
+                name="login"
+                inputMode="numeric"
+                pattern="[1-9][0-9]{0,19}"
+                required
+              />
+            </FormField>
+            <FormField label="Сервер Exness" htmlFor="monitor-server">
+              <select
+                id="monitor-server"
+                name="server"
+                className={selectStyle}
+                required
+                defaultValue=""
+              >
+                <option value="" disabled>
+                  Выберите сервер
+                </option>
+                {servers.map((server) => (
+                  <option key={server}>{server}</option>
+                ))}
+              </select>
+            </FormField>
+          </>
+        )}
+        {(!selected || action === "rotate") && (
+          <FormField
+            label="Пароль инвестора"
+            htmlFor="monitor-password"
+            hint="Пароль доступа только для чтения из настроек счёта Exness."
+          >
+            <TerminalInput
+              key={selected}
+              id="monitor-password"
+              name="investor_password"
+              type="password"
+              autoComplete="off"
+              required
+              maxLength={128}
+            />
+          </FormField>
+        )}
+        {selected && action === "disconnect" && (
+          <label>
+            <input type="checkbox" required /> Подтверждаю отключение и удаление
+            сохранённого пароля
+          </label>
+        )}
+        {error && (
+          <p role="alert" className="text-[var(--color-loss)]">
+            {error}
+          </p>
+        )}
+        <TerminalButton type="submit" disabled={busy}>
+          {selected ? actions[action] : "Подключить для мониторинга"}
+        </TerminalButton>
+      </fieldset>
+    </form>
+  );
+}

@@ -174,6 +174,15 @@ def normalize_itick_urls(ws_url: str, rest_base: str) -> tuple[str, str]:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    mt5_monitor_enabled: bool = Field(default=False, alias="MT5_MONITOR_ENABLED")
+    mt5_monitor_assignment_key: str = Field(default="", alias="MT5_MONITOR_ASSIGNMENT_PUBLIC_KEY")
+    mt5_monitor_verifier_key: str = Field(default="", alias="MT5_MONITOR_VERIFIER_PUBLIC_KEY")
+    mt5_monitor_profile_id: str = Field(default="", alias="MT5_MONITOR_EXNESS_PROFILE_ID")
+    mt5_monitor_servers: str = Field(default="", alias="MT5_MONITOR_SERVERS")
+    mt5_monitor_kek_file: str = Field(default="", alias="MT5_MONITOR_KEK_FILE")
+    mt5_monitor_key_id: str = Field(default="", alias="MT5_MONITOR_KEY_ID")
+    mt5_monitor_installation: str = Field(default="", alias="MT5_MONITOR_INSTALLATION")
+
     balance_ledger_reads: bool = Field(default=False, alias="BALANCE_LEDGER_READS")
     balance_ledger_accounts: str = Field(default="", alias="BALANCE_LEDGER_ACCOUNTS")
     balance_ledger_enabled: bool = Field(default=False, alias="BALANCE_LEDGER_ENABLED")

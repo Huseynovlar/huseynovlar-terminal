@@ -1,0 +1,290 @@
+"""Monitoring control plane; registration alone never authorizes publication."""
+
+import hashlib
+import hmac
+import json
+import re
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from sqlalchemy import case, func, insert, select, update
+from sqlalchemy.exc import IntegrityError
+
+from app.core.config import Settings, get_settings
+from app.core.database import get_db
+from app.core.deps import get_current_user, record_audit, require_admin
+from app.db.models import TradingAccount, User
+from app.modules.brokers.mt5_monitor import Mt5MonitoringAdapter
+from app.modules.mt5_monitor.schema_v1 import connections, operations
+from app.modules.mt5_monitor.vault import load_key, seal
+
+
+def enabled(settings=Depends(get_settings)):
+    if not settings.mt5_monitor_enabled:
+        raise HTTPException(404)
+
+
+router = APIRouter(prefix="/accounts/monitoring", tags=["monitoring"], dependencies=[Depends(enabled)])
+public = tuple(
+    connections.c[k]
+    for k in (
+        "id",
+        "name",
+        "login",
+        "server",
+        "desired",
+        "actual",
+        "epoch",
+        "account_id",
+        "captured_at_ms",
+        "history_until",
+    )
+)
+
+
+def status_query():
+    source = case(
+        (TradingAccount.api_key_prefix == "monitor-only", "MT5_MONITORING"),
+        (TradingAccount.id.is_not(None), "TRADING_BRIDGE"),
+        else_=None,
+    ).label("primary_source")
+    return select(*public, source).select_from(
+        connections.outerjoin(TradingAccount, connections.c.account_id == TradingAccount.id)
+    )
+
+
+class Password(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    investor_password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class Registration(Password):
+    login: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
+    server: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+    name: str = Field(min_length=1, max_length=120)
+
+
+def servers(settings):
+    return sorted(
+        {
+            s.strip()
+            for s in settings.mt5_monitor_servers.split(",")
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", s.strip())
+        }
+    )
+
+
+async def secure_request(request: Request, settings=Depends(get_settings)):
+    if request.url.scheme != "https":
+        raise HTTPException(403, "TLS required")
+    bearer = request.headers.get("authorization", "").lower().startswith("bearer ")
+    if not bearer and request.headers.get("origin") != settings.terminal_origin:
+        raise HTTPException(403, "Invalid request origin")
+
+
+async def secret_body(request, model):
+    if request.headers.get("content-type", "").partition(";")[0] != "application/json":
+        raise HTTPException(415)
+    data = bytearray()
+    async for part in request.stream():
+        if len(data) + len(part) > 4096:
+            raise HTTPException(413)
+        data.extend(part)
+    try:
+        return model.model_validate_json(data)
+    except ValidationError:
+        raise HTTPException(422, "Invalid monitoring request") from None
+
+
+def vault_key(settings: Settings):
+    if not settings.mt5_monitor_installation or not settings.mt5_monitor_key_id:
+        raise HTTPException(503, "Credential vault unavailable")
+    try:
+        return load_key(settings.mt5_monitor_kek_file)
+    except (ValueError, OSError):
+        raise HTTPException(503, "Credential vault unavailable") from None
+
+
+def encrypt(body, key, settings, connection, version):
+    return seal(
+        body.investor_password.get_secret_value(),
+        key,
+        connection=connection,
+        version=version,
+        installation=settings.mt5_monitor_installation,
+        key_id=settings.mt5_monitor_key_id,
+    )
+
+
+async def begin(db, user, key, intent):
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    prior = (
+        (
+            await db.execute(
+                select(operations).where(operations.c.operator_id == user.id, operations.c.operation_id == str(key))
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if prior:
+        if prior["intent"] != intent:
+            raise HTTPException(409, "Idempotency key reused")
+        return {"operation_id": str(key), "connection_id": prior["connection_id"]}
+    count = await db.scalar(
+        select(func.count())
+        .select_from(operations)
+        .where(operations.c.operator_id == user.id, operations.c.created_at >= datetime.now(UTC) - timedelta(minutes=1))
+    )
+    if count >= 20:
+        raise HTTPException(429, "Monitoring operation limit exceeded")
+    return None
+
+
+async def finish(db, user, key, intent, action, cid):
+    await db.execute(
+        insert(operations).values(
+            operator_id=user.id, operation_id=str(key), connection_id=cid, intent=intent, created_at=datetime.now(UTC)
+        )
+    )
+    await record_audit(
+        db, user_id=user.id, action="monitor." + action, resource_type="monitor_connection", resource_id=cid
+    )
+    await db.commit()
+    return {"operation_id": str(key), "connection_id": cid}
+
+
+def intent_for(action, cid="", body=None, key=None):
+    content = [action, cid]
+    if body is not None:
+        content += [body.model_dump(mode="json"), body.investor_password.get_secret_value()]
+        derived = hmac.digest(key, b"mt5-monitor-operation-v1", "sha256")
+        return hmac.digest(derived, json.dumps(content, sort_keys=True).encode(), "sha256").hex()
+    return hashlib.sha256(json.dumps(content).encode()).hexdigest()
+
+
+catalog_router = APIRouter(tags=["monitoring"])
+
+
+@catalog_router.get("/accounts/monitoring/catalog")
+async def catalog(_=Depends(get_current_user), settings=Depends(get_settings)):
+    return {"broker": "EXNESS", "platform": "MT5", "servers": servers(settings) if settings.mt5_monitor_enabled else []}
+
+
+def describe_connection(row):
+    result = dict(row)
+    if result["actual"] == "LIVE":
+        age = datetime.now(UTC).timestamp() * 1000 - (result["captured_at_ms"] or 0)
+        if not 0 <= age <= 30000:
+            result["actual"] = "STALE"
+    return result
+
+
+@router.get("")
+async def list_connections(_=Depends(get_current_user), db=Depends(get_db)):
+    rows = (await db.execute(status_query().order_by(connections.c.name, connections.c.id))).mappings()
+    return [describe_connection(row) for row in rows]
+
+
+@router.post("", status_code=202, dependencies=[Depends(secure_request)])
+async def register(
+    request: Request,
+    idempotency_key: UUID = Header(),
+    user=Depends(require_admin),
+    db=Depends(get_db),
+    settings=Depends(get_settings),
+):
+    body = await secret_body(request, Registration)
+    if body.server not in servers(settings) or int(body.login) >= 2**64 or not body.name.strip():
+        raise HTTPException(422, "Invalid account identity")
+    key = vault_key(settings)
+    intent = intent_for("register", body=body, key=key)
+    if replay := await begin(db, user, idempotency_key, intent):
+        return replay
+    cid = str(uuid4())
+    try:
+        await db.execute(
+            insert(connections).values(
+                id=cid,
+                login=body.login,
+                server=body.server,
+                name=body.name.strip(),
+                desired="RUNNING",
+                actual="PROVISIONING",
+                epoch=1,
+                credential_version=1,
+                credential=encrypt(body, key, settings, cid, 1),
+            )
+        )
+    except IntegrityError:
+        raise HTTPException(409, "Monitoring connection already registered") from None
+    return await finish(db, user, idempotency_key, intent, "register", cid)
+
+
+@router.get("/{connection_id}/status")
+async def status(connection_id: UUID, _=Depends(get_current_user), db=Depends(get_db)):
+    query = status_query().add_columns(connections.c.snapshot).where(connections.c.id == str(connection_id))
+    row = (await db.execute(query)).mappings().one_or_none()
+    if not row:
+        raise HTTPException(404)
+    result = describe_connection(row)
+    result.pop("snapshot")
+    adapter = Mt5MonitoringAdapter(row)
+    verification = await adapter.test_connection(account_id=row["account_id"])
+    result.update(capabilities=verification.details, investor_session_current=verification.ok)
+    if row["snapshot"] is not None and row["account_id"]:
+        result["last_observed_balance"] = await adapter.get_balance(row["account_id"])
+    return result
+
+
+@router.post("/{connection_id}/{action}", status_code=202, dependencies=[Depends(secure_request)])
+async def operate(
+    connection_id: UUID,
+    action: Literal["start", "stop", "reconnect", "resync", "rotate", "disconnect"],
+    request: Request,
+    idempotency_key: UUID = Header(),
+    user=Depends(require_admin),
+    db=Depends(get_db),
+    settings=Depends(get_settings),
+):
+    cid = str(connection_id)
+    body = await secret_body(request, Password) if action == "rotate" else None
+    key = vault_key(settings) if body else None
+    intent = intent_for(action, cid, body, key)
+    if replay := await begin(db, user, idempotency_key, intent):
+        return replay
+    row = (
+        (await db.execute(select(connections).where(connections.c.id == cid).with_for_update()))
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(404)
+    changes = {}
+    if action == "rotate":
+        version = row["credential_version"] + 1
+        changes.update(
+            credential_version=version,
+            credential=encrypt(body, key, settings, cid, version),
+            actual="PROVISIONING" if row["desired"] == "RUNNING" else "STOPPED",
+        )
+    elif action in {"stop", "disconnect"}:
+        if row["desired"] != "STOPPED":
+            changes.update(desired="STOPPED", actual="STOPPED")
+        if action == "disconnect" and row["credential"] is not None:
+            changes.update(credential=None)
+    elif row["credential"] is None:
+        raise HTTPException(409, "Replace credential before starting")
+    elif action == "resync" and row["actual"] != "LIVE":
+        raise HTTPException(409, "Active verified session required")
+    elif action != "start" or row["desired"] != "RUNNING":
+        changes.update(desired="RUNNING", actual="BACKFILLING" if action == "resync" else "PROVISIONING")
+    if action == "resync":
+        changes["history_until"] = None
+    if changes:
+        changes.update(lease_owner=None, lease_expires=None, stream_session=None)
+        await db.execute(update(connections).where(connections.c.id == cid).values(**changes, epoch=row["epoch"] + 1))
+    return await finish(db, user, idempotency_key, intent, action, cid)

@@ -1,0 +1,49 @@
+name: mt5-monitoring-gateway
+
+x-collector: &collector
+  image: ${MONITOR_IMAGE:-huseynovlar/mt5-monitoring-gateway:local}
+  build:
+    context: ../..
+    dockerfile: deploy/mt5-monitoring-gateway/Dockerfile
+    args:
+      MONITOR_BASE_IMAGE: ${MONITOR_BASE_IMAGE:?Set the reviewed Wine image with a clean portable MT5 and Windows Python template}
+  user: "10001:10001"
+  init: true
+  restart: unless-stopped
+  read_only: true
+  ipc: private
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  cpus: ${MONITOR_CPUS:-1}
+  mem_limit: ${MONITOR_MEMORY:-1536m}
+  memswap_limit: ${MONITOR_MEMORY:-1536m}
+  pids_limit: 256
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,size=128m,mode=1777
+  environment:
+    HOME: /state/home
+    WINEPREFIX: /state/prefix
+    MONITOR_STATE: /state
+  logging:
+    driver: json-file
+    options: {max-size: "5m", max-file: "2"}
+
+services:
+  collector-a:
+    <<: *collector
+    profiles: [demo]
+    networks: [demo-a]
+    volumes:
+      - ${MONITOR_DEMO_A_STATE:?Set unique quota-backed slot A directory}:/state
+      - ${MONITOR_DEMO_A_ASSIGNMENT:?Set private slot A assignment directory}:/run/monitor-assignment:ro
+  collector-b:
+    <<: *collector
+    profiles: [demo]
+    networks: [demo-b]
+    volumes:
+      - ${MONITOR_DEMO_B_STATE:?Set unique quota-backed slot B directory}:/state
+      - ${MONITOR_DEMO_B_ASSIGNMENT:?Set private slot B assignment directory}:/run/monitor-assignment:ro
+
+networks:
+  demo-a: {}
+  demo-b: {}

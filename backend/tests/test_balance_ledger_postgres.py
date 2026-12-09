@@ -184,3 +184,106 @@ async def test_large_history_indexed_keyset_plan(pg_engine, record_property):
             record_property("page_peak_bytes", tracemalloc.get_traced_memory()[1])
         finally:
             tracemalloc.stop()
+
+
+async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
+    import time
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from sqlalchemy import func, insert
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.db.models import ExnessProfile, TradingAccount
+    from app.modules.balance_ledger import schema_v1 as ledger
+    from app.modules.balance_ledger.service import event_payload, record
+    from app.modules.mt5_monitor import ingress
+    from app.modules.mt5_monitor import schema_v1 as monitor
+
+    await reconcile_schema(pg_engine)
+    async with pg_engine.begin() as conn:
+        await conn.run_sync(ledger.metadata.create_all)
+        await conn.run_sync(monitor.metadata.create_all)
+    factory = async_sessionmaker(pg_engine, expire_on_commit=False)
+    cid = uuid4()
+    now = int(time.time())
+    grant = ingress.Permit(
+        sub=uuid4(),
+        jti=uuid4(),
+        connection_id=cid,
+        epoch=1,
+        iat=now,
+        exp=now + 120,
+        scope="investor-history",
+        login="123",
+        server="fixture",
+    )
+    async with factory.begin() as db:
+        db.add(ExnessProfile(id="profile", name="fixture"))
+        await db.flush()
+        db.add(
+            TradingAccount(
+                id="account",
+                profile_id="profile",
+                mt5_login="123",
+                mt5_server="fixture",
+                name="fixture",
+                api_key_prefix="fixture",
+                api_key_hash="fixture",
+            )
+        )
+        await db.execute(
+            insert(monitor.connections).values(
+                id=str(cid),
+                login="123",
+                server="fixture",
+                name="fixture",
+                desired="RUNNING",
+                actual="PROVISIONING",
+                epoch=1,
+                credential_version=1,
+                credential={"fixture": True},
+            )
+        )
+        await ingress.claim(db, grant)
+    batch = ingress.Batch(
+        schema_version=1,
+        type="deals.batch",
+        connection_id=cid,
+        epoch=1,
+        seq=1,
+        event_id="d1",
+        window_start=0,
+        window_end=1,
+        complete=True,
+        orders=[dict(ticket=1, time_done_msc=100, details={"symbol": "XAUm"})],
+        events=[
+            dict(
+                mt5_deal_ticket=42,
+                time_msc=100,
+                deal_type=0,
+                entry_type=1,
+                order_ticket=1,
+                position_id=1,
+                magic_number=0,
+                symbol="XAUm",
+                ledger_components=dict(profit="1.25", commission="0", fee="0", swap="0"),
+            )
+        ],
+    )
+    settings = SimpleNamespace(mt5_monitor_profile_id="profile")
+    monkeypatch.setattr(ingress, "capture", lambda key: key == "account")
+    async with factory.begin() as db:
+        await record(
+            db, await db.get(TradingAccount, "account"), event_payload(batch.events[0]), origin="bridge", reference="42"
+        )
+    async with factory() as db:
+        ack = await ingress.accept_batch(db, grant, batch, settings)
+    async with factory() as db:
+        assert await ingress.accept_batch(db, grant, batch, settings) == ack
+        assert await db.scalar(select(func.count()).select_from(ledger.events)) == 1
+        assert await db.scalar(select(func.count()).select_from(ledger.evidence)) == 2
+        assert await db.scalar(select(func.count()).select_from(monitor.receipts)) == 1
+        assert await db.scalar(select(monitor.historical_orders.c.details)) == {"symbol": "XAUm"}
+        with pytest.raises(HTTPException, match="Sequence gap"):
+            await ingress.accept_batch(db, grant, batch.model_copy(update={"seq": 3}), settings)

@@ -245,7 +245,7 @@ function isRpcEligibleRequest(path: string, init: RequestInit): boolean {
   if (init.body instanceof FormData || init.body instanceof Blob || init.body instanceof ArrayBuffer) return false;
   // Cookie-setting auth endpoints must use HTTP so browser stores HttpOnly Set-Cookie
   const clean = path.split("?")[0] ?? path;
-  if (clean.startsWith("/auth/")) return false;
+  if (clean.startsWith("/auth/") || clean.startsWith("/accounts/monitoring")) return false;
   return true;
 }
 
@@ -388,6 +388,11 @@ async function attachDesktopHeaders(headers: Headers, path: string): Promise<Hea
 export async function apiRequestRaw(path: string, init: RequestInit = {}): Promise<Response> {
   if (init.signal?.aborted) {
     throw makeAbortError();
+  }
+  if (path.startsWith("/accounts/monitoring") && init.body) {
+    const endpoint = new URL(`${API_BASE}${path}`, window.location.href);
+    if (endpoint.protocol !== "https:") throw new Error("Для подключения MT5 требуется HTTPS.");
+    init = { ...init, redirect: "error", cache: "no-store" };
   }
   const token = getAccessToken();
   const headers = await attachDesktopHeaders(buildHeaders(init, token), path);

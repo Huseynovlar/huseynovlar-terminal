@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { AccountBalanceLedger } from "@/components/terminal/BalanceLedger";
+import { MonitorConnections } from "./-components/MonitorConnections";
 import { LedgerSyncPanel } from "./-components/LedgerSyncPanel";
 import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
@@ -478,7 +479,20 @@ function AccountsAndBrokersPage() {
     }
   };
 
+  const [monitorMode, setMonitorMode] = useState<"bridge" | "monitor">("bridge");
+  const [monitorServers, setMonitorServers] = useState<string[]>([]);
+  useEffect(() => {
+    if (!accountModalOpen || editingAccount) return;
+    const controller = new AbortController();
+    void apiRequest<{ servers: string[] }>("/accounts/monitoring/catalog", { signal: controller.signal, cache: "no-store" })
+      .then(({ servers }) => { if (!controller.signal.aborted) setMonitorServers(servers); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [accountModalOpen, editingAccount]);
+
   const openCreateAccount = () => {
+    setMonitorMode("bridge");
+    setMonitorServers([]);
     setEditingAccount(null);
     setAccForm({
       profile_id: brokers[0]?.id ?? "",
@@ -1512,7 +1526,13 @@ function AccountsAndBrokersPage() {
         title={editingAccount ? `Редактировать счёт #${editingAccount.mt5_login}` : "Новый торговый счёт MT5"}
         size="md"
       >
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {!editingAccount && monitorServers.length > 0 && (
+          <SegmentedControl<"bridge" | "monitor"> aria-label="Тип подключения" value={monitorMode} onChange={setMonitorMode}
+            items={[{ id: "bridge", label: "Trading Bridge" }, { id: "monitor", label: "Exness · Только чтение" }]} />
+        )}
+        {accountModalOpen && !editingAccount && monitorMode === "monitor" ? (
+          <MonitorConnections servers={monitorServers} />
+        ) : <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Брокер</label>
             <DropSelect
@@ -1617,7 +1637,7 @@ function AccountsAndBrokersPage() {
               {editingAccount ? "Сохранить" : "Создать счёт"}
             </button>
           </div>
-        </div>
+        </div>}
       </TerminalModal>
 
       {/* Modal: Revealed Bridge Key (60s TTL) */}

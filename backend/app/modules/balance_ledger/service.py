@@ -325,7 +325,10 @@ def event_payload(body):
 async def record_anchor(db, account, body):
     if not body.terminal_connected or "terminal_connected" not in body.model_fields_set or body.ledger_snapshot is None:
         return
-    snapshot = body.ledger_snapshot
+    await record_observed_anchor(db, account, body.ledger_snapshot)
+
+
+async def record_observed_anchor(db, account, snapshot):
     broker_msc = getattr(snapshot, "broker_msc", None)
     table = observation_anchors if broker_msc is not None else s.anchors
     ledger = await lock_account(db, account)
