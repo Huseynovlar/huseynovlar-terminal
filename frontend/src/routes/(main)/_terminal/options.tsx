@@ -563,7 +563,7 @@ function OptionsVolatilityPage() {
   }, [payoff?.points]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1">
+    <div data-layout-kind="fixed" className="flex h-full min-h-0 flex-col gap-1 overflow-hidden">
       <PageHeader
         title="Опционы и Волатильность"
         badge={chain ? `${chain.symbol} · ${fmtUsd(chain.spot)}` : symbol}
@@ -592,10 +592,21 @@ function OptionsVolatilityPage() {
             ]}
           />
         }
+        toolbar={
+          <SegmentedTabs<SubTab>
+            value={subTab}
+            onChange={setSubTab}
+            items={[
+              { id: "chain", label: "Цепочка (Calls / Puts)" },
+              { id: "volatility", label: "Волатильность и GEX" },
+              { id: "builder", label: "Конструктор стратегий (Payoff)" },
+            ]}
+          />
+        }
       />
 
-      {/* Filter & Sub-Tab Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+      {/* Filter Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="w-[210px]">
             <DropSelect
@@ -632,17 +643,6 @@ function OptionsVolatilityPage() {
             ]}
           />
         </div>
-
-        <SegmentedTabs<SubTab>
-          size="xs"
-          value={subTab}
-          onChange={setSubTab}
-          items={[
-            { id: "chain", label: "Цепочка (Calls / Puts)" },
-            { id: "volatility", label: "Волатильность и GEX" },
-            { id: "builder", label: "Конструктор стратегий (Payoff)" },
-          ]}
-        />
       </div>
 
       {/* Main Workspace */}

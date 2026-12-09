@@ -637,6 +637,16 @@ function DiversificationPage() {
             </button>
           </div>
         }
+        toolbar={
+          <SegmentedTabs<DivTab>
+            value={activeTab}
+            onChange={setTab}
+            items={tabs.map((t) => {
+              const Icon = t.icon;
+              return { id: t.id, label: t.label, icon: <Icon className="size-3.5" /> };
+            })}
+          />
+        }
       />
 
       {/* Fund selector pills (2–6 funds) */}
@@ -675,16 +685,6 @@ function DiversificationPage() {
           />
         </div>
       </div>
-
-      {/* Section Tabs */}
-      <SegmentedTabs<DivTab>
-        value={activeTab}
-        onChange={setTab}
-        items={tabs.map((t) => {
-          const Icon = t.icon;
-          return { id: t.id, label: t.label, icon: <Icon className="size-3.5" /> };
-        })}
-      />
 
       {loading && !overlap ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">

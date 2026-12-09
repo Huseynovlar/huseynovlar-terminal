@@ -959,13 +959,13 @@ function DataTableInner<T>({
       tabIndex={-1}
       onKeyDown={handleContainerKeyDown}
       className={cn(
-        "ht-table-reveal flex w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] outline-none",
+        "ht-table-reveal flex min-h-0 w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] outline-none",
         className,
       )}
     >
       {/* Top Toolbar */}
       {(effectiveSearchable || toolbarLeft || toolbarRight || effectiveColumnManager || enableSavedViews) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {effectiveSearchable ? (
               <div className="relative">
@@ -1119,7 +1119,7 @@ function DataTableInner<T>({
             setVirtualScrollTop(pendingScrollTopRef.current);
           }
         }}
-        className="pro-scroll relative w-full overflow-auto"
+        className="pro-scroll relative min-h-0 w-full flex-1 overflow-auto"
         style={maxHeight ? { maxHeight } : !paginate && displayedRows.length > 100 ? { maxHeight: "72vh" } : undefined}
       >
         <table className="w-full border-collapse text-[12px]">

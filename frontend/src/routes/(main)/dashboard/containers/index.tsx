@@ -576,7 +576,10 @@ function ContainersListPage() {
   };
 
   return (
-    <div className="space-y-3">
+    <div
+      data-layout-kind={selectedContainer ? undefined : "fixed"}
+      className={selectedContainer ? "space-y-3" : "flex h-full min-h-0 flex-col gap-3 overflow-hidden"}
+    >
       {selectedContainer ? (
         (() => {
           const cname = selectedContainer.container_name || selectedContainer.name;
@@ -980,6 +983,7 @@ function ContainersListPage() {
 
           <DataTable<ContainerItem>
             tableId="docker_containers_management"
+            className="min-h-0 flex-1"
             data={filteredContainers}
             loading={loading && containers.length === 0}
             skeletonRows={5}

@@ -194,7 +194,7 @@ function SessionsListPage() {
   );
 
   return (
-    <div className="space-y-3">
+    <div data-layout-kind="fixed" className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
       <PageHeader
         showBack
         backTo="/dashboard/profile"
@@ -215,6 +215,7 @@ function SessionsListPage() {
 
       <DataTable
         tableId="active_devices_sessions"
+        className="min-h-0 flex-1"
         data={sessions}
         columns={columns}
         getRowId={(s) => s.id}
@@ -225,7 +226,9 @@ function SessionsListPage() {
         emptyText={t.common.noData}
       />
 
-      <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+      <div className="shrink-0">
+        <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+      </div>
 
       <ConfirmDialog
         open={Boolean(revokeTarget)}

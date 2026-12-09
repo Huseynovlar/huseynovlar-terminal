@@ -23,8 +23,9 @@ export interface SegmentedTabsProps<T extends string = string> {
 
 /**
  * Institutional SegmentedTabs adapter (MD v1.4 §1.1):
- * - Unified with PageTabs: white/dark surface (`--bg-surface`), 1px `--border-default`, exact 40px bar (`32px` tabs) or 32px compact panel bar (`24px` tabs).
- * - Active tab: solid `--color-primary` with `--text-on-primary` (white), 12/600.
+ * - Unified with PageTabs: borderless, shadowless transparent container sitting flush inside unified white/dark `PageHeader` (`toolbar` row) or panel header.
+ * - Exact 40px primary bar (`32px` tabs, Inter `11px` / `500` inactive, `600` active) or 32px compact panel bar (`24px` tabs, Inter `10px` / `500` inactive, `600` active).
+ * - Active tab: solid `--color-primary` with `--text-on-primary` (white); inactive tabs: transparent with zero border; keyboard `focus-visible` ring preserved.
  * - Horizontal scroll overflow only (`flex-nowrap overflow-x-auto`), full keyboard navigation.
  */
 export function SegmentedTabs<T extends string = string>({
@@ -72,7 +73,7 @@ export function SegmentedTabs<T extends string = string>({
       data-ds-tabs={isCompact ? "panel" : "page"}
       onKeyDown={handleKeyDown}
       className={cn(
-        "pro-scroll box-border max-w-full flex-nowrap items-center gap-[var(--tight-gap)] overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[3px]",
+        "pro-scroll box-border max-w-full flex-nowrap items-center gap-[var(--tight-gap)] overflow-x-auto bg-transparent py-1",
         fullWidth ? "flex w-full" : "inline-flex",
         isCompact ? "h-[var(--control-sm)]" : "h-[var(--page-tabs-height)]",
         className,
@@ -97,14 +98,14 @@ export function SegmentedTabs<T extends string = string>({
               if (!item.disabled && item.id !== value) onChange(item.id);
             }}
             className={cn(
-              "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border select-none transition-[background-color,border-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]",
+              "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border-0 select-none transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]",
               isCompact
                 ? "h-[var(--control-xs)] px-2.5 text-[10px]"
                 : "h-[var(--control-sm)] px-3 text-[11px]",
               fullWidth && "flex-1",
               active
-                ? "border-[var(--color-primary)] bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
-                : "border-transparent bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+                ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+                : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
               item.disabled && "cursor-not-allowed opacity-45",
             )}
           >

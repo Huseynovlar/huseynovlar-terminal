@@ -22,7 +22,7 @@ import { PortfolioExposureMapPanel } from "@/components/research/PortfolioExposu
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { notify } from "@/components/ui/toast";
-import { PageTabs } from "@/design-system";
+import { PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { useI18n } from "@/framework/i18n";
@@ -342,6 +342,7 @@ function MyAssetsListPage() {
 
   return (
     <TerminalPageShell
+      layout={portfolioTab === "mt5" && viewMode === "table" ? "fixed" : "analytics"}
       title="Мой портфель"
       badge={`${total}`}
       actions={
@@ -360,34 +361,16 @@ function MyAssetsListPage() {
               />
             </div>
 
-            <div className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode("table")}
-                className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
-                  viewMode === "table"
-                    ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
-                }`}
-                title="Плотная таблица"
-              >
-                <List className="size-3" />
-                Таблица
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("cards")}
-                className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
-                  viewMode === "cards"
-                    ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
-                }`}
-                title="Кокпит-карточки"
-              >
-                <LayoutGrid className="size-3" />
-                Карточки
-              </button>
-            </div>
+            <SegmentedControl<"table" | "cards">
+              size="sm"
+              aria-label="Режим отображения портфеля"
+              value={viewMode}
+              onChange={setViewMode}
+              items={[
+                { id: "table", label: "Таблица", icon: <List className="size-3" /> },
+                { id: "cards", label: "Карточки", icon: <LayoutGrid className="size-3" /> },
+              ]}
+            />
 
             <Link
               to="/dashboard/hubs/new"
@@ -414,7 +397,7 @@ function MyAssetsListPage() {
     >
       {/* Portfolio Options Net Greeks & ETF/Option Quick Entry Strip */}
       {portfolioTab === "mt5" ? (
-        <div className="mb-2 flex flex-col gap-1.5">
+        <div className="mb-2 flex shrink-0 flex-col gap-1.5">
           <PortfolioOptionsRiskStrip onChanged={() => void load(true)} />
         </div>
       ) : null}
@@ -426,9 +409,9 @@ function MyAssetsListPage() {
       ) : portfolioTab === "exposure" ? (
         <PortfolioExposureMapPanel />
       ) : (
-        <>
+        <div className={viewMode === "table" ? "flex min-h-0 flex-1 flex-col gap-2 overflow-hidden" : "space-y-2"}>
           {/* 1-Line Portfolio KPI Strip (44px, server-computed USD) */}
-          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-[11px] tabular-nums">
+          <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-[11px] tabular-nums">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span>
                 <span className="text-[var(--text-secondary)]">Активов: </span>
@@ -543,10 +526,13 @@ function MyAssetsListPage() {
 
           {viewMode === "table" ? (
             <TerminalDataPanel
+              scrollable={false}
+              className="min-h-0 flex-1"
               footer={<PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />}
             >
               <DataTable
                 tableId="portfolio-hubs"
+                className="min-h-0 flex-1 rounded-none border-0"
                 data={sortedHubs}
                 getRowId={(hub) => hub.id}
                 loading={loading}
@@ -894,7 +880,7 @@ function MyAssetsListPage() {
           })}
         </div>
       )}
-        </>
+        </div>
       )}
 
       <ConfirmDialog

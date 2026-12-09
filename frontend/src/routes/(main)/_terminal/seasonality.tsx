@@ -600,17 +600,17 @@ function ProQuantHubPage() {
     >
       <PageHeader
         title="Pro Quant и Аналитические модули"
-        badge="12 модулей · /ws/quant"
-      />
-
-      {/* Module Tabs */}
-      <SegmentedTabs<QuantTab>
-        value={tab}
-        onChange={setTab}
-        items={TABS.map((t) => {
-          const Icon = t.icon;
-          return { id: t.id, label: t.label, icon: <Icon className="size-3" /> };
-        })}
+        badge="12 модулей"
+        toolbar={
+          <SegmentedTabs<QuantTab>
+            value={tab}
+            onChange={setTab}
+            items={TABS.map((t) => {
+              const Icon = t.icon;
+              return { id: t.id, label: t.label, icon: <Icon className="size-3" /> };
+            })}
+          />
+        }
       />
 
       {/* Persistent Control Bar OUTSIDE loading state so <input> NEVER unmounts or loses focus */}

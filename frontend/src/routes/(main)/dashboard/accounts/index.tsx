@@ -662,7 +662,10 @@ function AccountsAndBrokersPage() {
   };
 
   return (
-    <div className="flex flex-col gap-[var(--panel-gap)]">
+    <div
+      data-layout-kind={pageTab === "accounts" ? "fixed" : "analytics"}
+      className="flex h-full min-h-0 flex-col gap-[var(--panel-gap)] overflow-hidden"
+    >
       <PageHeader
         title="Счета и Брокеры"
         actions={
@@ -685,74 +688,78 @@ function AccountsAndBrokersPage() {
               type="button"
               data-no-press="true"
               onClick={openCreateAccount}
-              className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[12px] font-medium text-[var(--text-on-primary)] transition-colors duration-[var(--motion-micro)] hover:bg-[var(--color-primary-hover)]"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-[var(--text-on-primary)] transition-colors duration-[var(--motion-micro)] hover:bg-[var(--color-primary-hover)]"
             >
               <Plus className="size-3.5" />
               Добавить счёт
             </button>
           </div>
         }
+        toolbar={
+          <PageTabs<"accounts" | "execution" | "stop_out">
+            fullWidth
+            aria-label="Разделы счетов и брокеров"
+            value={pageTab}
+            onChange={(next) => {
+              setPageTab(next);
+              syncUrlParam("tab", next === "accounts" ? "" : next);
+            }}
+            items={[
+              { id: "accounts", label: `Торговые счета (${accounts.length})` },
+              { id: "execution", label: "Качество исполнения (Execution Quality)", icon: <Activity className="size-3.5" /> },
+              { id: "stop_out", label: "Стресс-тест маржи / Stop Out" },
+            ]}
+          />
+        }
       />
 
-      {/* Page Tabs: Accounts vs Execution Quality vs Stop Out Stress Test (v1.4 §3.1) */}
-      <div className="flex flex-col gap-2">
-        <PageTabs<"accounts" | "execution" | "stop_out">
-          fullWidth
-          aria-label="Разделы счетов и брокеров"
-          value={pageTab}
-          onChange={(next) => {
-            setPageTab(next);
-            syncUrlParam("tab", next === "accounts" ? "" : next);
-          }}
-          items={[
-            { id: "accounts", label: `Торговые счета (${accounts.length})` },
-            { id: "execution", label: "Качество исполнения (Execution Quality)", icon: <Activity className="size-3.5" /> },
-            { id: "stop_out", label: "Стресс-тест маржи / Stop Out" },
-          ]}
-        />
-
-        {pageTab === "accounts" ? (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <div className="w-[175px]">
-              <DropSelect
-                className="h-[var(--control-sm)] text-[12px]"
-                value={brokerFilter}
-                onValueChange={(val) => {
-                  setBrokerFilter(val);
-                  syncUrlParam("broker", val);
-                }}
-                placeholder="Все брокеры"
-                options={[
-                  { value: "", label: "Все брокеры" },
-                  ...brokers.map((b) => ({ value: b.id, label: `${b.name} (${b.accounts_count})` })),
-                ]}
-              />
-            </div>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                syncUrlParam("q", e.target.value);
+      {pageTab === "accounts" ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <div className="w-[175px]">
+            <DropSelect
+              className="h-[var(--control-sm)] text-[12px]"
+              value={brokerFilter}
+              onValueChange={(val) => {
+                setBrokerFilter(val);
+                syncUrlParam("broker", val);
               }}
-              placeholder="Поиск по логину, серверу, имени..."
-              className="h-[var(--control-sm)] w-[220px] rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--focus-ring)] focus:outline-none"
+              placeholder="Все брокеры"
+              options={[
+                { value: "", label: "Все брокеры" },
+                ...brokers.map((b) => ({ value: b.id, label: `${b.name} (${b.accounts_count})` })),
+              ]}
             />
           </div>
-        ) : null}
-      </div>
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              syncUrlParam("q", e.target.value);
+            }}
+            placeholder="Поиск по логину, серверу, имени..."
+            className="h-[var(--control-sm)] w-[220px] rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--focus-ring)] focus:outline-none"
+          />
+        </div>
+      ) : null}
 
       {pageTab === "execution" ? (
-        <ExecutionQualityPanel brokerId={brokerFilter} />
+        <div className="pro-scroll min-h-0 flex-1 overflow-y-auto">
+          <ExecutionQualityPanel brokerId={brokerFilter} />
+        </div>
       ) : pageTab === "stop_out" ? (
-        <StopOutStressPanel />
+        <div className="pro-scroll min-h-0 flex-1 overflow-y-auto">
+          <StopOutStressPanel />
+        </div>
       ) : (
-        <>
+        <div className="flex min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden">
           {/* Summary KPI Strip */}
           {loading && accounts.length === 0 ? (
-            <KpiGridSkeleton count={5} />
+            <div className="shrink-0">
+              <KpiGridSkeleton count={5} />
+            </div>
           ) : (
-            <div className="grid grid-cols-2 gap-1 md:grid-cols-5">
+            <div className="grid shrink-0 grid-cols-2 gap-1 md:grid-cols-5">
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                 <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Суммарный баланс</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
@@ -793,6 +800,7 @@ function AccountsAndBrokersPage() {
           {/* Accounts Table */}
           <DataTable<AccountRow>
             tableId="accounts-main"
+            className="min-h-0 flex-1"
             data={visibleAccounts}
             getRowId={(acc) => acc.id}
             loading={loading && accounts.length === 0}
@@ -1073,11 +1081,13 @@ function AccountsAndBrokersPage() {
           />
 
           {/* External Broker & Crypto Read-Only Auto-Sync Accounts (IBKR Flex, Alpaca, Binance, Bybit, OKX) */}
-          <ExternalBrokerAccountsSection />
+          <div className="shrink-0">
+            <ExternalBrokerAccountsSection />
+          </div>
 
           {/* Inline Split-Panel Details on the SAME page */}
           {selectedId ? (
-            <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-3">
+            <div className="pro-scroll flex max-h-[42%] shrink-0 flex-col gap-2 overflow-y-auto rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
@@ -1391,7 +1401,7 @@ function AccountsAndBrokersPage() {
               ) : null}
             </div>
           ) : null}
-        </>
+        </div>
       )}
 
       {/* Modal: Brokers CRUD */}

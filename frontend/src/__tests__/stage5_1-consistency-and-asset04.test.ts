@@ -27,23 +27,30 @@ describe("Stage 5.1 — Design System v1.4 Unified Standard", () => {
     assert.match(css, /--control-xs:\s*24px;/);
   });
 
-  it("PageTabs, SegmentedTabs, and SegmentedControl use white surface/toolbar track, solid blue active tab, and centralized Inter 11px/10px typography (500/600)", () => {
+  it("PageTabs, SegmentedTabs, and SegmentedControl are borderless/shadowless, use solid blue active tab, and centralized Inter 11px/10px typography (500/600)", () => {
     const pageTabs = readSrc("design-system/primitives/PageTabs.tsx");
-    assert.match(pageTabs, /bg-\[var\(--bg-surface\)\]/);
+    assert.match(pageTabs, /bg-transparent/);
+    assert.match(pageTabs, /border-0/);
     assert.match(pageTabs, /h-\[var\(--page-tabs-height\)\]/);
     assert.match(pageTabs, /h-\[var\(--control-sm\)\]/);
     assert.match(pageTabs, /bg-\[var\(--color-primary\)\].*font-semibold.*text-\[var\(--text-on-primary\)\]/);
     assert.match(pageTabs, /text-\[10px\]/);
     assert.match(pageTabs, /text-\[11px\]/);
+    assert.match(pageTabs, /focus-visible:outline-2/);
     assert.match(pageTabs, /variant\?:\s*"page" \| "panel"/);
 
     const segTabs = readSrc("components/core/SegmentedTabs.tsx");
-    assert.match(segTabs, /bg-\[var\(--bg-surface\)\]/);
+    assert.match(segTabs, /bg-transparent/);
+    assert.match(segTabs, /border-0/);
     assert.match(segTabs, /h-\[var\(--page-tabs-height\)\]/);
     assert.match(segTabs, /bg-\[var\(--color-primary\)\].*font-semibold.*text-\[var\(--text-on-primary\)\]/);
     assert.match(segTabs, /text-\[10px\]/);
     assert.match(segTabs, /text-\[11px\]/);
     assert.match(segTabs, /flex-nowrap.*overflow-x-auto/);
+
+    const pageHeader = readSrc("components/core/PageHeader.tsx");
+    assert.match(pageHeader, /data-ds-header-tabs="true"/);
+    assert.match(pageHeader, /border-t border-\[var\(--border-subtle\)\]/);
   });
 
   it("EnvModeSwitcher uses normative 32px SegmentedControl (not xs tabs)", () => {
@@ -52,11 +59,24 @@ describe("Stage 5.1 — Design System v1.4 Unified Standard", () => {
     assert.match(env, /size="sm"/);
   });
 
-  it("DataTable pagination uses white surface (--bg-surface), 36px min height, 24px controls, and explicit 0 records label", () => {
+  it("DataTable and TerminalDataPanel enforce internal row scroll ownership (min-h-0 flex-1) and white 36px pagination footer", () => {
     const dt = readSrc("components/core/DataTable.tsx");
+    assert.match(dt, /flex min-h-0 w-full flex-col overflow-hidden/);
+    assert.match(dt, /pro-scroll relative min-h-0 w-full flex-1 overflow-auto/);
     assert.match(dt, /data-ds-pagination="true"/);
     assert.match(dt, /min-h-\[var\(--table-footer-height\)\].*bg-\[var\(--bg-surface\)\]/);
     assert.match(dt, /0 записей/);
+
+    const panel = readSrc("framework/templates/TerminalDataPanel.tsx");
+    assert.match(panel, /flex min-h-0 min-w-0 flex-col overflow-hidden/);
+    assert.match(panel, /data-ds-pagination="true"/);
+
+    const hubs = readSrc("routes/(main)/dashboard/hubs/index.tsx");
+    assert.match(hubs, /layout=\{portfolioTab === "mt5" && viewMode === "table" \? "fixed" : "analytics"\}/);
+    const accounts = readSrc("routes/(main)/dashboard/accounts/index.tsx");
+    assert.match(accounts, /data-layout-kind=\{pageTab === "accounts" \? "fixed" : "analytics"\}/);
+    const journal = readSrc("routes/(main)/dashboard/journal/index.tsx");
+    assert.match(journal, /layout=\{journalTab === "trades" \? "fixed" : "analytics"\}/);
   });
 
   it("WorkspaceToolbar uses DropSelect (not native <select>) and supports Multi View 2/3/4 slot selector", () => {

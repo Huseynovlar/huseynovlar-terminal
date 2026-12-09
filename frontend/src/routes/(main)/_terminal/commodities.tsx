@@ -431,29 +431,31 @@ function CommoditiesPage() {
           <button
             type="button"
             onClick={() => void navigate({ to: "/bmap", search: { layer: "maritime" } as never })}
-            className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
+            className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] hover:bg-[var(--bg-hover)]"
           >
             <Globe className="size-3.5 text-[var(--color-primary)]" />
             <span>Открыть BMAP →</span>
           </button>
         }
+        toolbar={
+          <SegmentedTabs<"metals" | "energy" | "agri" | "logistics">
+            value={search.tab}
+            onChange={(tab) => {
+              setInspectedItem(null);
+              updateSearch({ tab });
+            }}
+            items={[
+              { id: "metals", label: "Драгметаллы, COMEX и USGS", icon: <Gem className="size-3.5" /> },
+              { id: "energy", label: "Энергетика (EIA / AGSI+ / OVX)", icon: <Flame className="size-3.5" /> },
+              { id: "agri", label: "Агро-сырьё (USDA FAS)", icon: <Wheat className="size-3.5" /> },
+              { id: "logistics", label: "Проливы и Ураганы (PortWatch / NHC)", icon: <Anchor className="size-3.5" /> },
+            ]}
+          />
+        }
       />
 
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
-        <SegmentedTabs<"metals" | "energy" | "agri" | "logistics">
-          value={search.tab}
-          onChange={(tab) => {
-            setInspectedItem(null);
-            updateSearch({ tab });
-          }}
-          items={[
-            { id: "metals", label: "Драгметаллы, COMEX и USGS", icon: <Gem className="size-3.5" /> },
-            { id: "energy", label: "Энергетика (EIA / AGSI+ / OVX)", icon: <Flame className="size-3.5" /> },
-            { id: "agri", label: "Агро-сырьё (USDA FAS)", icon: <Wheat className="size-3.5" /> },
-            { id: "logistics", label: "Проливы и Ураганы (PortWatch / NHC)", icon: <Anchor className="size-3.5" /> },
-          ]}
-        />
+      {/* Quick ticker links */}
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
         <div className="flex items-center gap-1.5">
           {["XAUUSD", "XAGUSD", "USOIL", "UKOIL", "NG"].map((sym) => (
             <button

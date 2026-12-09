@@ -291,16 +291,17 @@ function NewsWirePage() {
           Источники
         </Link>
       }
+      toolbar={
+        <SegmentedTabs
+          value={category}
+          onChange={(nextCat) => setParams({ tab: nextCat })}
+          items={CATEGORY_TABS.map((tab) => ({ id: tab.id, label: tab.label }))}
+        />
+      }
     >
       <div className="flex min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden">
         {/* Top Filter Bar */}
         <div className="flex min-h-[var(--page-toolbar-height)] shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1">
-          <SegmentedTabs
-            value={category}
-            onChange={(nextCat) => setParams({ tab: nextCat })}
-            items={CATEGORY_TABS.map((tab) => ({ id: tab.id, label: tab.label }))}
-          />
-
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
               <button

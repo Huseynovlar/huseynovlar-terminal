@@ -306,6 +306,7 @@ function JournalPage() {
 
   return (
     <TerminalPageShell
+      layout={journalTab === "trades" ? "fixed" : "analytics"}
       title="Журнал сделок"
       badge={sum ? formatTradesCountRu(sum.total_trades) : undefined}
       actions={
@@ -320,8 +321,7 @@ function JournalPage() {
           Экспорт CSV
         </AsyncButton>
       }
-    >
-      <div className="mb-1 flex items-center justify-between">
+      toolbar={
         <SegmentedTabs
           value={journalTab}
           onChange={(v) => setJournalTab(v)}
@@ -331,15 +331,15 @@ function JournalPage() {
           ]}
           aria-label="Режим журнала сделок"
         />
-      </div>
-
+      }
+    >
       {journalTab === "competing_risks" ? (
         <CompetingRisksPanel
           accountId={accountId || undefined}
           magicNumber={robotFilter !== "ALL" && robotFilter !== "MANUAL" ? Number(robotFilter) : undefined}
         />
       ) : (
-        <>
+        <div className="flex min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden">
       {/* 1-Row Compact Filter Bar (40px) */}
       <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs">
         <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[12px] tabular-nums">
@@ -510,14 +510,11 @@ function JournalPage() {
       })()}
 
       {/* Main Split: Table + Right Trade Detail Drawer */}
-      <div className={`grid grid-cols-1 gap-3 ${selected ? "xl:grid-cols-12 items-start" : ""}`}>
-        <div
-          className={`max-h-[65vh] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
-            selected ? "xl:col-span-8" : ""
-          }`}
-        >
+      <div className={`flex min-h-0 flex-1 gap-[var(--panel-gap)] overflow-hidden ${selected ? "flex-col xl:flex-row" : ""}`}>
+        <div className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden`}>
           <DataTable<RoundTripTrade>
             tableId="journal-deals"
+            className="min-h-0 flex-1"
             data={sortedTrades}
             getRowId={(tr) => tr.id}
             loading={loading}
@@ -808,7 +805,7 @@ function JournalPage() {
           </TradeExecutionInspector>
         ) : null}
       </div>
-        </>
+        </div>
       )}
     </TerminalPageShell>
   );

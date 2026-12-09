@@ -536,15 +536,13 @@ function MarketTickersPage() {
         <button
           type="button"
           onClick={() => setManualOpen((v) => !v)}
-          className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11px] text-[var(--text-primary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+          className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
         >
           <Plus className="size-3.5" />
           Добавить тикер вручную
         </button>
       }
-    >
-      {/* Top View Tabs: Directory vs Market Anomaly Scanner */}
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+      toolbar={
         <SegmentedTabs<"directory" | "scanner">
           value={activeTab}
           onChange={(nextTab) => {
@@ -583,12 +581,14 @@ function MarketTickersPage() {
             { id: "scanner", label: "Скринер аномалий (RVOL / ATR / Funding)" },
           ]}
         />
-      </div>
-
+      }
+    >
       {activeTab === "scanner" ? (
-        <MarketScannerPanel />
+        <div className="pro-scroll min-h-0 flex-1 overflow-y-auto">
+          <MarketScannerPanel />
+        </div>
       ) : (
-        <>
+        <div className="flex min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden">
       {/* Inline Manual Ticker Creation Form */}
       {manualOpen ? (
         <form
@@ -757,7 +757,7 @@ function MarketTickersPage() {
           </div>
         </div>
       )}
-        </>
+        </div>
       )}
     </TerminalPageShell>
   );

@@ -79,7 +79,7 @@ export function PageTabs<T extends string = string>({
       data-ds-tabs={variant}
       onKeyDown={handleKeyDown}
       className={cn(
-        "pro-scroll box-border max-w-full flex-nowrap items-center gap-[var(--tight-gap)] overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[3px]",
+        "pro-scroll box-border max-w-full flex-nowrap items-center gap-[var(--tight-gap)] overflow-x-auto bg-transparent py-1",
         effectiveFullWidth ? "flex w-full" : "inline-flex",
         isPanel ? "h-[var(--control-sm)]" : "h-[var(--page-tabs-height)]",
         className,
@@ -102,13 +102,13 @@ export function PageTabs<T extends string = string>({
             disabled={item.disabled}
             onClick={() => !item.disabled && item.id !== value && onChange(item.id)}
             className={cn(
-              "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border select-none transition-[background-color,border-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]",
+              "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border-0 select-none transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]",
               isPanel
                 ? "h-[var(--control-xs)] px-2.5 text-[10px]"
                 : "h-[var(--control-sm)] px-3 text-[11px]",
               active
-                ? "border-[var(--color-primary)] bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
-                : "border-transparent bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+                ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+                : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
               item.disabled && "cursor-not-allowed opacity-45",
             )}
           >

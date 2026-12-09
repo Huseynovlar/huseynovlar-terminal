@@ -716,31 +716,31 @@ function OnchainDerivativesPage() {
       title="Деривативы и Ончейн"
       badge={`DERIBIT · DEFILLAMA · ${period}`}
       actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedTabs
-            size="xs"
-            value={period}
-            onChange={(p) => setParams({ period: p })}
-            items={ONCHAIN_PERIODS.map((p) => ({ id: p, label: p }))}
-          />
-          <SegmentedTabs<OnchainTab>
-            size="sm"
-            value={tab}
-            onChange={(nextTab) => {
-              setInspectedItem(null);
-              setParams({ tab: nextTab });
-            }}
-            items={[
-              { id: "overview", label: "Обзор и Деривативы" },
-              { id: "cex", label: "Биржевые потоки CEX" },
-              { id: "bridges", label: "Мосты и Взломы" },
-              { id: "defi_tvl", label: "Топ-20 DeFi TVL" },
-              { id: "whales", label: "Киты (Whales)" },
-              { id: "sentiment", label: "Сентимент и DEX" },
-              { id: "stablecoin_liquidity", label: "Ликвидность стейблкоинов" },
-            ]}
-          />
-        </div>
+        <SegmentedTabs
+          size="xs"
+          value={period}
+          onChange={(p) => setParams({ period: p })}
+          items={ONCHAIN_PERIODS.map((p) => ({ id: p, label: p }))}
+        />
+      }
+      toolbar={
+        <SegmentedTabs<OnchainTab>
+          size="sm"
+          value={tab}
+          onChange={(nextTab) => {
+            setInspectedItem(null);
+            setParams({ tab: nextTab });
+          }}
+          items={[
+            { id: "overview", label: "Обзор и Деривативы" },
+            { id: "cex", label: "Биржевые потоки CEX" },
+            { id: "bridges", label: "Мосты и Взломы" },
+            { id: "defi_tvl", label: "Топ-20 DeFi TVL" },
+            { id: "whales", label: "Киты (Whales)" },
+            { id: "sentiment", label: "Сентимент и DEX" },
+            { id: "stablecoin_liquidity", label: "Ликвидность стейблкоинов" },
+          ]}
+        />
       }
     >
       {loading ? (

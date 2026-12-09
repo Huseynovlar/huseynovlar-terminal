@@ -306,7 +306,7 @@ function AllLogsAndAuditPage() {
   );
 
   return (
-    <div className="space-y-3">
+    <div data-layout-kind="fixed" className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
       <PageHeader
         title="Все логи и аудит"
         badge={`${activeTab === "errors" ? filteredErrors.length : total}`}
@@ -314,44 +314,45 @@ function AllLogsAndAuditPage() {
         backTo="/dashboard/profile"
         backLabel="Профиль"
         actions={
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
-          >
-            <Download className="size-3.5" />
-            Экспорт CSV
-          </button>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-secondary)]">
+              <ShieldCheck className="size-3 text-[var(--color-profit)]" /> APPEND-ONLY
+            </span>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)] hover:bg-[var(--bg-hover)]"
+            >
+              <Download className="size-3.5" />
+              Экспорт CSV
+            </button>
+          </div>
+        }
+        toolbar={
+          <SegmentedTabs<LogsTab>
+            value={activeTab}
+            onChange={(v) => {
+              setActiveTab(v);
+              setPage(1);
+            }}
+            items={[
+              { id: "audit", label: "Журнал аудита", icon: <ShieldCheck className="size-3.5" /> },
+              { id: "logins", label: "История входов", icon: <History className="size-3.5" /> },
+              {
+                id: "errors",
+                label: "Ошибки и диагностика",
+                icon: <AlertTriangle className="size-3.5" />,
+                badge: errorRows.length,
+              },
+            ]}
+          />
         }
       />
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <SegmentedTabs<LogsTab>
-          value={activeTab}
-          onChange={(v) => {
-            setActiveTab(v);
-            setPage(1);
-          }}
-          items={[
-            { id: "audit", label: "Журнал аудита", icon: <ShieldCheck className="size-3.5" /> },
-            { id: "logins", label: "История входов", icon: <History className="size-3.5" /> },
-            {
-              id: "errors",
-              label: "Ошибки и диагностика",
-              icon: <AlertTriangle className="size-3.5" />,
-              badge: errorRows.length,
-            },
-          ]}
-        />
-
-        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-secondary)]">
-          <ShieldCheck className="size-3 text-[var(--color-profit)]" /> APPEND-ONLY
-        </span>
-      </div>
 
       {activeTab === "errors" ? (
         <DataTable
           tableId="all_logs_errors"
+          className="min-h-0 flex-1"
           data={filteredErrors}
           columns={errorColumns}
           getRowId={(e) => e.id}
@@ -372,10 +373,23 @@ function AllLogsAndAuditPage() {
           }
         />
       ) : (
-        <div className={selectedEntry ? "grid grid-cols-1 gap-3 lg:grid-cols-12" : "space-y-3"}>
-          <div className={selectedEntry ? "min-w-0 space-y-3 lg:col-span-7" : "space-y-3"}>
+        <div
+          className={
+            selectedEntry
+              ? "grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-12"
+              : "flex min-h-0 flex-1 flex-col gap-2 overflow-hidden"
+          }
+        >
+          <div
+            className={
+              selectedEntry
+                ? "flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden lg:col-span-7"
+                : "flex min-h-0 flex-1 flex-col gap-2 overflow-hidden"
+            }
+          >
             <DataTable
               tableId={`all_logs_${activeTab}`}
+              className="min-h-0 flex-1"
               data={activeTab === "logins" ? loginRows : rows}
               columns={auditColumns}
               getRowId={(r) => r.id}
@@ -436,11 +450,13 @@ function AllLogsAndAuditPage() {
                 </div>
               }
             />
-            <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+            <div className="shrink-0">
+              <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+            </div>
           </div>
 
           {selectedEntry ? (
-            <div className="min-w-0 lg:col-span-5">
+            <div className="pro-scroll min-h-0 min-w-0 overflow-y-auto lg:col-span-5">
               <SplitViewInspector
                 open={Boolean(selectedEntry)}
                 onClose={() => setSelectedEntry(null)}

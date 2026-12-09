@@ -194,7 +194,7 @@ function LoginHistoryListPage() {
   );
 
   return (
-    <div className="space-y-3">
+    <div data-layout-kind="fixed" className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
       <PageHeader
         showBack
         backTo="/dashboard/profile"
@@ -205,6 +205,7 @@ function LoginHistoryListPage() {
 
       <DataTable
         tableId="login_history_table"
+        className="min-h-0 flex-1"
         data={entries}
         columns={columns}
         getRowId={(e) => e.id}
@@ -228,7 +229,9 @@ function LoginHistoryListPage() {
         }
       />
 
-      <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+      <div className="shrink-0">
+        <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+      </div>
     </div>
   );
 }

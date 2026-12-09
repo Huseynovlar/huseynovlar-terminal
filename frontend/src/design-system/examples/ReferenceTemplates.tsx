@@ -58,6 +58,7 @@ import {
  * 1. Fixed Layout Reference (e.g. Accounts, Robots, Journal, Containers)
  * ========================================================================== */
 export function FixedReferenceTemplate() {
+  const [tab, setTab] = React.useState("active");
   const [search, setSearch] = React.useState("");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
 
@@ -70,6 +71,16 @@ export function FixedReferenceTemplate() {
             <TerminalButton size="sm" variant="primary" onClick={() => setSelectedId("ea-01")}>
               Открыть инспектор
             </TerminalButton>
+          }
+          toolbar={
+            <PageTabs
+              value={tab}
+              onChange={setTab}
+              items={[
+                { id: "active", label: "Активные" },
+                { id: "archive", label: "Архив" },
+              ]}
+            />
           }
         />
       }
@@ -116,16 +127,20 @@ export function AnalyticsReferenceTemplate() {
 
   return (
     <AnalyticsLayout
-      header={<PageHeader title="Аналитика портфеля" />}
-      tabs={
-        <PageTabs
-          value={tab}
-          onChange={setTab}
-          items={[
-            { id: "overview", label: "Обзор" },
-            { id: "risk", label: "Риск" },
-            { id: "execution", label: "Исполнение" },
-          ]}
+      header={
+        <PageHeader
+          title="Аналитика портфеля"
+          toolbar={
+            <PageTabs
+              value={tab}
+              onChange={setTab}
+              items={[
+                { id: "overview", label: "Обзор" },
+                { id: "risk", label: "Риск" },
+                { id: "execution", label: "Исполнение" },
+              ]}
+            />
+          }
         />
       }
       filters={
