@@ -55,7 +55,7 @@ async def test_startup_preserves_rows_and_repeats_without_writes(pg_engine):
 
 
 @pytest.mark.asyncio
-async def test_migration_and_concurrent_ingress(pg_engine):
+async def test_migration_and_concurrent_ingress(pg_engine, monkeypatch):
     import asyncio
 
     from alembic.migration import MigrationContext
@@ -75,7 +75,12 @@ async def test_migration_and_concurrent_ingress(pg_engine):
         from pathlib import Path
 
         with Operations.context(MigrationContext.configure(conn)):
-            for filename in ("0007_history_constraints.py", "0008_balance_ledger.py"):
+            for filename in (
+                "0007_history_constraints.py",
+                "0008_balance_ledger.py",
+                "0009_ledger_history_sync.py",
+                "0010_ledger_observation_clock.py",
+            ):
                 revision = runpy.run_path(str(Path(__file__).parents[1] / "alembic" / "versions" / filename))
                 revision["upgrade"]()
 
@@ -114,6 +119,20 @@ async def test_migration_and_concurrent_ingress(pg_engine):
             )
             return await record(db, account, payload, origin=origin, reference="same")
 
+    from app.modules.balance_ledger import history_sync as h
+
+    monkeypatch.setattr(h, "capture", lambda key: key == "a")
+    async with factory() as db:
+        account = await db.get(TradingAccount, "a")
+        hello = await h.handshake(db, account, h.Handshake(available_from_msc=1, available_until_msc=10))
+    batch = h.HistoryBatch(batch_id="one", lease=hello["lease"], start=1, end=10, complete=True, events=[])
+
+    async def commit_page():
+        async with factory() as db:
+            return await h.ingest(db, await db.get(TradingAccount, "a"), batch)
+
+    ack, replay = await asyncio.gather(commit_page(), commit_page())
+    assert ack == replay
     first, second = await asyncio.gather(ingest("http"), ingest("wss"))
     assert first == second
     async with factory.begin() as db:

@@ -89,3 +89,5 @@ Accounts and external accounts share the 32px segmented archive filter. A 32px c
 ## Stage 6 balance ledger
 
 AccountBalanceLedger renders masked native values, revision-fenced pages and a step chart with segment breaks. [Contract and rollout gates](./BALANCE_LEDGER.md)
+
+LedgerSyncPanel lives in the existing Accounts & Brokers inline details. It displays confirmed broker-time intervals, exact masked amounts and a reason for incomplete financial verification. It refreshes only for the selected account.

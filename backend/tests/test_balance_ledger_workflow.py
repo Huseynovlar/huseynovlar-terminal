@@ -261,3 +261,198 @@ async def test_cross_surface_export_mask_and_filtered_boundaries(factory, monkey
         assert exported == [item[field] for field in exports.FIELDS]
         assert item["balance_before"] is None and item["balance_delta"] == "-4.500000000000"
         assert safe_text(" =A1") == "' =A1"
+
+
+@pytest.mark.asyncio
+async def test_periodic_reconciliation_and_operator_status(factory, monkeypatch):
+    from sqlalchemy import text
+
+    from app.modules.balance_ledger import automatic, flags
+    from app.modules.balance_ledger import history_sync as h
+
+    monkeypatch.setattr(h, "capture", lambda key: key == "a")
+    monkeypatch.setattr(flags, "capture", lambda key: key == "a")
+    monkeypatch.setattr(flags, "visible", lambda key: False)
+    monkeypatch.setattr(automatic, "allowed_accounts", lambda: {"a", "b"})
+    async with factory.kw["bind"].begin() as conn:
+        await conn.run_sync(h.metadata.create_all)
+        await conn.execute(text("ALTER TABLE ledger_events ADD COLUMN last_history_pass VARCHAR(32)"))
+        await conn.execute(text("ALTER TABLE ledger_anchors ADD COLUMN broker_msc BIGINT"))
+    async with factory() as db:
+        account = await db.get(TradingAccount, "a")
+        account.currency = "USC"
+        lease = await h.handshake(db, account, h.Handshake(available_from_msc=1, available_until_msc=9000))
+        for msc, value in [(1000, "100"), (8000, "104.55")]:
+            await record_anchor(
+                db,
+                account,
+                SnapshotPayload(
+                    balance=100,
+                    equity=100,
+                    terminal_connected=True,
+                    ledger_snapshot={
+                        "reference": str(msc),
+                        "time_msc": msc + 3600000,
+                        "broker_msc": msc,
+                        "balance": value,
+                        "credit": "0",
+                        "equity": "101",
+                    },
+                ),
+            )
+        event = dict(
+            mt5_deal_ticket=7,
+            order_ticket=1,
+            position_id=1,
+            magic_number=0,
+            symbol="X",
+            time_msc=4300,
+            deal_type=0,
+            entry_type=1,
+            ledger_components=dict(profit="4.55", commission="0", swap="0", fee="0"),
+        )
+        await h.ingest(
+            db,
+            account,
+            h.HistoryBatch(batch_id="page", lease=lease["lease"], start=1, end=9000, events=[event], complete=True),
+        )
+    await automatic.reconcile_accounts(factory)
+    await automatic.reconcile_accounts(factory)
+    async with factory() as db:
+        account = await db.get(TradingAccount, "a")
+        state = await automatic.account_status(db, account)
+        assert state["state"] == "SYNCED"
+        assert state["confirmed"] == [[1, 9000]]
+        assert state["financial_status"] == "UNVERIFIED"
+        assert state["reason"] == "OBSERVATIONS_MATCH"
+        assert state["difference"] is None
+        assert await db.scalar(select(func.count()).select_from(s.runs)) == 1
+        assert (await automatic.account_status(db, await db.get(TradingAccount, "b"))) == {"state": "DISABLED"}
+        await record(db, account, raw("8", 5000, "-1.25"), origin="bridge", reference="8")
+        await db.commit()
+    await automatic.reconcile_accounts(factory)
+    monkeypatch.setattr(flags, "visible", lambda key: True)
+    async with factory() as db:
+        state = await automatic.account_status(db, await db.get(TradingAccount, "a"))
+        assert state["reason"] == "BALANCE_DIFFERENCE"
+        assert state["financial_status"] == "MISMATCH"
+        assert state["difference"] == "1.250000000000"
+        assert state["difference_usd"] == "0.012500000000"
+
+        # Later, matching observations cannot hide an unresolved earlier discrepancy.
+        account = await db.get(TradingAccount, "a")
+        for msc in (310000, 620000):
+            await record_anchor(
+                db,
+                account,
+                SnapshotPayload(
+                    balance=104.55,
+                    equity=103,
+                    terminal_connected=True,
+                    ledger_snapshot={
+                        "reference": str(msc),
+                        "time_msc": msc + 3600000,
+                        "broker_msc": msc,
+                        "balance": "104.55",
+                        "credit": "0",
+                        "equity": "103",
+                    },
+                ),
+            )
+        next_lease = await h.handshake(
+            db, account, h.Handshake(available_from_msc=1, available_until_msc=621000, lease=lease["lease"])
+        )
+        await h.ingest(
+            db,
+            account,
+            h.HistoryBatch(
+                batch_id="extension", lease=next_lease["lease"], start=9000, end=621000, events=[], complete=True
+            ),
+        )
+    await automatic.reconcile_accounts(factory)
+    async with factory() as db:
+        result = await automatic.account_status(db, await db.get(TradingAccount, "a"))
+        assert result["financial_status"] == "MISMATCH" and result["financial_interval"] == [1000, 8999]
+
+
+@pytest.mark.asyncio
+async def test_periodic_statement_rechecks_late_evidence(factory):
+    from app.modules.balance_ledger.automatic import refresh_statement
+    from app.modules.balance_ledger.service import lock_account
+
+    async with factory.begin() as db:
+        account = await db.get(TradingAccount, "a")
+        manifest = dict(
+            account_uuid="a",
+            currency="USD",
+            authority="broker",
+            start_utc_msc=1,
+            end_utc_msc=30,
+            opening="1",
+            closing="2",
+            complete=True,
+            tickets=["7"],
+            postings={"7": {"utc_msc": 20}},
+        )
+        await reconcile_statement(db, account, manifest)
+        await record(db, account, raw("7", 20, "1"), origin="bridge", reference="7")
+        await refresh_statement(db, account, await lock_account(db, account))
+        await refresh_statement(db, account, await lock_account(db, account))
+        assert (await summary("a", db))["status"] == "VERIFIED"
+        assert await db.scalar(select(func.count()).select_from(s.runs)) == 2
+
+
+@pytest.mark.asyncio
+async def test_dense_window_restart_and_account_isolation(factory, monkeypatch):
+    from sqlalchemy import text
+
+    from app.modules.balance_ledger import history_sync as h
+
+    monkeypatch.setattr(h, "capture", lambda key: key in {"a", "b"})
+    async with factory.kw["bind"].begin() as conn:
+        await conn.run_sync(h.metadata.create_all)
+        await conn.execute(text("ALTER TABLE ledger_events ADD COLUMN last_history_pass VARCHAR(32)"))
+    request = h.Handshake(available_from_msc=1, available_until_msc=10)
+    async with factory() as db:
+        account = await db.get(TradingAccount, "a")
+        lease = (await h.handshake(db, account, request))["lease"]
+        other = await db.get(TradingAccount, "b")
+        await h.handshake(db, other, request)
+        template = dict(
+            time_msc=5,
+            deal_type=0,
+            entry_type=1,
+            order_ticket=1,
+            position_id=1,
+            magic_number=0,
+            symbol="X",
+            ledger_components=dict(profit="1", fee="0", commission="0", swap="0"),
+        )
+        batch = h.HistoryBatch(
+            batch_id="page",
+            lease=lease,
+            start=1,
+            end=10,
+            complete=False,
+            events=[dict(template, mt5_deal_ticket=i) for i in range(1, 5001)],
+        )
+        with pytest.raises(HTTPException, match="lease lost"):
+            await h.ingest(db, other, batch)
+        ack = await h.ingest(db, account, batch)
+    async with factory() as db:
+        account = await db.get(TradingAccount, "a")
+        assert await h.ingest(db, account, batch) == ack
+        last = h.HistoryBatch(
+            batch_id="last",
+            lease=lease,
+            start=1,
+            end=10,
+            after_msc=5,
+            after_ticket="5000",
+            complete=True,
+            events=[dict(template, mt5_deal_ticket=5001)],
+        )
+        assert (await h.ingest(db, account, last))["state"] == "SYNCED"
+        assert await db.scalar(select(func.count()).select_from(s.events)) == 5001
+        assert await db.scalar(select(func.count()).select_from(s.evidence)) == 5001
+        assert (await h.state(db, await db.get(TradingAccount, "b")))["window_from_msc"] == 1

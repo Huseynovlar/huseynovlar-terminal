@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 
+import { LedgerSyncPanel } from "./-components/LedgerSyncPanel";
 import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
 import { StopOutStressPanel } from "@/components/analytics/StopOutStressPanel";
@@ -1136,6 +1137,8 @@ function AccountsAndBrokersPage() {
                   </button>
                 </div>
               </div>
+
+              <LedgerSyncPanel key={selectedId} accountId={selectedId} />
 
               {/* Scenario B: Breakdown by all symbols & robots on this account */}
               {detail && detail.symbol_breakdown.length > 0 ? (

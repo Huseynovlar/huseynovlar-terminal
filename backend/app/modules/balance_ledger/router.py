@@ -143,7 +143,23 @@ async def summary(account_id: str, db: AsyncSession = Depends(get_db)):
 
     anchor = await latest(s.anchors, s.anchors.c.time_msc)
     event = await latest(s.events, s.events.c.time_msc)
-    run = await latest(s.runs, s.runs.c.revision)
+    # Automatic observation comparisons do not replace authoritative statement summaries.
+    run = (
+        (
+            await db.execute(
+                select(s.runs)
+                .join(s.coverage)
+                .where(
+                    s.runs.c.ledger_account_id == ledger["id"],
+                    s.coverage.c.authority != "bridge-observation-v1",
+                )
+                .order_by(s.runs.c.revision.desc())
+                .limit(1)
+            )
+        )
+        .mappings()
+        .first()
+    )
     current = run and run["revision"] == ledger["revision"]
     coverage = (
         (await db.execute(select(s.coverage).where(s.coverage.c.id == run["coverage_id"]))).mappings().one()

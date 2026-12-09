@@ -43,12 +43,13 @@ input bool   LedgerHistoryRepair = false; // Automatically deliver broker histor
 input datetime LedgerHistoryFrom  = 0; // Explicit broker-server time interval for repair
 input datetime LedgerHistoryUntil = 0;
 input long   LedgerWorkerParent = 0; // Internal chart role set by the Bridge
+input ulong  LedgerWorkerLegacyCursor = 0; // Bootstrap cursor for standard journal catch-up
 input int    InitialHistoryDays    = 90;                                                // Initial deal history lookback
 input int    HttpTimeoutMs         = 2500;                                              // Non-blocking short timeout for HTTP fallback
 input bool   AllowRemoteClose      = false;                                             // Safety fuse for emergency Kill-Switch
 
-#include "LedgerHistoryWorker.mqh"
 ulong    g_lastSyncedDealTicket = 0;
+#include "LedgerHistoryWorker.mqh"
 ulong    g_lastSnapshotTickMs   = 0;
 ulong    g_lastFastBarsTickMs   = 0;
 ulong    g_lastSlowBarsTickMs   = 0;
@@ -997,9 +998,9 @@ void SyncDealsSinceCursor()
   }
 
 //+------------------------------------------------------------------+
-bool SendDealByTicket(const ulong ticket)
+bool SendDealByTicket(const ulong ticket, const bool select_ticket=true)
   {
-   if(!HistoryDealSelect(ticket))
+   if(select_ticket && !HistoryDealSelect(ticket))
       return false;
 
    long   deal_type  = HistoryDealGetInteger(ticket, DEAL_TYPE);
@@ -1182,10 +1183,15 @@ void SendSnapshotAndProcessCommands()
    if(LedgerHistoryRepair && TerminalInfoInteger(TERMINAL_CONNECTED)
       && AccountInfoInteger(ACCOUNT_LOGIN) > 0 && AccountInfoString(ACCOUNT_CURRENCY) != "")
      {
-      core_fields += StringFormat(",\"ledger_snapshot\":{\"reference\":\"snapshot-%I64d-%I64u\",\"time_msc\":%I64d,\"balance\":\"%s\",\"credit\":\"%s\",\"equity\":\"%s\"}",
-                                  now_msc, g_snapshotSeq, now_msc, DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 12),
-                                  DoubleToString(AccountInfoDouble(ACCOUNT_CREDIT), 12),
-                                  DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 12));
+      datetime broker_sec=TimeTradeServer();
+      double ledger_balance=AccountInfoDouble(ACCOUNT_BALANCE);
+      double ledger_credit=AccountInfoDouble(ACCOUNT_CREDIT);
+      double ledger_equity=AccountInfoDouble(ACCOUNT_EQUITY);
+      string broker_field=(broker_sec>0 && broker_sec==TimeTradeServer())
+         ? StringFormat(",\"broker_msc\":%I64d",(long)broker_sec*1000) : "";
+      core_fields += StringFormat(",\"ledger_snapshot\":{\"reference\":\"snapshot-%I64d-%I64u\",\"time_msc\":%I64d%s,\"balance\":\"%s\",\"credit\":\"%s\",\"equity\":\"%s\"}",
+                                  now_msc, g_snapshotSeq, now_msc, broker_field, DoubleToString(ledger_balance, 12),
+                                  DoubleToString(ledger_credit, 12), DoubleToString(ledger_equity, 12));
      }
 
    if(WsSendJsonFrame("{\"type\":\"snapshot\"," + core_fields + "}", true))

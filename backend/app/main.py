@@ -189,6 +189,9 @@ def create_app() -> FastAPI:
     if not is_prod:
         cors_origins.extend(["http://localhost:3000", "http://127.0.0.1:3000"])
 
+    from app.modules.balance_ledger.ingress_limits import HistoryIngressLimits
+
+    app.add_middleware(HistoryIngressLimits)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(
         CORSMiddleware,

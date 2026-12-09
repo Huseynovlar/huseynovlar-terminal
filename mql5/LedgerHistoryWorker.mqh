@@ -7,6 +7,9 @@ bool history_restart_scan=false;
 int history_errors=0, history_lock=INVALID_HANDLE;
 string history_file="", history_lease="", history_pending="", history_state="";
 long history_review=0;
+string history_diagnostic="";
+bool history_legacy=false,history_legacy_selected=false;
+ulong history_legacy_due=0;
 string HistoryTemplate(long chart) { return "ledger-worker-"+IntegerToString(chart)+".tpl"; }
 
 string HistoryHash(string value)
@@ -62,6 +65,8 @@ void HistoryEnsureWorker()
    path=StringSubstr(path,pos+6);
    string content="<chart>\r\n<expert>\r\nname="+MQLInfoString(MQL_PROGRAM_NAME)+"\r\npath="+path+
       "\r\nexpertmode=0\r\n<inputs>\r\nLedgerWorkerParent="+IntegerToString(ChartID())+
+      "\r\nLedgerWorkerLegacyCursor="+IntegerToString((long)g_lastSyncedDealTicket)+
+      "\r\nInitialHistoryDays="+IntegerToString(InitialHistoryDays)+
       "\r\nLedgerHistoryRepair=true\r\nLedgerHistoryFrom="+TimeToString(LedgerHistoryFrom,TIME_DATE|TIME_SECONDS)+
       "\r\nLedgerHistoryUntil="+TimeToString(LedgerHistoryUntil,TIME_DATE|TIME_SECONDS)+
       "\r\nAccountApiKey="+AccountApiKey+"\r\nApiBaseUrl="+ApiBaseUrl+"\r\n</inputs>\r\n</expert>\r\n</chart>\r\n";
@@ -171,10 +176,50 @@ bool HistoryPage()
    return HistorySave();
   }
 
+bool HistoryLegacyCatchup()
+  {
+   static bool finished=false;
+   static int index=0,total=0;
+   static datetime from=0,until=0;
+   if(finished) return false;
+   if(!history_legacy_selected)
+     {
+      if(until==0){ until=TimeCurrent()+3600; from=TimeCurrent()-InitialHistoryDays*86400; }
+      if(!HistorySelect(from,until)) return true;
+      history_legacy_selected=true; total=HistoryDealsTotal();
+     }
+   int stop=(int)MathMin(index+256,total);
+   while(index<stop)
+     {
+      ulong ticket=HistoryDealGetTicket(index);
+      if(ticket==0){ history_legacy_selected=false; return true; }
+      if(ticket<=LedgerWorkerLegacyCursor){ index++; continue; }
+      // SendDealByTicket normally selects a single deal, which resets the enumeration.
+      if(!SendDealByTicket(ticket,false)){ history_legacy_due=GetTickCount64()+10000; return true; }
+      index++;
+      return true;
+     }
+   if(index>=total) finished=true;
+   return true;
+  }
+
 void HistoryWorkerStep()
   {
    if(ChartSymbol(history_parent)=="" || !LedgerHistoryRepair){ ChartClose(ChartID()); return; }
-   if(history_lock==INVALID_HANDLE || !TerminalInfoInteger(TERMINAL_CONNECTED) || GetTickCount64()<history_due) return;
+   if(history_lock==INVALID_HANDLE || !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
+   if(history_diagnostic!="")
+     {
+      string ignored;
+      HistoryRequest("POST","diagnostic",history_diagnostic,ignored);
+      history_diagnostic="";
+      return;
+     }
+   if(GetTickCount64()<history_due)
+     {
+      if(history_legacy && GetTickCount64()>=history_legacy_due) HistoryLegacyCatchup();
+      return;
+     }
+   history_legacy_selected=false;
    history_due=GetTickCount64()+500;
    string response; int status=0;
    if(history_pending!="")
@@ -182,7 +227,11 @@ void HistoryWorkerStep()
       if(!HistorySave()) return;
       status=HistoryRequest("POST","batch",history_pending,response);
       if(status==200 && ExtractJsonStringField(response,"batch_id")==ExtractJsonStringField(history_pending,"batch_id"))
-        { history_pending=""; history_state=response; history_renew=GetTickCount64()+45000; HistorySave(); history_errors=0; return; }
+        {
+         history_pending=""; history_state=response; history_renew=GetTickCount64()+45000;
+         if(ExtractJsonStringField(response,"state")=="SYNCED") history_due=GetTickCount64()+30000;
+         HistorySave(); history_errors=0; return;
+        }
       if(status==409)
         {
          if(HistoryRequest("GET","state","",response)==200)
@@ -210,6 +259,7 @@ void HistoryWorkerStep()
       status=HistoryRequest("POST","handshake",body,response);
       if(status==200 && ExtractJsonLongField(response,"version")==1 && ExtractJsonStringField(response,"lease")!="")
         {
+         history_legacy=false;
          history_lease=ExtractJsonStringField(response,"lease"); history_state=response;
          history_renew=GetTickCount64()+45000; history_restart_scan=true;
          if(review) history_review=(long)TimeLocal()+86400;
@@ -229,7 +279,15 @@ void HistoryWorkerStep()
       history_state=""; history_restart_scan=true;
      }
    else if(HistoryPage()) return;
+   if(status==404 && history_pending=="") history_legacy=true;
    history_errors++;
+   if(history_lease!="" && (history_errors==1 || history_errors==8)
+      && status!=409 && status!=403 && status!=404 && status!=401)
+     {
+      string phase=status==422?"ERROR":(history_errors>=8?"DEGRADED":"RETRYING");
+      string reason=status==422?"INVALID_BATCH":(status==429?"SERVER_BACKPRESSURE":(status==0?"BROKER_READ_FAILED":"DELIVERY_RETRY"));
+      history_diagnostic=StringFormat("{\"lease\":\"%s\",\"phase\":\"%s\",\"reason\":\"%s\"}",history_lease,phase,reason);
+     }
    history_due=GetTickCount64()+(ulong)(MathMin(300000,1000*MathPow(2,MathMin(history_errors,8)))+MathRand()%1000);
    if(history_errors>=8 || status==404 || status==403) history_due=GetTickCount64()+300000;
   }

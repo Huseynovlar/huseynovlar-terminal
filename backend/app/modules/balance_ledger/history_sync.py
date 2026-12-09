@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from secrets import token_hex
+from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -14,6 +15,8 @@ from app.modules.balance_ledger.service import digest, lock_account, record
 
 WINDOW = 31 * 86400 * 1000
 metadata = MetaData()
+history_events = ledger_schema.events.to_metadata(MetaData())
+history_events.append_column(Column("last_history_pass", String(32)))
 sync = Table(
     "ledger_history_sync",
     metadata,
@@ -26,6 +29,12 @@ sync = Table(
         for key in ("available_from_msc", "available_until_msc", "window_from_msc", "window_until_msc", "cursor_msc")
     ),
     Column("cursor_ticket", String(64)),
+    Column("accepted_items", BigInteger, default=0),
+    Column("last_synced_at", DateTime(timezone=True)),
+    Column("diagnostic", JSON),
+    Column("history_pass", String(32)),
+    Column("delivered_ranges", JSON),
+    Column("missing_ranges", JSON),
     Column("last_ack_at", DateTime(timezone=True)),
 )
 receipts = Table(
@@ -94,7 +103,18 @@ def authorize(account):
 
 
 def public(row):
-    return {k: v for k, v in row.items() if k not in {"ledger_account_id", "lease_owner"}}
+    fields = (
+        "state",
+        "lease_until",
+        "available_from_msc",
+        "available_until_msc",
+        "window_from_msc",
+        "window_until_msc",
+        "cursor_msc",
+        "cursor_ticket",
+        "last_ack_at",
+    )
+    return {field: row[field] for field in fields}
 
 
 async def state(db, account):
@@ -106,6 +126,41 @@ async def state(db, account):
 
 def live(row, now):
     return row and row["lease_until"] and row["lease_until"].replace(tzinfo=UTC) > now
+
+
+def merge_ranges(ranges):
+    merged = []
+    for start, end in sorted(ranges):
+        if end <= start:
+            continue
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(end, merged[-1][1])
+        else:
+            merged.append([start, end])
+    return merged
+
+
+def uncovered(ranges, delivered):
+    missing = []
+    for start, end in merge_ranges(ranges):
+        for left, right in delivered:
+            if right <= start:
+                continue
+            if left >= end:
+                break
+            if left > start:
+                missing.append([start, left])
+            start = max(start, right)
+        if start < end:
+            missing.append([start, end])
+    return missing
+
+
+def confirmed(row):
+    # 0009 rows have an implicit contiguous prefix of the current pass.
+    if row["delivered_ranges"] is not None:
+        return row["delivered_ranges"]
+    return merge_ranges([[row["available_from_msc"], row["window_from_msc"]]])
 
 
 async def handshake(db, account, body):
@@ -120,16 +175,30 @@ async def handshake(db, account, body):
     if live(row, now) and row["lease_owner"] != body.lease:
         raise HTTPException(409, "Active history lease")
     token = row["lease_owner"] if live(row, now) else token_hex(32)
-    values = dict(lease_owner=token, lease_until=now + timedelta(minutes=2))
+    values = dict(diagnostic=None, lease_owner=token, lease_until=now + timedelta(minutes=2))
+    if row:
+        values["delivered_ranges"] = confirmed(row)
+        if start > row["window_from_msc"] and not body.force_range:
+            values["missing_ranges"] = uncovered(
+                [*(row["missing_ranges"] or []), [row["window_from_msc"], min(start, row["available_until_msc"])]],
+                values["delivered_ranges"],
+            )
     if row and not body.force_range and end < row["available_until_msc"]:
+        await db.execute(update(sync).where(key).values(diagnostic={"phase": "DEGRADED", "reason": "RANGE_REGRESSION"}))
+        await db.commit()
         raise HTTPException(409, "Broker range no longer covers checkpoint")
     if (
         not row
         or start < row["available_from_msc"]
+        or start > row["window_from_msc"]
         or body.recheck
         or (body.force_range and (start != row["available_from_msc"] or end < row["available_until_msc"]))
     ):
+        # An identical review page must not replay a receipt from an earlier pass.
+        token = token_hex(32)
         values.update(
+            lease_owner=token,
+            history_pass=token_hex(16),
             state="GAP_REPAIR" if row else "BACKFILL",
             available_from_msc=start,
             available_until_msc=end,
@@ -138,9 +207,10 @@ async def handshake(db, account, body):
             cursor_ticket=None,
             cursor_msc=None,
         )
-    elif start > row["window_from_msc"] or end < row["available_until_msc"]:
-        raise HTTPException(409, "Broker range no longer covers checkpoint")
     else:
+        if row["history_pass"] is None and row["cursor_ticket"] is None:
+            values["history_pass"] = token_hex(16)
+        values["available_from_msc"] = start
         values["available_until_msc"] = end
         if row["state"] == "SYNCED" and end > row["window_from_msc"]:
             values.update(state="INCREMENTAL_SYNC", window_until_msc=min(end, row["window_from_msc"] + WINDOW))
@@ -148,6 +218,30 @@ async def handshake(db, account, body):
     result = (await db.execute(stmt.values(**values).returning(sync))).mappings().one()
     await db.commit()
     return {"version": 1, "lease": token, **public(result)}
+
+
+class Diagnostic(BaseModel):
+    lease: str = Field(min_length=1, max_length=80)
+    phase: Literal["RETRYING", "DEGRADED", "ERROR"]
+    reason: Literal["DELIVERY_RETRY", "BROKER_READ_FAILED", "INVALID_BATCH", "SERVER_BACKPRESSURE"]
+
+
+async def report(db, account, body):
+    authorize(account)
+    owner = (await lock_account(db, account))["id"]
+    result = await db.execute(
+        update(sync)
+        .where(
+            sync.c.ledger_account_id == owner,
+            sync.c.lease_owner == body.lease,
+            sync.c.lease_until > datetime.now(UTC),
+        )
+        .values(diagnostic=body.model_dump(exclude={"lease"}))
+    )
+    if not result.rowcount:
+        raise HTTPException(409, "History lease lost")
+    await db.commit()
+    return {"accepted": True}
 
 
 async def ingest(db, account, batch):
@@ -201,9 +295,39 @@ async def ingest(db, account, batch):
         previous = cursor
     for event in batch.events:
         await record(db, account, event_payload(event), origin="bridge", reference=str(event.mt5_deal_ticket))
-    values = dict(last_ack_at=now, lease_until=now + timedelta(minutes=2))
+    values = dict(diagnostic=None, last_ack_at=now, lease_until=now + timedelta(minutes=2))
+    values["accepted_items"] = row["accepted_items"] + len(batch.events)
+    events = history_events.c
+    if row["history_pass"] and seen:
+        await db.execute(
+            update(history_events)
+            .where(events.ledger_account_id == owner, events.source == "MT5", events.ticket.in_([str(t) for t in seen]))
+            .values(last_history_pass=row["history_pass"])
+        )
     if batch.complete:
+        omitted = row["history_pass"] and await db.scalar(
+            select(events.id)
+            .where(
+                events.ledger_account_id == owner,
+                events.source == "MT5",
+                events.time_msc >= batch.start,
+                events.time_msc < batch.end,
+                events.last_history_pass.is_distinct_from(row["history_pass"]),
+            )
+            .limit(1)
+        )
+        window = [[batch.start, batch.end]]
+        if omitted:
+            values["delivered_ranges"] = uncovered(confirmed(row), window)
+            values["missing_ranges"] = merge_ranges([*(row["missing_ranges"] or []), *window])
+        else:
+            values["delivered_ranges"] = merge_ranges([*confirmed(row), *window])
+            values["missing_ranges"] = uncovered(row["missing_ranges"] or [], values["delivered_ranges"])
+        if not row["history_pass"]:
+            values["history_pass"] = token_hex(16)
         end = min(batch.end + WINDOW, row["available_until_msc"])
+        if end == batch.end:
+            values["last_synced_at"] = now
         values.update(
             window_from_msc=batch.end,
             window_until_msc=end,

@@ -460,6 +460,7 @@ class LedgerComponents(BaseModel):
 
 
 class LedgerSnapshot(BaseModel):
+    broker_msc: int | None = Field(default=None, gt=0, le=2**63 - 1000, multiple_of=1000)
     reference: str = Field(min_length=1, max_length=128)
     time_msc: int = Field(gt=0)
     balance: str
@@ -532,6 +533,13 @@ async def history_handshake(body: history_sync.Handshake, account=Depends(verify
 @router.post("/history-sync/batch")
 async def history_batch(body: history_sync.HistoryBatch, account=Depends(verify_account_api_key), db=Depends(get_db)):
     return await history_sync.ingest(db, account, body)
+
+
+@router.post("/history-sync/diagnostic")
+async def history_diagnostic(
+    body: history_sync.Diagnostic, account=Depends(verify_account_api_key), db=Depends(get_db)
+):
+    return await history_sync.report(db, account, body)
 
 
 @router.get("/history-sync/state")

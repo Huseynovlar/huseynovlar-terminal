@@ -91,3 +91,5 @@ The authenticated account balance-ledger resources use decimal strings and ledge
 Account-key Bridge history delivery uses the existing ingest API with POST /history-sync/handshake, POST /history-sync/batch and GET /history-sync/state. See [Balance Ledger](./BALANCE_LEDGER.md) for range semantics, durable receipts and lease recovery.
 
 The history handshake accepts optional recheck and force_range booleans. Recheck restarts enumeration at the reported lower boundary under the account lease. Force range allows explicit operator dates to replace the active capture range. Existing evidence and committed receipts are retained. The Bridge sends native decimal strings and advances only from a matching durable response.
+
+Stage 6D account delivery diagnostics use the authenticated account ledger-sync resource. The Bridge may include an optional broker-second clock in ledger_snapshot and report lease-fenced retry diagnostics. The periodic worker runs with capture enabled even when monetary ledger reads are off. See [delivery, reconciliation and rollout](./BALANCE_LEDGER.md).

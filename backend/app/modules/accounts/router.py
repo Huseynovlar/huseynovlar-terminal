@@ -1724,6 +1724,16 @@ async def delete_robot(
 # ---------------------------------------------------------------------------
 
 
+@router.get("/accounts/{id_or_login}/ledger-sync")
+async def ledger_sync_status(id_or_login: str, _: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    from app.modules.balance_ledger.automatic import account_status
+
+    account = await _resolve_account(db, id_or_login)
+    if not account:
+        raise HTTPException(404, "Account not found")
+    return await account_status(db, account)
+
+
 @router.get("/accounts/{id_or_login}")
 async def get_account(
     id_or_login: str,

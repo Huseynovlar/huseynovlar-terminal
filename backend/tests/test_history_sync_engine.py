@@ -1,6 +1,6 @@
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.database import Base
@@ -16,6 +16,7 @@ async def test_atomic_delivery_and_takeover(monkeypatch):
     async with engine.begin() as conn:
         for metadata in (Base.metadata, s.metadata, h.metadata):
             await conn.run_sync(metadata.create_all)
+        await conn.execute(text("ALTER TABLE ledger_events ADD COLUMN last_history_pass VARCHAR(32)"))
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory.begin() as db:
         db.add(ExnessProfile(id="p", name="p"))
@@ -90,6 +91,7 @@ async def test_atomic_delivery_and_takeover(monkeypatch):
         )
         assert (await h.ingest(db, account, last))["state"] == "SYNCED"
         repair = await h.handshake(db, account, request.model_copy(update={"lease": second["lease"], "recheck": True}))
+        assert repair["lease"] != second["lease"]
         assert repair["state"] == "GAP_REPAIR"
         assert repair["window_from_msc"] == 1
         assert repair["cursor_ticket"] is None
@@ -99,4 +101,78 @@ async def test_atomic_delivery_and_takeover(monkeypatch):
         )
         assert (await h.ingest(db, account, repaired))["count"] == 2
         assert await db.scalar(select(func.count()).select_from(s.events)) == 2
+        # A complete re-enumeration that omits a known ticket leaves an explicit gap.
+        reviewed = await h.handshake(
+            db, account, request.model_copy(update={"lease": repair["lease"], "recheck": True})
+        )
+        missing = repaired.model_copy(update={"batch_id": "omission", "lease": reviewed["lease"], "events": [late]})
+        await h.ingest(db, account, missing)
+        state = (await db.execute(select(h.sync))).mappings().one()
+        assert state["missing_ranges"] == [[1, h.WINDOW + 1]]
+        reviewed = await h.handshake(
+            db, account, request.model_copy(update={"lease": reviewed["lease"], "recheck": True})
+        )
+        await h.ingest(db, account, repaired.model_copy(update={"batch_id": "restore", "lease": reviewed["lease"]}))
+        assert (await db.execute(select(h.sync.c.missing_ranges))).scalar_one() == []
     await engine.dispose()
+
+
+def test_coverage_retention_and_restore():
+    assert h.uncovered([[1, 20], [20, 50]], [[3, 9], [11, 29], [32, 55]]) == [[1, 3], [9, 11], [29, 32]]
+    assert h.confirmed({"delivered_ranges": [[1, 20]], "available_from_msc": 19, "window_from_msc": 30}) == [[1, 20]]
+    assert h.confirmed({"delivered_ranges": None, "available_from_msc": 6, "window_from_msc": 6}) == []
+
+
+@pytest.mark.asyncio
+async def test_history_backpressure_keeps_live_requests_independent():
+    from app.modules.balance_ledger.ingress_limits import HistoryIngressLimits
+
+    paths = []
+
+    async def application(scope, receive, send):
+        paths.append(scope["path"])
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            assert message["status"] == 429
+
+    limited = HistoryIngressLimits(application)
+    scope = dict(type="http", client=("mt5", 1000), path="/api/v1/ingest/history-sync/state")
+    for _ in range(60):
+        await limited(scope, None, send)
+    assert len(paths) < 60
+    for path in ("/api/v1/ingest/snapshot", "/api/v1/ingest/trade-event", "/api/v1/ws/live"):
+        await limited(dict(scope, path=path), None, send)
+        assert paths[-1] == path
+
+
+def test_stage_6d_offline_migration_and_evidence_retaining_rollback():
+    import io
+    import runpy
+    from pathlib import Path
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = Path(__file__).parents[1] / "alembic" / "versions" / "0010_ledger_observation_clock.py"
+    migration = runpy.run_path(str(path))
+    sql = io.StringIO()
+    context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": sql})
+    with Operations.context(context):
+        migration["upgrade"]()
+        with pytest.raises(RuntimeError, match="retained"):
+            migration["downgrade"]()
+    assert "DROP " not in sql.getvalue()
+    assert "FROM ledger_history_receipts" in sql.getvalue()
+    assert "ADD COLUMN broker_msc BIGINT" in sql.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_history_body_limit_applies_to_direct_ingest(client):
+    response = await client.post(
+        "/api/v1/ingest/history-sync/batch",
+        content=b" " * (4 * 1024 * 1024 + 1),
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 413
+    assert (await client.get("/api/v1/accounts/a/ledger-sync")).status_code == 401

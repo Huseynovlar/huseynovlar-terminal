@@ -28,6 +28,7 @@ from app.core.watchdog import is_weekend_market_closed
 from app.core.ws_hub import ws_hub
 from app.db.models import BalanceOperation, Deal, EconomicEvent, MarketCache, Robot, TradingAccount
 from app.db.schema_sync import reconcile_schema
+from app.modules.balance_ledger.automatic import reconcile_accounts
 from app.modules.balance_ledger.service import dispatch_outbox
 from app.modules.charts.router import refresh_macro_quotes
 from app.modules.intelligence.router import (
@@ -672,6 +673,7 @@ async def run_worker_loop() -> None:
         in_flight[name] = asyncio.create_task(_runner())
         return True
 
+    next_reconciliation = 0.0
     next_news = 0.0
     next_cal = 0.0
     next_mkt = 0.0
@@ -682,6 +684,13 @@ async def run_worker_loop() -> None:
     try:
         while True:
             now_mono = time.monotonic()
+
+            if (
+                settings.balance_ledger_enabled
+                and now_mono >= next_reconciliation
+                and _dispatch_job("ledger_reconcile", lambda: reconcile_accounts(session_factory))
+            ):
+                next_reconciliation = now_mono + 60
 
             if settings.balance_ledger_enabled and settings.balance_ledger_reads:
                 _dispatch_job("ledger_outbox", lambda: dispatch_outbox(session_factory, ws_hub))

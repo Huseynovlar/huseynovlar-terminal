@@ -6,12 +6,16 @@ import hashlib
 import json
 from decimal import Decimal
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import BigInteger, Column, MetaData, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Deal, TradingAccount
 from app.modules.balance_ledger import schema_v1 as s
 from app.modules.balance_ledger.domain import classify, money
+
+# Keep the schema used by migration 0008 immutable.
+observation_anchors = s.anchors.to_metadata(MetaData())
+observation_anchors.append_column(Column("broker_msc", BigInteger))
 
 COMPONENTS = ("profit", "commission", "swap", "fee")
 
@@ -62,6 +66,7 @@ async def invalidate(db, ledger, time_msc, event_id, status):
             .join(s.coverage)
             .where(
                 s.runs.c.ledger_account_id == ledger["id"],
+                s.coverage.c.authority != "bridge-observation-v1",
                 s.coverage.c.start_msc <= time_msc,
                 s.coverage.c.end_msc >= time_msc,
             )
@@ -78,6 +83,7 @@ async def invalidate(db, ledger, time_msc, event_id, status):
         start = await db.scalar(
             select(func.min(s.coverage.c.start_msc)).where(
                 s.coverage.c.ledger_account_id == ledger["id"],
+                s.coverage.c.authority != "bridge-observation-v1",
                 s.coverage.c.start_msc <= time_msc,
                 s.coverage.c.end_msc >= time_msc,
             )
@@ -253,6 +259,8 @@ async def record_anchor(db, account, body):
     if not body.terminal_connected or "terminal_connected" not in body.model_fields_set or body.ledger_snapshot is None:
         return
     snapshot = body.ledger_snapshot
+    broker_msc = getattr(snapshot, "broker_msc", None)
+    table = observation_anchors if broker_msc is not None else s.anchors
     ledger = await lock_account(db, account)
     values = {
         k: money(getattr(snapshot, k)) if getattr(snapshot, k) is not None else None
@@ -261,24 +269,26 @@ async def record_anchor(db, account, body):
     existing = (
         (
             await db.execute(
-                select(s.anchors).where(
-                    s.anchors.c.ledger_account_id == ledger["id"], s.anchors.c.reference == snapshot.reference
-                )
+                select(table).where(table.c.ledger_account_id == ledger["id"], table.c.reference == snapshot.reference)
             )
         )
         .mappings()
         .one_or_none()
     )
     if existing:
-        if existing["time_msc"] != snapshot.time_msc or any(existing[k] != v for k, v in values.items()):
+        if (
+            existing["time_msc"] != snapshot.time_msc
+            or existing.get("broker_msc") != broker_msc
+            or any(existing[k] != v for k, v in values.items())
+        ):
             raise ValueError("Conflicting broker snapshot reference")
         return
     latest = (
         (
             await db.execute(
-                select(s.anchors)
-                .where(s.anchors.c.ledger_account_id == ledger["id"], s.anchors.c.boundary.is_(False))
-                .order_by(s.anchors.c.time_msc.desc())
+                select(table)
+                .where(table.c.ledger_account_id == ledger["id"], table.c.boundary.is_(False))
+                .order_by(table.c.time_msc.desc())
                 .limit(1)
             )
         )
@@ -288,11 +298,16 @@ async def record_anchor(db, account, body):
     if (
         latest
         and snapshot.time_msc >= latest["time_msc"]
+        and (
+            broker_msc is None
+            or (latest.get("broker_msc") is not None and 0 <= broker_msc - latest["broker_msc"] < 300_000)
+        )
         and all(latest[k] == values[k] for k in ("balance", "credit"))
     ):
         return
     await db.execute(
-        insert(s.anchors).values(
+        insert(table).values(
+            **({"broker_msc": broker_msc} if broker_msc is not None else {}),
             ledger_account_id=ledger["id"],
             time_msc=snapshot.time_msc,
             reference=snapshot.reference,
