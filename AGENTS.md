@@ -8,13 +8,23 @@ Entry point and operational contract for AI coding agents and engineers working 
 
 At the start of every new task or session, before inspecting or modifying project code, verify `git branch --show-current` is `main` and run `git status --short`. If the working tree is clean, run `git pull --ff-only origin main` and verify the result. If the tree is dirty, the pull fails, or local and remote history diverge, stop and report the issue without discarding changes, auto-stashing, rebasing, or force-pushing. Work only on `main`; never create branches or worktrees. Recheck remote changes before pushing; never overwrite concurrent changes.
 
-After successful synchronization, read in this order:
+After successful synchronization, use task-scoped mandatory reading instead of loading every document in full. All normative requirements remain binding.
 
-1. [`docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md) — **Self-contained master guide** (architecture, design system v1.4, real imports/props, layouts, CRUD, API/WSS, Motion System, testing, rules).
-2. [`docs/TERMINAL_DESIGN_SYSTEM.md`](./docs/TERMINAL_DESIGN_SYSTEM.md) — Normative UI/UX specification (**v1.0, rev 1.4**).
-3. [`docs/UI_COPY_STANDARD.md`](./docs/UI_COPY_STANDARD.md) — Mandatory RU/EN UI copy standard (zero marketing fluff, preserve financial precision & risk warnings).
-4. [`frontend/AGENTS.md`](./frontend/AGENTS.md) — Frontend framework conventions (TanStack Start, React 19, Tailwind v4, shadcn `base-nova`, Biome).
-5. [`docs/DESIGN_MIGRATION_PROGRESS.md`](./docs/DESIGN_MIGRATION_PROGRESS.md) — Current stage status, motion inventory, and handoff state.
+- Always read this root AGENTS.md and applicable nested AGENTS.md files.
+- Start with the relevant sections of [master guide](./docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md); locate headings before extracting sections.
+- For UI changes, consult the applicable sections of [design system](./docs/TERMINAL_DESIGN_SYSTEM.md) (v1.0 rev 1.4), [frontend conventions](./frontend/AGENTS.md), and [UI copy standard](./docs/UI_COPY_STANDARD.md) for affected text.
+- Consult [migration progress](./docs/DESIGN_MIGRATION_PROGRESS.md) for current stage status and handoff when relevant.
+- Follow cross-references and expand reading whenever dependencies, ambiguity, or safety require it. Read complete applicable specifications for broad redesigns, cross-cutting changes, or audits. Never use context savings as a reason to skip a relevant contract or mandatory verification.
+
+### Context and execution efficiency
+
+- Prefer semantic symbol navigation (Serena), structural search (ast-grep), or targeted rg/file reads, whichever is simplest. Use RTK for supported commands and Context Mode for large outputs when available; fall back to ordinary tools otherwise.
+- Use Context7 only for relevant external API documentation. Preserve full diagnostic output when compression obscures errors.
+- Avoid rereading unchanged material within a task; refresh relevant evidence after synchronization or edits.
+- Default to one agent. Delegate only bounded independent investigations or reviews when their benefit justifies additional context and cost. Subagents must not edit the shared working tree concurrently or commit/push independently.
+- Run targeted tests during implementation, then every applicable mandatory verification in section 4. After repeated unsuccessful fixes, reassess the root cause rather than repeating the same approach.
+- Keep final reports concise and evidence-based; explicitly distinguish verified results from blocked checks.
+- Never add `[build-desktop]` to commit messages unless explicitly authorized by the repository owner.
 
 ---
 
