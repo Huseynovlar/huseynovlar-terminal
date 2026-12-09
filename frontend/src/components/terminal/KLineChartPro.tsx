@@ -748,7 +748,9 @@ export function KLineChartPro({
       ...prev.filter((p) => p.account_id !== evtAccountId),
       ...(d.positions as ChartOpenPosition[]).filter((p) =>
         (!accountId || p.account_id === accountId) && (magicNumber == null || p.magic_number === magicNumber) &&
-        (p.symbol === symbol || (confirmedSymbols.current?.chart === symbol && confirmedSymbols.current.symbols.has(p.symbol)))
+        (d.source === "MT5_MONITORING"
+          ? p.symbol === symbol || (confirmedSymbols.current?.chart === symbol && confirmedSymbols.current.symbols.has(p.symbol))
+          : canonicalMarketSymbol(p.symbol) === canonicalMarketSymbol(symbol))
       ),
     ]);
   }, [mode, symbol, accountId, magicNumber]));

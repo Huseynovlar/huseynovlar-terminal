@@ -1288,7 +1288,10 @@ async def get_asset_chart_bundle(
                 "mfe_usd": p.mfe_usd,
                 "open_time": p.open_time,
             }
-            for p in open_positions if p.symbol in {code, *broker_syms}
+            for p in open_positions
+            if p.account_id in acc_map and (
+                acc_map[p.account_id].api_key_prefix != "monitor-only" or p.symbol in {code, *broker_syms}
+            )
         ],
         "deals": [
             {
