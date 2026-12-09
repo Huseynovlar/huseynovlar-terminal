@@ -527,3 +527,66 @@ async def test_live_socket_reuses_transport_with_fresh_capture_grant(monkeypatch
     assert connections_opened == ["Bearer first"]
     assert sent[1] == {"type": "session.renew", "permit": "second"}
     assert [sent[i]["captured_at_ms"] for i in (0, 2)] == [10, 11]
+
+
+def test_history_failure_after_snapshot_never_emits_completed_interval(tmp_path, monkeypatch):
+    from datetime import datetime
+
+    from worker.mt5_monitor import collector
+
+    monkeypatch.setattr(collector, "TERMINAL", tmp_path / "terminal64.exe")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    account = SimpleNamespace(
+        login=123,
+        server="demo",
+        company="fixture",
+        trade_mode=0,
+        trade_allowed=False,
+        balance=100,
+        equity=100,
+        credit=0,
+        profit=0,
+        margin=0,
+        margin_free=100,
+        margin_level=0,
+        leverage=100,
+        currency="USD",
+    )
+    history_calls = []
+
+    def initialize(*args, **kwargs):
+        journal = logs / (datetime.now().strftime("%Y%m%d") + ".log")
+        journal.write_text("A\tB\tNetwork\t'123': trading has been disabled - investor mode\n", encoding="utf-16-le")
+        return True
+
+    def unavailable(*args):
+        history_calls.append(True)
+        return None
+
+    api = SimpleNamespace(
+        initialize=initialize,
+        account_info=lambda: account,
+        ACCOUNT_TRADE_MODE_DEMO=0,
+        terminal_info=lambda: SimpleNamespace(connected=True, path=tmp_path, data_path=tmp_path),
+        orders_get=lambda: [],
+        positions_get=lambda: [],
+        history_deals_get=unavailable,
+        history_orders_get=lambda *_: [],
+    )
+    frames = collector.capture(
+        api,
+        dict(
+            login="123",
+            server="demo",
+            company="fixture",
+            investor_password="fixture",
+            challenge="fixture",
+            history_window=[100, 200],
+        ),
+    )
+    assert next(frames)["type"] == "account.state"
+    assert not history_calls
+    with pytest.raises(ValueError, match="HISTORY_UNAVAILABLE"):
+        next(frames)
+    assert history_calls == [True]

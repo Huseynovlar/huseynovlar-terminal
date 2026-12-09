@@ -341,6 +341,20 @@ async def test_bridge_tick_waits_for_atomic_source_transfer(pg_engine, monkeypat
                 pending_source="TRADING_BRIDGE",
             )
         )
+    bootstrap_account = SimpleNamespace(
+        id="account",
+        currency="USD",
+        currency_divisor=1,
+        last_balance=100,
+        last_equity=101,
+        last_synced_deal_ticket=42,
+    )
+    async with factory.begin() as db:
+        reply = await ingest.ingest_bootstrap(
+            ingest.BootstrapPayload(balance=900, equity=901, algo_trading_enabled=True), bootstrap_account, db
+        )
+        assert reply["last_synced_deal_ticket"] == 42
+        assert (bootstrap_account.last_balance, bootstrap_account.last_equity) == (100, 101)
     full = ingest.SnapshotPayload(balance=100, equity=99, open_positions=[])
     partial = ingest.SnapshotPayload(balance=100, equity=99)
     async with factory.begin() as publisher, factory.begin() as tick:

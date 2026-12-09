@@ -571,18 +571,19 @@ async def ingest_bootstrap(
     account: TradingAccount = Depends(verify_account_api_key),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    now_boot = datetime.now(UTC)
-    account.last_seen_at = now_boot
-    account.last_heartbeat_at = now_boot
-    account.algo_trading_enabled = body.algo_trading_enabled
-    account.terminal_connected = True
-    if body.leverage > 0:
-        account.leverage = body.leverage
-    if body.balance:
-        account.last_balance = body.balance
-    if body.equity:
-        account.last_equity = body.equity
-    await db.commit()
+    if await bridge_can_project(db, account.id):
+        now_boot = datetime.now(UTC)
+        account.last_seen_at = now_boot
+        account.last_heartbeat_at = now_boot
+        account.algo_trading_enabled = body.algo_trading_enabled
+        account.terminal_connected = True
+        if body.leverage > 0:
+            account.leverage = body.leverage
+        if body.balance:
+            account.last_balance = body.balance
+        if body.equity:
+            account.last_equity = body.equity
+        await db.commit()
     return {
         "account_id": account.id,
         "currency": account.currency,
