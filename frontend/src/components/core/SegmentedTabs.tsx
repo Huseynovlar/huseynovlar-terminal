@@ -14,14 +14,16 @@ export interface SegmentedTabsProps<T extends string = string> {
   items: ReadonlyArray<SegmentedTabItem<T>>;
   value: T;
   onChange: (value: T) => void;
-  size?: "xs" | "sm" | "md";
+  /** v1.3 control scale: xs (24px), sm (32px), md (36px); 'toolbar' (30px) exclusively for 40px PageToolbar (MD §6). */
+  size?: "xs" | "toolbar" | "sm" | "md";
   className?: string;
   fullWidth?: boolean;
   "aria-label"?: string;
 }
 
-const SIZE_CLASSES: Record<"xs" | "sm" | "md", string> = {
-  xs: "h-[30px] px-2.5 text-[12px]",
+const SIZE_CLASSES: Record<"xs" | "toolbar" | "sm" | "md", string> = {
+  xs: "h-[var(--control-xs)] px-2 text-[11px]",
+  toolbar: "h-[30px] px-2.5 text-[12px]",
   sm: "h-[var(--control-sm)] px-3 text-[12px]",
   md: "h-[var(--control-md)] px-3.5 text-[13px]",
 };

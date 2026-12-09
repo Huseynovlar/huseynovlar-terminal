@@ -811,7 +811,7 @@ export function InteractiveChartCanvas({
                 className={`size-1.5 rounded-full ${
                   livePrice !== null ? "bg-[var(--color-profit)]" : "bg-[var(--color-primary)]"
                 }`}
-                title="LIVE"
+                title={livePrice !== null ? "LIVE" : "SNAPSHOT"}
               />
               {displayPrice.toLocaleString("en-US", { maximumFractionDigits: 5 })}
             </span>

@@ -826,7 +826,7 @@ function RobotsAndBridgesPage() {
         }
         toolbar={
           <SegmentedTabs
-            size="xs"
+            size="toolbar"
             value={pageTab}
             onChange={(v) => {
               setPageTab(v);

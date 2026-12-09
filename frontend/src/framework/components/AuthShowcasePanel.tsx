@@ -97,10 +97,6 @@ export function AuthShowcasePanel({ footerRight }: AuthShowcasePanelProps) {
           <span className="border-primary-foreground/25 bg-primary-foreground/5 rounded-md border px-2 py-0.5 font-mono text-[11px] tracking-wide">
             {APP_CONFIG.domain}
           </span>
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-emerald-400/35 bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-emerald-300">
-            <span className="size-1.5 rounded-full bg-emerald-400" />
-            LIVE
-          </span>
         </div>
         <h1 className="pt-1.5 text-2xl font-semibold tracking-tight">{t.auth.brandTitle}</h1>
         <p className="text-primary-foreground/80 max-w-lg text-xs leading-relaxed">{t.auth.brandSubtitle}</p>

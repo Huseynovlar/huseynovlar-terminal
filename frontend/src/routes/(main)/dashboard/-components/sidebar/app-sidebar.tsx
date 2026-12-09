@@ -139,16 +139,15 @@ export function AppSidebar({
 
   return (
     <Sidebar {...props} variant={variant} collapsible={collapsible}>
-      <SidebarHeader>
+      <SidebarHeader className="flex h-[var(--topbar-height)] shrink-0 justify-center border-b border-[var(--border-subtle)] px-2 py-0">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              size="lg"
-              className="gap-2.5 group-data-[collapsible=icon]:justify-center"
+              className="h-[var(--sidebar-row)] gap-2 px-1.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
               render={<Link to="/dashboard" />}
             >
-              <AppLogo className="h-7! w-[29px]! shrink-0 group-data-[collapsible=icon]:h-6! group-data-[collapsible=icon]:w-[25px]!" />
-              <span className="truncate text-[14px] leading-none font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
+              <AppLogo className="size-6 shrink-0" />
+              <span className="truncate text-[13px] leading-none font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
                 {APP_CONFIG.name}
               </span>
             </SidebarMenuButton>
@@ -156,16 +155,16 @@ export function AppSidebar({
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent>
+      <SidebarContent className="scroll-owner min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-2">
         {editMode ? (
-          <div className="space-y-2.5 px-2 py-1">
-            <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="space-y-2 px-2 py-1.5">
+            <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Порядок блоков и пунктов
             </div>
             {items.map((group, gIdx) => (
               <div
                 key={group.id}
-                className="space-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5"
+                className="space-y-1 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5"
               >
                 <div className="flex items-center justify-between px-1 text-[11px] font-semibold text-[var(--text-primary)]">
                   <span className="truncate">{group.label || group.id}</span>
@@ -197,7 +196,7 @@ export function AppSidebar({
                   {group.items.map((item, iIdx) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-[11px]"
+                      className="flex items-center justify-between gap-1 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px]"
                     >
                       <span className="truncate text-[var(--text-secondary)]">{item.title}</span>
                       <div className="flex shrink-0 items-center gap-0.5">
@@ -229,24 +228,24 @@ export function AppSidebar({
             ))}
 
             <div className="border-t border-[var(--border-subtle)] pt-2">
-              <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Пользовательские ссылки
               </div>
               <form onSubmit={handleAddLink} className="space-y-1.5">
                 <Input
-                  className="h-7 text-xs"
+                  className="h-[var(--control-sm)] text-[12px]"
                   placeholder="Название (напр. TradingView)"
                   value={linkTitle}
                   onChange={(e) => setLinkTitle(e.target.value)}
                 />
                 <Input
-                  className="h-7 font-mono text-xs"
+                  className="h-[var(--control-sm)] font-mono text-[12px]"
                   placeholder="https://… или /markets"
                   value={linkUrl}
                   onChange={(e) => setLinkUrl(e.target.value)}
                 />
-                <Button type="submit" size="xs" variant="secondary" className="w-full gap-1">
-                  <Plus className="size-3" />
+                <Button type="submit" size="sm" variant="secondary" className="h-[var(--control-sm)] w-full gap-1">
+                  <Plus className="size-3.5" />
                   Добавить ссылку
                 </Button>
               </form>
@@ -255,7 +254,7 @@ export function AppSidebar({
                   {customMenuLinks.map((lnk) => (
                     <div
                       key={lnk.id}
-                      className="flex items-center justify-between gap-1 rounded-[4px] border border-[var(--border-subtle)] px-2 py-1 text-xs"
+                      className="flex items-center justify-between gap-1 rounded-[var(--radius-control)] border border-[var(--border-subtle)] px-2 py-1 text-[12px]"
                     >
                       <span className="truncate">{lnk.title}</span>
                       <Button
@@ -311,14 +310,14 @@ export function AppSidebar({
         )}
       </SidebarContent>
 
-      <SidebarFooter className="border-t border-sidebar-border/60 p-2">
-        <SidebarMenu className="gap-1">
+      <SidebarFooter className="shrink-0 border-t border-[var(--border-subtle)] p-1.5">
+        <SidebarMenu className="gap-0.5">
           {typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window) ? (
             <SidebarMenuItem>
               <SidebarMenuButton
                 tooltip="Скачать Desktop-приложение"
                 render={<Link to={"/settings?section=desktop" as never} />}
-                className="text-[var(--accent-blue)]"
+                className="h-[var(--sidebar-row)] text-[var(--color-primary)]"
               >
                 <Download className="size-4" />
                 <span>Скачать Desktop</span>
@@ -326,12 +325,12 @@ export function AppSidebar({
             </SidebarMenuItem>
           ) : null}
         </SidebarMenu>
-        <div className="mt-1 px-1 pb-1 group-data-[collapsible=icon]:hidden">
+        <div className="group-data-[collapsible=icon]:hidden">
           <Button
             type="button"
             size="sm"
             variant={editMode ? "default" : "ghost"}
-            className="h-8 w-full justify-start gap-2 px-3 text-xs font-medium"
+            className="h-[var(--sidebar-row)] w-full justify-start gap-2 px-2 text-[12px] font-medium"
             onClick={() => setEditMode((v) => !v)}
           >
             {editMode ? <Check className="size-3.5 shrink-0" /> : <Pencil className="size-3.5 shrink-0" />}

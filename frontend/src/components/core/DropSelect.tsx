@@ -30,6 +30,8 @@ export interface DropSelectProps {
   id?: string;
   name?: string;
   disabled?: boolean;
+  /** v1.3 control height: lg (40px), md (36px), sm (32px, default), xs (24px). */
+  size?: "lg" | "md" | "sm" | "xs";
   className?: string;
   menuClassName?: string;
   title?: string;
@@ -91,6 +93,7 @@ export function DropSelect({
   id,
   name,
   disabled = false,
+  size = "sm",
   className,
   menuClassName,
   title,
@@ -258,7 +261,14 @@ export function DropSelect({
         onClick={() => !disabled && setOpen((prev) => !prev)}
         onKeyDown={handleKeyDown}
         className={cn(
-          "inline-flex h-[var(--control-sm)] w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-left text-[12px] text-[var(--text-primary)] outline-none transition-colors duration-[var(--motion-micro)] hover:border-[var(--border-active)] focus-visible:border-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50",
+          "inline-flex w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-left text-[var(--text-primary)] outline-none transition-colors duration-[var(--motion-micro)] hover:border-[var(--border-active)] focus-visible:border-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50",
+          size === "lg"
+            ? "h-[var(--control-lg)] text-[13px]"
+            : size === "md"
+              ? "h-[var(--control-md)] text-[13px]"
+              : size === "xs"
+                ? "h-[var(--control-xs)] px-2 text-[11px]"
+                : "h-[var(--control-sm)] text-[12px]",
           className,
         )}
       >

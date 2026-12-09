@@ -499,7 +499,7 @@ function PersonalProfilePage() {
 
             {recentEvents.length === 0 ? (
               <div className="py-6 text-center text-[11px] text-[var(--text-muted)]">
-                События входа появятся здесь в реальном времени.
+                Нет событий входа.
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-subtle)]">
