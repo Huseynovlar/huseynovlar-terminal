@@ -103,14 +103,17 @@ export function TerminalDropdown({
         ? createPortal(
             <div
               ref={menuRef}
+              role="menu"
+              data-ds-portal-menu="true"
               onClick={(e) => e.stopPropagation()}
               style={{
                 position: "fixed",
                 top: coords.top,
                 left: coords.left,
                 opacity: coords.ready ? 1 : 0,
+                boxShadow: "var(--shadow-overlay)",
               }}
-              className={`z-[9999] rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-1 text-[11px] text-[var(--text-primary)] ${widthClassName}`}
+              className={`ht-menu-enter z-[var(--z-menu)] rounded-[var(--radius-menu)] border border-[var(--border-active)] bg-[var(--bg-surface)] p-1 text-[11px] text-[var(--text-primary)] ${widthClassName}`}
             >
               {children}
             </div>,

@@ -99,6 +99,20 @@ describe("Stage 5.1 — Design System v1.4 Unified Standard", () => {
     assert.doesNotMatch(assetView, /Все счета \(\{hub\.accounts\.length\}\)/);
   });
 
+  it("TopbarAiEntrypoint uses Portal-based TerminalDropdown (z-[var(--z-menu)], Escape close) so Topbar overflow-hidden never clips AI menu", () => {
+    const shell = readSrc("framework/TerminalShellLayout.tsx");
+    const aiBlock = shell.slice(shell.indexOf("function TopbarAiEntrypoint"));
+    assert.match(aiBlock, /<TerminalDropdown/);
+    assert.match(aiBlock, /align="right"/);
+    assert.doesNotMatch(aiBlock, /absolute right-0/);
+
+    const dropdown = readSrc("framework/templates/TerminalDropdown.tsx");
+    assert.match(dropdown, /createPortal\(/);
+    assert.match(dropdown, /document\.body/);
+    assert.match(dropdown, /z-\[var\(--z-menu\)\]/);
+    assert.match(dropdown, /e\.key === "Escape"/);
+  });
+
   it("All analytics, research, and operational tabbed pages embed PageTabs inside unified PageHeader/TerminalPageShell toolbar", () => {
     const tabbedRoutes = [
       "routes/(main)/_terminal/briefs.tsx",

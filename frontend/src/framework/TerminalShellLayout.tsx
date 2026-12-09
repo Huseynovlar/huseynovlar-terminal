@@ -25,6 +25,7 @@ import { HotkeyEngine } from "@/framework/components/HotkeyEngine";
 import { LockScreenOverlay } from "@/framework/components/LockScreenOverlay";
 import { HeaderUtcClock, TerminalHeaderControls } from "@/framework/components/TerminalHeaderControls";
 import { queueServerPreferenceSync, useTerminalStore } from "@/framework/terminal-store";
+import { TerminalDropdown } from "@/framework/templates/TerminalDropdown";
 import { getActiveAiPageContext } from "@/framework/use-ai-page-context";
 import { trackRouteTransition } from "@/hooks/usePersistedRouteFilters";
 import { AccountSwitcher } from "@/routes/(main)/dashboard/-components/header/account-switcher";
@@ -584,52 +585,55 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                 ) : null}
                 <DesktopUpdateBanner />
                 {isTauriDesktop() && openWindowsCount >= 1 ? (
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setLinkMenuOpen((v) => !v)}
-                      title={`Синхронизирует выбранный актив между окнами одного цвета (${GROUP_LABELS[tickerGroup]})`}
-                      className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
-                    >
-                      <Link2 className="size-3.5" />
-                      <span
-                        className="size-2 rounded-full"
-                        style={{ backgroundColor: GROUP_COLORS[tickerGroup] }}
-                      />
-                    </button>
-                    {linkMenuOpen ? (
-                      <div className="ht-menu-enter absolute right-0 top-8 z-[9999] w-56 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-1.5">
-                        <div className="border-b border-[var(--border-subtle)] px-2 pb-1.5 text-[10.5px] leading-snug text-[var(--text-secondary)]">
-                          Синхронизирует выбранный актив между окнами одного цвета
-                        </div>
-                        <div className="mt-1 flex flex-col gap-0.5">
-                          {CYCLE_GROUPS.map((grp) => (
-                            <button
-                              key={grp}
-                              type="button"
-                              onClick={() => applyWindowLinkGroup(grp)}
-                              className={`flex items-center justify-between rounded-[3px] px-2 py-1 text-left text-[11.5px] transition-colors ${
-                                tickerGroup === grp
-                                  ? "bg-[var(--bg-toolbar)] font-semibold text-[var(--text-primary)]"
-                                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-                              }`}
-                            >
-                              <span className="inline-flex items-center gap-2">
-                                <span
-                                  className="size-2.5 rounded-full"
-                                  style={{ backgroundColor: GROUP_COLORS[grp] }}
-                                />
-                                <span>{GROUP_LABELS[grp]}</span>
-                              </span>
-                              {tickerGroup === grp ? (
-                                <span className="font-mono text-[10px] text-[var(--color-primary)]">✓</span>
-                              ) : null}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
+                  <TerminalDropdown
+                    open={linkMenuOpen}
+                    onOpenChange={setLinkMenuOpen}
+                    align="right"
+                    widthClassName="w-56"
+                    trigger={
+                      <button
+                        type="button"
+                        onClick={() => setLinkMenuOpen((v) => !v)}
+                        title={`Синхронизирует выбранный актив между окнами одного цвета (${GROUP_LABELS[tickerGroup]})`}
+                        className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
+                      >
+                        <Link2 className="size-3.5" />
+                        <span
+                          className="size-2 rounded-full"
+                          style={{ backgroundColor: GROUP_COLORS[tickerGroup] }}
+                        />
+                      </button>
+                    }
+                  >
+                    <div className="border-b border-[var(--border-subtle)] px-2 pb-1.5 text-[10.5px] leading-snug text-[var(--text-secondary)]">
+                      Синхронизирует выбранный актив между окнами одного цвета
+                    </div>
+                    <div className="mt-1 flex flex-col gap-0.5">
+                      {CYCLE_GROUPS.map((grp) => (
+                        <button
+                          key={grp}
+                          type="button"
+                          onClick={() => applyWindowLinkGroup(grp)}
+                          className={`flex items-center justify-between rounded-[3px] px-2 py-1 text-left text-[11.5px] transition-colors ${
+                            tickerGroup === grp
+                              ? "bg-[var(--bg-toolbar)] font-semibold text-[var(--text-primary)]"
+                              : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className="size-2.5 rounded-full"
+                              style={{ backgroundColor: GROUP_COLORS[grp] }}
+                            />
+                            <span>{GROUP_LABELS[grp]}</span>
+                          </span>
+                          {tickerGroup === grp ? (
+                            <span className="font-mono text-[10px] text-[var(--color-primary)]">✓</span>
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  </TerminalDropdown>
                 ) : null}
                 {focusMode ? (
                   <button
@@ -697,25 +701,10 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
 function TopbarAiEntrypoint({ routePathname }: { routePathname: string }) {
   const aiContextActions = useTerminalStore((s) => s.aiContextActions);
   const [menuOpen, setMenuOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    const onOutside = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("mousedown", onOutside);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("mousedown", onOutside);
-    };
-  }, [menuOpen]);
+    setMenuOpen(false);
+  }, [routePathname]);
 
   const openGlobalSummary = () => {
     setMenuOpen(false);
@@ -750,57 +739,56 @@ function TopbarAiEntrypoint({ routePathname }: { routePathname: string }) {
   }
 
   return (
-    <div ref={wrapRef} className="relative">
-      <Button
-        type="button"
-        variant={menuOpen ? "secondary" : "ghost"}
-        size="sm"
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        className="h-[var(--control-sm)] gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium"
-        onClick={() => setMenuOpen((v) => !v)}
-        title="AI-инструменты текущей страницы"
-      >
-        <Bot className="size-3.5 text-[var(--text-secondary)]" />
-        <span className="hidden md:inline">AI Сводка</span>
-        <ChevronDown className="size-3 text-[var(--text-secondary)]" />
-      </Button>
-      {menuOpen ? (
-        <div
-          role="menu"
-          style={{ boxShadow: "var(--shadow-overlay)" }}
-          className="ht-menu-enter absolute right-0 top-[calc(var(--control-sm)+4px)] z-[var(--z-menu)] w-56 rounded-[var(--radius-menu)] border border-[var(--border-active)] bg-[var(--bg-surface)] p-1"
+    <TerminalDropdown
+      open={menuOpen}
+      onOpenChange={setMenuOpen}
+      align="right"
+      widthClassName="w-60"
+      trigger={
+        <Button
+          type="button"
+          variant={menuOpen ? "secondary" : "ghost"}
+          size="sm"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          className="h-[var(--control-sm)] gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium"
+          onClick={() => setMenuOpen((v) => !v)}
+          title="AI-инструменты текущей страницы"
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={openGlobalSummary}
-            className="flex w-full flex-col items-start rounded-[3px] px-2.5 py-1.5 text-left transition-colors duration-[var(--motion-micro)] hover:bg-[var(--bg-hover)]"
-          >
-            <span className="text-[12px] font-medium text-[var(--text-primary)]">AI Сводка</span>
-            <span className="text-[11px] text-[var(--text-secondary)]">Контекстный анализ и чат по странице</span>
-          </button>
-          <div className="my-1 h-px bg-[var(--border-subtle)]" />
-          {aiContextActions.map((act) => (
-            <button
-              key={act.id}
-              type="button"
-              role="menuitem"
-              disabled={act.disabled}
-              onClick={() => {
-                setMenuOpen(false);
-                act.onSelect();
-              }}
-              className="flex w-full flex-col items-start rounded-[3px] px-2.5 py-1.5 text-left transition-colors duration-[var(--motion-micro)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <span className="text-[12px] font-medium text-[var(--text-primary)]">{act.label}</span>
-              {act.description ? (
-                <span className="text-[11px] text-[var(--text-secondary)]">{act.description}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
+          <Bot className="size-3.5 text-[var(--text-secondary)]" />
+          <span className="hidden md:inline">AI Сводка</span>
+          <ChevronDown className="size-3 text-[var(--text-secondary)]" />
+        </Button>
+      }
+    >
+      <button
+        type="button"
+        role="menuitem"
+        onClick={openGlobalSummary}
+        className="flex w-full flex-col items-start rounded-[3px] px-2.5 py-1.5 text-left transition-colors duration-[var(--motion-micro)] hover:bg-[var(--bg-hover)]"
+      >
+        <span className="text-[12px] font-medium text-[var(--text-primary)]">AI Сводка</span>
+        <span className="text-[11px] text-[var(--text-secondary)]">Контекстный анализ и чат по странице</span>
+      </button>
+      <div className="my-1 h-px bg-[var(--border-subtle)]" />
+      {aiContextActions.map((act) => (
+        <button
+          key={act.id}
+          type="button"
+          role="menuitem"
+          disabled={act.disabled}
+          onClick={() => {
+            setMenuOpen(false);
+            act.onSelect();
+          }}
+          className="flex w-full flex-col items-start rounded-[3px] px-2.5 py-1.5 text-left transition-colors duration-[var(--motion-micro)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <span className="text-[12px] font-medium text-[var(--text-primary)]">{act.label}</span>
+          {act.description ? (
+            <span className="text-[11px] text-[var(--text-secondary)]">{act.description}</span>
+          ) : null}
+        </button>
+      ))}
+    </TerminalDropdown>
   );
 }
