@@ -33,7 +33,7 @@ export const fontRegistry = {
     label: "Inter",
     family: "Inter",
     fallback: "sans-serif",
-    stylesheet: googleFont("Inter"),
+    stylesheet: "/fonts/inter/font.css",
   },
   notoSans: {
     label: "Noto Sans",

@@ -1,7 +1,9 @@
 /**
- * Unified Dark <-> Light chart theme specification for KLineChart v10 and Apache ECharts v6.
- * Follows theme_light.md and anti_ai_pro_ui_guidelines.md (IBM Plex Mono, 100% opaque tooltips, transparent ECharts canvas).
+ * Unified Dark <-> Light chart theme adapter for KLineChart v10 and Apache ECharts v6.
+ * Strictly aligned with TERMINAL_DESIGN_SYSTEM.md v1.2 (§2, §4, §19):
+ * Light plot #FFFFFF, Dark plot #171E28, Inter UI typography + tabular-nums, divider grid.
  */
+import { DARK_PALETTE, LIGHT_PALETTE } from "../design-system/tokens/index.ts";
 
 export type TerminalThemeMode = "dark" | "light";
 
@@ -30,6 +32,9 @@ export interface ChartPalette {
   fontMono: string;
 }
 
+const FONT_UI = '"Inter", ui-sans-serif, system-ui, -apple-system, sans-serif';
+const FONT_CODE = '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+
 export function getResolvedThemeMode(): TerminalThemeMode {
   if (typeof document === "undefined") return "dark";
   const attr = document.documentElement.getAttribute("data-theme");
@@ -41,53 +46,53 @@ export function getChartPalette(mode: TerminalThemeMode = getResolvedThemeMode()
   if (mode === "light") {
     return {
       mode: "light",
-      bgPanel: "#FFFFFF",
-      bgElevated: "#F1F5F9",
-      gridLine: "#E2E8F0",
-      axisLine: "#CBD5E1",
-      axisText: "#475569",
-      textPrimary: "#0F172A",
-      textSecondary: "#334155",
-      textMuted: "#64748B",
-      borderSubtle: "#CBD5E1",
-      borderStrong: "#94A3B8",
-      bull: "#059669",
-      bullBg: "rgba(5, 150, 105, 0.12)",
-      bear: "#E11D48",
-      bearBg: "rgba(225, 29, 72, 0.12)",
-      amber: "#D97706",
-      blue: "#2563EB",
-      crosshairLine: "#64748B",
-      crosshairBadgeBg: "#0F172A",
+      bgPanel: LIGHT_PALETTE.chartBackground,
+      bgElevated: LIGHT_PALETTE.toolbar,
+      gridLine: LIGHT_PALETTE.chartGrid,
+      axisLine: LIGHT_PALETTE.border,
+      axisText: LIGHT_PALETTE.textSecondary,
+      textPrimary: LIGHT_PALETTE.text,
+      textSecondary: LIGHT_PALETTE.textSecondary,
+      textMuted: LIGHT_PALETTE.textSecondary,
+      borderSubtle: LIGHT_PALETTE.divider,
+      borderStrong: LIGHT_PALETTE.borderActive,
+      bull: LIGHT_PALETTE.profit,
+      bullBg: LIGHT_PALETTE.flashUp,
+      bear: LIGHT_PALETTE.loss,
+      bearBg: LIGHT_PALETTE.flashDown,
+      amber: LIGHT_PALETTE.warning,
+      blue: LIGHT_PALETTE.primary,
+      crosshairLine: LIGHT_PALETTE.borderActive,
+      crosshairBadgeBg: LIGHT_PALETTE.text,
       crosshairBadgeText: "#FFFFFF",
-      fontSans: '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif',
-      fontMono: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+      fontSans: FONT_UI,
+      fontMono: FONT_CODE,
     };
   }
 
   return {
     mode: "dark",
-    bgPanel: "#11161F",
-    bgElevated: "#171E2B",
-    gridLine: "#1E2634",
-    axisLine: "#2C3649",
-    axisText: "#A8B4C7",
-    textPrimary: "#F1F5F9",
-    textSecondary: "#A8B4C7",
-    textMuted: "#8995A8",
-    borderSubtle: "#1E2634",
-    borderStrong: "#2C3649",
-    bull: "#10B981",
-    bullBg: "rgba(16, 185, 129, 0.15)",
-    bear: "#F43F5E",
-    bearBg: "rgba(244, 63, 94, 0.15)",
-    amber: "#F59E0B",
-    blue: "#2563EB",
-    crosshairLine: "#64748B",
-    crosshairBadgeBg: "#171E2B",
-    crosshairBadgeText: "#F1F5F9",
-    fontSans: '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif',
-    fontMono: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+    bgPanel: DARK_PALETTE.chartBackground,
+    bgElevated: DARK_PALETTE.toolbar,
+    gridLine: DARK_PALETTE.chartGrid,
+    axisLine: DARK_PALETTE.border,
+    axisText: DARK_PALETTE.textSecondary,
+    textPrimary: DARK_PALETTE.text,
+    textSecondary: DARK_PALETTE.textSecondary,
+    textMuted: DARK_PALETTE.textSecondary,
+    borderSubtle: DARK_PALETTE.divider,
+    borderStrong: DARK_PALETTE.borderActive,
+    bull: DARK_PALETTE.profit,
+    bullBg: DARK_PALETTE.flashUp,
+    bear: DARK_PALETTE.loss,
+    bearBg: DARK_PALETTE.flashDown,
+    amber: DARK_PALETTE.warning,
+    blue: DARK_PALETTE.primary,
+    crosshairLine: DARK_PALETTE.borderActive,
+    crosshairBadgeBg: DARK_PALETTE.toolbar,
+    crosshairBadgeText: DARK_PALETTE.text,
+    fontSans: FONT_UI,
+    fontMono: FONT_CODE,
   };
 }
 
@@ -119,37 +124,36 @@ export function getKLineChartThemeStyles(mode: TerminalThemeMode = getResolvedTh
           upColor: p.bull,
           downColor: p.bear,
           noChangeColor: p.textMuted,
-          text: { color: "#FFFFFF", family: p.fontMono },
+          text: { color: "#FFFFFF", family: p.fontSans },
         },
       },
     },
     xAxis: {
       axisLine: { color: p.axisLine },
       tickLine: { color: p.axisLine },
-      tickText: { color: p.axisText, family: p.fontMono, size: 11 },
+      tickText: { color: p.axisText, family: p.fontSans, size: 11 },
     },
     yAxis: {
       axisLine: { color: p.axisLine },
       tickLine: { color: p.axisLine },
-      tickText: { color: p.axisText, family: p.fontMono, size: 11 },
+      tickText: { color: p.axisText, family: p.fontSans, size: 11 },
     },
     separator: { color: p.borderSubtle },
     crosshair: {
       horizontal: {
         line: { color: p.crosshairLine, style: "dashed" as const },
-        text: { color: p.crosshairBadgeText, backgroundColor: p.crosshairBadgeBg, family: p.fontMono },
+        text: { color: p.crosshairBadgeText, backgroundColor: p.crosshairBadgeBg, family: p.fontSans },
       },
       vertical: {
         line: { color: p.crosshairLine, style: "dashed" as const },
-        text: { color: p.crosshairBadgeText, backgroundColor: p.crosshairBadgeBg, family: p.fontMono },
+        text: { color: p.crosshairBadgeText, backgroundColor: p.crosshairBadgeBg, family: p.fontSans },
       },
     },
   };
 }
 
 /**
- * Shared Apache ECharts v6 base theme options (transparent background to prevent dark/light flash,
- * 100% opaque tooltip, IBM Plex Mono axis labels).
+ * Shared Apache ECharts v6 base theme options (transparent canvas, opaque tooltip, Inter 11px axes).
  */
 export function getEChartsBaseTheme(mode: TerminalThemeMode = getResolvedThemeMode()) {
   const p = getChartPalette(mode);
@@ -165,13 +169,13 @@ export function getEChartsBaseTheme(mode: TerminalThemeMode = getResolvedThemeMo
       borderWidth: 1,
       textStyle: {
         color: p.textPrimary,
-        fontFamily: p.fontMono,
-        fontSize: 11,
+        fontFamily: p.fontSans,
+        fontSize: 12,
       },
-      extraCssText: "border-radius: 4px; box-shadow: none;",
+      extraCssText: "border-radius: 4px; box-shadow: var(--shadow-overlay);",
     },
     axisLine: { lineStyle: { color: p.axisLine } },
     splitLine: { lineStyle: { color: p.gridLine } },
-    axisLabel: { color: p.axisText, fontFamily: p.fontMono, fontSize: 11 },
+    axisLabel: { color: p.axisText, fontFamily: p.fontSans, fontSize: 11 },
   };
 }

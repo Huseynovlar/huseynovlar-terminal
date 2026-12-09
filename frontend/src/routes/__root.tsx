@@ -82,21 +82,12 @@ export const Route = createRootRoute({
     ],
     links: [
       {
-        rel: "preconnect",
-        href: "https://fonts.googleapis.com",
-      },
-      {
-        rel: "preconnect",
-        href: "https://fonts.gstatic.com",
-        crossOrigin: "anonymous",
-      },
-      {
         rel: "stylesheet",
         href: appCss,
       },
       {
         rel: "stylesheet",
-        href: fontRegistry.ibmPlexSans.stylesheet,
+        href: fontRegistry.inter.stylesheet,
       },
       {
         rel: "stylesheet",
@@ -176,6 +167,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       data-sidebar-variant={sidebar_variant}
       data-sidebar-collapsible={sidebar_collapsible}
       data-font={font}
+      data-table-density={PREFERENCE_DEFAULTS.table_density}
+      data-ui-scale={PREFERENCE_DEFAULTS.ui_scale}
+      data-motion-pref={PREFERENCE_DEFAULTS.motion_mode}
+      data-motion-mode={PREFERENCE_DEFAULTS.motion_mode}
+      data-quote-flash={PREFERENCE_DEFAULTS.quote_flash}
       suppressHydrationWarning
     >
       <head>
@@ -183,7 +179,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <ThemeBootScript />
         <HeadContent />
       </head>
-      <body className="min-h-screen antialiased">
+      <body className="h-full overflow-hidden antialiased">
         {isLightweightSecondaryShell ? (
           <PreferencesStoreProvider initialValues={PREFERENCE_DEFAULTS}>
             <DesktopSessionGate>{children}</DesktopSessionGate>

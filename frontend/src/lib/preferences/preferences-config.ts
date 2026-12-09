@@ -11,15 +11,15 @@
  * Others are flexible and can use any persistence.
  */
 
-import { fontKeys } from "@/lib/fonts/registry";
+import { fontKeys } from "../fonts/registry.ts";
 
 import {
   CONTENT_LAYOUT_VALUES,
   NAVBAR_STYLE_VALUES,
   SIDEBAR_COLLAPSIBLE_VALUES,
   SIDEBAR_VARIANT_VALUES,
-} from "./layout";
-import { THEME_MODE_VALUES, THEME_PRESET_VALUES } from "./theme";
+} from "./layout.ts";
+import { THEME_MODE_VALUES, THEME_PRESET_VALUES } from "./theme.ts";
 
 export type PreferencePersistence = "none" | "client-cookie" | "server-cookie" | "localStorage";
 
@@ -69,9 +69,37 @@ export const PREFERENCE_REGISTRY = {
 
   font: definePreference({
     values: fontKeys,
-    defaultValue: "ibmPlexSans",
+    defaultValue: "inter",
     persistence: "client-cookie",
     attribute: "data-font",
+  }),
+
+  table_density: definePreference({
+    values: ["standard", "compact"] as const,
+    defaultValue: "standard",
+    persistence: "localStorage",
+    attribute: "data-table-density",
+  }),
+
+  ui_scale: definePreference({
+    values: ["90", "100", "110", "125", "150"] as const,
+    defaultValue: "100",
+    persistence: "localStorage",
+    attribute: "data-ui-scale",
+  }),
+
+  motion_mode: definePreference({
+    values: ["standard", "fast", "reduced", "off"] as const,
+    defaultValue: "standard",
+    persistence: "localStorage",
+    attribute: "data-motion-pref",
+  }),
+
+  quote_flash: definePreference({
+    values: ["on", "off"] as const,
+    defaultValue: "on",
+    persistence: "localStorage",
+    attribute: "data-quote-flash",
   }),
 
   content_layout: definePreference({

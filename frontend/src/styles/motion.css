@@ -1,95 +1,66 @@
 /* ============================================================================
- * Huseynovlar Apple-Style Institutional Motion System (Dark & Light Mode)
- * - Silky macOS/iOS deceleration curve: cubic-bezier(0.22, 1, 0.36, 1)
- * - Perceptible, fluid enter & exit choreography (180–320ms), zero bounce
- * - Strictly GPU-accelerated properties (transform, opacity, color, border-color, background-color)
- * - Zero backdrop-blur, zero layout-thrashing, strictly 0ms delay on live MT5 ticks/candles/DOM
- * - Full instant 0ms override for `.reduced-motion`, `[data-reduced-motion="true"]`, and OS reduce
+ * Huseynovlar Institutional Motion System (MD §31.1–31.3)
+ * - Consumes normative tokens from ./tokens.css (--motion-micro..workspace, --ease-*)
+ * - Strictly 0ms delay on live MT5 ticks/candles/DOM, Lock screen, and critical errors
+ * - Zero geometry scaling on buttons (color/border/opacity only, 80ms)
+ * - Respects Standard / Fast (0.5x) / Reduced / Off (0ms) & OS prefers-reduced-motion
  * ========================================================================== */
 
 :root {
-  --ease-pro: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-exit: cubic-bezier(0.4, 0, 0.2, 1);
-  --dur-press: 110ms;
-  --dur-fast: 180ms;
-  --dur-normal: 260ms;
-  --dur-drawer: 280ms;
-  --dur-exit: 180ms;
-  --dur-flash: 380ms;
+  /* Legacy compatibility aliases mapped to normative MD §31.2 tokens */
+  --ease-pro: var(--ease-standard);
+  --dur-press: var(--motion-micro);
+  --dur-fast: var(--motion-fast);
+  --dur-normal: var(--motion-standard);
+  --dur-drawer: var(--motion-panel);
+  --dur-exit: var(--motion-fast);
+  --dur-flash: var(--motion-price-flash);
 }
 
 /* ----------------------------------------------------------------------------
- * 1. Global Tactile Controls (Buttons, Chips, Tabs, Switches, Icon Triggers)
+ * 1. Global Controls (Buttons, Tabs, Switches — 80ms color/border, ZERO scale)
  * -------------------------------------------------------------------------- */
 .ht-pressable {
   transition:
-    background-color var(--dur-fast) var(--ease-pro),
-    border-color var(--dur-fast) var(--ease-pro),
-    color var(--dur-fast) var(--ease-pro),
-    opacity var(--dur-fast) var(--ease-pro),
-    transform var(--dur-press) var(--ease-pro);
-}
-
-.ht-pressable:active:not(:disabled) {
-  transform: scale(0.975);
+    background-color var(--motion-micro) var(--ease-standard),
+    border-color var(--motion-micro) var(--ease-standard),
+    color var(--motion-micro) var(--ease-standard),
+    opacity var(--motion-micro) var(--ease-standard);
 }
 
 button:not([data-no-press="true"]):not(:disabled),
 [role="button"]:not([data-no-press="true"]):not([aria-disabled="true"]),
 [role="tab"]:not(:disabled) {
   transition:
-    background-color var(--dur-fast) var(--ease-pro),
-    border-color var(--dur-fast) var(--ease-pro),
-    color var(--dur-fast) var(--ease-pro),
-    opacity var(--dur-fast) var(--ease-pro),
-    transform var(--dur-press) var(--ease-pro);
-}
-
-button:not([data-no-press="true"]):not(:disabled):active,
-[role="tab"]:not(:disabled):active {
-  transform: scale(0.975);
+    background-color var(--motion-micro) var(--ease-standard),
+    border-color var(--motion-micro) var(--ease-standard),
+    color var(--motion-micro) var(--ease-standard),
+    opacity var(--motion-micro) var(--ease-standard);
 }
 
 /* Smooth focus-visible ring */
 :focus-visible {
-  outline: 1px solid var(--accent-blue);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
-  transition: outline-color var(--dur-fast) var(--ease-pro);
+  transition: outline-color var(--motion-micro) var(--ease-standard);
 }
 
 /* Smooth input / textarea focus border */
 input,
 textarea {
   transition:
-    border-color var(--dur-fast) var(--ease-pro),
-    background-color var(--dur-fast) var(--ease-pro),
-    color var(--dur-fast) var(--ease-pro);
+    border-color var(--motion-micro) var(--ease-standard),
+    background-color var(--motion-micro) var(--ease-standard),
+    color var(--motion-micro) var(--ease-standard);
 }
 
 /* ----------------------------------------------------------------------------
- * 2. Page / Route & Tab Content Transitions (Apple-style silky lift)
+ * 2. Page / Route & Tab Content Transitions (normative <= 160ms, <= 4px)
  * -------------------------------------------------------------------------- */
 @keyframes ht-page-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.996);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-.ht-page-enter {
-  animation: ht-page-in var(--dur-normal) var(--ease-pro) both;
-  will-change: transform, opacity;
-}
-
-/* Automatic Apple-style staggered section choreography across all 26 pages */
-@keyframes ht-section-stagger-in {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
+    transform: translate3d(0, var(--motion-distance-xs), 0);
   }
   to {
     opacity: 1;
@@ -97,36 +68,21 @@ textarea {
   }
 }
 
-.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(1) {
-  animation: ht-section-stagger-in 240ms var(--ease-pro) 0ms both;
-}
-.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(2) {
-  animation: ht-section-stagger-in 240ms var(--ease-pro) 35ms both;
-}
-.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(3) {
-  animation: ht-section-stagger-in 240ms var(--ease-pro) 70ms both;
-}
-.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(4) {
-  animation: ht-section-stagger-in 240ms var(--ease-pro) 105ms both;
-}
-.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(5) {
-  animation: ht-section-stagger-in 240ms var(--ease-pro) 140ms both;
-}
-.ht-page-enter > div > :not(aside):not(canvas):not([data-no-stagger="true"]):nth-child(6) {
-  animation: ht-section-stagger-in 240ms var(--ease-pro) 175ms both;
+.ht-page-enter {
+  animation: ht-page-in var(--motion-fast) var(--ease-enter) both;
 }
 
-/* Smooth Dark <-> Light theme crossfade (applied transiently for 280ms on toggle) */
-html.ht-theme-transition,
-html.ht-theme-transition *,
-html.ht-theme-transition *::before,
-html.ht-theme-transition *::after {
+/* Targeted surface theme crossfade (MD §31.2: <= 160ms on surfaces only, NOT global *) */
+html.ht-theme-transition body,
+html.ht-theme-transition header,
+html.ht-theme-transition aside,
+html.ht-theme-transition main,
+html.ht-theme-transition [data-slot="card"],
+html.ht-theme-transition [data-ds-surface="true"] {
   transition:
-    background-color 260ms var(--ease-pro),
-    color 240ms var(--ease-pro),
-    border-color 260ms var(--ease-pro),
-    fill 240ms var(--ease-pro),
-    stroke 240ms var(--ease-pro) !important;
+    background-color var(--motion-standard) var(--ease-standard),
+    color var(--motion-standard) var(--ease-standard),
+    border-color var(--motion-standard) var(--ease-standard);
 }
 
 @keyframes ht-tab-panel-in {

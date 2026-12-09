@@ -2,6 +2,9 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* Centralized Huseynovlar Institutional Terminal UI v1.0 (rev 1.2) Design Tokens */
+@import "./tokens.css";
+
 /* Theme preset styles: these override CSS variables based on the selected data-theme-preset */
 @import "./presets/terminal-pro.css";
 @import "./presets/brutalist.css";
@@ -14,15 +17,15 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --app-font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --app-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --app-font-sans: var(--font-ui);
+  --app-font-mono: var(--font-code);
   --app-font-variation-settings: normal;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
+  --background: var(--bg-workspace);
+  --foreground: var(--text-primary);
+  --card: var(--bg-surface);
+  --card-foreground: var(--text-primary);
+  --popover: var(--bg-surface);
+  --popover-foreground: var(--text-primary);
   --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.97 0 0);
@@ -218,59 +221,14 @@ html {
   animation: ht-shimmer 1.6s linear infinite;
 }
 
-/* Anti-AI Pro UI Institutional Palette — Light (Day) Default + Dark Override (theme_light.md) */
-:root,
-[data-theme="light"] {
-  --bg-canvas: #e2e8f0;
-  --bg-panel: #ffffff;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f1f5f9;
-  --bg-input: #f8fafc;
-  --border-subtle: #cbd5e1;
-  --border-strong: #94a3b8;
-  --skeleton-base: #e2e8f0;
-  --skeleton-shimmer: #f1f5f9;
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
-  --bull: #059669;
-  --bull-bg: rgba(5, 150, 105, 0.12);
-  --bear: #e11d48;
-  --bear-bg: rgba(225, 29, 72, 0.12);
-  --accent-amber: #d97706;
-  --accent-blue: #2563eb;
-  --scrollbar-track: #f1f5f9;
-  --scrollbar-thumb: #cbd5e1;
-  --radius-panel: 4px;
-  --radius-control: 4px;
-  --panel-gap: 4px;
-}
+/* Palette tokens live in ./tokens.css (Single Source of Visual Truth — MD §2). */
 
-.dark,
-[data-theme="dark"] {
-  --bg-canvas: #0b0e14;
-  --bg-panel: #11161f;
-  --bg-surface: #11161f;
-  --bg-elevated: #171e2b;
-  --bg-input: #0b0e14;
-  --border-subtle: #1e2634;
-  --border-strong: #2c3649;
-  --skeleton-base: #171e2b;
-  --skeleton-shimmer: #222c3f;
-  --text-primary: #f1f5f9;
-  --text-secondary: #a8b4c7;
-  --text-muted: #8995a8;
-  --bull: #10b981;
-  --bull-bg: rgba(16, 185, 129, 0.15);
-  --bear: #f43f5e;
-  --bear-bg: rgba(244, 63, 94, 0.15);
-  --accent-amber: #f59e0b;
-  --accent-blue: #2563eb;
-  --scrollbar-track: #0b0e14;
-  --scrollbar-thumb: #2c3649;
-  --radius-panel: 4px;
-  --radius-control: 4px;
-  --panel-gap: 4px;
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
 }
 
 .font-mono,
@@ -279,12 +237,12 @@ pre,
 kbd,
 td,
 th {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .pro-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: var(--scrollbar-width);
+  height: var(--scrollbar-width);
 }
 
 .pro-scroll::-webkit-scrollbar-track {
@@ -299,6 +257,7 @@ th {
 .pro-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  overscroll-behavior: contain;
 }
 
 /* Motion keyframes, utility classes and reduced-motion overrides live in ./motion.css */
@@ -329,22 +288,8 @@ button,
 }
 
 :focus-visible {
-  outline: 1px solid var(--accent-blue);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
-}
-
-.pro-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.pro-scroll::-webkit-scrollbar-track {
-  background: var(--scrollbar-track, transparent);
-}
-
-.pro-scroll::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, rgba(148, 163, 184, 0.35));
-  border-radius: 3px;
 }
 
 [data-battery-saver="true"] .ht-shimmer-bar::after {
@@ -359,7 +304,7 @@ button,
 
 .dark .ht-asset-logo-light-chip,
 [data-theme="dark"] .ht-asset-logo-light-chip {
-  background-color: var(--bg-elevated);
+  background-color: var(--bg-toolbar);
   border-color: var(--border-subtle);
 }
 
@@ -369,57 +314,53 @@ button,
   contain-intrinsic-size: auto 40px;
 }
 
-/* Global Institutional Button & Tab Standard (v2.2-1 §5.1: 30-32px height, 4px radius, 12px font) */
+/* Global Institutional Button Standard (MD §5: 32px md, 4px radius, 13px font, zero geometry scaling) */
 .ht-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 32px;
-  padding-inline: 12px;
-  border-radius: 4px;
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-elevated);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
+  gap: var(--control-gap);
+  height: var(--control-md);
+  padding-inline: var(--control-padding-md);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--font-control);
+  font-weight: var(--weight-medium);
   white-space: nowrap;
   transition:
-    background-color var(--dur-fast) var(--ease-pro),
-    border-color var(--dur-fast) var(--ease-pro),
-    color var(--dur-fast) var(--ease-pro),
-    transform var(--dur-press) var(--ease-pro);
-}
-
-.ht-btn:active:not(:disabled) {
-  transform: scale(0.98);
+    background-color var(--motion-micro) var(--ease-standard),
+    border-color var(--motion-micro) var(--ease-standard),
+    color var(--motion-micro) var(--ease-standard);
 }
 
 .ht-btn:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  color: var(--text-primary);
+  background-color: var(--bg-hover);
+  border-color: var(--border-active);
 }
 
 .ht-btn-primary {
-  border-color: var(--accent-blue);
-  background-color: var(--accent-blue);
-  color: #ffffff;
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+  color: var(--text-on-primary);
 }
 
 .ht-btn-primary:hover:not(:disabled) {
-  opacity: 0.92;
-  color: #ffffff;
+  border-color: var(--color-primary-hover);
+  background-color: var(--color-primary-hover);
+  color: var(--text-on-primary);
 }
 
-/* Upgrade legacy skinny bordered buttons & tabs (20-24px) across all pages to 30-32px standard */
-button[role="tab"],
-button.border.h-6:not(.w-6):not(.size-6),
-button.border.h-7:not(.w-7):not(.size-7),
-button.border.py-0\.5:not(.w-full),
-button.border.py-1:not(.w-full) {
-  min-height: 30px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
+.ht-btn-primary:active:not(:disabled) {
+  border-color: var(--color-primary-pressed);
+  background-color: var(--color-primary-pressed);
+  color: var(--text-on-primary);
+}
+
+/* Legacy compatibility for unmigrated pages (to be removed in Stage 3 after full page migration) */
+button[role="tab"] {
+  border-radius: var(--radius-control);
+  font-weight: var(--weight-medium);
 }
 

@@ -1,4 +1,4 @@
-import { isReducedMotionEnabled } from "@/lib/motion";
+import { getMotionDurationMs, isReducedMotionEnabled } from "@/lib/motion";
 
 import type { ResolvedThemeMode, ThemeMode } from "./theme";
 
@@ -17,8 +17,9 @@ export function applyThemeMode(mode: ThemeMode): ResolvedThemeMode {
   const doc = document.documentElement;
   const prevResolved = doc.getAttribute("data-theme");
   const themeChanged = Boolean(prevResolved && prevResolved !== resolved);
+  const durMs = getMotionDurationMs("standard");
 
-  if (themeChanged && !isReducedMotionEnabled()) {
+  if (themeChanged && !isReducedMotionEnabled() && durMs > 0) {
     if (themeTransitionTimer !== null) {
       window.clearTimeout(themeTransitionTimer);
     }
@@ -26,7 +27,7 @@ export function applyThemeMode(mode: ThemeMode): ResolvedThemeMode {
     themeTransitionTimer = window.setTimeout(() => {
       doc.classList.remove("ht-theme-transition");
       themeTransitionTimer = null;
-    }, 280);
+    }, durMs);
   }
 
   doc.setAttribute("data-theme-mode", mode);

@@ -26,6 +26,20 @@ export function registerPreferencesServerSync(cb: ((patch: Partial<PreferenceVal
   serverSyncCallback = cb;
 }
 
+export const APPEARANCE_SYNC_KEY = "ht_appearance_sync_v1";
+
+function broadcastAppearanceSync(patch: Partial<PreferenceValueMap>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      APPEARANCE_SYNC_KEY,
+      JSON.stringify({ ts: Date.now(), patch }),
+    );
+  } catch {
+    // ignore storage quota or private mode errors
+  }
+}
+
 export const createPreferencesStore = (initialValues: Partial<PreferenceValueMap> = {}) => {
   const values: PreferenceValueMap = {
     ...PREFERENCE_DEFAULTS,
@@ -58,8 +72,11 @@ export const createPreferencesStore = (initialValues: Partial<PreferenceValueMap
       }));
 
       void persistPreference(key, value);
-      if (!options?.skipServerSync && serverSyncCallback) {
-        serverSyncCallback({ [key]: value } as Partial<PreferenceValueMap>);
+      if (!options?.skipServerSync) {
+        broadcastAppearanceSync({ [key]: value } as Partial<PreferenceValueMap>);
+        if (serverSyncCallback) {
+          serverSyncCallback({ [key]: value } as Partial<PreferenceValueMap>);
+        }
       }
     },
 
@@ -101,6 +118,7 @@ export const createPreferencesStore = (initialValues: Partial<PreferenceValueMap
         values: { ...PREFERENCE_DEFAULTS },
         resolvedThemeMode,
       });
+      broadcastAppearanceSync({ ...PREFERENCE_DEFAULTS });
       if (serverSyncCallback) {
         serverSyncCallback({ ...PREFERENCE_DEFAULTS });
       }

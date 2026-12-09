@@ -199,7 +199,9 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
         bridgeTotal: 0,
       },
       sidebarOpen:
-        typeof document !== "undefined" && document.cookie.includes("sidebar_state=false") ? false : true,
+        typeof document !== "undefined" && typeof document.cookie === "string" && document.cookie.includes("sidebar_state=false")
+          ? false
+          : true,
       dockOpen: false,
       dockTab: "watchlist",
       focusMode: false,

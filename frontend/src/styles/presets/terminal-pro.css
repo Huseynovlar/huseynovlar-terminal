@@ -3,38 +3,39 @@ label: Terminal Pro
 value: terminal-pro
 */
 
+/* Huseynovlar Institutional Terminal UI v1.0 (rev 1.2) — Light & Dark Preset */
 :root[data-theme-preset="terminal-pro"] {
   --radius: 0.25rem;
-  --background: #e2e8f0;
-  --foreground: #0f172a;
+  --background: #e9eef5;
+  --foreground: #172033;
   --card: #ffffff;
-  --card-foreground: #0f172a;
+  --card-foreground: #172033;
   --popover: #ffffff;
-  --popover-foreground: #0f172a;
+  --popover-foreground: #172033;
   --primary: #2563eb;
   --primary-foreground: #ffffff;
-  --secondary: #f1f5f9;
-  --secondary-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
+  --secondary: #f1f4f8;
+  --secondary-foreground: #172033;
+  --muted: #f1f4f8;
+  --muted-foreground: #53627a;
   --accent: #f1f5f9;
-  --accent-foreground: #0f172a;
-  --destructive: #e11d48;
-  --border: #cbd5e1;
-  --input: #cbd5e1;
+  --accent-foreground: #172033;
+  --destructive: #dc264c;
+  --border: #c9d4e2;
+  --input: #c9d4e2;
   --ring: #2563eb;
   --chart-1: #2563eb;
-  --chart-2: #059669;
-  --chart-3: #d97706;
-  --chart-4: #e11d48;
-  --chart-5: #64748b;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #0f172a;
+  --chart-2: #00875f;
+  --chart-3: #a65d08;
+  --chart-4: #dc264c;
+  --chart-5: #53627a;
+  --sidebar: #f1f4f8;
+  --sidebar-foreground: #172033;
   --sidebar-primary: #2563eb;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f1f5f9;
-  --sidebar-accent-foreground: #0f172a;
-  --sidebar-border: #cbd5e1;
+  --sidebar-accent: #dde8fa;
+  --sidebar-accent-foreground: #2563eb;
+  --sidebar-border: #c9d4e2;
   --sidebar-ring: #2563eb;
   --shadow-2xs: none;
   --shadow-xs: none;
@@ -49,37 +50,37 @@ value: terminal-pro
 :root[data-theme-preset="terminal-pro"].dark,
 .dark:root[data-theme-preset="terminal-pro"] {
   --radius: 0.25rem;
-  --background: #0b0e14;
-  --foreground: #f1f5f9;
-  --card: #11161f;
-  --card-foreground: #f1f5f9;
-  --popover: #11161f;
-  --popover-foreground: #f1f5f9;
+  --background: #10151d;
+  --foreground: #e2e8f0;
+  --card: #171e28;
+  --card-foreground: #e2e8f0;
+  --popover: #171e28;
+  --popover-foreground: #e2e8f0;
   --primary: #2563eb;
   --primary-foreground: #ffffff;
-  --secondary: #171e2b;
-  --secondary-foreground: #f1f5f9;
-  --muted: #171e2b;
-  --muted-foreground: #8995a8;
-  --accent: #171e2b;
-  --accent-foreground: #f1f5f9;
-  --destructive: #f43f5e;
-  --border: #1e2634;
-  --input: #2c3649;
-  --ring: #2563eb;
-  --chart-1: #3b82f6;
-  --chart-2: #10b981;
-  --chart-3: #f59e0b;
-  --chart-4: #f43f5e;
-  --chart-5: #94a3b8;
-  --sidebar: #11161f;
-  --sidebar-foreground: #f1f5f9;
+  --secondary: #202936;
+  --secondary-foreground: #e2e8f0;
+  --muted: #202936;
+  --muted-foreground: #9baabc;
+  --accent: #202d3d;
+  --accent-foreground: #e2e8f0;
+  --destructive: #f0677e;
+  --border: #303c4c;
+  --input: #303c4c;
+  --ring: #60a5fa;
+  --chart-1: #2563eb;
+  --chart-2: #35c49a;
+  --chart-3: #e5b35b;
+  --chart-4: #f0677e;
+  --chart-5: #9baabc;
+  --sidebar: #202936;
+  --sidebar-foreground: #e2e8f0;
   --sidebar-primary: #2563eb;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #171e2b;
-  --sidebar-accent-foreground: #f1f5f9;
-  --sidebar-border: #1e2634;
-  --sidebar-ring: #2563eb;
+  --sidebar-accent: #203759;
+  --sidebar-accent-foreground: #80abff;
+  --sidebar-border: #303c4c;
+  --sidebar-ring: #60a5fa;
   --shadow-2xs: none;
   --shadow-xs: none;
   --shadow-sm: none;
@@ -90,28 +91,28 @@ value: terminal-pro
   --shadow-2xl: none;
 }
 
-/* Global Anti-AI Pro UI enforcement when Terminal Pro preset is active */
+/* Global Institutional UI enforcement when Terminal Pro preset is active */
 :root[data-theme-preset="terminal-pro"] [data-slot="card"] {
-  border-radius: 4px;
+  border-radius: var(--radius-panel);
   box-shadow: none !important;
-  border-color: var(--border);
+  border-color: var(--border-default);
 }
 
 :root[data-theme-preset="terminal-pro"] * {
   scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) var(--bg-canvas);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 :root[data-theme-preset="terminal-pro"] *::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: var(--scrollbar-width);
+  height: var(--scrollbar-width);
 }
 
 :root[data-theme-preset="terminal-pro"] *::-webkit-scrollbar-track {
-  background: var(--bg-canvas);
+  background: var(--scrollbar-track);
 }
 
 :root[data-theme-preset="terminal-pro"] *::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
+  background: var(--scrollbar-thumb);
   border-radius: 3px;
 }

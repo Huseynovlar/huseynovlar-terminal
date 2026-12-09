@@ -44,11 +44,33 @@ export function PreferencesStoreProvider({
   const [store] = useState<StoreApi<PreferencesState>>(() => createPreferencesStore(initialValues));
 
   useEffect(() => {
+    const domPrefs = readDomPreferences();
     store.setState({
-      values: readDomPreferences(),
+      values: domPrefs,
       resolvedThemeMode: document.documentElement.classList.contains("dark") ? "dark" : "light",
       isSynced: true,
     });
+    // Ensure motion_mode and ui_scale runtime side-effects are applied on mount
+    store.getState().setPreference("motion_mode", domPrefs.motion_mode, { skipServerSync: true });
+    store.getState().setPreference("ui_scale", domPrefs.ui_scale, { skipServerSync: true });
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== "ht_appearance_sync_v1" || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue) as { patch?: Partial<PreferenceValueMap> };
+        if (!parsed?.patch) return;
+        for (const key of PREFERENCE_KEYS) {
+          const val = parsed.patch[key];
+          if (val !== undefined && val !== store.getState().values[key]) {
+            store.getState().setPreference(key, val as never, { skipServerSync: true });
+          }
+        }
+      } catch {
+        // ignore malformed cross-window payloads
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [store]);
 
   useEffect(() => {

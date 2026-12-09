@@ -87,9 +87,25 @@ export function ThemeBootScript() {
 
         root.classList.toggle("dark", resolvedMode === "dark");
         root.setAttribute("data-theme", resolvedMode);
+        var motionPref = preferences.motion_mode || "standard";
         if (readLocal("ht_reduced_motion") === "1") {
+          motionPref = "off";
+        }
+        var osReduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        var effectiveMotion = motionPref === "off" ? "off" : (osReduced ? "reduced" : motionPref);
+        root.setAttribute("data-motion-pref", motionPref);
+        root.setAttribute("data-motion-mode", effectiveMotion);
+        if (effectiveMotion === "off") {
           root.setAttribute("data-reduced-motion", "true");
           root.classList.add("reduced-motion");
+        } else {
+          root.removeAttribute("data-reduced-motion");
+          root.classList.remove("reduced-motion");
+        }
+        var scalePct = parseInt(preferences.ui_scale || "100", 10);
+        if (scalePct >= 90 && scalePct <= 150 && scalePct !== 100) {
+          root.style.setProperty("--ui-scale", String(scalePct / 100));
+          root.style.fontSize = scalePct + "%";
         }
         root.style.colorScheme = resolvedMode;
         root.style.setProperty("--app-font-mono", '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace');

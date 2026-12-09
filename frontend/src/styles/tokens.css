@@ -1,0 +1,396 @@
+/* ============================================================================
+ * Huseynovlar Institutional Terminal UI v1.0 (rev 1.2) — Centralized Design Tokens
+ * Single Source of Visual Truth: Colors (Light/Dark), Geometry, Typography,
+ * Controls, Tables, Shell Dimensions, Overlays, Charts, and Motion Tokens.
+ * ========================================================================== */
+
+:root {
+  /* ---- Brand & Primary Action ---- */
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-pressed: #1e40af;
+  --text-on-primary: #ffffff;
+
+  /* ---- Typography ---- */
+  --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --app-font-sans: var(--font-ui);
+  --app-font-mono: var(--font-code);
+
+  --font-page: 16px;
+  --font-panel: 13px;
+  --font-body: 13px;
+  --font-control: 13px;
+  --font-control-sm: 12px;
+  --font-control-xs: 11px;
+  --font-table: 12px;
+  --font-table-compact: 11px;
+  --font-table-header: 11px;
+  --font-meta: 11px;
+  --font-status: 10px;
+  --font-kpi: 20px;
+
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* ---- Geometry & Radii ---- */
+  --border-width: 1px;
+  --radius-control: 4px;
+  --radius-panel: 4px;
+  --radius-menu: 4px;
+  --radius-modal: 6px;
+  --radius-profile: 6px;
+  --radius-internal-docked: 0px;
+
+  /* ---- Spacing Scale ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  --page-padding: 12px;
+  --panel-padding: 12px;
+  --panel-gap: 8px;
+  --control-gap: 6px;
+  --tight-gap: 4px;
+  --docked-panel-gap: 0px;
+
+  /* ---- Control Dimensions (MD §5) ---- */
+  --control-lg: 36px;
+  --control-md: 32px;
+  --control-sm: 28px;
+  --control-xs: 24px;
+
+  --control-padding-lg: 16px;
+  --control-padding-md: 12px;
+  --control-padding-sm: 10px;
+  --control-padding-xs: 6px;
+
+  --icon-lg: 18px;
+  --icon-md: 16px;
+  --icon-sm: 14px;
+  --icon-xs: 12px;
+
+  --checkbox-size: 14px;
+  --switch-width: 30px;
+  --switch-height: 16px;
+
+  /* ---- Table & Specialized Density (MD §7, §19.1) ---- */
+  --table-row-height: 30px;
+  --table-row-compact: 24px;
+  --table-header-height: 30px;
+  --table-header-compact: 28px;
+  --table-padding: 10px;
+  --table-padding-compact: 8px;
+  --dom-row-height: 22px;
+  --tick-row-height: 24px;
+
+  /* ---- AppShell & Layout Dimensions (MD §3, §9, §12, §13) ---- */
+  --topbar-height: 44px;
+  --page-header-height: 44px;
+  --page-toolbar-height: 40px;
+  --sidebar-width: 216px;
+  --sidebar-collapsed: 48px;
+  --sidebar-row: 32px;
+  --panel-header-height: 32px;
+  --scrollbar-width: 6px;
+  --splitter-line: 1px;
+  --splitter-hit-area: 6px;
+  --inspector-width: 360px;
+  --inspector-min: 280px;
+  --profile-width: 320px;
+  --menu-row-height: 30px;
+  --modal-sm: 360px;
+  --modal-md: 480px;
+  --modal-lg: 640px;
+  --modal-xl: 800px;
+  --modal-header-height: 44px;
+  --modal-footer-height: 56px;
+  --modal-padding: 16px;
+  --chart-toolbar-height: 28px;
+  --timeframe-width: 36px;
+  --status-dot-size: 6px;
+
+  /* ---- Z-Index Layers ---- */
+  --z-sticky: 10;
+  --z-header: 30;
+  --z-inspector: 40;
+  --z-popover: 60;
+  --z-menu: 70;
+  --z-modal: 9990;
+  --z-toast: 9995;
+  --z-tooltip: 9999;
+
+  /* ---- Normative Motion Tokens (MD §31.2) ---- */
+  --motion-instant: 0ms;
+  --motion-micro: 80ms;
+  --motion-fast: 120ms;
+  --motion-standard: 160ms;
+  --motion-panel: 200ms;
+  --motion-workspace: 240ms;
+  --motion-price-flash: 300ms;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-layout: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --motion-distance-xs: 4px;
+  --motion-distance-sm: 8px;
+  --motion-scale-enter: 0.98;
+
+  /* ---- UI Scale (MD §12.1, §23: 90/100/110/125/150%) ---- */
+  --ui-scale: 1;
+}
+
+/* ============================================================================
+ * Light Theme (MD §2 — Normative Institutional Day Palette)
+ * ========================================================================== */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-workspace: #e9eef5;
+  --bg-surface: #ffffff;
+  --bg-toolbar: #f1f4f8;
+  --bg-control: #dde5ef;
+
+  --border-default: #c9d4e2;
+  --border-subtle: #e2e8f0;
+  --border-active: #a8b7ca;
+
+  --text-primary: #172033;
+  --text-secondary: #53627a;
+  --text-active: #2563eb;
+
+  --color-profit: #00875f;
+  --color-loss: #dc264c;
+  --color-warning: #a65d08;
+
+  --bg-selected: #e8f0ff;
+  --bg-hover: #f1f5f9;
+  --bg-sidebar-active: #dde8fa;
+  --bg-disabled: #dce4ed;
+  --text-disabled: #64748b;
+
+  --focus-ring: #2563eb;
+  --focus-ring-soft: #93c5fd;
+
+  --bg-flash-up: #e2f3eb;
+  --bg-flash-down: #fce7eb;
+  --bg-stale: #fff4e2;
+
+  /* High-contrast fills for destructive/trading buttons (WCAG >= 4.5:1 with #FFFFFF) */
+  --bg-trading-buy: #007a55;
+  --bg-trading-buy-hover: #006647;
+  --bg-trading-sell: #c81e42;
+  --bg-trading-sell-hover: #a91837;
+  --text-on-trading: #ffffff;
+
+  /* Overlays & Scrollbar (MD §3, §10) */
+  --bg-backdrop: rgba(16, 21, 29, 0.48);
+  --bg-tooltip: #172033;
+  --text-tooltip: #f8fafc;
+  --shadow-overlay: 0 8px 24px rgba(23, 32, 51, 0.12), 0 2px 6px rgba(23, 32, 51, 0.06);
+  --scrollbar-track: #f1f4f8;
+  --scrollbar-thumb: #b6c2d2;
+  --scrollbar-thumb-hover: #94a3b8;
+
+  /* Legacy compatibility aliases (transition period; remove in Stage 3 after all pages migrate) */
+  --bg-canvas: var(--bg-workspace);
+  --bg-panel: var(--bg-surface);
+  --bg-elevated: var(--bg-toolbar);
+  --bg-input: var(--bg-surface);
+  --border-strong: var(--border-active);
+  --text-muted: var(--text-secondary);
+  --bull: var(--color-profit);
+  --bull-bg: var(--bg-flash-up);
+  --bear: var(--color-loss);
+  --bear-bg: var(--bg-flash-down);
+  --accent-amber: var(--color-warning);
+  --accent-blue: var(--color-primary);
+  --skeleton-base: #dde5ef;
+  --skeleton-shimmer: #eef3f8;
+}
+
+/* ============================================================================
+ * Dark Theme (MD §2 — Normative Institutional Night Palette + Verified States)
+ * ========================================================================== */
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-workspace: #10151d;
+  --bg-surface: #171e28;
+  --bg-toolbar: #202936;
+  --bg-control: #111821;
+
+  --border-default: #303c4c;
+  --border-subtle: #26313f;
+  --border-active: #47586e;
+
+  --text-primary: #e2e8f0;
+  --text-secondary: #9baabc;
+  --text-active: #80abff;
+
+  --color-profit: #35c49a;
+  --color-loss: #f0677e;
+  --color-warning: #e5b35b;
+
+  --bg-selected: #203759;
+  --bg-hover: #202d3d;
+  --bg-sidebar-active: var(--bg-selected);
+  --bg-disabled: #1c2532;
+  --text-disabled: #64748b;
+
+  --focus-ring: #60a5fa;
+  --focus-ring-soft: rgba(96, 165, 250, 0.35);
+
+  --bg-flash-up: rgba(53, 196, 154, 0.18);
+  --bg-flash-down: rgba(240, 103, 126, 0.18);
+  --bg-stale: rgba(229, 179, 91, 0.14);
+
+  /* High-contrast fills for destructive/trading buttons (WCAG >= 4.5:1 with #FFFFFF) */
+  --bg-trading-buy: #007a55;
+  --bg-trading-buy-hover: #006647;
+  --bg-trading-sell: #c81e42;
+  --bg-trading-sell-hover: #a91837;
+  --text-on-trading: #ffffff;
+
+  /* Overlays & Scrollbar (MD §3, §10) */
+  --bg-backdrop: rgba(8, 11, 16, 0.68);
+  --bg-tooltip: #26313f;
+  --text-tooltip: #e2e8f0;
+  --shadow-overlay: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --scrollbar-track: #10151d;
+  --scrollbar-thumb: #3a4759;
+  --scrollbar-thumb-hover: #4e5f76;
+
+  /* Legacy compatibility aliases (transition period; remove in Stage 3 after all pages migrate) */
+  --bg-canvas: var(--bg-workspace);
+  --bg-panel: var(--bg-surface);
+  --bg-elevated: var(--bg-toolbar);
+  --bg-input: var(--bg-control);
+  --border-strong: var(--border-active);
+  --text-muted: var(--text-secondary);
+  --bull: var(--color-profit);
+  --bull-bg: var(--bg-flash-up);
+  --bear: var(--color-loss);
+  --bear-bg: var(--bg-flash-down);
+  --accent-amber: var(--color-warning);
+  --accent-blue: var(--color-primary);
+  --skeleton-base: #202936;
+  --skeleton-shimmer: #2a3647;
+}
+
+/* ============================================================================
+ * Semantic Role Aliases (MD §2 & §24.2)
+ * Logically decoupled: connection status != price direction.
+ * ========================================================================== */
+:root,
+[data-theme] {
+  --chart-bg: var(--bg-surface);
+  --chart-grid: var(--border-subtle);
+  --chart-up: var(--color-profit);
+  --chart-down: var(--color-loss);
+  --chart-series-primary: var(--color-primary);
+
+  --color-buy: var(--color-profit);
+  --color-sell: var(--color-loss);
+
+  --color-status-live: var(--color-profit);
+  --color-status-delayed: var(--color-warning);
+  --color-status-error: var(--color-loss);
+  --color-status-neutral: var(--text-secondary);
+  --color-info: var(--text-active);
+
+  /* Global table density defaults (MD §7: Standard 30px default, Compact 24px optional) */
+  --active-table-row-height: var(--table-row-height);
+  --active-table-header-height: var(--table-header-height);
+  --active-table-font-size: var(--font-table);
+  --active-table-padding-x: var(--table-padding);
+}
+
+[data-table-density="compact"] {
+  --active-table-row-height: var(--table-row-compact);
+  --active-table-header-height: var(--table-header-compact);
+  --active-table-font-size: var(--font-table-compact);
+  --active-table-padding-x: var(--table-padding-compact);
+}
+
+/* ============================================================================
+ * Effective Motion Modes (MD §31.3)
+ * Standard (default), Fast (0.5x), Reduced (0px movement/scale, optional off), Off (0ms)
+ * ========================================================================== */
+[data-motion-mode="fast"] {
+  --motion-micro: 40ms;
+  --motion-fast: 60ms;
+  --motion-standard: 80ms;
+  --motion-panel: 100ms;
+  --motion-workspace: 120ms;
+  --motion-price-flash: 150ms;
+}
+
+[data-motion-mode="reduced"] {
+  --motion-micro: 80ms;
+  --motion-fast: 80ms;
+  --motion-standard: 80ms;
+  --motion-panel: 80ms;
+  --motion-workspace: 0ms;
+  --motion-price-flash: 0ms;
+  --motion-distance-xs: 0px;
+  --motion-distance-sm: 0px;
+  --motion-scale-enter: 1;
+}
+
+[data-motion-mode="off"],
+[data-reduced-motion="true"],
+.reduced-motion {
+  --motion-micro: 0ms;
+  --motion-fast: 0ms;
+  --motion-standard: 0ms;
+  --motion-panel: 0ms;
+  --motion-workspace: 0ms;
+  --motion-price-flash: 0ms;
+  --motion-distance-xs: 0px;
+  --motion-distance-sm: 0px;
+  --motion-scale-enter: 1;
+}
+
+/* ============================================================================
+ * Institutional Layout & Scrollbar Primitives (MD §10)
+ * ========================================================================== */
+.financial-number {
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.scroll-owner {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.scroll-owner::-webkit-scrollbar {
+  width: var(--scrollbar-width);
+  height: var(--scrollbar-width);
+}
+
+.scroll-owner::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+.scroll-owner::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 3px;
+}
+
+.scroll-owner::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
