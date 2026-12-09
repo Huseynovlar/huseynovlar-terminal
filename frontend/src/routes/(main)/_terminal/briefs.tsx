@@ -19,7 +19,7 @@ import {
 import { buildBriefContextMenu } from "@/components/core/context-menu-builders";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
-import { SegmentedControl } from "@/design-system";
+import { PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { exportFile } from "@/lib/export-file";
 import { formatUsd } from "@/lib/format-currency";
@@ -219,13 +219,8 @@ function BriefsPage() {
             </button>
           </div>
         }
-      />
-
-      {/* URL Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl
-            size="sm"
+        toolbar={
+          <PageTabs
             aria-label="Период отчётов"
             value={search.period}
             onChange={(val) => void navigate({ to: "/briefs", search: { ...search, period: val }, replace: true })}
@@ -236,6 +231,12 @@ function BriefsPage() {
               { id: "monthly", label: "Месячные" },
             ]}
           />
+        }
+      />
+
+      {/* URL Filters */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
             size="sm"
             aria-label="Итог отчётов"

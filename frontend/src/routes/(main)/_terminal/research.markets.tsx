@@ -4,6 +4,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { BookmarkPlus, Calendar, Grid2x2, LayoutGrid, Newspaper, ScatterChart, Table2 } from "lucide-react";
 
 import { PageHeader, SplitViewInspector, TerminalModal, TerminalSkeleton } from "@/components/core";
+import { PageTabs } from "@/design-system";
 import { getChartPalette, getResolvedThemeMode } from "@/lib/chart-theme";
 import * as echarts from "@/lib/echarts";
 import {
@@ -351,7 +352,7 @@ function MarketExplorerPage() {
   }, [snapshot]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1 p-1">
+    <div data-layout-kind="fixed" className="flex h-full min-h-0 flex-col gap-1 overflow-hidden p-1">
       <PageHeader
         title="Market Explorer"
         badge={snapshot ? `${snapshot.name} · v${snapshot.version}` : "selection_id"}
@@ -394,10 +395,23 @@ function MarketExplorerPage() {
             </button>
           </div>
         }
+        toolbar={
+          <PageTabs<ExplorerView>
+            aria-label="Режимы Market Explorer"
+            value={view}
+            onChange={setView}
+            items={[
+              { id: "table", label: "Таблица", icon: <Table2 className="size-3.5" /> },
+              { id: "map", label: "Карта", icon: <Grid2x2 className="size-3.5" /> },
+              { id: "breadth", label: "Матрица ширины", icon: <LayoutGrid className="size-3.5" /> },
+              { id: "scatter", label: "Рассеяние", icon: <ScatterChart className="size-3.5" /> },
+            ]}
+          />
+        }
       />
 
-      {/* Filter Toolbar + 4-View Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
+      {/* Filter Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
         <form onSubmit={applyFilters} className="flex flex-wrap items-center gap-1.5">
           <select
             value={assetClass}
@@ -457,35 +471,6 @@ function MarketExplorerPage() {
             </select>
           )}
         </form>
-
-        {/* 4 Views of the exact same selection_id */}
-        <div className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-0.5">
-          {(
-            [
-              { id: "table", label: "Таблица", icon: Table2 },
-              { id: "map", label: "Карта", icon: Grid2x2 },
-              { id: "breadth", label: "Матрица ширины", icon: LayoutGrid },
-              { id: "scatter", label: "Рассеяние", icon: ScatterChart },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setView(t.id)}
-                className={`inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[3px] px-2.5 text-[11px] font-medium transition-colors ${
-                  view === t.id
-                    ? "bg-[var(--color-primary)] text-white"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Icon className="size-3.5" />
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {/* Unified Snapshot & Coverage Strip */}

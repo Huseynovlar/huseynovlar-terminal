@@ -17,6 +17,7 @@ import { Ownership13FGraph } from "@/components/institutional/Ownership13FGraph"
 import { OwnershipChunk8Panels, type OwnershipChunk8Tab } from "@/components/institutional/OwnershipChunk8Panels";
 import { SecIssuerEventsPanel } from "@/components/research/SecIssuerEventsPanel";
 import { notify } from "@/components/ui/toast";
+import { PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useQuantStream } from "@/framework/use-quant-stream";
@@ -690,41 +691,23 @@ function OwnershipInstitutionalPage() {
       title="Владение и фонды"
       badge={tab === "cot" && cot ? `CFTC #${cot.cftc_code} · ${reportType.toUpperCase()}` : "SEC 13F · CFTC · OFAC · LDA"}
       actions={
-        <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono text-[10.5px] tabular-nums">
-          {PERIOD_OPTIONS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setParams({ period: p })}
-              className={`rounded-[3px] px-2 py-1 font-semibold transition-colors ${
-                period === p
-                  ? "bg-[var(--color-primary)] text-white"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          size="sm"
+          aria-label="Период данных"
+          value={period}
+          onChange={(next) => setParams({ period: next })}
+          items={PERIOD_OPTIONS.map((p) => ({ id: p, label: p }))}
+        />
+      }
+      toolbar={
+        <PageTabs
+          aria-label="Разделы владения и фондов"
+          value={tab}
+          onChange={(next) => setParams({ tab: next })}
+          items={OWNERSHIP_TABS.map((t) => ({ id: t.id, label: t.label }))}
+        />
       }
     >
-      {/* Unified Single-Row 6-Tab Bar */}
-      <div className="mb-3 flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
-        {OWNERSHIP_TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setParams({ tab: t.id })}
-            className={`h-[var(--control-sm)] rounded-[4px] border px-3 text-[11px] font-semibold transition-colors ${
-              tab === t.id
-                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
 
       {tab === "cot" ? (
         <div className="space-y-3">

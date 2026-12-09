@@ -22,6 +22,7 @@ import { DropSelect, PageHeader, useContextMenu } from "@/components/core";
 import { buildCalculatorContextMenu } from "@/components/core/context-menu-builders";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
+import { PageTabs } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { soundEngine } from "@/framework/sound-engine";
 import { formatUsd } from "@/lib/format-currency";
@@ -573,30 +574,18 @@ function CalculatorsPage() {
             </button>
           </div>
         }
+        toolbar={
+          <PageTabs
+            aria-label="Разделы калькуляторов"
+            value={search.tab}
+            onChange={(nextTab) => void navigate({ to: "/calculators", search: { tab: nextTab }, replace: true })}
+            items={TABS.map((t) => {
+              const Icon = t.icon;
+              return { id: t.id, label: t.label, icon: <Icon className="size-3.5" /> };
+            })}
+          />
+        }
       />
-
-      {/* 8-Calculator Selector Bar */}
-      <div className="flex flex-wrap gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const active = search.tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => void navigate({ to: "/calculators", search: { tab: t.id }, replace: true })}
-              className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2 text-[11px] font-medium ${
-                active
-                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                  : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Icon className="size-3.5" />
-              <span>{t.label}</span>
-            </button>
-          );
-        })}
-      </div>
 
       {/* Server-persisted «Мои пресеты» panel (PostgreSQL calculator_presets) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">

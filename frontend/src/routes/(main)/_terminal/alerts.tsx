@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
-import { Bell, BellOff, BellRing, History, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { BellOff, BellRing, History, Pencil, Plus, Power, Trash2 } from "lucide-react";
 
 import {
   ConfirmDialog,
@@ -13,6 +13,7 @@ import {
 } from "@/components/core";
 import type { ProAlertHistoryItem, ProAlertItem } from "@/components/pro/WatchlistAlertsDock";
 import { notify } from "@/components/ui/toast";
+import { PageTabs } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { formatUsd } from "@/lib/format-currency";
 import { getPortfolioSecAlerts, type PortfolioSecAlertsResponse } from "@/lib/research-api";
@@ -459,7 +460,7 @@ function AlertsCenterPage() {
   ];
 
   return (
-    <div className="space-y-3">
+    <div data-layout-kind="fixed" className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
       <PageHeader
         title="Центр алертов"
         badge={`${alerts.filter((a) => a.enabled).length} акт.`}
@@ -467,16 +468,27 @@ function AlertsCenterPage() {
           <button
             type="button"
             onClick={openCreate}
-            className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white"
+            className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-[var(--text-on-primary)]"
           >
             <Plus className="size-3.5" />
             <span>Создать алерт</span>
           </button>
         }
+        toolbar={
+          <PageTabs<"active" | "history">
+            aria-label="Разделы центра алертов"
+            value={tab}
+            onChange={setTab}
+            items={[
+              { id: "active", label: `Алерты (${alerts.length})`, icon: <BellRing className="size-3.5" /> },
+              { id: "history", label: `История (${history.length})`, icon: <History className="size-3.5" /> },
+            ]}
+          />
+        }
       />
 
       {secAlerts && secAlerts.alerts.length > 0 ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+        <div className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
           <div className="mb-1.5 flex items-center justify-between text-[11px]">
             <span className="font-semibold uppercase tracking-wider text-[var(--text-primary)]">
               SEC EDGAR Приоритетные события портфеля (8-K 2.04/4.02/1.02 · Form 4 кластеры)
@@ -524,6 +536,7 @@ function AlertsCenterPage() {
       {tab === "active" ? (
         <DataTable
           tableId="alerts_center_active"
+          className="min-h-0 flex-1"
           data={filteredAlerts}
           columns={activeColumns}
           getRowId={(r) => r.id}
@@ -534,25 +547,6 @@ function AlertsCenterPage() {
           enableColumnToggle={filteredAlerts.length > 0}
           toolbarLeft={
             <div className="flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                <button
-                  type="button"
-                  onClick={() => setTab("active")}
-                  className="inline-flex h-[var(--control-sm)] items-center gap-1 bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
-                >
-                  <BellRing className="size-3" />
-                  <span>Алерты ({alerts.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("history")}
-                  className="inline-flex h-[var(--control-sm)] items-center gap-1 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                >
-                  <History className="size-3" />
-                  <span>История ({history.length})</span>
-                </button>
-              </div>
-
               <div className="w-40">
                 <DropSelect
                   value={typeFilter}
@@ -603,31 +597,12 @@ function AlertsCenterPage() {
       ) : (
         <DataTable
           tableId="alerts_center_history"
+          className="min-h-0 flex-1"
           data={history}
           columns={historyColumns}
           getRowId={(r) => r.id}
           loading={loading}
           emptyText="История срабатываний пуста"
-          toolbarLeft={
-            <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-              <button
-                type="button"
-                onClick={() => setTab("active")}
-                className="inline-flex h-[var(--control-sm)] items-center gap-1 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              >
-                <Bell className="size-3" />
-                <span>Алерты ({alerts.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab("history")}
-                className="inline-flex h-[var(--control-sm)] items-center gap-1 bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
-              >
-                <History className="size-3" />
-                <span>История ({history.length})</span>
-              </button>
-            </div>
-          }
           toolbarRight={
             history.length > 0 ? (
               <button

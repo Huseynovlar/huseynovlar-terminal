@@ -24,6 +24,7 @@ import { OpenMacroDeskPanels } from "@/components/institutional/OpenMacroDeskPan
 import { PolymarketMacroCard } from "@/components/institutional/PolymarketMacroCard";
 import { SofazGoldPanel } from "@/components/research/SofazGoldPanel";
 import { notify } from "@/components/ui/toast";
+import { PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useQuantStream } from "@/framework/use-quant-stream";
@@ -407,41 +408,23 @@ function MacroYieldPage() {
       title="Макро, Облигации и COT"
       badge={k?.is_inverted ? "ИНВЕРСИЯ 10Y-2Y" : "FRED · TREASURY · COT"}
       actions={
-        <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono text-[11px] tabular-nums">
-          {HORIZON_OPTIONS.map((h) => (
-            <button
-              key={h}
-              type="button"
-              onClick={() => setParams({ period: h })}
-              className={`rounded-[3px] px-2.5 py-1 font-semibold transition-colors ${
-                horizon === h
-                  ? "bg-[var(--color-primary)] text-white"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {h}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          size="sm"
+          aria-label="Горизонт макроданных"
+          value={horizon}
+          onChange={(next) => setParams({ period: next })}
+          items={HORIZON_OPTIONS.map((h) => ({ id: h, label: h }))}
+        />
+      }
+      toolbar={
+        <PageTabs
+          aria-label="Разделы макро и облигаций"
+          value={activeTab}
+          onChange={(next) => setParams({ tab: next })}
+          items={MACRO_TABS.map((t) => ({ id: t.id, label: t.label }))}
+        />
       }
     >
-      {/* Unified 4-Tab Bar */}
-      <div className="mb-3 flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
-        {MACRO_TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setParams({ tab: t.id })}
-            className={`h-[var(--control-sm)] rounded-[4px] border px-3 text-[11px] font-semibold transition-colors ${
-              activeTab === t.id
-                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
 
       {loading ? (
         <MacroLayoutSkeleton />

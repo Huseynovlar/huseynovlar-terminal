@@ -23,6 +23,7 @@ import {
   ZScoreSpreadChart,
 } from "@/components/institutional/StatArbCharts";
 import { notify } from "@/components/ui/toast";
+import { PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { soundEngine } from "@/framework/sound-engine";
@@ -396,59 +397,35 @@ function StatArbCockpitPage() {
       badge={analysis ? `${analysis.asset_a}/${analysis.asset_b} · Z ${sizing?.liveZ.toFixed(2) ?? analysis.z_score.toFixed(2)}σ` : "QUANT"}
       actions={
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Global Period Switcher (URL ?period=) */}
-          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono text-[11px] tabular-nums">
-            {PERIODS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => handleChangePeriod(p)}
-                className={`h-[var(--control-sm)] rounded-[2px] px-2 font-semibold transition-colors ${
-                  period === p
-                    ? "bg-[var(--color-primary)] text-white"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-
-          {/* 3 Layout Presets */}
-          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
-            {[
-              { id: "focus", label: "Focus 3-Pane", icon: LayoutPanelLeft },
-              { id: "grid4", label: "Multi-Chart 4-Grid", icon: Grid2x2 },
-              { id: "matrix", label: "Matrix & Quant Lab", icon: Table2 },
-            ].map((p) => {
-              const Icon = p.icon;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setPreset(p.id as LayoutPreset)}
-                  className={`inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[2px] px-2.5 font-semibold ${
-                    preset === p.id
-                      ? "bg-[var(--color-primary)] text-white"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Icon className="size-3.5" />
-                  <span className="hidden sm:inline">{p.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedControl
+            size="sm"
+            aria-label="Период анализа"
+            value={period}
+            onChange={(next) => handleChangePeriod(next as typeof period)}
+            items={PERIODS.map((p) => ({ id: p, label: p }))}
+          />
 
           <button
             type="button"
             onClick={() => setShowCustomModal((v) => !v)}
-            className="inline-flex h-8 items-center gap-1 rounded-[4px] bg-[var(--color-primary)] px-2.5 text-xs font-semibold text-white hover:opacity-90"
+            className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[var(--radius-control)] bg-[var(--color-primary)] px-2.5 text-[12px] font-medium text-[var(--text-on-primary)] hover:bg-[var(--color-primary-hover)]"
           >
             <Plus className="size-3.5" />
             Своя пара
           </button>
         </div>
+      }
+      toolbar={
+        <PageTabs<LayoutPreset>
+          aria-label="Режимы статистического арбитража"
+          value={preset}
+          onChange={setPreset}
+          items={[
+            { id: "focus", label: "Focus 3-Pane", icon: <LayoutPanelLeft className="size-3.5" /> },
+            { id: "grid4", label: "Multi-Chart 4-Grid", icon: <Grid2x2 className="size-3.5" /> },
+            { id: "matrix", label: "Matrix & Quant Lab", icon: <Table2 className="size-3.5" /> },
+          ]}
+        />
       }
     >
       <div className="space-y-2.5">
@@ -456,24 +433,17 @@ function StatArbCockpitPage() {
         <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px]">
           <div className="flex flex-wrap items-center gap-2">
             {/* Universe */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
-              {[
+            <SegmentedControl<UniverseId>
+              size="sm"
+              aria-label="Класс активов"
+              value={universe}
+              onChange={setUniverse}
+              items={[
                 { id: "crypto", label: "Крипто" },
                 { id: "equities", label: "Акции США" },
                 { id: "fx_metals", label: "Форекс и Металлы" },
-              ].map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => setUniverse(u.id as UniverseId)}
-                  className={`h-6 rounded-[2px] px-2 font-semibold ${
-                    universe === u.id ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]" : "text-[var(--text-secondary)]"
-                  }`}
-                >
-                  {u.label}
-                </button>
-              ))}
-            </div>
+              ]}
+            />
 
             {/* Timeframe */}
             <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono tabular-nums">

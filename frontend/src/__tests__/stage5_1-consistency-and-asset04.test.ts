@@ -85,6 +85,24 @@ describe("Stage 5.1 — Design System v1.4 Unified Standard", () => {
     assert.match(lt, /<DropSelect/);
     assert.match(lt, /MULTI_LAYOUT_ITEMS/);
   });
+
+  it("All analytics, research, and operational tabbed pages embed PageTabs inside unified PageHeader/TerminalPageShell toolbar", () => {
+    const tabbedRoutes = [
+      "routes/(main)/_terminal/briefs.tsx",
+      "routes/(main)/_terminal/calculators.tsx",
+      "routes/(main)/dashboard/treemap/route.tsx",
+      "routes/(main)/dashboard/stat-arb/index.tsx",
+      "routes/(main)/_terminal/valuation.tsx",
+      "routes/(main)/dashboard/macro/index.tsx",
+      "routes/(main)/dashboard/ownership/index.tsx",
+      "routes/(main)/_terminal/alerts.tsx",
+      "routes/(main)/_terminal/research.markets.tsx",
+    ];
+    for (const rel of tabbedRoutes) {
+      const src = readSrc(rel);
+      assert.match(src, /toolbar=\{\s*<PageTabs/, `${rel} must render <PageTabs> inside PageHeader/TerminalPageShell toolbar`);
+    }
+  });
 });
 
 describe("Stage 5.1 — Dashboard 12-Widget Default Preset (§2)", () => {

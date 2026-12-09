@@ -6,7 +6,7 @@ import { Search } from "lucide-react";
 import { TreemapSkeleton } from "@/components/core";
 import { EChartsTreemap, type TreemapSector } from "@/components/institutional/EChartsTreemap";
 import { notify } from "@/components/ui/toast";
-import { ErrorState } from "@/design-system";
+import { ErrorState, PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
@@ -163,76 +163,45 @@ function TreemapPage() {
       layout="fixed"
       title="Карта рынка (Treemap)"
       badge={data ? `${data.total_tickers} тикеров · ${period}` : period}
+      toolbar={
+        <PageTabs
+          aria-label="Рынки карты"
+          value={market}
+          onChange={handleSelectMarket}
+          items={MARKETS.map((m) => ({ id: m.id, label: m.label }))}
+        />
+      }
     >
       <div className="flex min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden">
-        {/* Top Controls Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-          {/* Market Switcher (URL ?market=) */}
-          <div className="flex flex-wrap items-center gap-1">
-            {MARKETS.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => handleSelectMarket(m.id)}
-                className={`h-[var(--control-sm)] rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ${
-                  market === m.id
-                    ? "bg-[var(--color-primary)] text-[var(--text-on-primary)]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
+        {/* Secondary Controls Strip */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              size="sm"
+              aria-label="Размер плиток"
+              value={sizeBy}
+              onChange={(next) => setSizeBy(next as typeof sizeBy)}
+              items={SIZE_OPTIONS.map((s) => ({ id: s.id, label: s.label }))}
+            />
+            <SegmentedControl
+              size="sm"
+              aria-label="Период изменения"
+              value={period}
+              onChange={(next) => handleSelectPeriod(next as typeof period)}
+              items={PERIOD_OPTIONS.map((p) => ({ id: p.id, label: p.label }))}
+            />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Size Metric */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10.5px]">
-              {SIZE_OPTIONS.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSizeBy(s.id)}
-                  className={`h-6 rounded-[2px] px-2 font-medium ${
-                    sizeBy === s.id
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Period Selector (URL ?period=) */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono text-[10.5px] tabular-nums">
-              {PERIOD_OPTIONS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => handleSelectPeriod(p.id)}
-                  className={`h-6 rounded-[2px] px-2 font-semibold ${
-                    period === p.id
-                      ? "bg-[var(--color-primary)] text-white"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Search */}
-            <div className="relative w-36 sm:w-44">
-              <Search className="pointer-events-none absolute top-1.5 left-2 size-3.5 text-[var(--text-secondary)]" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Поиск тикера..."
-                className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--color-primary)] focus:outline-none"
-              />
-            </div>
+          {/* Search */}
+          <div className="relative w-36 sm:w-44">
+            <Search className="pointer-events-none absolute top-1.5 left-2 size-3.5 text-[var(--text-secondary)]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Поиск тикера..."
+              className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--color-primary)] focus:outline-none"
+            />
           </div>
         </div>
 

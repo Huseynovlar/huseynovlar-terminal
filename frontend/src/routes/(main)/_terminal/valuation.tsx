@@ -26,6 +26,7 @@ import { buildValuationContextMenu } from "@/components/core/context-menu-builde
 import { EChartBox } from "@/components/pro/EChartBox";
 import { SecIssuerEventsPanel } from "@/components/research/SecIssuerEventsPanel";
 import { notify } from "@/components/ui/toast";
+import { PageTabs } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { useQuantStream } from "@/framework/use-quant-stream";
 import { useTerminalStore } from "@/framework/terminal-store";
@@ -663,37 +664,27 @@ function ValuationPage() {
             </button>
           </div>
         }
+        toolbar={
+          <PageTabs
+            aria-label="Разделы оценки акций и SEC"
+            value={search.tab}
+            onChange={(nextTab) => updateSearch({ tab: nextTab })}
+            items={[
+              { id: "dcf", label: "Авто-DCF / Reverse-DCF и XBRL", icon: <Sliders className="size-3.5" /> },
+              { id: "rv", label: "Конкуренты (Relative Valuation)", icon: <Scale className="size-3.5" /> },
+              { id: "efts", label: "SEC EFTS Радар и 10-K Risk Diff", icon: <FileSearch className="size-3.5" /> },
+              { id: "ftd", label: "Short Squeeze и SEC FTD", icon: <Flame className="size-3.5" /> },
+              { id: "sec_events", label: "SEC События (Form 4 / Долг / 703 / 8-K)", icon: <AlertTriangle className="size-3.5" /> },
+            ]}
+          />
+        }
       />
 
-      {/* Tabs + Quick Ticker Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
-        <div className="flex flex-wrap items-center gap-1">
-          {[
-            { id: "dcf" as const, label: "Авто-DCF / Reverse-DCF и XBRL", icon: Sliders },
-            { id: "rv" as const, label: "Конкуренты (Relative Valuation)", icon: Scale },
-            { id: "efts" as const, label: "SEC EFTS Радар и 10-K Risk Diff", icon: FileSearch },
-            { id: "ftd" as const, label: "Short Squeeze и SEC FTD", icon: Flame },
-            { id: "sec_events" as const, label: "SEC События (Form 4 / Долг / 703 / 8-K)", icon: AlertTriangle },
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = search.tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => updateSearch({ tab: t.id })}
-                className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2.5 text-[11.5px] font-medium ${
-                  active
-                    ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                    : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Icon className="size-3.5" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      {/* Quick Ticker Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+          Быстрый выбор тикера:
+        </span>
         <div className="flex flex-wrap items-center gap-1">
           {QUICK_TICKERS.map((sym) => (
             <button
