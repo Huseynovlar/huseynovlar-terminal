@@ -277,7 +277,7 @@ export function DropSelect({
         </span>
         <ChevronDown
           className={cn(
-            "size-3.5 shrink-0 text-[var(--text-secondary)] transition-transform duration-[220ms] ease-[var(--ease-standard)]",
+            "size-3.5 shrink-0 text-[var(--text-secondary)] transition-transform duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
             open && "rotate-180",
           )}
         />

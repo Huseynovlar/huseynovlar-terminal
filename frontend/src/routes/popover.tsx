@@ -616,7 +616,7 @@ function MenuBarPopoverPage() {
                 Object.values(liveQuotes).some((q) => (q.source || "").toLowerCase().includes("mt5"));
               return (
                 <span
-                  className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold transition-colors duration-200 ${
+                  className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold transition-colors duration-[var(--motion-fast)] ${
                     mt5Online ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                   }`}
                   title={mt5Online ? "MT5 поток активен" : "MT5 не подключён"}
@@ -768,7 +768,7 @@ function MenuBarPopoverPage() {
                     type="button"
                     onClick={() => openAssetInMain(sym)}
                     style={{ animationDelay: `${idx * 25}ms` }}
-                    className={`ht-list-item-enter ht-pressable flex w-full items-center justify-between px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors duration-200 ease-[var(--ease-apple-out)] hover:bg-[var(--bg-toolbar)] ${
+                    className={`ht-list-item-enter ht-pressable flex w-full items-center justify-between px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)] ${
                       q?.flash === "bull"
                         ? "ht-flash-bull bg-[var(--bg-flash-up)]"
                         : q?.flash === "bear"
@@ -780,11 +780,11 @@ function MenuBarPopoverPage() {
                       <AssetIcon symbol={sym} size={15} />
                       <span>{sym}</span>
                     </span>
-                    <span className="tabular-nums text-[var(--text-secondary)] transition-colors duration-150">
+                    <span className="tabular-nums text-[var(--text-secondary)] transition-colors duration-[var(--motion-micro)]">
                       {formatQuotePrice(sym, q?.price)}
                     </span>
                     <span
-                      className={`tabular-nums transition-colors duration-150 ${
+                      className={`tabular-nums transition-colors duration-[var(--motion-micro)] ${
                         pos ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                       }`}
                     >

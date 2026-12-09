@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import { useTerminalStore } from "@/framework/terminal-store";
+import { observeResizeRaf } from "@/lib/motion";
 
 import { type ContextMenuItem, useContextMenu } from "./ContextMenu";
 import { TerminalModal } from "./TerminalModal";
@@ -244,7 +245,7 @@ const DataTableRow = React.memo(function DataTableRowInner<T>({
       onContextMenu={(e) => onRowContext(row, rowIdx, e)}
       className={cn(
         rowHeightClass,
-        "transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]",
+        "transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]",
         isSelected && "bg-[var(--bg-toolbar)]",
         isFocused && "ring-1 ring-inset ring-[var(--color-primary)]",
         clickable && "cursor-pointer",
@@ -368,8 +369,28 @@ function DataTableInner<T>({
           : !isShortReference;
 
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = React.useRef<number | null>(null);
+  const pendingScrollTopRef = React.useRef<number>(0);
   const [virtualScrollTop, setVirtualScrollTop] = React.useState(0);
   const [virtualViewportH, setVirtualViewportH] = React.useState(640);
+
+  React.useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      const h = el.clientHeight;
+      if (h > 0) setVirtualViewportH((prev) => (prev === h ? prev : h));
+    };
+    syncHeight();
+    const stopObserve = observeResizeRaf(el, syncHeight);
+    return () => {
+      stopObserve();
+      if (scrollRafRef.current !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
 
   const [internalSort, setInternalSort] = React.useState<DataTableSortState | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -665,7 +686,7 @@ function DataTableInner<T>({
     };
   }, []);
 
-  // Column drag-resize handler
+  // Column drag-resize handler (rAF-coalesced, defers localStorage write to mouseup)
   const startResize = (colId: string, minWidth: number, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -673,24 +694,53 @@ function DataTableInner<T>({
     const th = (e.currentTarget as HTMLElement).parentElement;
     const startX = e.clientX;
     const startWidth = th?.getBoundingClientRect().width ?? prefs.widths[colId] ?? 120;
+    let latestWidth = startWidth;
+    let rafId: number | null = null;
+
+    const flushWidth = () => {
+      rafId = null;
+      const w = latestWidth;
+      setPrefs((prev) => (prev.widths[colId] === w ? prev : { ...prev, widths: { ...prev.widths, [colId]: w } }));
+    };
 
     const onMove = (moveEvent: MouseEvent) => {
       const nextWidth = Math.max(minWidth, Math.round(startWidth + (moveEvent.clientX - startX)));
-      updatePrefs((prev) => ({
-        ...prev,
-        widths: { ...prev.widths, [colId]: nextWidth },
-      }));
-    };
-    const cleanup = () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", cleanup);
-      if (resizeCleanupRef.current === cleanup) {
-        resizeCleanupRef.current = null;
+      if (nextWidth === latestWidth) return;
+      latestWidth = nextWidth;
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        if (rafId === null) {
+          rafId = window.requestAnimationFrame(flushWidth);
+        }
+      } else {
+        flushWidth();
       }
     };
-    resizeCleanupRef.current = cleanup;
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", cleanup);
+
+    const finish = (commit: boolean) => {
+      if (rafId !== null && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      if (resizeCleanupRef.current === unmountCleanup) {
+        resizeCleanupRef.current = null;
+      }
+      if (commit) {
+        const finalWidth = latestWidth;
+        updatePrefs((prev) => ({
+          ...prev,
+          widths: { ...prev.widths, [colId]: finalWidth },
+        }));
+      }
+    };
+
+    const onUp = () => finish(true);
+    const unmountCleanup = () => finish(false);
+
+    resizeCleanupRef.current = unmountCleanup;
+    window.addEventListener("mousemove", onMove, { passive: true });
+    window.addEventListener("mouseup", onUp);
   };
 
   const resetColumnWidth = (colId: string) => {
@@ -1057,10 +1107,16 @@ function DataTableInner<T>({
         ref={scrollContainerRef}
         onScroll={(e) => {
           if (paginate || displayedRows.length <= 100) return;
-          const el = e.currentTarget;
-          setVirtualScrollTop(el.scrollTop);
-          if (el.clientHeight > 0 && el.clientHeight !== virtualViewportH) {
-            setVirtualViewportH(el.clientHeight);
+          pendingScrollTopRef.current = e.currentTarget.scrollTop;
+          if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+            if (scrollRafRef.current === null) {
+              scrollRafRef.current = window.requestAnimationFrame(() => {
+                scrollRafRef.current = null;
+                setVirtualScrollTop(pendingScrollTopRef.current);
+              });
+            }
+          } else {
+            setVirtualScrollTop(pendingScrollTopRef.current);
           }
         }}
         className="pro-scroll relative w-full overflow-auto"
@@ -1125,12 +1181,12 @@ function DataTableInner<T>({
                         isSorted ? (
                           <ArrowUp
                             className={cn(
-                              "size-3 text-[var(--color-primary)] transition-transform duration-[200ms] ease-[var(--ease-standard)]",
+                              "size-3 text-[var(--color-primary)] transition-transform duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
                               activeSort.dir === "desc" && "rotate-180",
                             )}
                           />
                         ) : (
-                          <ArrowUpDown className="size-3 opacity-35 transition-opacity duration-[150ms] group-hover:opacity-80" />
+                          <ArrowUpDown className="size-3 opacity-35 transition-opacity duration-[var(--motion-micro)] group-hover:opacity-80" />
                         )
                       ) : null}
                     </span>

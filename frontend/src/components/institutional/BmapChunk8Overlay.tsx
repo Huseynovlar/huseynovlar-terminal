@@ -178,8 +178,8 @@ export function BmapChunk8Overlay({
 
     if (!showSatellites) return;
     let alive = true;
+    let intervalId: number | null = null;
     let rafId = 0;
-    let lastFrame = 0;
     let cleanupVis: (() => void) | null = null;
 
     void apiRequest<{ satellites: OMMJsonObject[] }>(`/institutional/bmap/satellites?group=${encodeURIComponent(satGroup)}&limit=35`)
@@ -191,40 +191,54 @@ export function BmapChunk8Overlay({
         const map = mapRef.current;
         if (!map) return;
 
-        const tick = (ts: number) => {
-          if (!alive) return;
-          // 60 FPS loop throttled to ~250ms DOM marker updates for crisp zero-lag rendering
-          if (!document.hidden && ts - lastFrame >= 250) {
-            lastFrame = ts;
-            const liveSats = propagateSatellitesAt(satRecordsRef.current, new Date());
-            if (satMarkersRef.current.length !== liveSats.length) {
-              for (const m of satMarkersRef.current) m.remove();
-              satMarkersRef.current = liveSats.map((sat) => {
-                const el = document.createElement("button");
-                el.type = "button";
-                el.title = `${sat.name} · ${sat.altitudeKm} км · ${sat.velocityKmS} км/с`;
-                el.style.width = "10px";
-                el.style.height = "10px";
-                el.style.borderRadius = "9999px";
-                el.style.backgroundColor = "#38BDF8";
-                el.style.border = "1.5px solid #0F172A";
-                el.style.cursor = "pointer";
-                el.addEventListener("click", (ev) => {
-                  ev.stopPropagation();
-                  setSelectedSat(sat);
-                  drawGroundTrack(sat);
-                });
-                return new maplibregl.Marker({ element: el }).setLngLat([sat.lon, sat.lat]).addTo(map);
+        const paintFrame = () => {
+          rafId = 0;
+          if (!alive || document.hidden) return;
+          const liveSats = propagateSatellitesAt(satRecordsRef.current, new Date());
+          if (satMarkersRef.current.length !== liveSats.length) {
+            for (const m of satMarkersRef.current) m.remove();
+            satMarkersRef.current = liveSats.map((sat) => {
+              const el = document.createElement("button");
+              el.type = "button";
+              el.title = `${sat.name} · ${sat.altitudeKm} км · ${sat.velocityKmS} км/с`;
+              el.style.width = "10px";
+              el.style.height = "10px";
+              el.style.borderRadius = "9999px";
+              el.style.backgroundColor = "#38BDF8";
+              el.style.border = "1.5px solid #0F172A";
+              el.style.cursor = "pointer";
+              el.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                setSelectedSat(sat);
+                drawGroundTrack(sat);
               });
-            } else {
-              for (let i = 0; i < liveSats.length; i++) {
-                satMarkersRef.current[i]?.setLngLat([liveSats[i].lon, liveSats[i].lat]);
-              }
+              return new maplibregl.Marker({ element: el }).setLngLat([sat.lon, sat.lat]).addTo(map);
+            });
+          } else {
+            for (let i = 0; i < liveSats.length; i++) {
+              satMarkersRef.current[i]?.setLngLat([liveSats[i].lon, liveSats[i].lat]);
             }
           }
-          if (!document.hidden) {
-            rafId = window.requestAnimationFrame(tick);
-          } else {
+        };
+
+        const schedulePaint = () => {
+          if (!alive || document.hidden || rafId) return;
+          rafId = window.requestAnimationFrame(paintFrame);
+        };
+
+        const startLoop = () => {
+          if (intervalId !== null || document.hidden) return;
+          schedulePaint();
+          intervalId = window.setInterval(schedulePaint, 250);
+        };
+
+        const stopLoop = () => {
+          if (intervalId !== null) {
+            window.clearInterval(intervalId);
+            intervalId = null;
+          }
+          if (rafId) {
+            window.cancelAnimationFrame(rafId);
             rafId = 0;
           }
         };
@@ -232,26 +246,26 @@ export function BmapChunk8Overlay({
         const onVisibilityChange = () => {
           if (!alive) return;
           if (document.hidden) {
-            if (rafId) {
-              window.cancelAnimationFrame(rafId);
-              rafId = 0;
-            }
-          } else if (!rafId) {
-            lastFrame = 0;
-            rafId = window.requestAnimationFrame(tick);
+            stopLoop();
+          } else {
+            startLoop();
           }
         };
         document.addEventListener("visibilitychange", onVisibilityChange);
         if (!document.hidden) {
-          rafId = window.requestAnimationFrame(tick);
+          startLoop();
         }
-        cleanupVis = () => document.removeEventListener("visibilitychange", onVisibilityChange);
+        cleanupVis = () => {
+          document.removeEventListener("visibilitychange", onVisibilityChange);
+          stopLoop();
+        };
       })
       .catch(() => {});
 
     return () => {
       alive = false;
       cleanupVis?.();
+      if (intervalId !== null) window.clearInterval(intervalId);
       if (rafId) window.cancelAnimationFrame(rafId);
       for (const m of satMarkersRef.current) m.remove();
       satMarkersRef.current = [];

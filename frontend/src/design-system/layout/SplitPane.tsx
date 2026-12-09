@@ -45,32 +45,68 @@ export function Splitter({
   const [dragging, setDragging] = React.useState(false);
   const latestSizeRef = React.useRef(value);
   latestSizeRef.current = value;
+  const dragCleanupRef = React.useRef<(() => void) | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   const clamp = React.useCallback((n: number) => Math.max(min, Math.min(max, Math.round(n))), [min, max]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    dragCleanupRef.current?.();
     const startCoord = orientation === "vertical" ? event.clientX : event.clientY;
     const startSize = latestSizeRef.current;
     setDragging(true);
+    let rafId: number | null = null;
+
+    const flushResize = () => {
+      rafId = null;
+      onResize(latestSizeRef.current);
+    };
 
     const onMove = (moveEvent: PointerEvent) => {
       const currentCoord = orientation === "vertical" ? moveEvent.clientX : moveEvent.clientY;
       const rawDelta = currentCoord - startCoord;
       const next = clamp(startSize + (reverse ? -rawDelta : rawDelta));
+      if (next === latestSizeRef.current) return;
       latestSizeRef.current = next;
-      onResize(next);
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        if (rafId === null) {
+          rafId = window.requestAnimationFrame(flushResize);
+        }
+      } else {
+        onResize(next);
+      }
     };
 
-    const onUp = () => {
-      setDragging(false);
+    const cleanup = (commit: boolean) => {
+      if (rafId !== null && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-      onCommit?.(latestSizeRef.current);
+      if (dragCleanupRef.current === unmountCleanup) {
+        dragCleanupRef.current = null;
+      }
+      if (commit) {
+        setDragging(false);
+        onResize(latestSizeRef.current);
+        onCommit?.(latestSizeRef.current);
+      }
     };
 
-    window.addEventListener("pointermove", onMove);
+    const onUp = () => cleanup(true);
+    const unmountCleanup = () => cleanup(false);
+
+    dragCleanupRef.current = unmountCleanup;
+    window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
   };

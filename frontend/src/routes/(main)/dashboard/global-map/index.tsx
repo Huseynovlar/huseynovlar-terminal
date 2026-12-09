@@ -28,7 +28,7 @@ import { MapSkeleton, TerminalSkeleton } from "@/components/core";
 import { BmapChunk8Overlay } from "@/components/institutional/BmapChunk8Overlay";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
-import { isReducedMotionEnabled } from "@/lib/motion";
+import { isReducedMotionEnabled, observeResizeRaf } from "@/lib/motion";
 import { useBmapStream } from "@/framework/use-bmap-stream";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
 import { type LiveNewsItem, stripHtmlSafe, useNewsStream } from "@/framework/use-news-stream";
@@ -904,11 +904,10 @@ function GlobalBmapPage() {
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-left");
     mapRef.current = map;
 
-    const ro = new ResizeObserver(() => map.resize());
-    ro.observe(el);
+    const stopResize = observeResizeRaf(el, () => map.resize());
 
     return () => {
-      ro.disconnect();
+      stopResize();
       for (const mk of markersRef.current) mk.remove();
       markersRef.current = [];
       map.remove();

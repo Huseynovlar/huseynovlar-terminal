@@ -209,7 +209,7 @@ export function ContainerUiToggleButton({
       disabled={toggling}
       onClick={(e) => void handleToggle(e)}
       title={svcTooltip ? `GUI (${svcTooltip})` : isOn ? "Отключить GUI (MT5 останется работать)" : "Включить GUI"}
-      className={`ht-pressable inline-flex h-6 items-center gap-1 rounded-[3px] border px-2 font-mono text-[10px] font-semibold tabular-nums transition-colors duration-[180ms] ease-[var(--ease-standard)] disabled:opacity-50 ${
+      className={`ht-pressable inline-flex h-6 items-center gap-1 rounded-[3px] border px-2 font-mono text-[10px] font-semibold tabular-nums transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] disabled:opacity-50 ${
         isOn
           ? "border-[var(--color-profit)]/60 bg-[var(--bg-flash-up)] text-[var(--color-profit)] hover:border-[var(--color-profit)]"
           : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"

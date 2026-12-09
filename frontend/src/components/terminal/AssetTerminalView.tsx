@@ -1739,7 +1739,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             <button
               type="button"
               onClick={handleBackNavigation}
-              className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
+              className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
               title="Назад (с сохранением фильтров)"
             >
               <ArrowLeft className="size-3.5" />
@@ -1755,7 +1755,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 <button
                   type="button"
                   onClick={() => setSwitcherOpen((v) => !v)}
-                  className="flex items-center gap-2 rounded-[4px] border border-transparent px-1.5 py-1 transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)]"
+                  className="flex items-center gap-2 rounded-[4px] border border-transparent px-1.5 py-1 transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)]"
                   title="Быстрое переключение инструмента"
                 >
                   <AssetLogo symbol={displayCode} size={22} />
@@ -1946,7 +1946,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   "chat",
                 )
               }
-              className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-primary)]/50 bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--color-primary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
+              className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-primary)]/50 bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--color-primary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
               title="Структурированный AI Прогноз движения цены (/ws/ai)"
             >
               <TrendingUp className="size-3 shrink-0" />
@@ -1956,7 +1956,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               type="button"
               disabled={aiLoading}
               onClick={() => void handleAiBrief()}
-              className="inline-flex h-[var(--control-sm)] shrink-0 items-center whitespace-nowrap rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:opacity-60"
+              className="inline-flex h-[var(--control-sm)] shrink-0 items-center whitespace-nowrap rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:opacity-60"
             >
               {aiLoading ? "Анализ..." : "AI Обзор"}
             </button>
@@ -1966,7 +1966,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 <Link
                   to="/dashboard/hubs/$code"
                   params={{ code: displayCode }}
-                  className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-profit)]/40 bg-[var(--color-profit)]/10 px-2.5 text-[11px] font-medium text-[var(--color-profit)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:bg-[var(--color-profit)]/20"
+                  className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-profit)]/40 bg-[var(--color-profit)]/10 px-2.5 text-[11px] font-medium text-[var(--color-profit)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:bg-[var(--color-profit)]/20"
                 >
                   <Star className="size-3 shrink-0 fill-current" />
                   В Моих активах
@@ -1976,7 +1976,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   type="button"
                   disabled={addingPortfolio}
                   onClick={() => void handleAddToPortfolio()}
-                  className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:bg-[var(--color-primary)]/90 disabled:opacity-60"
+                  className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:bg-[var(--color-primary)]/90 disabled:opacity-60"
                 >
                   <Star className="size-3 shrink-0" />
                   {addingPortfolio ? "Добавление…" : "Добавить в Мой портфель"}
@@ -1992,7 +1992,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   <button
                     type="button"
                     onClick={() => setMenuOpen((v) => !v)}
-                    className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                     title="Действия актива"
                   >
                     <MoreVertical className="size-3.5" />

@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
-import { resolveLiveFreshnessState } from "@/design-system";
+import { observeResizeRaf, resolveLiveFreshnessState } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { useI18n } from "@/framework/i18n";
@@ -766,15 +766,14 @@ export function InteractiveChartCanvas({
       chart.timeScale().fitContent();
     }
 
-    const ro = new ResizeObserver(() => {
-      if (containerRef.current) {
-        chart.applyOptions({ width: containerRef.current.clientWidth });
+    const stopResize = observeResizeRaf(el, () => {
+      if (containerRef.current && chartRef.current) {
+        chartRef.current.applyOptions({ width: containerRef.current.clientWidth });
       }
     });
-    ro.observe(el);
 
     return () => {
-      ro.disconnect();
+      stopResize();
       chart.remove();
       chartRef.current = null;
       candleSeriesRef.current = null;

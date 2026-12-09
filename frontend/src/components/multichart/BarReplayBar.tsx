@@ -156,7 +156,7 @@ export function BarReplayBar({
           className="relative h-2 flex-1 cursor-pointer overflow-hidden rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]"
         >
           <div
-            className="h-full bg-[var(--color-primary)] transition-[width] duration-100"
+            className="h-full bg-[var(--color-primary)] transition-[width] duration-[var(--motion-micro)]"
             style={{ width: `${progressPct}%` }}
           />
         </div>

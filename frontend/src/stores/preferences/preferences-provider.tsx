@@ -2,6 +2,7 @@ import { createContext, use, useEffect, useState } from "react";
 
 import { type StoreApi, useStore } from "zustand";
 
+import { applyMotionModeToDom } from "@/lib/motion";
 import {
   PREFERENCE_DEFAULTS,
   PREFERENCE_KEYS,
@@ -54,6 +55,12 @@ export function PreferencesStoreProvider({
     store.getState().setPreference("motion_mode", domPrefs.motion_mode, { skipServerSync: true });
     store.getState().setPreference("ui_scale", domPrefs.ui_scale, { skipServerSync: true });
 
+    const reducedMotionMql = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const onReducedMotionChange = () => {
+      applyMotionModeToDom(store.getState().values.motion_mode, reducedMotionMql?.matches ?? false);
+    };
+    reducedMotionMql?.addEventListener?.("change", onReducedMotionChange);
+
     const onStorage = (event: StorageEvent) => {
       if (event.key !== "ht_appearance_sync_v1" || !event.newValue) return;
       try {
@@ -70,7 +77,10 @@ export function PreferencesStoreProvider({
       }
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      reducedMotionMql?.removeEventListener?.("change", onReducedMotionChange);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [store]);
 
   useEffect(() => {

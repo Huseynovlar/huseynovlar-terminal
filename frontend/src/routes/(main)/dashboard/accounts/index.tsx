@@ -702,7 +702,7 @@ function AccountsAndBrokersPage() {
               setPageTab("accounts");
               syncUrlParam("tab", "");
             }}
-            className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
+            className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
               pageTab === "accounts"
                 ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
                 : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
@@ -716,7 +716,7 @@ function AccountsAndBrokersPage() {
               setPageTab("execution");
               syncUrlParam("tab", "execution");
             }}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
               pageTab === "execution"
                 ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
                 : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
@@ -731,7 +731,7 @@ function AccountsAndBrokersPage() {
               setPageTab("stop_out");
               syncUrlParam("tab", "stop_out");
             }}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
               pageTab === "stop_out"
                 ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
                 : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"

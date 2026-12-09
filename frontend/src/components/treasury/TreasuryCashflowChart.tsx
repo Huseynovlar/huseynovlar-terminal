@@ -1,3 +1,4 @@
+import { observeResizeRaf } from "@/lib/motion";
 import { useEffect, useRef } from "react";
 
 import { Link } from "@tanstack/react-router";
@@ -32,10 +33,9 @@ export function TreasuryCashflowChart({ series, addOperationTo = "/dashboard/tre
     if (!el) return;
     const instance = echarts.init(el, undefined, { renderer: "canvas" });
     chartRef.current = instance;
-    const ro = new ResizeObserver(() => instance.resize());
-    ro.observe(el);
+    const stopResize = observeResizeRaf(el, () => instance.resize());
     return () => {
-      ro.disconnect();
+      stopResize();
       instance.dispose();
       chartRef.current = null;
     };

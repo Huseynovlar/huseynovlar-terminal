@@ -9,6 +9,7 @@ import { apiRequest } from "@/framework/api-client";
 import { marketWsHub } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { getKLineChartThemeStyles, getResolvedThemeMode } from "@/lib/chart-theme";
+import { observeResizeRaf } from "@/lib/motion";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 export type ChartTimeframe = "M1" | "M5" | "M15" | "H1" | "H4" | "D1";
@@ -223,13 +224,12 @@ export const ChartCell = memo(function ChartCell({
     });
     chartRef.current = chart;
 
-    const ro = new ResizeObserver(() => {
-      chart?.resize();
+    const stopResize = observeResizeRaf(el, () => {
+      chartRef.current?.resize();
     });
-    ro.observe(el);
 
     return () => {
-      ro.disconnect();
+      stopResize();
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       barCallbackRef.current = null;
       dispose(el);

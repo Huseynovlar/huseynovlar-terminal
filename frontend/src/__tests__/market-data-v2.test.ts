@@ -146,9 +146,17 @@ g.window = {
   },
   addEventListener: () => {},
   removeEventListener: () => {},
-  setTimeout: globalThis.setTimeout.bind(globalThis),
+  setTimeout: ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    const t = globalThis.setTimeout(fn, ms, ...args);
+    t.unref?.();
+    return t;
+  }) as unknown as typeof setTimeout,
   clearTimeout: globalThis.clearTimeout.bind(globalThis),
-  setInterval: globalThis.setInterval.bind(globalThis),
+  setInterval: ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    const t = globalThis.setInterval(fn, ms, ...args);
+    t.unref?.();
+    return t;
+  }) as unknown as typeof setInterval,
   clearInterval: globalThis.clearInterval.bind(globalThis),
   requestAnimationFrame: (cb: () => void) => {
     const id = nextRafId++;

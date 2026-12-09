@@ -315,11 +315,11 @@ function PipMiniWindowPage() {
                 : "bg-[var(--bg-workspace)]"
           }`}
         >
-          <span className="font-mono text-[20px] font-semibold leading-none tracking-tight tabular-nums transition-colors duration-150">
+          <span className="font-mono text-[20px] font-semibold leading-none tracking-tight tabular-nums transition-colors duration-[var(--motion-micro)]">
             {formatPipPrice(data.symbol, data.price)}
           </span>
           <span
-            className={`font-mono text-[11.5px] font-semibold tabular-nums transition-colors duration-150 ${
+            className={`font-mono text-[11.5px] font-semibold tabular-nums transition-colors duration-[var(--motion-micro)] ${
               chgPositive ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
             }`}
           >
@@ -329,7 +329,7 @@ function PipMiniWindowPage() {
         </div>
 
         <div className="grid grid-cols-3 gap-1.5">
-          <div className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 transition-colors duration-200">
+          <div className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 transition-colors duration-[var(--motion-fast)]">
             <div className="text-[9.5px] text-[var(--text-secondary)]">Позиции</div>
             <div className="font-mono text-[12px] font-semibold text-[var(--color-primary)] tabular-nums">
               {data.openPositions}
@@ -337,11 +337,11 @@ function PipMiniWindowPage() {
           </div>
           <div
             style={{ animationDelay: "35ms" }}
-            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 transition-colors duration-200"
+            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 transition-colors duration-[var(--motion-fast)]"
           >
             <div className="text-[9.5px] text-[var(--text-secondary)]">Плавающий</div>
             <div
-              className={`font-mono text-[12px] font-semibold tabular-nums transition-colors duration-200 ${
+              className={`font-mono text-[12px] font-semibold tabular-nums transition-colors duration-[var(--motion-fast)] ${
                 pnlPositive ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
               }`}
             >
@@ -357,7 +357,7 @@ function PipMiniWindowPage() {
           </div>
           <div
             style={{ animationDelay: "70ms" }}
-            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 transition-colors duration-200"
+            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 transition-colors duration-[var(--motion-fast)]"
           >
             <div className="text-[9.5px] text-[var(--text-secondary)]">Эквити</div>
             <div className="font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">

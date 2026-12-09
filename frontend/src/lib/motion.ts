@@ -179,6 +179,56 @@ export function useAnimatedPresence(
 }
 
 /**
+ * Returns true when optional quote flash visual feedback is enabled by both
+ * the user `quote_flash` preference (`data-quote-flash !== "off"`) and the
+ * effective motion mode (`priceFlash > 0ms`).
+ */
+export function isQuoteFlashEnabled(): boolean {
+  if (typeof document !== "undefined" && document.documentElement.getAttribute("data-quote-flash") === "off") {
+    return false;
+  }
+  return getMotionDurationMs("priceFlash") > 0;
+}
+
+/**
+ * Coalesces ResizeObserver notifications to at most one `requestAnimationFrame`
+ * per display refresh (native 60/120/144+ Hz, zero artificial cap), skips work
+ * while `document.hidden`, and cancels pending frames on cleanup (MD §31.4).
+ */
+export function observeResizeRaf(
+  element: Element,
+  onResize: (entry?: ResizeObserverEntry) => void,
+): () => void {
+  if (typeof ResizeObserver === "undefined") return () => undefined;
+  let rafId: number | null = null;
+  let lastEntry: ResizeObserverEntry | undefined;
+
+  const ro = new ResizeObserver((entries) => {
+    lastEntry = entries[0];
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (rafId !== null) return;
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (typeof document !== "undefined" && document.hidden) return;
+        onResize(lastEntry);
+      });
+    } else {
+      onResize(lastEntry);
+    }
+  });
+  ro.observe(element);
+
+  return () => {
+    if (rafId !== null && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    ro.disconnect();
+  };
+}
+
+/**
  * Unified Apache ECharts animation option obeying effective motion mode (`0ms` in reduced/off).
  */
 export function getEChartsAnimationOption(opts?: { initialMs?: number; updateMs?: number }) {

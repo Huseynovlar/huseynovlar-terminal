@@ -99,7 +99,7 @@ export const EChartBox = memo(function EChartBox({ option, height = 280, classNa
       chart.setOption(
         {
           backgroundColor: "transparent",
-          ...getEChartsAnimationOption({ initialMs: 480, updateMs: 300 }),
+          ...getEChartsAnimationOption(),
           textStyle: {
             fontFamily: "IBM Plex Mono, IBM Plex Sans, monospace",
             color: textColor,

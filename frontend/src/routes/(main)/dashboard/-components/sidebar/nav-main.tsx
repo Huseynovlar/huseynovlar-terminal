@@ -157,7 +157,7 @@ export function NavMain({ items }: NavMainProps) {
                     data-no-press="true"
                     onClick={() => toggleGroup(groupKey)}
                     aria-expanded={isGroupOpen}
-                    className="group/grp flex w-full items-center justify-between text-left transition-colors duration-[150ms] ease-[var(--ease-standard)] hover:text-[var(--text-primary)] group-data-[collapsible=icon]:pointer-events-none"
+                    className="group/grp flex w-full items-center justify-between text-left transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:text-[var(--text-primary)] group-data-[collapsible=icon]:pointer-events-none"
                   />
                 }
               >
@@ -312,7 +312,7 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
       >
         {Icon && <Icon />}
         <span>{item.title}</span>
-        <ChevronRight className="ml-auto transition-transform duration-200 group-data-panel-open/menu-button:rotate-90" />
+        <ChevronRight className="ml-auto transition-transform duration-[var(--motion-fast)] group-data-panel-open/menu-button:rotate-90" />
       </CollapsibleTrigger>
       <NavItemBadge badge={item.badge} />
 

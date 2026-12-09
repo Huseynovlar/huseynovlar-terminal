@@ -1,3 +1,4 @@
+import { observeResizeRaf } from "@/lib/motion";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import * as echarts from "@/lib/echarts";
@@ -53,10 +54,9 @@ function useSyncedChart(groupId?: string) {
       echarts.connect(groupId);
     }
     chartRef.current = chart;
-    const ro = new ResizeObserver(() => chart.resize());
-    ro.observe(el);
+    const stopResize = observeResizeRaf(el, () => chart.resize());
     return () => {
-      ro.disconnect();
+      stopResize();
       chart.dispose();
       chartRef.current = null;
     };

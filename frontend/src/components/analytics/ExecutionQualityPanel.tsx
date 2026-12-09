@@ -136,7 +136,7 @@ export function ExecutionQualityPanel({ brokerId, accountId }: ExecutionQualityP
               key={t.id}
               type="button"
               onClick={() => setSlice(t.id)}
-              className={`h-[var(--control-sm)] rounded-[4px] px-2.5 text-[11px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
+              className={`h-[var(--control-sm)] rounded-[4px] px-2.5 text-[11px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
                 slice === t.id
                   ? "bg-[var(--color-primary)] text-white"
                   : "border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"

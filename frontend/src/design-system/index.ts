@@ -29,7 +29,7 @@ export {
   type ViewMode,
 } from "./tokens";
 
-// 2. Motion Foundation (MD §31.1-31.3)
+// 2. Motion Foundation (MD §31.1-31.4)
 export {
   applyMotionModeToDom,
   applyReducedMotionToDom,
@@ -37,8 +37,10 @@ export {
   getEChartsAnimationOption,
   getMotionDurationMs,
   isMotionMode,
+  isQuoteFlashEnabled,
   isReducedMotionEnabled,
   type MotionDurationToken,
+  observeResizeRaf,
   prefersSystemReducedMotion,
   resolveEffectiveMotionMode,
   useAnimatedPresence,

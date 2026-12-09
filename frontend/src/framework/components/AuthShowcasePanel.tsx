@@ -105,13 +105,8 @@ export function AuthShowcasePanel({ footerRight }: AuthShowcasePanelProps) {
       {/* Framed Real Screenshot Showcase */}
       <div className="relative z-10 my-5 flex flex-1 items-center justify-center">
         {!imgFailed ? (
-          <div className="group relative w-full">
-            {/* Ambient halo behind frame */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -inset-1 rounded-2xl bg-gradient-to-tr from-emerald-400/25 via-primary-foreground/15 to-sky-400/25 opacity-80 blur-md transition-opacity duration-500 group-hover:opacity-100"
-            />
-            <div className="relative overflow-hidden rounded-xl border border-primary-foreground/25 bg-zinc-950/90 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.65)] ring-1 ring-white/10">
+          <div className="relative w-full">
+            <div className="relative overflow-hidden rounded-[var(--radius-modal)] border border-primary-foreground/25 bg-zinc-950/95 shadow-[var(--shadow-overlay)]">
               {/* Sleek terminal window chrome */}
               <div className="flex items-center justify-between border-b border-white/10 bg-zinc-900/90 px-3.5 py-2">
                 <div className="flex items-center gap-1.5">
@@ -130,13 +125,8 @@ export function AuthShowcasePanel({ footerRight }: AuthShowcasePanelProps) {
                 <img
                   src={previewSrc}
                   alt={APP_CONFIG.name}
-                  className="h-auto max-h-[44vh] w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.015]"
+                  className="h-auto max-h-[44vh] w-full object-cover object-top"
                   onError={() => setImgFailed(true)}
-                />
-                {/* Soft bottom vignette for smooth integration */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/35 to-transparent"
                 />
               </div>
             </div>

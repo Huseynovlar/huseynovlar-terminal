@@ -1,3 +1,4 @@
+import { observeResizeRaf } from "@/lib/motion";
 import { useEffect, useRef } from "react";
 
 import * as echarts from "@/lib/echarts";
@@ -30,10 +31,9 @@ export function RobotEquityMiniChart({
     if (!el) return;
     const instance = echarts.init(el, undefined, { renderer: "canvas" });
     chartRef.current = instance;
-    const ro = new ResizeObserver(() => instance.resize());
-    ro.observe(el);
+    const stopResize = observeResizeRaf(el, () => instance.resize());
     return () => {
-      ro.disconnect();
+      stopResize();
       instance.dispose();
       chartRef.current = null;
     };

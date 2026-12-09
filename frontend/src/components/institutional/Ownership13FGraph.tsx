@@ -1,3 +1,4 @@
+import { observeResizeRaf } from "@/lib/motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import * as echarts from "@/lib/echarts";
@@ -292,10 +293,9 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
       }
     });
 
-    const ro = new ResizeObserver(() => chart.resize());
-    ro.observe(el);
+    const stopResize = observeResizeRaf(el, () => chart.resize());
     return () => {
-      ro.disconnect();
+      stopResize();
       chart.dispose();
     };
   }, [graphData, isDark, layoutMode, selectedNodeId, onSelectEntity]);

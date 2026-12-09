@@ -549,7 +549,7 @@ export function TerminalCommandBar({
   return (
     <div ref={containerRef} className="relative min-w-[260px] max-w-[420px] flex-1">
       <div
-        className={`flex h-[34px] items-center gap-1.5 rounded-[4px] border px-2.5 transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
+        className={`flex h-[34px] items-center gap-1.5 rounded-[4px] border px-2.5 transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
           focused
             ? "border-[var(--color-primary)] bg-[var(--bg-surface)]"
             : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-active)]"

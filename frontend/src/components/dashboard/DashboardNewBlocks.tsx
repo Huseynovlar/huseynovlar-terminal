@@ -178,7 +178,7 @@ export function TotalNetWorthGuardWidget({
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-toolbar)]">
           <div
-            className="h-full transition-[width,background-color] duration-[280ms] ease-[var(--ease-standard)]"
+            className="h-full transition-[width,background-color] duration-[var(--motion-panel)] ease-[var(--ease-standard)]"
             style={{
               width: `${ddRatio}%`,
               backgroundColor:

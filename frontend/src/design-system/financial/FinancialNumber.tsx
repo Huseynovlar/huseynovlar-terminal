@@ -9,7 +9,7 @@ import {
   MISSING_VALUE,
   type SupportedCurrency,
 } from "./formatters";
-import { getMotionDurationMs } from "@/lib/motion";
+import { isQuoteFlashEnabled } from "@/lib/motion";
 
 export interface FinancialNumberProps {
   value: number | null | undefined;
@@ -79,45 +79,60 @@ export interface PriceDisplayProps {
 }
 
 /**
- * Live PriceDisplay with optional 300ms cell flash (MD §7, §31.2) — value updates immediately (0ms).
+ * Live PriceDisplay with optional 300ms cell flash (MD §7, §31.2) — value updates immediately (0ms),
+ * zero forced reflow, and zero extra React re-renders per tick.
  */
-export function PriceDisplay({ value, precision = 2, flash = true, className }: PriceDisplayProps) {
+export const PriceDisplay = React.memo(function PriceDisplay({
+  value,
+  precision = 2,
+  flash = true,
+  className,
+}: PriceDisplayProps) {
+  const spanRef = React.useRef<HTMLSpanElement | null>(null);
   const prevRef = React.useRef<number | null | undefined>(value);
-  const [flashDir, setFlashDir] = React.useState<"up" | "down" | null>(null);
+  const altToggleRef = React.useRef(false);
 
   React.useEffect(() => {
     const prev = prevRef.current;
     prevRef.current = value;
-    if (!flash || typeof value !== "number" || !Number.isFinite(value) || typeof prev !== "number" || !Number.isFinite(prev)) {
+    const el = spanRef.current;
+    if (!el || !flash || typeof value !== "number" || !Number.isFinite(value) || typeof prev !== "number" || !Number.isFinite(prev)) {
       return;
     }
     if (value === prev) return;
 
-    const quoteFlashOff =
-      typeof document !== "undefined" && document.documentElement.getAttribute("data-quote-flash") === "off";
-    const durMs = getMotionDurationMs("priceFlash");
-    if (quoteFlashOff || durMs <= 0) return;
+    if (!isQuoteFlashEnabled()) {
+      el.classList.remove("ht-tick-up", "ht-tick-up-alt", "ht-tick-down", "ht-tick-down-alt");
+      return;
+    }
 
-    setFlashDir(value > prev ? "up" : "down");
-    const timer = window.setTimeout(() => setFlashDir(null), durMs);
-    return () => window.clearTimeout(timer);
+    altToggleRef.current = !altToggleRef.current;
+    const nextCls =
+      value > prev
+        ? altToggleRef.current
+          ? "ht-tick-up-alt"
+          : "ht-tick-up"
+        : altToggleRef.current
+          ? "ht-tick-down-alt"
+          : "ht-tick-down";
+    el.classList.remove("ht-tick-up", "ht-tick-up-alt", "ht-tick-down", "ht-tick-down-alt");
+    el.classList.add(nextCls);
   }, [value, flash]);
 
   const text = formatPrice(value, precision);
   return (
     <span
+      ref={spanRef}
       className={cn(
-        "financial-number inline-block rounded-[2px] px-0.5 transition-colors duration-[var(--motion-price-flash)]",
-        flashDir === "up" && "bg-[var(--bg-flash-up)] text-[var(--color-profit)]",
-        flashDir === "down" && "bg-[var(--bg-flash-down)] text-[var(--color-loss)]",
-        !flashDir && (text === MISSING_VALUE ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"),
+        "financial-number inline-block rounded-[2px] px-0.5",
+        text === MISSING_VALUE ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]",
         className,
       )}
     >
       {text}
     </span>
   );
-}
+});
 
 export interface PnLDisplayProps {
   value: number | null | undefined;

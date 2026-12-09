@@ -166,6 +166,7 @@ export function MicrostructurePanel({
   const lastProcessedTickRef = useRef<MarketTickEvent | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dirtyRef = useRef(true);
+  const scheduleDrawRef = useRef<(() => void) | null>(null);
   const lastUiSyncRef = useRef(0);
   const hydrateReqIdRef = useRef(0);
   const initialTicksRef = useRef<TicksApiResponse | null>(initialTicks);
@@ -206,6 +207,7 @@ export function MicrostructurePanel({
     lastUiSyncRef.current = 0;
     lastProcessedTickRef.current = null;
     dirtyRef.current = true;
+      scheduleDrawRef.current?.();
 
     const normProvider = effectiveProvider;
     const isAuto = !normProvider || normProvider === "auto";
@@ -243,6 +245,7 @@ export function MicrostructurePanel({
         setTapeRows([...ticksRef.current].reverse().slice(0, 30));
         setHasTicks(true);
         dirtyRef.current = true;
+      scheduleDrawRef.current?.();
       }
       setMarketClosedSession(Boolean(res.market_closed_session) && !hadLiveTicksBeforeHydrate);
       const lastPt = hydrated[hydrated.length - 1];
@@ -326,6 +329,7 @@ export function MicrostructurePanel({
       setTapeRows([pt]);
       setHasTicks(true);
       dirtyRef.current = true;
+      scheduleDrawRef.current?.();
     }
   }, [initialPrice, sourceSwitching, loadingHydrate]);
 
@@ -351,6 +355,7 @@ export function MicrostructurePanel({
     arr.push(pt);
     if (arr.length > 250) arr.shift();
     dirtyRef.current = true;
+      scheduleDrawRef.current?.();
     if (!hasTicksRef.current) {
       hasTicksRef.current = true;
       setHasTicks(true);
@@ -488,6 +493,7 @@ export function MicrostructurePanel({
   useEffect(() => {
     tickWindowRef.current = tickWindow;
     dirtyRef.current = true;
+      scheduleDrawRef.current?.();
   }, [tickWindow]);
 
   // Refresh tape immediately when switching to Tape tab
@@ -503,14 +509,23 @@ export function MicrostructurePanel({
     ingestLiveOrderbook.current(latestOrderbook);
   }, [latestOrderbook, effectiveProvider]);
 
-  // Hardware-accelerated requestAnimationFrame Canvas Tick Chart (60 FPS, zero layout reflow, zero React lag)
+  // Hardware-accelerated on-demand requestAnimationFrame Canvas Tick Chart (zero idle rAF spin, zero layout reflow)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const parent = canvas.parentElement;
     if (!parent) return;
 
-    // Cache dimensions via ResizeObserver (never call getBoundingClientRect inside 60 FPS rAF)
+    let rafId: number | null = null;
+
+    const scheduleDraw = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(draw);
+    };
+    scheduleDrawRef.current = scheduleDraw;
+
+    // Cache dimensions via ResizeObserver (never call getBoundingClientRect inside rAF)
     const sizeRef = { w: Math.max(120, Math.floor(parent.clientWidth || 240)), h: Math.max(70, Math.floor(parent.clientHeight || 110)) };
     const ro = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -521,11 +536,12 @@ export function MicrostructurePanel({
         sizeRef.w = nextW;
         sizeRef.h = nextH;
         dirtyRef.current = true;
+        scheduleDraw();
       }
     });
     ro.observe(parent);
 
-    // Cache theme CSS variables via MutationObserver (never call getComputedStyle inside 60 FPS rAF)
+    // Cache theme CSS variables via MutationObserver (never call getComputedStyle inside rAF)
     const readPalette = () => {
       const cs = getComputedStyle(document.documentElement);
       return {
@@ -539,13 +555,12 @@ export function MicrostructurePanel({
     const mo = new MutationObserver(() => {
       palette = readPalette();
       dirtyRef.current = true;
+      scheduleDraw();
     });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
 
-    let rafId = 0;
-
     const draw = () => {
-      rafId = window.requestAnimationFrame(draw);
+      rafId = null;
       if (!dirtyRef.current) return;
       dirtyRef.current = false;
 
@@ -715,17 +730,26 @@ export function MicrostructurePanel({
       ctx.restore();
     };
 
-    rafId = window.requestAnimationFrame(draw);
+    const onVisibilityChange = () => {
+      if (!document.hidden && dirtyRef.current) {
+        scheduleDraw();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    scheduleDraw();
 
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      scheduleDrawRef.current = null;
       ro.disconnect();
       mo.disconnect();
-      window.cancelAnimationFrame(rafId);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
   }, []);
 
   useEffect(() => {
     dirtyRef.current = true;
+    scheduleDrawRef.current?.();
   }, [hasTicks, sourceSwitching, loadingHydrate]);
 
   // Symmetric top-10 Asks & top-10 Bids around the spread so DOM fills height cleanly when dock is collapsed
@@ -782,7 +806,7 @@ export function MicrostructurePanel({
                 key={tab.id}
                 type="button"
                 onClick={() => setTopTab(tab.id)}
-                className={`flex h-full shrink-0 items-center whitespace-nowrap border-b-2 text-[11px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
+                className={`flex h-full shrink-0 items-center whitespace-nowrap border-b-2 text-[11px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
                   topTab === tab.id
                     ? "border-[var(--color-primary)] text-[var(--text-primary)]"
                     : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
@@ -828,7 +852,7 @@ export function MicrostructurePanel({
                   tapeRows.map((t, idx) => (
                     <div
                       key={`${t.ts}-${idx}`}
-                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[120ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
+                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
                     >
                       <span className="text-left text-[var(--text-secondary)]">{formatUtcTime(t.ts)}</span>
                       <span className={`text-right ${t.side === "buy" ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
@@ -854,7 +878,7 @@ export function MicrostructurePanel({
                   liquidations.map((liq, idx) => (
                     <div
                       key={`${liq.ts_ms}-${idx}`}
-                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[120ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
+                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
                     >
                       <span className={liq.side === "BUY" ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}>
                         {liq.side === "BUY" ? "SHORT LIQ" : "LONG LIQ"}
@@ -893,7 +917,7 @@ export function MicrostructurePanel({
                   dirtyRef.current = true;
                   setTickWindow(w);
                 }}
-                className={`h-5 rounded-[2px] px-1.5 text-[10px] font-semibold transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
+                className={`h-5 rounded-[2px] px-1.5 text-[10px] font-semibold transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
                   tickWindow === w
                     ? "border border-[var(--border-active)] bg-[var(--bg-surface)] text-[var(--color-primary)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
@@ -968,10 +992,10 @@ const OrderbookDomView = memo(function OrderbookDomView({
             return (
               <div
                 key={`a-slot-${idx}`}
-                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
+                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 hover:bg-[var(--bg-toolbar)]"
               >
                 <div
-                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bg-flash-down)] opacity-70 will-change-transform transition-transform duration-[80ms] ease-out"
+                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bg-flash-down)] opacity-70"
                   style={{ transform: `scaleX(${ratio})` }}
                 />
                 <span className="relative z-10 text-left text-[var(--color-loss)]">{formatPrice(row.price)}</span>
@@ -1010,10 +1034,10 @@ const OrderbookDomView = memo(function OrderbookDomView({
             return (
               <div
                 key={`b-slot-${idx}`}
-                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
+                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 hover:bg-[var(--bg-toolbar)]"
               >
                 <div
-                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bg-flash-up)] opacity-70 will-change-transform transition-transform duration-[80ms] ease-out"
+                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bg-flash-up)] opacity-70"
                   style={{ transform: `scaleX(${ratio})` }}
                 />
                 <span className="relative z-10 text-left text-[var(--color-profit)]">{formatPrice(row.price)}</span>
