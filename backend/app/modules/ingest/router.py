@@ -34,6 +34,9 @@ from app.db.models import (
     RobotRejection,
     TradingAccount,
 )
+from app.modules.balance_ledger.domain import money
+from app.modules.balance_ledger.flags import capture
+from app.modules.balance_ledger.service import event_payload, legacy_raw, record, record_anchor
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 
@@ -441,7 +444,37 @@ class SiblingChartEA(BaseModel):
     status: str = "ATTACHED"
 
 
+class LedgerComponents(BaseModel):
+    profit: str | None = None
+    commission: str | None = None
+    swap: str | None = None
+    fee: str | None = None
+
+    @model_validator(mode="after")
+    def validate_amounts(self):
+        for value in self.model_dump().values():
+            if value is not None:
+                money(value)
+        return self
+
+
+class LedgerSnapshot(BaseModel):
+    reference: str = Field(min_length=1, max_length=128)
+    time_msc: int = Field(gt=0)
+    balance: str
+    equity: str | None = None
+    credit: str | None = None
+
+    @model_validator(mode="after")
+    def validate_amounts(self):
+        for value in (self.balance, self.equity, self.credit):
+            if value is not None:
+                money(value)
+        return self
+
+
 class SnapshotPayload(BaseModel):
+    ledger_snapshot: LedgerSnapshot | None = None
     balance: float
     equity: float
     floating_pnl: float = 0.0
@@ -465,6 +498,7 @@ class SnapshotPayload(BaseModel):
 
 
 class TradeEventPayload(BaseModel):
+    ledger_components: LedgerComponents | None = None
     mt5_deal_ticket: int
     order_ticket: int = 0
     position_id: int = 0
@@ -539,6 +573,8 @@ async def ingest_snapshot(
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     div = account.currency_divisor or 1.0
+    if capture(account.id):
+        await record_anchor(db, account, body)
     balance_usd = account_amount_to_usd(body.balance, account.currency, div)
     equity_usd = account_amount_to_usd(body.equity, account.currency, div)
     floating_usd = account_amount_to_usd(body.floating_pnl, account.currency, div)
@@ -560,7 +596,15 @@ async def ingest_snapshot(
     account.terminal_connected = body.terminal_connected
     account.last_ping_ms = max(0, body.ping_ms) if body.terminal_connected else 0
     # Never wipe last confirmed PostgreSQL balance/equity to 0 on bridge disconnect or empty reconnect packet
-    if body.terminal_connected and (body.balance > 0 or body.equity > 0 or float(account.last_balance or 0.0) == 0.0):
+    verified_reading = (
+        capture(account.id) and body.ledger_snapshot is not None
+        and float(body.ledger_snapshot.balance) == body.balance and body.ledger_snapshot.equity is not None
+        and float(body.ledger_snapshot.equity) == body.equity
+        and "terminal_connected" in body.model_fields_set
+    )
+    if body.terminal_connected and (
+        verified_reading or body.balance > 0 or body.equity > 0 or float(account.last_balance or 0.0) == 0.0
+    ):
         account.last_balance = body.balance
         account.last_equity = body.equity
         account.last_floating_pnl = body.floating_pnl
@@ -890,6 +934,11 @@ async def ingest_trade_event(
     div = account.currency_divisor or 1.0
     now = datetime.now(UTC)
 
+    ledger_enabled = capture(account.id)
+    if ledger_enabled:
+        raw = event_payload(body)
+        await record(db, account, raw, origin="bridge", reference=str(body.mt5_deal_ticket))
+
     # Separate balance/treasury/Vault operations from trading deals
     if body.deal_type in BALANCE_DEAL_TYPES or not body.symbol.strip():
         exists = (
@@ -901,12 +950,14 @@ async def ingest_trade_event(
             )
         ).scalar_one_or_none()
         if exists:
+            if ledger_enabled:
+                await record(db, account, legacy_raw(exists), origin="balance_operations", reference=exists.id)
+                await db.commit()
             return {"status": "duplicate", "kind": "balance_operation"}
 
         op_kind = _classify_balance_op(body.profit, body.comment)
         amount_usd = round(body.profit / div, 4)
-        db.add(
-            BalanceOperation(
+        op = BalanceOperation(
                 account_id=account.id,
                 mt5_deal_ticket=body.mt5_deal_ticket,
                 op_kind=op_kind,
@@ -914,8 +965,11 @@ async def ingest_trade_event(
                 amount_usd=amount_usd,
                 comment=body.comment,
                 time_msc=body.time_msc,
-            )
         )
+        db.add(op)
+        if ledger_enabled:
+            await db.flush()
+            await record(db, account, raw, origin="balance_operations", reference=op.id)
         if body.mt5_deal_ticket > account.last_synced_deal_ticket:
             account.last_synced_deal_ticket = body.mt5_deal_ticket
         await db.commit()
@@ -938,6 +992,9 @@ async def ingest_trade_event(
         )
     ).scalar_one_or_none()
     if exists_deal:
+        if ledger_enabled:
+            await record(db, account, legacy_raw(exists_deal), origin="deals", reference=exists_deal.id)
+            await db.commit()
         return {"status": "duplicate", "kind": "deal"}
 
     sym = body.symbol.strip().upper()
@@ -971,6 +1028,9 @@ async def ingest_trade_event(
         time_msc=body.time_msc,
     )
     db.add(deal_row)
+    if ledger_enabled:
+        await db.flush()
+        await record(db, account, raw, origin="deals", reference=deal_row.id)
 
     disc_from_trade: DiscoveredRobot | None = None
     if body.magic_number > 0:
@@ -1353,13 +1413,16 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
                     await _with_db(_do_bars)
                 elif mtype == "trade_event":
 
-                    async def _do_trade(db: AsyncSession, payload_dict: dict[str, Any] = msg) -> None:
+                    async def _do_trade(db: AsyncSession, payload_dict: dict[str, Any] = msg) -> dict[str, Any] | None:
                         acc_row = await db.get(TradingAccount, acc_id)
                         if acc_row:
                             ev_body = TradeEventPayload.model_validate(payload_dict)
-                            await ingest_trade_event(ev_body, acc_row, db)
+                            return await ingest_trade_event(ev_body, acc_row, db)
 
-                    await _with_db(_do_trade)
+                    result = await _with_db(_do_trade)
+                    if result and capture(acc_id) and msg.get("ledger_components") is not None:
+                        await ws.send_text(json.dumps({"type": "trade_ack", "ticket": str(msg["mt5_deal_ticket"]),
+                                                       "status": result["status"]}))
                 elif mtype == "command_ack":
                     await ws_hub.broadcast(
                         "kill_switch.ack",

@@ -10,13 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import Settings
 from app.core.database import Base
+from app.db.maintenance import DEAD_RSS_URLS, maintain
 from app.db.models import ExnessProfile, NewsSource, Robot, TradingAccount
-from app.db.schema_sync import DEAD_RSS_URLS, reconcile_schema
+from app.db.schema_sync import reconcile_schema
 
 
 @pytest.mark.asyncio
 async def test_bug11_dead_404_rss_removed_from_yaml_and_deactivated_in_db() -> None:
-    """Task 1: Kitco Gold News and Yahoo Finance Global must be absent from YAML and deactivated by schema_sync."""
+    """Only explicit maintenance may deactivate the removed RSS sources."""
     settings = Settings(ENVIRONMENT="test")
     cfg = settings.load_yaml_config("news_sources.yaml")
     urls = {str(f.get("url") or "").strip() for f in cfg.get("rss_feeds", [])}
@@ -59,6 +60,8 @@ async def test_bug11_dead_404_rss_removed_from_yaml_and_deactivated_in_db() -> N
         await db.commit()
 
     await reconcile_schema(engine)
+    assert await maintain(engine) == {"robots": 0, "news_sources": 2}
+    assert await maintain(engine, confirm="apply-legacy-cleanup") == {"robots": 0, "news_sources": 2}
 
     async with sf() as db:
         rows = (await db.execute(select(NewsSource))).scalars().all()

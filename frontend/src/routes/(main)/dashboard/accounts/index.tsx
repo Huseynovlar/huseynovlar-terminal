@@ -58,6 +58,7 @@ interface BrokerRow {
 }
 
 interface AccountRow {
+  ledger_enabled?: boolean;
   id: string;
   profile_id: string;
   broker_id: string;

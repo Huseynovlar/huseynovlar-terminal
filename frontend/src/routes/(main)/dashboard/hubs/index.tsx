@@ -38,6 +38,7 @@ export const Route = createFileRoute("/(main)/dashboard/hubs/")({
 });
 
 export interface AssetHubItem {
+  ledger_enabled?: boolean;
   id: string;
   code: string;
   name: string;
@@ -157,6 +158,7 @@ function MyAssetsListPage() {
   const privacyMode = useTerminalStore((s) => s.privacyMode);
 
   const [portfolioTab, setPortfolioTab] = useState<"mt5" | "external" | "azn" | "exposure">("mt5");
+  const [ledgerSummary, setLedgerSummary] = useState<{ broker_balance_usd: string | null; account_count: number; external_flow_usd: string | null } | null>(null);
   const [hubs, setHubs] = useState<AssetHubItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -218,6 +220,9 @@ function MyAssetsListPage() {
           >("/portfolio/external").catch(() => []),
         ]);
         setHubs(res.items);
+        if (res.items.some(h => h.ledger_enabled)) {
+          setLedgerSummary(await apiRequest<NonNullable<typeof ledgerSummary>>("/balance-ledger/portfolio/summary", { cache: "no-store" }));
+        } else setLedgerSummary(null);
         setTotal(res.total);
         if (Array.isArray(extPfs)) {
           const flat = extPfs.flatMap((pf) =>
@@ -249,7 +254,7 @@ function MyAssetsListPage() {
 
   // Throttled silent updates via /ws/account (zero flicker, zero logo reload, zero REST polling)
   const lastLiveRefreshRef = useState(() => ({ ts: 0 }))[0];
-  useLiveEvents(["trade_event", "account_update", "robot_state"], () => {
+  useLiveEvents(["trade_event", "ledger.updated", "account_update", "robot_state"], () => {
     const now = Date.now();
     if (now - lastLiveRefreshRef.ts < 5000) return;
     lastLiveRefreshRef.ts = now;
@@ -398,6 +403,10 @@ function MyAssetsListPage() {
       {/* Portfolio Options Net Greeks & ETF/Option Quick Entry Strip */}
       {portfolioTab === "mt5" ? (
         <div className="mb-2 flex shrink-0 flex-col gap-1.5">
+          {ledgerSummary && <span className="financial-number text-xs">
+            Баланс счетов реестра ({ledgerSummary.account_count}) {privacyMode ? "••••" : ledgerSummary.broker_balance_usd == null ? "—" : ledgerSummary.broker_balance_usd + " USD"}
+            {" · "}Внешний поток по учтённым операциям {privacyMode ? "••••" : ledgerSummary.external_flow_usd == null ? "—" : ledgerSummary.external_flow_usd + " USD"}
+          </span>}
           <PortfolioOptionsRiskStrip onChanged={() => void load(true)} />
         </div>
       ) : null}

@@ -28,6 +28,7 @@ from app.core.watchdog import is_weekend_market_closed
 from app.core.ws_hub import ws_hub
 from app.db.models import BalanceOperation, Deal, EconomicEvent, MarketCache, Robot, TradingAccount
 from app.db.schema_sync import reconcile_schema
+from app.modules.balance_ledger.service import dispatch_outbox
 from app.modules.charts.router import refresh_macro_quotes
 from app.modules.intelligence.router import (
     refresh_treemap_universe,
@@ -681,6 +682,9 @@ async def run_worker_loop() -> None:
     try:
         while True:
             now_mono = time.monotonic()
+
+            if settings.balance_ledger_enabled and settings.balance_ledger_reads:
+                _dispatch_job("ledger_outbox", lambda: dispatch_outbox(session_factory, ws_hub))
 
             if now_mono >= next_news:
                 async def _job_news() -> None:

@@ -1,3 +1,4 @@
+import type { LedgerEvent } from "@/components/terminal/BalanceLedger";
 import type * as React from "react";
 
 import { useNavigate } from "@tanstack/react-router";
@@ -10,6 +11,7 @@ import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { formatAccountLabel } from "@/lib/account-label";
 
 export interface RoundTripTrade {
+  ledger?: LedgerEvent | null;
   id: string;
   account_id: string;
   account_name: string;

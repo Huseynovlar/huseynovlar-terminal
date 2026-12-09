@@ -1,3 +1,4 @@
+import { ledgerColumns, type LedgerEvent } from "@/components/terminal/BalanceLedger";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -32,6 +33,7 @@ export const Route = createFileRoute("/(main)/dashboard/treasury/")({
 });
 
 export interface TreasuryOp {
+  ledger?: LedgerEvent | null;
   id: string;
   account_id: string;
   account_name: string;
@@ -188,7 +190,7 @@ function TreasuryListPage() {
     };
   }, []);
   useLiveEvents(
-    ["treasury_update", "trade_event"],
+    ["treasury_update", "trade_event", "ledger.updated"],
     useCallback(() => {
       if (liveRefreshTimerRef.current !== null) return;
       liveRefreshTimerRef.current = window.setTimeout(() => {
@@ -275,6 +277,7 @@ function TreasuryListPage() {
 
   const opColumns = useMemo<DataTableColumn<TreasuryOp>[]>(
     () => [
+      ...(filteredOps.some(op => "ledger" in op) ? ledgerColumns<TreasuryOp>(privacyMode) : []),
       {
         id: "id",
         header: "ID",
@@ -419,7 +422,7 @@ function TreasuryListPage() {
         },
       },
     ],
-    [busyId, handleReclassify, mask],
+    [busyId, handleReclassify, mask, filteredOps, privacyMode],
   );
 
   const sum = report?.summary;

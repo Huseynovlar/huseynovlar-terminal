@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin, require_operator
 from app.core.ip_utils import extract_client_ip
@@ -45,6 +46,11 @@ from app.db.models import (
 )
 from app.modules.accounts.bridge_tools import serialize_broker_badge
 from app.modules.analytics.execution_and_portfolios import ext_router
+from app.modules.balance_ledger.exports import FIELDS, export_rows, safe_text
+from app.modules.balance_ledger.flags import allowed_accounts, capture, visible
+from app.modules.balance_ledger.router import enrich
+from app.modules.balance_ledger.service import manual_revision
+from app.modules.balance_ledger.transfers import portfolio_flows
 
 ACCOUNT_BRIDGE_ONLINE_TTL_SEC = 90
 
@@ -1217,7 +1223,7 @@ async def list_journal_deals(
 
     acc_map = {a.id: a for a in (await db.execute(select(TradingAccount))).scalars().all()}
     robot_map = {(r.account_id, r.magic_number): r.name for r in (await db.execute(select(Robot))).scalars().all()}
-    return page.apply([_serialize_deal(d, acc_map, robot_map) for d in rows])
+    return await enrich(db, page.apply([_serialize_deal(d, acc_map, robot_map) for d in rows]))
 
 
 @router.get("/journal/deals/{deal_id}")
@@ -1231,7 +1237,7 @@ async def get_journal_deal(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deal not found")
     acc_map = {a.id: a for a in (await db.execute(select(TradingAccount))).scalars().all()}
     robot_map = {(r.account_id, r.magic_number): r.name for r in (await db.execute(select(Robot))).scalars().all()}
-    return _serialize_deal(deal, acc_map, robot_map)
+    return (await enrich(db, [_serialize_deal(deal, acc_map, robot_map)]))[0]
 
 
 @router.patch("/journal/deals/{deal_id}")
@@ -1263,7 +1269,7 @@ async def update_journal_deal(
     await db.commit()
     acc_map = {a.id: a for a in (await db.execute(select(TradingAccount))).scalars().all()}
     robot_map = {(r.account_id, r.magic_number): r.name for r in (await db.execute(select(Robot))).scalars().all()}
-    return _serialize_deal(deal, acc_map, robot_map)
+    return (await enrich(db, [_serialize_deal(deal, acc_map, robot_map)]))[0]
 
 
 @router.get("/journal/trades")
@@ -1398,6 +1404,7 @@ async def list_journal_round_trip_trades(
 
         return {
             "id": last_out.id,
+            **({"mt5_deal_ticket": last_out.mt5_deal_ticket} if visible() else {}),
             "account_id": last_out.account_id,
             "account_name": acc.name if acc else last_out.account_id,
             "account_login": acc.mt5_login if acc else "",
@@ -1554,7 +1561,7 @@ async def list_journal_round_trip_trades(
             "symbols_count": len(by_symbol_summary),
             "by_symbol": by_symbol_summary,
         },
-        "trades": trades[:500],
+        "trades": await enrich(db, trades[:500]),
     }
 
 
@@ -1929,9 +1936,13 @@ async def get_treasury_report(
             "expected_balance_usd": expected_balance_usd,
             "balance_discrepancy_usd": discrepancy_usd,
         },
+        **(
+            {"ledger_flows": await portfolio_flows(db, allowed_acc_ids & allowed_accounts())}
+            if visible() else {}
+        ),
         "balance_reconciliation": balance_reconciliation,
         "cashflow_series": cashflow_series,
-        "operations": classified_ops,
+        "operations": await enrich(db, classified_ops),
         "sort": sort,
         "dir": dir,
     }
@@ -1947,7 +1958,9 @@ async def list_treasury_operations(
     db: AsyncSession = Depends(get_db),
     page: Page = Depends(),
 ) -> list[dict[str, Any]]:
-    stmt = select(BalanceOperation).order_by(BalanceOperation.time_msc.desc()).limit(limit)
+    stmt = select(BalanceOperation).order_by(BalanceOperation.time_msc.desc())
+    if not visible():
+        stmt = stmt.limit(limit)
     if account_id:
         stmt = stmt.where(BalanceOperation.account_id == account_id)
     if op_kind:
@@ -1969,6 +1982,10 @@ async def list_treasury_operations(
 
     # Unify with MT5 DEAL_TYPE_BALANCE (deal_type == 2) not already in BalanceOperation
     bd_stmt = select(Deal).where(Deal.deal_type == 2).order_by(Deal.time_msc.desc()).limit(limit)
+    if visible():
+        bd_stmt = select(Deal).where(Deal.deal_type == 2, ~select(BalanceOperation.id).where(
+            BalanceOperation.account_id == Deal.account_id, BalanceOperation.mt5_deal_ticket == Deal.mt5_deal_ticket
+        ).exists())
     if account_id:
         bd_stmt = bd_stmt.where(Deal.account_id == account_id)
     for bd in (await db.execute(bd_stmt)).scalars().all():
@@ -2018,7 +2035,7 @@ async def list_treasury_operations(
             }
         )
     rows.sort(key=lambda r: int(r.get("time_msc") or 0), reverse=True)
-    return page.apply(rows[:limit])
+    return await enrich(db, page.apply(rows if visible() else rows[:limit]))
 
 
 @router.post("/treasury/operations", status_code=status.HTTP_201_CREATED)
@@ -2049,6 +2066,8 @@ async def create_treasury_operation(
     )
     db.add(op)
     await db.flush()
+    if capture(account.id):
+        await manual_revision(db, account, op, "create")
     await record_audit(
         db,
         action="treasury.operation_created",
@@ -2220,6 +2239,8 @@ async def update_treasury_operation(
     acc = await db.get(TradingAccount, op.account_id)
     div = acc.currency_divisor if acc and acc.currency_divisor else 1.0
 
+    if capture(op.account_id) and op.is_manual and acc:
+        await manual_revision(db, acc, op, "before_edit")
     if body.op_kind is not None:
         op.op_kind = body.op_kind
         op.kind_overridden = True
@@ -2231,6 +2252,8 @@ async def update_treasury_operation(
     if body.notes is not None:
         op.notes = body.notes.strip()
 
+    if capture(op.account_id) and op.is_manual and acc:
+        await manual_revision(db, acc, op, "edit")
     await record_audit(
         db,
         action="treasury.operation_updated",
@@ -2258,6 +2281,13 @@ async def delete_treasury_operation(
     op = await db.get(BalanceOperation, op_id)
     if not op:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Treasury operation not found")
+    if capture(op.account_id) and not op.is_manual:
+        raise HTTPException(403, "Broker evidence is immutable")
+    if capture(op.account_id) and op.is_manual:
+        account = await db.get(TradingAccount, op.account_id)
+        if not account:
+            raise HTTPException(409, "Archived manual evidence requires review")
+        await manual_revision(db, account, op, "void")
     await db.delete(op)
     await record_audit(
         db,
@@ -2290,6 +2320,7 @@ async def export_full_exness_statement_csv(
 
     buf = io.StringIO()
     buf.write("\ufeff")
+    projection = await export_rows(db, deals)
     writer = csv.writer(buf)
     writer.writerow(
         [
@@ -2310,6 +2341,7 @@ async def export_full_exness_statement_csv(
             "Net Profit (USD)",
             "Comment",
             "Notes",
+            *(FIELDS if visible() else ()),
         ]
     )
     for d in deals:
@@ -2318,12 +2350,12 @@ async def export_full_exness_statement_csv(
         writer.writerow(
             [
                 datetime.fromtimestamp(d.time_msc / 1000, tz=UTC).strftime("%Y-%m-%d %H:%M:%S"),
-                acc.name if acc else d.account_id,
+                safe_text(acc.name if acc else d.account_id),
                 acc.currency if acc else "USD",
-                d.mt5_deal_ticket,
-                d.position_id,
-                d.magic_number,
-                d.symbol,
+                str(d.mt5_deal_ticket) if projection else d.mt5_deal_ticket,
+                str(d.position_id) if projection else d.position_id,
+                str(d.magic_number) if projection else d.magic_number,
+                safe_text(d.symbol),
                 "BUY" if d.deal_type == 0 else "SELL",
                 {0: "IN", 1: "OUT", 2: "INOUT", 3: "OUT_BY"}.get(d.entry_type, "INOUT"),
                 d.volume,
@@ -2332,8 +2364,9 @@ async def export_full_exness_statement_csv(
                 round(d.commission / div, 2),
                 round(d.swap / div, 2),
                 round(_deal_net_usd(d, accounts), 2),
-                d.comment,
-                d.notes or "",
+                safe_text(d.comment),
+                safe_text(d.notes or ""),
+                *projection.get(d.id, ()),
             ]
         )
 
@@ -2372,6 +2405,7 @@ async def export_full_exness_statement_xlsx(
     closed_deals = [d for d in deals if d.entry_type in (1, 2, 3)]
     stats = _compute_trade_stats(closed_deals, acc_map)
 
+    projection = await export_rows(db, [*deals, *ops])
     wb = Workbook()
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="EA580C", end_color="EA580C", fill_type="solid")
@@ -2432,6 +2466,7 @@ async def export_full_exness_statement_xlsx(
             "Net PnL (USD)",
             "Comment",
             "Notes",
+            *(FIELDS if visible() else ()),
         ]
     )
     _style_headers(ws_deals)
@@ -2441,12 +2476,12 @@ async def export_full_exness_statement_xlsx(
         ws_deals.append(
             [
                 datetime.fromtimestamp(d.time_msc / 1000, tz=UTC).strftime("%Y-%m-%d %H:%M:%S"),
-                acc.name if acc else d.account_id,
+                safe_text(acc.name if acc else d.account_id),
                 acc.currency if acc else "USD",
-                d.mt5_deal_ticket,
-                d.position_id,
-                d.magic_number,
-                d.symbol,
+                str(d.mt5_deal_ticket) if projection else d.mt5_deal_ticket,
+                str(d.position_id) if projection else d.position_id,
+                str(d.magic_number) if projection else d.magic_number,
+                safe_text(d.symbol),
                 "BUY" if d.deal_type == 0 else "SELL",
                 {0: "IN", 1: "OUT", 2: "INOUT", 3: "OUT_BY"}.get(d.entry_type, "INOUT"),
                 d.volume,
@@ -2455,8 +2490,9 @@ async def export_full_exness_statement_xlsx(
                 round(d.commission / div, 2),
                 round(d.swap / div, 2),
                 round(_deal_net_usd(d, acc_map), 2),
-                d.comment,
-                d.notes or "",
+                safe_text(d.comment),
+                safe_text(d.notes or ""),
+                *projection.get(d.id, ()),
             ]
         )
 
@@ -2513,6 +2549,7 @@ async def export_full_exness_statement_xlsx(
             "Manual",
             "Comment",
             "Notes",
+            *(FIELDS if visible() else ()),
         ]
     )
     _style_headers(ws_tr)
@@ -2521,14 +2558,15 @@ async def export_full_exness_statement_xlsx(
         ws_tr.append(
             [
                 datetime.fromtimestamp(o.time_msc / 1000, tz=UTC).strftime("%Y-%m-%d %H:%M:%S"),
-                acc.name if acc else o.account_id,
+                safe_text(acc.name if acc else o.account_id),
                 acc.currency if acc else "USD",
                 o.op_kind,
                 o.amount,
                 round(o.amount_usd, 2),
                 "YES" if o.is_manual else "NO",
-                o.comment,
-                o.notes or "",
+                safe_text(o.comment),
+                safe_text(o.notes or ""),
+                *projection.get(o.id, ()),
             ]
         )
 
@@ -2628,7 +2666,6 @@ async def generate_analytics_ai_review(
     """Provider-agnostic AI Risk & Performance Review (60s timeout, compact JSON slice, zero Markdown tables)."""
     import json
 
-    from app.core.config import get_settings
 
     settings = get_settings()
     overview = await get_analytics_overview(

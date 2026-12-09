@@ -31,6 +31,7 @@ export type LiveWsEventType =
   | "heartbeat"
   | "pong"
   | "snapshot"
+  | "ledger.updated"
   | "trade_event"
   | "bar_update"
   | "tick"

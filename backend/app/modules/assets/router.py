@@ -44,6 +44,7 @@ from app.db.models import (
     TradingAccount,
     User,
 )
+from app.modules.balance_ledger.flags import visible
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -1328,6 +1329,7 @@ async def list_assets(
             _serialize_asset(
                 hub,
                 extra={
+                    **({"ledger_enabled": True} if visible() else {}),
                     "accounts_count": len(matched_acc_ids),
                     "robots_count": len(matched_robots),
                     "robots_running": robots_running,

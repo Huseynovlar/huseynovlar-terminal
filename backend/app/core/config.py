@@ -174,6 +174,10 @@ def normalize_itick_urls(ws_url: str, rest_base: str) -> tuple[str, str]:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    balance_ledger_reads: bool = Field(default=False, alias="BALANCE_LEDGER_READS")
+    balance_ledger_accounts: str = Field(default="", alias="BALANCE_LEDGER_ACCOUNTS")
+    balance_ledger_enabled: bool = Field(default=False, alias="BALANCE_LEDGER_ENABLED")
+
     app_name: str = "Huseynovlar Terminal"
     app_version: str = "2.1.7"
     environment: str = Field(default="production", alias="ENVIRONMENT")

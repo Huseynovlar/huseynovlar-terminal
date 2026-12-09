@@ -1,0 +1,166 @@
+"""Opt-in disposable PostgreSQL database. No fallback to the application DATABASE_URL."""
+
+import os
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import event, inspect, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.db.models import NewsSource
+from app.db.schema_sync import reconcile_schema
+
+
+@pytest.fixture
+async def pg_engine():
+    dsn = os.environ.get("LEDGER_DISPOSABLE_TEST_DSN")
+    if not dsn:
+        pytest.skip("Isolated PostgreSQL unavailable")
+    url = make_url(dsn)
+    assert url.drivername == "postgresql+asyncpg" and url.database.startswith("test_ledger_")
+    schema = "test_" + uuid4().hex
+    engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text(f"CREATE SCHEMA {schema}"))
+        yield engine
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_startup_preserves_rows_and_repeats_without_writes(pg_engine):
+    engine = pg_engine
+    await reconcile_schema(engine)
+    async with engine.begin() as conn:
+        await conn.execute(
+            NewsSource.__table__.insert().values(
+                id="test-dead", name="Kitco Gold News", url="https://example.invalid/feed", is_enabled=True
+            )
+        )
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement.lstrip().split()[0].upper())
+
+    event.listen(engine.sync_engine, "before_cursor_execute", capture)
+    await reconcile_schema(engine)
+    assert set(statements).isdisjoint({"CREATE", "ALTER", "DROP", "DELETE", "UPDATE", "INSERT", "DO", "TRUNCATE"})
+    async with engine.connect() as conn:
+        assert await conn.scalar(select(NewsSource.is_enabled).where(NewsSource.id == "test-dead"))
+        assert not await conn.run_sync(lambda c: inspect(c).has_table("ledger_accounts"))
+
+
+@pytest.mark.asyncio
+async def test_migration_and_concurrent_ingress(pg_engine):
+    import asyncio
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import func
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.db.models import ExnessProfile, TradingAccount
+    from app.modules.balance_ledger import schema_v1 as s
+    from app.modules.balance_ledger.service import event_payload, record
+    from app.modules.ingest.router import TradeEventPayload
+
+    await reconcile_schema(pg_engine)
+
+    def upgrade(conn):
+        import runpy
+        from pathlib import Path
+
+        with Operations.context(MigrationContext.configure(conn)):
+            for filename in ("0007_history_constraints.py", "0008_balance_ledger.py"):
+                revision = runpy.run_path(str(Path(__file__).parents[1] / "alembic" / "versions" / filename))
+                revision["upgrade"]()
+
+    async with pg_engine.begin() as conn:
+        await conn.run_sync(upgrade)
+    factory = async_sessionmaker(pg_engine, expire_on_commit=False)
+    async with factory.begin() as db:
+        db.add(ExnessProfile(id="profile", name="fixture"))
+        await db.flush()
+        db.add(
+            TradingAccount(
+                id="a",
+                profile_id="profile",
+                name="a",
+                mt5_login="1",
+                mt5_server="fixture",
+                api_key_prefix="fixture",
+                api_key_hash="fixture",
+            )
+        )
+
+    async def ingest(origin):
+        async with factory.begin() as db:
+            account = await db.get(TradingAccount, "a")
+            payload = event_payload(
+                TradeEventPayload(
+                    mt5_deal_ticket=9007199254740993,
+                    time_msc=100,
+                    ledger_components={
+                        "profit": "12345678901234567890123456.123456789012",
+                        "commission": "0",
+                        "swap": "0",
+                        "fee": "0",
+                    },
+                )
+            )
+            return await record(db, account, payload, origin=origin, reference="same")
+
+    first, second = await asyncio.gather(ingest("http"), ingest("wss"))
+    assert first == second
+    async with factory.begin() as db:
+        assert str(await db.scalar(select(s.events.c.balance_delta))) == "12345678901234567890123456.123456789012"
+        assert await db.scalar(select(func.count()).select_from(s.outbox)) == 1
+        await db.delete(await db.get(TradingAccount, "a"))
+    async with factory() as db:
+        assert await db.scalar(select(s.accounts.c.account_id)) is None
+        assert await db.scalar(select(s.accounts.c.source_account_id)) == "a"
+        assert await db.scalar(select(func.count()).select_from(s.evidence)) == 2
+
+
+@pytest.mark.asyncio
+async def test_large_history_indexed_keyset_plan(pg_engine, record_property):
+    """Measure the real planner and bounded page buffering only on the disposable PostgreSQL fixture."""
+    import json
+    import time
+    import tracemalloc
+
+    from app.modules.balance_ledger import schema_v1 as s
+
+    await reconcile_schema(pg_engine)
+    async with pg_engine.begin() as conn:
+        await conn.run_sync(s.metadata.create_all)
+        await conn.execute(
+            s.accounts.insert().values(
+                id="history", source_account_id="history", currency="USD", identity={"account_uuid": "history"}
+            )
+        )
+        await conn.execute(
+            text("""INSERT INTO ledger_events
+            (id,ledger_account_id,source,ticket,time_msc,kind,components,status,revision,conflict,balance_delta)
+            SELECT n::text,'history','MT5',n::text,n,'BALANCE','{}','UNVERIFIED',n,false,0.01
+            FROM generate_series(1,100000) n""")
+        )
+        await conn.execute(text("ANALYZE ledger_events"))
+        query = """SELECT id,time_msc,balance_delta FROM ledger_events WHERE ledger_account_id='history'
+                   AND (time_msc,id) < (50000,'50000') ORDER BY time_msc DESC,id DESC LIMIT 101"""
+        plan = await conn.scalar(text("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + query))
+        assert "ix_ledger_chronology" in str(plan)
+        record_property("postgres_plan", json.dumps(plan))
+        tracemalloc.start()
+        try:
+            start = time.perf_counter()
+            for _ in range(20):
+                assert len((await conn.execute(text(query))).all()) == 101
+            record_property("rows_per_second", 2020 / (time.perf_counter() - start))
+            record_property("page_peak_bytes", tracemalloc.get_traced_memory()[1])
+        finally:
+            tracemalloc.stop()

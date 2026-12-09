@@ -1,3 +1,4 @@
+import { ledgerColumns } from "@/components/terminal/BalanceLedger";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
@@ -237,7 +238,7 @@ function JournalPage() {
     };
   }, []);
   useLiveEvents(
-    ["trade_event"],
+    ["trade_event", "ledger.updated"],
     useCallback(() => {
       if (liveRefreshTimerRef.current !== null) return;
       liveRefreshTimerRef.current = window.setTimeout(() => {
@@ -527,6 +528,7 @@ function JournalPage() {
             onRowClick={(tr) => openTradeDrawer(tr)}
             rowClassName={(tr) => (selected?.id === tr.id ? "bg-[var(--bg-toolbar)]" : "")}
             columns={[
+              ...(sortedTrades.some(tr => "ledger" in tr) ? ledgerColumns<RoundTripTrade>(privacyMode, true) : []),
               {
                 id: "close_time_msc",
                 header: "Время (UTC)",

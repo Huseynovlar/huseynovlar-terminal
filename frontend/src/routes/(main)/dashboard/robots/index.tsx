@@ -114,6 +114,8 @@ interface RobotRow {
 }
 
 interface RobotDetail extends RobotRow {
+  account_broker_balance?: string | null;
+  account_currency?: string;
   equity_curve: Array<{ time_sec: number; date: string; cum_pnl_usd: number; trade_pnl_usd?: number }>;
   open_positions: Array<{
     position_ticket: number;
@@ -257,6 +259,7 @@ function RobotsAndBridgesPage() {
   } | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
 
+  const ledgerPrivacy = useTerminalStore(s => s.privacyMode);
   const envMode = useTerminalStore((s) => s.envMode);
 
   const loadMeta = useCallback(async () => {
@@ -354,7 +357,7 @@ function RobotsAndBridgesPage() {
 
   // Zero-Reload live updates via /ws/account (lossless filtered event bus)
   useLiveEvents(
-    ["robot_state", "robot_state_update", "account_update", "robot_telemetry", "ea_telemetry_update", "entity.changed", "trade_event"],
+    ["robot_state", "robot_state_update", "account_update", "robot_telemetry", "ea_telemetry_update", "entity.changed", "trade_event", "ledger.updated"],
     (evt) => {
       const nowIso = new Date().toISOString();
       if (evt.type === "robot_state" || evt.type === "robot_state_update") {
@@ -427,7 +430,7 @@ function RobotsAndBridgesPage() {
           void loadMeta();
           if (selectedId) void loadDetail(selectedId);
         }
-      } else if (evt.type === "trade_event") {
+      } else if (evt.type === "trade_event" || evt.type === "ledger.updated") {
         void loadRobots();
         if (selectedId) void loadDetail(selectedId);
       }
@@ -1475,6 +1478,9 @@ function RobotsAndBridgesPage() {
               <span className="text-xs font-bold text-[var(--text-primary)]">{detail?.name ?? "Робот"}</span>
               {detail ? (
                 <span className="font-mono text-xs text-[var(--text-secondary)]">
+                  {detail.account_broker_balance !== undefined && <span className="financial-number">
+                    Баланс счёта {ledgerPrivacy ? "••••" : detail.account_broker_balance == null ? "—" :
+                      `${detail.account_broker_balance} ${detail.account_currency}`} · </span>}
                   Magic #{detail.magic_number} · {detail.account_display} · {detail.symbol}
                 </span>
               ) : null}

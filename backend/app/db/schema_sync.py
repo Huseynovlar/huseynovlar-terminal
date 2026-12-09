@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.database import Base
@@ -111,98 +112,6 @@ COLUMN_MIGRATIONS: list[tuple[str, str, str, str]] = [
     ),
 ]
 
-PG_HISTORY_PRESERVE_SQL = """
-DO $$
-DECLARE
-    fk_name text;
-BEGIN
-    ALTER TABLE deals ALTER COLUMN account_id DROP NOT NULL;
-    ALTER TABLE balance_operations ALTER COLUMN account_id DROP NOT NULL;
-
-    SELECT conname INTO fk_name
-    FROM pg_constraint
-    WHERE conrelid = 'deals'::regclass AND contype = 'f' AND confrelid = 'trading_accounts'::regclass
-    LIMIT 1;
-    IF fk_name IS NOT NULL THEN
-        EXECUTE format('ALTER TABLE deals DROP CONSTRAINT %I', fk_name);
-    END IF;
-    ALTER TABLE deals
-        ADD CONSTRAINT fk_deals_account_id_set_null
-        FOREIGN KEY (account_id) REFERENCES trading_accounts(id) ON DELETE SET NULL;
-
-    fk_name := NULL;
-    SELECT conname INTO fk_name
-    FROM pg_constraint
-    WHERE conrelid = 'balance_operations'::regclass AND contype = 'f' AND confrelid = 'trading_accounts'::regclass
-    LIMIT 1;
-    IF fk_name IS NOT NULL THEN
-        EXECUTE format('ALTER TABLE balance_operations DROP CONSTRAINT %I', fk_name);
-    END IF;
-    ALTER TABLE balance_operations
-        ADD CONSTRAINT fk_balance_operations_account_id_set_null
-        FOREIGN KEY (account_id) REFERENCES trading_accounts(id) ON DELETE SET NULL;
-EXCEPTION WHEN duplicate_object THEN
-    NULL;
-END $$;
-"""
-
-DEAD_RSS_URLS = (
-    "https://www.kitco.com/rss/category/commodities/gold",
-    "https://finance.yahoo.com/news/rssindex",
-)
-
-DEAD_RSS_SOURCES_CLEANUP_PG_SQL = """
-UPDATE news_sources
-SET is_enabled = FALSE
-WHERE is_enabled = TRUE
-  AND (
-      url IN (
-          'https://www.kitco.com/rss/category/commodities/gold',
-          'https://finance.yahoo.com/news/rssindex'
-      )
-      OR LOWER(TRIM(name)) IN ('kitco gold news', 'yahoo finance global')
-  )
-"""
-
-DEAD_RSS_SOURCES_CLEANUP_SQLITE_SQL = """
-UPDATE news_sources
-SET is_enabled = 0
-WHERE is_enabled = 1
-  AND (
-      url IN (
-          'https://www.kitco.com/rss/category/commodities/gold',
-          'https://finance.yahoo.com/news/rssindex'
-      )
-      OR LOWER(TRIM(name)) IN ('kitco gold news', 'yahoo finance global')
-  )
-"""
-
-PHANTOM_ROBOTS_CLEANUP_SQL = """
-DELETE FROM robots
-WHERE name IS NULL
-   OR LOWER(TRIM(name)) IN ('', '(null)', 'null', 'none', 'unknown')
-   OR LOWER(TRIM(version)) = 'vauto'
-   OR UPPER(TRIM(COALESCE(timeframe, ''))) = 'PERIOD_CURRENT'
-"""
-
-PG_ROBOTS_CHECK_SQL = """
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname = 'ck_robots_no_phantom'
-    ) THEN
-        ALTER TABLE robots ADD CONSTRAINT ck_robots_no_phantom
-        CHECK (
-            name IS NOT NULL
-            AND LOWER(TRIM(name)) NOT IN ('', '(null)', 'null', 'none', 'unknown')
-            AND LOWER(TRIM(COALESCE(version, ''))) <> 'vauto'
-            AND UPPER(TRIM(COALESCE(timeframe, ''))) <> 'PERIOD_CURRENT'
-        );
-    END IF;
-END $$;
-"""
-
-
 # Idempotent composite indexes for hot ORDER BY and WHERE queries (PostgreSQL & SQLite compatible)
 INDEX_MIGRATIONS: list[tuple[str, str, str]] = [
     ("ix_deals_account_symbol_time_desc", "deals", "account_id, symbol, time_msc DESC"),
@@ -234,49 +143,29 @@ INDEX_MIGRATIONS: list[tuple[str, str, str]] = [
 ]
 
 
+def _initialize_schema(conn: Connection) -> None:
+    # Ledger tables use independent migration-owned metadata.
+    Base.metadata.create_all(conn)
+    dialect = conn.dialect.name
+    if dialect not in {"postgresql", "sqlite"}:
+        return
+    inspector = inspect(conn)
+    columns = inspector.get_multi_columns(filter_names=sorted({row[0] for row in COLUMN_MIGRATIONS}))
+    present = {(table, col["name"]) for (_, table), cols in columns.items() for col in cols}
+    for table, column, pg, sqlite in COLUMN_MIGRATIONS:
+        if (table, column) not in present:
+            ddl = pg if dialect == "postgresql" else sqlite
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+    indexes = inspector.get_multi_indexes(filter_names=sorted({row[1] for row in INDEX_MIGRATIONS}))
+    existing = {(table, idx["name"]) for (_, table), items in indexes.items() for idx in items}
+    for name, table, expression in INDEX_MIGRATIONS:
+        if (table, name) not in existing:
+            conn.execute(text(f"CREATE INDEX {name} ON {table} ({expression})"))
+
+
 async def reconcile_schema(engine: AsyncEngine) -> None:
-    """Idempotently create missing tables, add missing columns, indexes, and clean phantom robots on startup.
-
-    Uses pg_advisory_xact_lock(884210) on PostgreSQL to prevent concurrent multi-worker
-    DDL races, and falls back to PRAGMA table_info inspection on SQLite.
-    """
+    """Initialize missing legacy schema only. Data maintenance and Alembic are explicit."""
     async with engine.begin() as conn:
-        dialect = conn.dialect.name
-        if dialect == "postgresql":
+        if conn.dialect.name == "postgresql":
             await conn.execute(text(f"SELECT pg_advisory_xact_lock({SCHEMA_SYNC_LOCK_ID})"))
-
-        await conn.run_sync(Base.metadata.create_all)
-
-        if dialect == "postgresql":
-            for table_name, col_name, pg_ddl, _sqlite_ddl in COLUMN_MIGRATIONS:
-                stmt = f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {pg_ddl}"
-                await conn.execute(text(stmt))
-            for idx_name, table_name, cols_expr in INDEX_MIGRATIONS:
-                await conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table_name} ({cols_expr})"))
-            await conn.execute(text(PG_HISTORY_PRESERVE_SQL))
-            # One-time idempotent cleanup of phantom (null)/vauto/PERIOD_CURRENT robots (deals stay intact)
-            res = await conn.execute(text(PHANTOM_ROBOTS_CLEANUP_SQL))
-            if res.rowcount:
-                logger.info("schema_sync: cleaned up %d phantom robot rows", res.rowcount)
-            await conn.execute(text(PG_ROBOTS_CHECK_SQL))
-            rss_res = await conn.execute(text(DEAD_RSS_SOURCES_CLEANUP_PG_SQL))
-            if rss_res.rowcount:
-                logger.info("schema_sync: deactivated %d dead 404 RSS sources", rss_res.rowcount)
-        elif dialect == "sqlite":
-            table_cols_cache: dict[str, set[str]] = {}
-            for table_name, col_name, _pg_ddl, sqlite_ddl in COLUMN_MIGRATIONS:
-                if table_name not in table_cols_cache:
-                    rows = (await conn.execute(text(f"PRAGMA table_info({table_name})"))).fetchall()
-                    table_cols_cache[table_name] = {str(r[1]) for r in rows}
-                if col_name not in table_cols_cache[table_name]:
-                    stmt = f"ALTER TABLE {table_name} ADD COLUMN {col_name} {sqlite_ddl}"
-                    await conn.execute(text(stmt))
-                    table_cols_cache[table_name].add(col_name)
-            for idx_name, table_name, cols_expr in INDEX_MIGRATIONS:
-                await conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table_name} ({cols_expr})"))
-            await conn.execute(text(PHANTOM_ROBOTS_CLEANUP_SQL))
-            rss_res = await conn.execute(text(DEAD_RSS_SOURCES_CLEANUP_SQLITE_SQL))
-            if rss_res.rowcount:
-                logger.info("schema_sync: deactivated %d dead 404 RSS sources", rss_res.rowcount)
-        else:
-            logger.warning("schema_sync: unsupported dialect %s; ran create_all only", dialect)
+        await conn.run_sync(_initialize_schema)

@@ -506,6 +506,16 @@ export function invalidateApiCache(prefix?: string): void {
  */
 export function invalidateApiCacheByEvent(eventType: string, data?: Record<string, unknown>): void {
   switch (eventType) {
+    case "ledger.updated":
+      invalidateApiCache("/balance-ledger");
+      invalidateApiCache("/accounts");
+      invalidateApiCache("/assets");
+      invalidateApiCache("/robots");
+      invalidateApiCache("/journal");
+      invalidateApiCache("/treasury");
+      invalidateApiCache("/analytics");
+      invalidateApiCache("/portfolio");
+      break;
     case "trade_event":
     case "account_update":
     case "positions_update":

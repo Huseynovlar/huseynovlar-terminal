@@ -4,6 +4,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Download, KeyRound, Pencil, Trash2 } from "lucide-react";
 
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
+import { AccountBalanceLedger } from "@/components/terminal/BalanceLedger";
 import { AsyncButton } from "@/components/ui/async-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -170,6 +171,7 @@ function AccountDetailPage() {
         <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Margin Level</div><div className="mt-1 font-mono text-lg font-bold">{account.last_margin_level.toFixed(1)}%</div></CardContent></Card>
       </div>
 
+      {account.ledger_enabled && accountId === account.id && <AccountBalanceLedger key={account.id} accountId={account.id} masked={privacyMode} />}
       <Card className="border-border/70">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">{t.accounts.detailTitle}</CardTitle>

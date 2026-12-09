@@ -1296,6 +1296,16 @@ class LiveWebSocketHub:
         if self._connections and (not symbol or self.has_market_subscriber(symbol)):
             await self._fanout_local({"type": event_type, "data": data})
 
+    async def publish_durable_notice(self, event_type: str, data: dict[str, Any]) -> None:
+        """Return only after Redis accepts the notice. Outbox caller retries on failure."""
+        if self._redis is None or not self._redis_connected:
+            raise ConnectionError("Live notice transport unavailable")
+        receivers = await self._redis.publish(self._channel, orjson_dumps_str({
+            "type": event_type, "data": data, "_origin": self._instance_id, "pub_ts_ms": int(time.time() * 1000),
+        }))
+        if not receivers:
+            raise ConnectionError("No live notice subscriber")
+
     async def broadcast(self, event_type: str, data: dict[str, Any]) -> None:
         payload = {"type": event_type, "data": data}
         # Local fanout is non-blocking (bounded per-client queue enqueue) so slow clients

@@ -1,3 +1,4 @@
+import { ledgerColumns } from "@/components/terminal/BalanceLedger";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -1017,6 +1018,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       "robot_state",
       "robot_telemetry",
       "ea_telemetry_update",
+      "ledger.updated",
       "trade_event",
       "breaking_news",
       "calendar_alert",
@@ -1267,7 +1269,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       return;
     }
 
-    if (evt.type === "trade_event" || evt.type === "entity.changed") {
+    if (evt.type === "trade_event" || evt.type === "ledger.updated" || evt.type === "entity.changed") {
       void loadData({ silent: true });
     }
   });
@@ -2940,6 +2942,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   sideInspector?.kind === "trade" && sideInspector.trade.id === d.id ? "bg-[var(--bg-toolbar)]" : ""
                 }
                 columns={[
+                      ...(deals.some(d => "ledger" in d) ? ledgerColumns<RoundTripTrade>(privacyMode, true) : []),
                       {
                         id: "position_id",
                         header: "ID",

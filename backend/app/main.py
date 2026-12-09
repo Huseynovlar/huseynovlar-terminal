@@ -26,6 +26,7 @@ from app.modules.analytics.router import router as analytics_router
 from app.modules.assets.router import router as assets_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
+from app.modules.balance_ledger.router import router as balance_ledger_router
 from app.modules.charts.router import router as charts_router
 from app.modules.files.router import router as files_router
 from app.modules.ingest.router import router as ingest_router
@@ -247,6 +248,7 @@ def create_app() -> FastAPI:
             ModuleSpec("profile", profile_router),
             ModuleSpec("assets", assets_router),
             ModuleSpec("accounts", accounts_router),
+            ModuleSpec("balance-ledger", balance_ledger_router),
             ModuleSpec("audit", audit_router),
             ModuleSpec("files", files_router),
             ModuleSpec("ingest", ingest_router),

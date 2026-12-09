@@ -31,6 +31,9 @@ from app.db.models import (
 )
 from app.modules.accounts.bridge_tools import serialize_broker_badge
 from app.modules.accounts.robots_extra import extra_router
+from app.modules.balance_ledger import schema_v1 as ledger_schema
+from app.modules.balance_ledger.flags import visible
+from app.modules.balance_ledger.router import enrich
 from app.modules.brokers import ExnessApiAdapter
 
 router = APIRouter(tags=["accounts"])
@@ -1516,7 +1519,15 @@ async def get_robot(
     flt_usd = round(sum(float(p.profit_usd or (p.profit / div)) for p in open_positions), 2)
     vol_lots = round(sum(float(p.volume or 0.0) for p in open_positions), 2)
 
+    associated = {}
+    if account and visible(account.id):
+        anchor = await db.scalar(select(ledger_schema.anchors.c.balance).join(ledger_schema.accounts)
+            .where(ledger_schema.accounts.c.account_id == account.id)
+            .order_by(ledger_schema.anchors.c.time_msc.desc(), ledger_schema.anchors.c.created_at.desc()).limit(1))
+        associated["account_broker_balance"] = format(anchor, "f") if anchor is not None else None
+        associated["account_currency"] = account.currency
     return {
+        **associated,
         **_serialize_robot(
             robot,
             account,
@@ -1553,9 +1564,10 @@ async def get_robot(
             }
             for p in open_positions
         ],
-        "recent_deals": [
+        "recent_deals": await enrich(db, [
             {
                 "id": d.id,
+                "account_id": d.account_id,
                 "mt5_deal_ticket": d.mt5_deal_ticket,
                 "symbol": d.symbol,
                 "side": "BUY" if d.deal_type == 0 else "SELL",
@@ -1566,7 +1578,7 @@ async def get_robot(
                 "time_msc": d.time_msc,
             }
             for d in recent_deals
-        ],
+        ]),
     }
 
 
@@ -1818,6 +1830,7 @@ async def get_account(
             closed_deals_list.append(
                 {
                     "id": d.id,
+                    "account_id": account.id,
                     "mt5_deal_ticket": d.mt5_deal_ticket,
                     "symbol": d.symbol,
                     "magic_number": d.magic_number,
@@ -1876,7 +1889,8 @@ async def get_account(
             }
             for p in open_positions
         ],
-        "closed_deals": closed_deals_list[:100],
+        "closed_deals": await enrich(db, closed_deals_list[:100]),
+        **({"ledger_enabled": True} if visible(account.id) else {}),
         "robots": [_serialize_robot(r, account, broker=profile) for r in robots],
     }
 

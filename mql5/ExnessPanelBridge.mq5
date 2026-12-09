@@ -39,10 +39,16 @@ input bool   UseWebSocketStream    = true;                                      
 input int    MinTickPushMs         = 40;                                                // Min ms between OnTick WS pushes (40ms = ~25 FPS, anti-flood)
 input int    SnapshotIntervalSec   = 1;                                                 // Real-time 1-second equity & HUD snapshot
 input int    BarsSyncIntervalSec   = 2;                                                 // Live M1/M5 candle sync interval (seconds)
+input bool   LedgerHistoryRepair = false; // Replay bounded broker history with per-event HTTP acknowledgement
+input datetime LedgerHistoryFrom  = 0; // Explicit broker-server time interval for repair
+input datetime LedgerHistoryUntil = 0;
 input int    InitialHistoryDays    = 90;                                                // Initial deal history lookback
 input int    HttpTimeoutMs         = 2500;                                              // Non-blocking short timeout for HTTP fallback
 input bool   AllowRemoteClose      = false;                                             // Safety fuse for emergency Kill-Switch
 
+ulong    g_repairTickets[];
+int      g_repairIndex = 0;
+ulong    g_nextRepairMs = 0;
 ulong    g_lastSyncedDealTicket = 0;
 ulong    g_lastSnapshotTickMs   = 0;
 ulong    g_lastFastBarsTickMs   = 0;
@@ -970,24 +976,52 @@ void SendBootstrapAndSyncHistory()
 void SyncDealsSinceCursor()
   {
    datetime from_dt = TimeCurrent() - InitialHistoryDays * 86400;
-   if(!HistorySelect(from_dt, TimeCurrent() + 3600))
+   datetime until_dt = TimeCurrent() + 3600;
+   if(LedgerHistoryRepair)
+     {
+      from_dt = LedgerHistoryFrom;
+      until_dt = LedgerHistoryUntil;
+      if(from_dt <= 0 || until_dt < from_dt || until_dt - from_dt > 31 * 86400)
+        {
+         Print("Ledger repair requires an explicit interval of up to 31 days");
+         return;
+        }
+     }
+   if(!HistorySelect(from_dt, until_dt))
       return;
 
    int total = HistoryDealsTotal();
+   if(LedgerHistoryRepair && total > 5000)
+     {
+      Print("Split ledger repair interval into batches of up to 5000 tickets");
+      return;
+     }
+   ulong tickets[];
+   if(ArrayResize(tickets, total) != total)
+      return;
+   for(int i = 0; i < total; i++)
+      tickets[i] = HistoryDealGetTicket(i);
+   if(LedgerHistoryRepair)
+     {
+      ArrayCopy(g_repairTickets, tickets);
+      g_repairIndex = 0;
+      return;
+     }
+   ulong initial_cursor = g_lastSyncedDealTicket;
    for(int i = 0; i < total; i++)
      {
-      ulong ticket = HistoryDealGetTicket(i);
-      if(ticket == 0 || ticket <= g_lastSyncedDealTicket)
+      ulong ticket = tickets[i];
+      if(ticket == 0 || ticket <= initial_cursor)
          continue;
       SendDealByTicket(ticket);
      }
   }
 
 //+------------------------------------------------------------------+
-void SendDealByTicket(const ulong ticket)
+bool SendDealByTicket(const ulong ticket)
   {
    if(!HistoryDealSelect(ticket))
-      return;
+      return false;
 
    long   deal_type  = HistoryDealGetInteger(ticket, DEAL_TYPE);
    long   entry_type = HistoryDealGetInteger(ticket, DEAL_ENTRY);
@@ -1010,12 +1044,22 @@ void SendDealByTicket(const ulong ticket)
       volume, price, commission, swap, profit, fee, EscapeJson(comment), time_msc, CurrentUtcMsc()
    );
 
+   if(LedgerHistoryRepair)
+     {
+      string exact = StringFormat(",\"ledger_components\":{\"profit\":\"%s\",\"commission\":\"%s\",\"swap\":\"%s\",\"fee\":\"%s\"}}",
+                                  DoubleToString(profit, 12), DoubleToString(commission, 12),
+                                  DoubleToString(swap, 12), DoubleToString(fee, 12));
+      body = StringSubstr(body, 0, StringLen(body) - 1) + exact;
+     }
+
    string resp = "";
    if(PostJson("/trade-event", body, resp))
      {
       if(ticket > g_lastSyncedDealTicket)
          g_lastSyncedDealTicket = ticket;
+      return true;
      }
+   return false;
   }
 
 //+------------------------------------------------------------------+
@@ -1155,6 +1199,15 @@ void SendSnapshotAndProcessCommands()
       pos_json,
       robot_states_json
    );
+
+   if(LedgerHistoryRepair && TerminalInfoInteger(TERMINAL_CONNECTED)
+      && AccountInfoInteger(ACCOUNT_LOGIN) > 0 && AccountInfoString(ACCOUNT_CURRENCY) != "")
+     {
+      core_fields += StringFormat(",\"ledger_snapshot\":{\"reference\":\"snapshot-%I64d-%I64u\",\"time_msc\":%I64d,\"balance\":\"%s\",\"credit\":\"%s\",\"equity\":\"%s\"}",
+                                  now_msc, g_snapshotSeq, now_msc, DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 12),
+                                  DoubleToString(AccountInfoDouble(ACCOUNT_CREDIT), 12),
+                                  DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 12));
+     }
 
    if(WsSendJsonFrame("{\"type\":\"snapshot\"," + core_fields + "}", true))
       return;
@@ -1369,6 +1422,13 @@ void OnTimer()
    StreamRecentTicks();
 
    ulong now_ms = GetTickCount64();
+   if(LedgerHistoryRepair && now_ms >= g_nextRepairMs && g_repairIndex < ArraySize(g_repairTickets))
+     {
+      if(SendDealByTicket(g_repairTickets[g_repairIndex]))
+         g_repairIndex++;
+      else
+         g_nextRepairMs = now_ms + 5000;
+     }
    ulong snap_ms = (ulong)MathMax(1, SnapshotIntervalSec) * 1000;
    ulong fast_bars_ms = (ulong)MathMax(1, BarsSyncIntervalSec) * 1000;
 
