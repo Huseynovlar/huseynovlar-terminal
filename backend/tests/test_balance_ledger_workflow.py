@@ -194,6 +194,24 @@ async def test_legacy_import_resumes_after_rollback_and_links_both_sources(facto
 
 
 @pytest.mark.asyncio
+async def test_legacy_import_finds_late_row_before_uuid_checkpoint(factory):
+    from app.db.models import Deal
+    from app.modules.balance_ledger.admin import import_batch
+
+    async with factory.begin() as db:
+        db.add(Deal(id="z", account_id="a", symbol="", mt5_deal_ticket=2, time_msc=2, deal_type=2))
+    async with factory.begin() as db:
+        assert await import_batch(db, await db.get(TradingAccount, "a"), Deal, 10) == 1
+    async with factory.begin() as db:
+        db.add(Deal(id="a", account_id="a", symbol="", mt5_deal_ticket=1, time_msc=1, deal_type=2))
+    async with factory.begin() as db:
+        account = await db.get(TradingAccount, "a")
+        assert await import_batch(db, account, Deal, 10) == 1
+        assert await import_batch(db, account, Deal, 10) == 0
+        assert await db.scalar(select(func.count()).select_from(s.events)) == 2
+
+
+@pytest.mark.asyncio
 async def test_archived_account_allowed_and_manual_evidence_protected(factory):
     from app.db.models import BalanceOperation
     from app.modules.balance_ledger.service import manual_revision

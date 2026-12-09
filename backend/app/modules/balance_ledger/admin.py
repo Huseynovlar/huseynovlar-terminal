@@ -23,10 +23,20 @@ async def import_batch(db, account, model, limit):
     table = s.checkpoints
     key = (table.c.ledger_account_id == ledger["id"]) & (table.c.origin == model.__tablename__)
     last_id = await db.scalar(select(table.c.last_id).where(key))
+    imported = (
+        select(s.evidence.c.id)
+        .join(s.events, s.events.c.id == s.evidence.c.event_id)
+        .where(
+            s.events.c.ledger_account_id == ledger["id"],
+            s.evidence.c.origin == model.__tablename__,
+            s.evidence.c.reference == model.id,
+        )
+        .exists()
+    )
     rows = (
         await db.scalars(
             select(model)
-            .where(model.account_id == account.id, model.id > (last_id or ""))
+            .where(model.account_id == account.id, ~imported)
             .order_by(model.id)
             .limit(limit)
         )
