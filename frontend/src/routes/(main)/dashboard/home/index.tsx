@@ -251,31 +251,10 @@ function HomeCommandCenterPage() {
 
   // Real-time /ws/account updates — patch in-memory state silently (zero flicker, zero polling)
   useLiveEvents(
-    ["account_update", "position_tick", "robot_state", "robot_telemetry", "trade_event", "snapshot"],
+    ["account_update", "welcome", "robot_state", "robot_telemetry", "trade_event", "snapshot"],
     useCallback(
       (evt) => {
         const d = (evt.data ?? {}) as Record<string, unknown>;
-
-        if (evt.type === "position_tick" && d.account_id && Array.isArray(d.positions)) {
-          const accId = String(d.account_id);
-          const posList = d.positions as Array<{ profit_usd?: number }>;
-          if (posList.length > 0) {
-            const totalFl = Number(
-              posList.reduce((sum, p) => sum + (Number.isFinite(Number(p.profit_usd)) ? Number(p.profit_usd) : 0), 0).toFixed(2),
-            );
-            setSummary((prev) => {
-              if (!prev) return prev;
-              const nextAccounts = prev.accounts_pulse.map((a) => {
-                if (a.id !== accId) return a;
-                const nextEq = Number((a.balance_usd + totalFl).toFixed(2));
-                if (a.floating_pnl_usd === totalFl && a.equity_usd === nextEq) return a;
-                return { ...a, floating_pnl_usd: totalFl, equity_usd: nextEq };
-              });
-              return { ...prev, accounts_pulse: nextAccounts };
-            });
-          }
-          return;
-        }
 
         if (evt.type === "account_update" && d.account_id) {
           const accId = String(d.account_id);
@@ -328,7 +307,7 @@ function HomeCommandCenterPage() {
         }
 
         // Only refresh closed-deal stats silently when an actual deal closes
-        if (evt.type === "trade_event") {
+        if (evt.type === "trade_event" || evt.type === "welcome") {
           if (tradeRefreshTimerRef.current !== null) {
             window.clearTimeout(tradeRefreshTimerRef.current);
           }
@@ -346,19 +325,19 @@ function HomeCommandCenterPage() {
     const base = summary?.kpis;
     if (!base) return null;
     const totalBalance =
-      livePortfolio && livePortfolio.accounts_count > 0
+      envMode === "live" && livePortfolio && livePortfolio.accounts_count > 0
         ? livePortfolio.total_balance_usd
         : base.total_balance_usd;
     const totalEquity =
-      livePortfolio && livePortfolio.accounts_count > 0
+      envMode === "live" && livePortfolio && livePortfolio.accounts_count > 0
         ? livePortfolio.total_equity_usd
         : base.total_equity_usd;
     const totalFloating =
-      livePortfolio && livePortfolio.accounts_count > 0
+      envMode === "live" && livePortfolio && livePortfolio.accounts_count > 0
         ? livePortfolio.total_floating_pnl_usd
         : base.total_floating_pnl_usd;
     const openPositions =
-      livePortfolio && livePortfolio.accounts_count > 0
+      envMode === "live" && livePortfolio && livePortfolio.accounts_count > 0
         ? livePortfolio.open_positions_count
         : base.open_positions_count;
 
@@ -369,7 +348,7 @@ function HomeCommandCenterPage() {
       total_floating_pnl_usd: totalFloating,
       open_positions_count: openPositions,
     };
-  }, [summary?.kpis, livePortfolio]);
+  }, [summary?.kpis, livePortfolio, envMode]);
 
   // Live-patched equity curve tail point from WS equity
   const equityCurve = useMemo(() => {

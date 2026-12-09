@@ -235,12 +235,17 @@ function MenuBarPopoverPage() {
     };
   }, [settingsOpen]);
 
+  const summaryRequest = useRef(0);
+  const [loadedMode, setLoadedMode] = useState<string | null>(null);
   const fetchSummary = useCallback(async (mode: string) => {
+    const request = ++summaryRequest.current;
     const qs = mode.startsWith("account:")
       ? `?account_id=${encodeURIComponent(mode.slice("account:".length))}`
       : `?env=${encodeURIComponent(mode === "demo" || mode === "all" ? mode : "live")}`;
     try {
       const res = await apiRequest<AccountSummaryResponse>(`/accounts/summary${qs}`);
+      if (request !== summaryRequest.current) return;
+      setLoadedMode(mode);
       setSummary((prev) => ({
         ...prev,
         ...res,
@@ -269,24 +274,6 @@ function MenuBarPopoverPage() {
       portfolio?: Record<string, unknown>;
     }) => {
       const p = msg.portfolio ?? (msg.data?.portfolio as Record<string, unknown> | undefined);
-      if (msg.type === "position_tick" && msg.data && Array.isArray(msg.data.positions)) {
-        const posList = msg.data.positions as Array<{ profit_usd?: number }>;
-        if (posList.length > 0) {
-          const totalFl = Number(
-            posList
-              .reduce((s, row) => s + (Number.isFinite(Number(row.profit_usd)) ? Number(row.profit_usd) : 0), 0)
-              .toFixed(2),
-          );
-          setSummary((prev) => ({
-            ...prev,
-            bridge_connected: true,
-            floating_pnl_usd: totalFl,
-            total_equity_usd:
-              prev.total_balance_usd > 0 ? Number((prev.total_balance_usd + totalFl).toFixed(2)) : prev.total_equity_usd,
-          }));
-        }
-        return;
-      }
       if (msg.type === "robot_telemetry" || msg.type === "robot_state" || msg.type === "ea_telemetry_update") {
         setSummary((prev) => (prev.bridge_connected ? prev : { ...prev, bridge_connected: true }));
         return;
@@ -316,7 +303,7 @@ function MenuBarPopoverPage() {
         } else if (incomingConnected) {
           setSummary((prev) => (prev.bridge_connected ? prev : { ...prev, bridge_connected: true }));
         }
-      } else if (msg.type === "trade_event" || msg.type === "entity.changed") {
+      } else if (msg.type === "welcome" || msg.type === "trade_event" || msg.type === "entity.changed") {
         void fetchSummary(config.mode);
       }
     };
@@ -528,14 +515,17 @@ function MenuBarPopoverPage() {
   }, [summary.accounts]);
 
   const renderMetricCard = (key: PopoverMetricKey) => {
-    const hidden = trayState.privacy_mode;
+    const metricValue = (value: string) => {
+      if (trayState.privacy_mode) return "••••";
+      return loadedMode === config.mode ? value : "—";
+    };
     switch (key) {
       case "balance":
         return (
           <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
             <div className="text-[9.5px] text-[var(--text-secondary)]">Баланс</div>
             <div className="font-mono text-[12px] font-semibold tabular-nums">
-              {hidden ? "••••" : formatUsd(summary.total_balance_usd)}
+              {metricValue(formatUsd(summary.total_balance_usd))}
             </div>
           </div>
         );
@@ -544,7 +534,7 @@ function MenuBarPopoverPage() {
           <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
             <div className="text-[9.5px] text-[var(--text-secondary)]">Эквити</div>
             <div className="font-mono text-[12px] font-semibold tabular-nums">
-              {hidden ? "••••" : formatUsd(summary.total_equity_usd)}
+              {metricValue(formatUsd(summary.total_equity_usd))}
             </div>
           </div>
         );
@@ -558,7 +548,7 @@ function MenuBarPopoverPage() {
                 pos ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
               }`}
             >
-              {hidden ? "••••" : `${pos ? "+" : ""}${formatUsd(summary.pnl_today_usd)}`}
+              {metricValue(`${pos ? "+" : ""}${formatUsd(summary.pnl_today_usd)}`)}
             </div>
           </div>
         );
@@ -573,7 +563,7 @@ function MenuBarPopoverPage() {
                 pos ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
               }`}
             >
-              {hidden ? "••••" : `${pos ? "+" : ""}${formatUsd(summary.floating_pnl_usd)}`}
+              {metricValue(`${pos ? "+" : ""}${formatUsd(summary.floating_pnl_usd)}`)}
             </div>
           </div>
         );
@@ -593,7 +583,7 @@ function MenuBarPopoverPage() {
           <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
             <div className="text-[9.5px] text-[var(--text-secondary)]">Daily DD</div>
             <div className="font-mono text-[12px] font-semibold text-[var(--color-warning)] tabular-nums">
-              {summary.daily_dd_pct.toFixed(2)}%
+              {metricValue(`${summary.daily_dd_pct.toFixed(2)}%`)}
             </div>
           </div>
         );

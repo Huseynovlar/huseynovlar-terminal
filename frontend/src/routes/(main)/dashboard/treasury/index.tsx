@@ -1,4 +1,4 @@
-import { ledgerColumns, type LedgerEvent } from "@/components/terminal/BalanceLedger";
+import { AccountBalanceLedger, ledgerColumns, type LedgerEvent } from "@/components/terminal/BalanceLedger";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -51,6 +51,7 @@ export interface TreasuryOp {
 }
 
 interface TreasuryReport {
+  ledger_flows?: { external_flow_usd: string | null };
   summary: {
     working_capital_usd: number;
     net_invested_usd: number;
@@ -112,11 +113,11 @@ function TreasuryListPage() {
     if (raw === "live" || raw === "demo" || raw === "all") return raw;
     return storeEnv;
   });
-  const [onchainUsd, setOnchainUsd] = useState<number>(0);
+  const [onchainUsd, setOnchainUsd] = useState<number | null>(null);
   const [report, setReport] = useState<TreasuryReport | null>(null);
   const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
   const [brokerFilter, setBrokerFilter] = useState(() => readParam("broker"));
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; broker_name?: string; display_label?: string }>>([]);
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; broker_name?: string; ledger_enabled?: boolean; display_label?: string }>>([]);
   const [accountFilter, setAccountFilter] = useState(() => readParam("account"));
   const [kindFilter, setKindFilter] = useState<
     "ALL" | "DEPOSIT" | "WITHDRAWAL" | "INTERNAL_TRANSFER" | "REBATE"
@@ -140,12 +141,12 @@ function TreasuryListPage() {
       .then((rows) => setBrokers(Array.isArray(rows) ? rows : []))
       .catch(() => {});
     apiRequest<{ summary?: { total_usd?: number } }>("/institutional/wallets")
-      .then((res) => setOnchainUsd(Number(res?.summary?.total_usd ?? 0)))
+      .then((res) => setOnchainUsd(res?.summary?.total_usd ?? null))
       .catch(() => {});
   }, []);
 
   useEffect(() => {
-    apiRequest<Array<{ id: string; name: string; display_label?: string }>>(`/accounts?env=${encodeURIComponent(env)}`)
+    apiRequest<Array<{ id: string; name: string; ledger_enabled?: boolean; display_label?: string }>>(`/accounts?env=${encodeURIComponent(env)}`)
       .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
       .catch(() => {});
   }, [env]);
@@ -190,7 +191,7 @@ function TreasuryListPage() {
     };
   }, []);
   useLiveEvents(
-    ["treasury_update", "trade_event", "ledger.updated"],
+    ["treasury_update", "trade_event", "ledger.updated", "welcome"],
     useCallback(() => {
       if (liveRefreshTimerRef.current !== null) return;
       liveRefreshTimerRef.current = window.setTimeout(() => {
@@ -426,8 +427,8 @@ function TreasuryListPage() {
   );
 
   const sum = report?.summary;
-  const mt5CapitalUsd = sum ? sum.working_capital_usd : 0;
-  const totalNetWorthUsd = mt5CapitalUsd + onchainUsd;
+  const mt5CapitalUsd = sum?.working_capital_usd ?? null;
+  const totalNetWorthUsd = mt5CapitalUsd != null && onchainUsd != null ? mt5CapitalUsd + onchainUsd : null;
 
   return (
     <TerminalPageShell
@@ -574,6 +575,16 @@ function TreasuryListPage() {
             </div>
           )}
 
+      {accounts.some(account => account.id === accountFilter && account.ledger_enabled) && (
+        <details className="shrink-0 max-h-80 overflow-auto">
+          <summary className="cursor-pointer text-xs">Финансовая история счёта</summary>
+          <AccountBalanceLedger key={accountFilter} accountId={accountFilter} masked={privacyMode} />
+        </details>
+      )}
+
+          {report?.ledger_flows && <p className="financial-number text-xs">
+            Внешний поток по учтённым операциям · {mask(report.ledger_flows.external_flow_usd == null ? "—" : `${report.ledger_flows.external_flow_usd} USD`)}
+          </p>}
           {/* ECharts v6 Cashflow Chart */}
           <TreasuryCashflowChart series={report?.cashflow_series ?? []} />
 
@@ -596,7 +607,7 @@ function TreasuryListPage() {
                   setUrlParam("sort", next.field);
                   setUrlParam("dir", next.dir);
                 }}
-                enableExport
+                enableExport={!privacyMode}
                 exportFilename="treasury_operations"
                 paginate
                 toolbarLeft={

@@ -246,6 +246,7 @@ async def test_archived_account_allowed_and_manual_evidence_protected(factory):
 async def test_cross_surface_export_mask_and_filtered_boundaries(factory, monkeypatch):
     from types import SimpleNamespace
 
+    from app.db.models import Deal
     from app.modules.balance_ledger import exports, router
     from app.modules.balance_ledger.exports import safe_text
 
@@ -258,6 +259,13 @@ async def test_cross_surface_export_mask_and_filtered_boundaries(factory, monkey
         exported = (await exports.export_rows(db, [obj]))["d"]
         page = await entries("a", db, limit=1, kind="TRADE_EXECUTION", from_msc=20, to_msc=21)
         item = page["items"][0]
+        monkeypatch.setattr(exports, "allowed_accounts", lambda: {"a"})
+        recovered = [row async for row in exports.recovered_statement_rows(db, {"a": account})]
+        assert len(recovered) == 1 and recovered[0][3] == str(obj.mt5_deal_ticket)
+        assert recovered[0][-len(exports.FIELDS):] == exported
+        db.add(Deal(id="legacy", account_id="a", symbol="", mt5_deal_ticket=obj.mt5_deal_ticket, time_msc=20))
+        await db.flush()
+        assert not [row async for row in exports.recovered_statement_rows(db, {"a": account})]
         assert exported == [item[field] for field in exports.FIELDS]
         assert item["balance_before"] is None and item["balance_delta"] == "-4.500000000000"
         assert safe_text(" =A1") == "' =A1"

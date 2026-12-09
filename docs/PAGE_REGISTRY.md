@@ -89,3 +89,5 @@ Static TSX control inventory traversed all 129 route files plus shared TSX, incl
 Account detail displays balance history for approved accounts. Journal and Asset Terminal use closing-execution boundaries. [Contract and rollout gates](./BALANCE_LEDGER.md)
 
 The selected account on Accounts & Brokers includes Ledger delivery progress, durable checkpoint, gaps and a separate financial assessment. [Status contract](./BALANCE_LEDGER.md)
+
+Account Details and the selected account on Accounts & Brokers use the same Balance Ledger history. Journal and Treasury expose that history for the selected account when reads are enabled. Portfolio uses the existing hub route and the ledger portfolio summary.

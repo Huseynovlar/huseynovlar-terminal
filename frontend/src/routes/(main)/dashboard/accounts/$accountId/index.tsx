@@ -16,6 +16,7 @@ import { apiDownload, apiRequest } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useTerminalStore } from "@/framework/terminal-store";
+import { useLiveEvents } from "@/framework/use-live-socket";
 import type { TradingAccountItem } from "@/routes/(main)/dashboard/accounts/index";
 
 export const Route = createFileRoute("/(main)/dashboard/accounts/$accountId/")({
@@ -50,6 +51,25 @@ function AccountDetailPage() {
   useEffect(() => {
     void loadAccount();
   }, [loadAccount]);
+
+  useLiveEvents(["snapshot", "account_update", "welcome"], (event) => {
+    if (event.type === "welcome") {
+      void loadAccount();
+      return;
+    }
+    const data = event.data;
+    if (!data || data.terminal_connected === false) return;
+    setAccount(previous => {
+      if (!previous || previous.id !== data.account_id) return previous;
+      return {
+        ...previous,
+        has_balance: previous.has_balance || typeof data.balance_usd === "number",
+        last_balance_usd: typeof data.balance_usd === "number" ? data.balance_usd : previous.last_balance_usd,
+        last_equity_usd: typeof data.equity_usd === "number" ? data.equity_usd : previous.last_equity_usd,
+        last_floating_pnl_usd: typeof data.floating_pnl_usd === "number" ? data.floating_pnl_usd : previous.last_floating_pnl_usd,
+      };
+    });
+  });
 
   async function handleDownloadSet() {
     if (!account) return;
@@ -165,13 +185,13 @@ function AccountDetailPage() {
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Balance</div><div className="mt-1 font-mono text-lg font-bold">{formatUsd(account.last_balance_usd, privacyMode)}</div></CardContent></Card>
-        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Equity</div><div className="mt-1 font-mono text-lg font-bold">{formatUsd(account.last_equity_usd, privacyMode)}</div></CardContent></Card>
-        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Floating PnL</div><div className={`mt-1 font-mono text-lg font-bold ${account.last_floating_pnl_usd >= 0 ? "text-emerald-500" : "text-rose-500"}`}>{formatSignedUsd(account.last_floating_pnl_usd, privacyMode)}</div></CardContent></Card>
+        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Balance</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? formatUsd(account.last_balance_usd, privacyMode) : "—"}</div></CardContent></Card>
+        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Equity</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? formatUsd(account.last_equity_usd, privacyMode) : "—"}</div></CardContent></Card>
+        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Floating PnL</div><div className={`mt-1 font-mono text-lg font-bold ${account.last_floating_pnl_usd >= 0 ? "text-emerald-500" : "text-rose-500"}`}>{account.has_balance ? formatSignedUsd(account.last_floating_pnl_usd, privacyMode) : "—"}</div></CardContent></Card>
         <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Margin Level</div><div className="mt-1 font-mono text-lg font-bold">{account.last_margin_level.toFixed(1)}%</div></CardContent></Card>
       </div>
 
-      {account.ledger_enabled && accountId === account.id && <AccountBalanceLedger key={account.id} accountId={account.id} masked={privacyMode} />}
+      {account.ledger_enabled && <AccountBalanceLedger key={account.id} accountId={account.id} masked={privacyMode} />}
       <Card className="border-border/70">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">{t.accounts.detailTitle}</CardTitle>

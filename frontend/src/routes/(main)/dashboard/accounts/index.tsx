@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 
+import { AccountBalanceLedger } from "@/components/terminal/BalanceLedger";
 import { LedgerSyncPanel } from "./-components/LedgerSyncPanel";
 import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
@@ -254,6 +255,7 @@ function AccountsAndBrokersPage() {
     }
   }, []);
 
+  const ledgerPrivacy = useTerminalStore((s) => s.privacyMode);
   const envMode = useTerminalStore((s) => s.envMode);
 
   const [showArchivedAccounts, setShowArchivedAccounts] = useState(false);
@@ -351,33 +353,7 @@ function AccountsAndBrokersPage() {
   }, [revealedKey]);
 
   // Live Zero-Reload updates from /ws/account (lossless filtered event bus)
-  useLiveEvents(["snapshot", "account_update", "position_tick", "entity.changed", "trade_event"], (evt) => {
-    if (evt.type === "position_tick") {
-      const d = (evt.data ?? {}) as Record<string, unknown>;
-      const accId = String(d.account_id ?? "");
-      if (accId && Array.isArray(d.positions) && d.positions.length > 0) {
-        const totalFl = Number(
-          (d.positions as Array<{ profit_usd?: number }>)
-            .reduce((s, p) => s + (Number.isFinite(Number(p.profit_usd)) ? Number(p.profit_usd) : 0), 0)
-            .toFixed(2),
-        );
-        setAccounts((prev) =>
-          prev.map((a) => {
-            if (a.id !== accId) return a;
-            const nextEq = Number((a.last_balance_usd + totalFl).toFixed(2));
-            if (a.last_floating_pnl_usd === totalFl && a.last_equity_usd === nextEq) return a;
-            return { ...a, last_floating_pnl_usd: totalFl, last_equity_usd: nextEq };
-          }),
-        );
-        setDetail((prev) => {
-          if (prev?.id !== accId) return prev;
-          const nextEq = Number((prev.last_balance_usd + totalFl).toFixed(2));
-          if (prev.last_floating_pnl_usd === totalFl && prev.last_equity_usd === nextEq) return prev;
-          return { ...prev, last_floating_pnl_usd: totalFl, last_equity_usd: nextEq };
-        });
-      }
-      return;
-    }
+  useLiveEvents(["snapshot", "account_update", "entity.changed", "trade_event"], (evt) => {
     if (evt.type === "snapshot" || evt.type === "account_update") {
       const d = (evt.data ?? {}) as Record<string, unknown>;
       const accId = String(d.account_id ?? "");
@@ -1138,6 +1114,7 @@ function AccountsAndBrokersPage() {
                 </div>
               </div>
 
+              {detail?.id === selectedId && detail.ledger_enabled && <AccountBalanceLedger key={selectedId} accountId={selectedId} masked={ledgerPrivacy} />}
               <LedgerSyncPanel key={selectedId} accountId={selectedId} />
 
               {/* Scenario B: Breakdown by all symbols & robots on this account */}

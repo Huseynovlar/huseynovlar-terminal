@@ -1,4 +1,4 @@
-import { ledgerColumns } from "@/components/terminal/BalanceLedger";
+import { AccountBalanceLedger, ledgerColumns } from "@/components/terminal/BalanceLedger";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
@@ -123,7 +123,7 @@ function JournalPage() {
   const [searchQ, setSearchQ] = useState(() => readUrl("q"));
 
   const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; display_label?: string }>>([]);
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; ledger_enabled?: boolean; display_label?: string }>>([]);
   const [robots, setRobots] = useState<Array<{ id: string; name: string; magic_number: number }>>([]);
   const [data, setData] = useState<JournalResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -152,7 +152,7 @@ function JournalPage() {
 
   useEffect(() => {
     const envQs = `?env=${encodeURIComponent(envMode)}`;
-    apiRequest<Array<{ id: string; name: string; display_label?: string }>>(`/accounts${envQs}`)
+    apiRequest<Array<{ id: string; name: string; ledger_enabled?: boolean; display_label?: string }>>(`/accounts${envQs}`)
       .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
       .catch(() => {});
     apiRequest<Array<{ id: string; name: string; magic_number: number }>>(`/robots${envQs}`)
@@ -238,7 +238,7 @@ function JournalPage() {
     };
   }, []);
   useLiveEvents(
-    ["trade_event", "ledger.updated"],
+    ["trade_event", "ledger.updated", "welcome"],
     useCallback(() => {
       if (liveRefreshTimerRef.current !== null) return;
       liveRefreshTimerRef.current = window.setTimeout(() => {
@@ -290,6 +290,7 @@ function JournalPage() {
   }
 
   async function handleExportCsv() {
+    if (privacyMode) return;
     setExporting(true);
     try {
       const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
@@ -510,6 +511,13 @@ function JournalPage() {
         );
       })()}
 
+      {accounts.some(account => account.id === accountId && account.ledger_enabled) && (
+        <details className="shrink-0 max-h-80 overflow-auto">
+          <summary className="cursor-pointer text-xs">Финансовая история счёта</summary>
+          <AccountBalanceLedger key={accountId} accountId={accountId} masked={privacyMode} />
+        </details>
+      )}
+
       {/* Main Split: Table + Right Trade Detail Drawer */}
       <div className={`flex min-h-0 flex-1 gap-[var(--panel-gap)] overflow-hidden ${selected ? "flex-col xl:flex-row" : ""}`}>
         <div className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden`}>
@@ -523,7 +531,7 @@ function JournalPage() {
             paginate
             emptyText="Нет закрытых сделок по выбранным фильтрам"
             searchable={false}
-            enableExport
+            enableExport={!privacyMode}
             exportFilename="journal_deals"
             onRowClick={(tr) => openTradeDrawer(tr)}
             rowClassName={(tr) => (selected?.id === tr.id ? "bg-[var(--bg-toolbar)]" : "")}

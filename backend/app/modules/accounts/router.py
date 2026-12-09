@@ -361,6 +361,7 @@ def _serialize_account(
         "heartbeat_age_sec": hb_age_sec,
         "balance_updated_at": hb.isoformat() if (hb and has_balance) else None,
         "has_balance": has_balance,
+        **({"ledger_enabled": True} if visible(a.id) else {}),
         "status_source": "bridge",
         "last_balance": a.last_balance,
         "last_balance_usd": bal_usd,

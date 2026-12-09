@@ -254,7 +254,7 @@ function MyAssetsListPage() {
 
   // Throttled silent updates via /ws/account (zero flicker, zero logo reload, zero REST polling)
   const lastLiveRefreshRef = useState(() => ({ ts: 0 }))[0];
-  useLiveEvents(["trade_event", "ledger.updated", "account_update", "robot_state"], () => {
+  useLiveEvents(["welcome", "trade_event", "ledger.updated", "account_update", "robot_state"], () => {
     const now = Date.now();
     if (now - lastLiveRefreshRef.ts < 5000) return;
     lastLiveRefreshRef.ts = now;

@@ -26,13 +26,18 @@ export function ledgerColumns<T extends { ledger?: LedgerEvent | null }>(
     ["balance_delta", "Изменение баланса"],
     ["balance_after", closing ? "Баланс после закрывающего исполнения" : "Баланс после"],
   ] as const;
-  return fields.map(([id, header]) => {
+  const amounts: DataTableColumn<T>[] = fields.map(([id, header]) => {
     const value = ({ ledger }: T) => {
       if (masked) return "••••";
       return ledger?.[id] == null ? MISSING_VALUE : `${ledger[id]} ${ledger.currency}`;
     };
     return { id, header, align: "right", cellClassName: "financial-number", render: value, exportValue: value };
   });
+  return [...amounts, {
+    id: "ledger_status", header: "Сверка",
+    render: row => row.ledger?.status ?? MISSING_VALUE,
+    exportValue: row => row.ledger?.status ?? MISSING_VALUE,
+  }];
 }
 
 interface LedgerPage { items: LedgerEvent[]; next_cursor: string | null; revision: string }
@@ -49,7 +54,7 @@ export function AccountBalanceLedger({ accountId, masked }: { accountId: string;
   const [error, setError] = useState(false);
   const revision = useRef("");
   const { connected } = useLiveSocket();
-  useLiveEvents(["ledger.updated", "welcome", "snapshot"], (evt) => {
+  useLiveEvents(["ledger.updated", "welcome"], (evt) => {
     if (evt.type === "ledger.updated") {
       if (evt.data?.account_id !== accountId || String(evt.data?.revision) === revision.current) return;
     }
@@ -75,7 +80,7 @@ export function AccountBalanceLedger({ accountId, masked }: { accountId: string;
       }
       revision.current = page.revision;
       setView({ page, summary });
-    }).catch(() => { if (!ctrl.signal.aborted) setError(true); });
+    }).catch(() => { if (!ctrl.signal.aborted) { setView(null); setError(true); } });
     return () => ctrl.abort();
   }, [accountId, connected, cursor, refresh, status]);
   const formatted = (value: string | null) => masked ? "••••" : value == null ? MISSING_VALUE : `${value} ${view?.summary.currency}`;
@@ -105,7 +110,6 @@ export function AccountBalanceLedger({ accountId, masked }: { accountId: string;
         { id: "time", header: "Время (UTC)", render: r => new Date(r.ledger.time_msc).toISOString() },
         { id: "kind", header: "Операция", render: r => r.ledger.kind },
         ...ledgerColumns<{ ledger: LedgerEvent }>(masked),
-        { id: "status", header: "Сверка", render: r => r.ledger.status },
       ]}/>
     {cursor && <TerminalButton size="xs" onClick={() => setCursor("")}>К началу</TerminalButton>}
     {view?.page.next_cursor && <TerminalButton size="xs" onClick={() => setCursor(view.page.next_cursor ?? "")}>

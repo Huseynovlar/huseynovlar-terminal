@@ -46,7 +46,7 @@ from app.db.models import (
 )
 from app.modules.accounts.bridge_tools import serialize_broker_badge
 from app.modules.analytics.execution_and_portfolios import ext_router
-from app.modules.balance_ledger.exports import FIELDS, export_rows, safe_text
+from app.modules.balance_ledger.exports import FIELDS, export_rows, recovered_statement_rows, safe_text
 from app.modules.balance_ledger.flags import allowed_accounts, capture, visible
 from app.modules.balance_ledger.router import enrich
 from app.modules.balance_ledger.service import manual_revision
@@ -2370,6 +2370,10 @@ async def export_full_exness_statement_csv(
             ]
         )
 
+    export_accounts = {k: a for k, a in accounts.items() if not account_id or k == account_id}
+    async for row in recovered_statement_rows(db, export_accounts):
+        writer.writerow(row)
+
     buf.seek(0)
     filename = f"exness_statement_{datetime.now(UTC).strftime('%Y%m%d')}.csv"
     return StreamingResponse(
@@ -2495,6 +2499,9 @@ async def export_full_exness_statement_xlsx(
                 *projection.get(d.id, ()),
             ]
         )
+
+    async for row in recovered_statement_rows(db, {a.id: a for a in accounts}):
+        ws_deals.append(row)
 
     # Sheet 3: Positions
     ws_pos = wb.create_sheet("Positions")
