@@ -52,8 +52,9 @@
 - **Layouts:** `FixedLayout` (`header`, `kpi`, `toolbar`, `inspector`, `children`), `AnalyticsLayout` (`header`, `tabs`, `filters`, `children`), `MultiPaneLayout` (`header`, `toolbar`, `docked`, `children`), `DashboardLayout` (`header`, `toolbar`, `children`).
 - **StatusBar:** `StatusBar` (`left`, `right` — 26px; returns `null` when empty).
 - **Splitter:** `Splitter` (`orientation`, `value`, `min`, `max`, `defaultSize`, `reverse`, `onResize`, `onCommit`, `onReset`).
-- **WorkspaceToolbar:** `WorkspaceToolbar` (`mode`, `onModeChange`, `panels`, `onTogglePanel`, `focusedPanelId`, `onExitFocus`, `presets`, `activePresetId`, `onSelectPreset`, `onSavePreset`, `onResetLayout`) — Stage 5: compact `IconButton` panel toggles + anchored Popover preset naming (never stretches toolbar).
-- **State Hook:** `useWorkspaceLayout(scope, defaultPanels, defaultMode)` → `{ state, setMode, togglePanel, commitPanelSize, resetPanelSize, focusPanel, savePreset, selectPreset, deletePreset, resetLayout }`.
+- **WorkspaceToolbar:** `WorkspaceToolbar` (`mode?`, `onModeChange?`, `panels`, `onTogglePanel`, `focusedPanelId`, `onFocusChart?`, `onExitFocus`, `extraActions?`, `presets`, `activePresetId`, `onSelectPreset`, `onSavePreset`, `onResetLayout`) — compact `IconButton` panel toggles (`intelligence` / `microstructure` / `dock`), Chart Focus/Restore, optional `MultiChart` handoff action, and anchored Popover preset naming.
+- **AssetIntelligencePanel:** `frontend/src/components/terminal/AssetIntelligencePanel.tsx` — left-pane `240px` institutional analytics panel for Asset Terminal (8 collapsible real-data blocks: Market Snapshot, Volatility/ATR, Technical Analysis + MTF matrix, Key Levels EA+S/R, Trading Robot, Exposure, Upcoming Economic Events, Instrument Specification; asset-class aware, independent vertical scroll, matching skeleton).
+- **State Hook:** `useWorkspaceLayout(scope, defaultPanels, defaultMode)` → `{ state, setMode, togglePanel, commitPanelSize, resetPanelSize, focusPanel, savePreset, selectPreset, deletePreset, resetLayout }` (includes safe migration of legacy `watchlist` → `intelligence` and `multi` → `split` on `asset-terminal-*` preserving custom user presets).
 
 ---
 

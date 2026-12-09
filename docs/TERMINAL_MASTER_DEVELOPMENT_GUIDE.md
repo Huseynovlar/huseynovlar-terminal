@@ -37,7 +37,7 @@ Huseynovlar/huseynovlar-terminal/
 │   └── src/
 │       ├── styles/             # tokens.css (SSOT v1.3), motion.css (§31 + Sidebar + ::after tick flash), styles.css, presets/terminal-pro.css
 │       ├── design-system/      # Canonical UI library (@/design-system) + examples/ReferenceTemplates.tsx
-│       ├── components/         # core/ (DataTable, PageHeader, RouteSkeleton, TerminalSkeleton, DropSelect), terminal/ (AssetTerminalView, KLineChartPro), m5/, pro/, ui/
+│       ├── components/         # core/ (DataTable, PageHeader, RouteSkeleton, TerminalSkeleton, DropSelect), terminal/ (AssetTerminalView, AssetIntelligencePanel, KLineChartPro, MicrostructurePanel), m5/, pro/, ui/
 │       ├── framework/          # TerminalShellLayout, api-client (WS-RPC + HTTP), use-live-socket (LiveEventBus), terminal-store, i18n (ru/en/az)
 │       ├── stores/             # preferences/ (Theme, Density, Scale 90-150%, Motion, Quote Flash), market-quotes-store
 │       ├── services/           # tauriBridge.ts, desktopTransportCoordinator.ts

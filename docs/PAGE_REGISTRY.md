@@ -31,21 +31,21 @@ Authoritative registry of all production routes, secondary Tauri windows, error/
 |---|---|---|---|---|---|
 | `PG-DASHBOARD` | `/dashboard` | `frontend/src/routes/(main)/dashboard/index.tsx`, `home/index.tsx` | `DashboardLayout` | Widget grid `ScrollArea` | All Authenticated |
 | `PG-PORTFOLIO` | `/portfolio` | `frontend/src/routes/(main)/_terminal/portfolio.index.tsx` → `dashboard/hubs/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | All Authenticated |
-| `PG-PORTFOLIO-CODE` | `/portfolio/$code` | `frontend/src/routes/(main)/_terminal/portfolio.$code.tsx` (`AssetTerminalView.tsx`) | `MultiPaneLayout` (`TerminalWorkspaceShell`) | Independent Watchlist / DOM / Tape / Dock | All Authenticated |
+| `PG-PORTFOLIO-CODE` | `/portfolio/$code` | `frontend/src/routes/(main)/_terminal/portfolio.$code.tsx` (`AssetTerminalView.tsx`, `AssetIntelligencePanel.tsx`) | `MultiPaneLayout` (`TerminalWorkspaceShell`) | Independent Asset Intelligence (`240px`) / DOM (`280px`) / Dock (`188px`) | All Authenticated |
 | `PG-ACCOUNTS` | `/accounts` | `frontend/src/routes/(main)/_terminal/accounts.tsx` → `dashboard/accounts/index.tsx` | `FixedLayout` | `DataTable` + Inspector | View: All / Mutate: Operator+ |
 | `PG-ROBOTS` | `/robots` | `frontend/src/routes/(main)/_terminal/robots.tsx` → `dashboard/robots/index.tsx` | `FixedLayout` | `DataTable` + Inspector | View: All / Kill Switch: Operator+ (2FA) |
-| `PG-JOURNAL` | `/journal` | `frontend/src/routes/(main)/_terminal/journal.tsx` → `dashboard/journal/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | All Authenticated |
+| `PG-JOURNAL` | `/journal` | `frontend/src/routes/(main)/_terminal/journal.tsx` → `dashboard/journal/index.tsx` | `FixedLayout` / `AnalyticsLayout` | `DataTable` (`trades`) / Inner `ScrollArea` | All Authenticated |
 | `PG-TREASURY` | `/treasury` | `frontend/src/routes/(main)/_terminal/treasury.tsx` → `dashboard/treasury/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | View: All / Mutate: Operator+ |
 | `PG-ANALYTICS` | `/analytics` | `frontend/src/routes/(main)/_terminal/analytics.tsx` → `dashboard/analytics/route.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
 | `PG-DIVIDENDS` | `/dividends` | `frontend/src/routes/(main)/_terminal/dividends.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
 | `PG-BRIEFS` | `/briefs` | `frontend/src/routes/(main)/_terminal/briefs.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
-| `PG-ALERTS` | `/alerts` | `frontend/src/routes/(main)/_terminal/alerts.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | All Authenticated |
+| `PG-ALERTS` | `/alerts` | `frontend/src/routes/(main)/_terminal/alerts.tsx` | `FixedLayout` | `DataTable` rows scroll | All Authenticated |
 | `PG-CALCULATORS` | `/calculators` | `frontend/src/routes/(main)/_terminal/calculators.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
 | `PG-CONSOLE` | `/console` | `frontend/src/routes/(main)/_terminal/console.tsx` | `FixedLayout` | Output `scroll-owner` | All Authenticated |
-| `PG-RES-MARKETS` | `/research/markets` | `frontend/src/routes/(main)/_terminal/research.markets.tsx` | `AnalyticsLayout` | Table + Inspector | All Authenticated |
+| `PG-RES-MARKETS` | `/research/markets` | `frontend/src/routes/(main)/_terminal/research.markets.tsx` | `FixedLayout` | Table + Inspector | All Authenticated |
 | `PG-RES-LISTS` | `/research/lists` | `frontend/src/routes/(main)/_terminal/research.lists.tsx` | `AnalyticsLayout` | Table + Inspector | All Authenticated |
 | `PG-MARKETS` | `/markets` | `frontend/src/routes/(main)/_terminal/markets.index.tsx` → `dashboard/tickers/index.tsx` | `FixedLayout` | Table `ScrollArea` + sticky `thead` | All Authenticated |
-| `PG-ASSET-TERM` | `/markets/$symbol`, `/asset/$symbol`, `/assets/$symbol` | `AssetTerminalView.tsx`, `KLineChartPro.tsx`, `OrderBookAndTicks.tsx` | `MultiPaneLayout` (`TerminalWorkspaceShell`) | Independent Watchlist / DOM / Tape / Dock | All Authenticated |
+| `PG-ASSET-TERM` | `/markets/$symbol`, `/asset/$symbol`, `/assets/$symbol` | `AssetTerminalView.tsx`, `AssetIntelligencePanel.tsx`, `KLineChartPro.tsx`, `MicrostructurePanel.tsx` | `MultiPaneLayout` (`TerminalWorkspaceShell`) | Independent Asset Intelligence (`240px`) / DOM (`280px`) / Dock (`188px`) | All Authenticated |
 | `PG-MULTICHART` | `/multichart` | `frontend/src/routes/(main)/_terminal/multichart.tsx` → `dashboard/multichart/index.tsx` | `MultiPaneLayout` | Chart panes | All Authenticated |
 | `PG-HEATMAP` | `/heatmap` | `frontend/src/routes/(main)/_terminal/heatmap.tsx` → `dashboard/treemap/route.tsx` | `FixedLayout` | Treemap canvas fills viewport | All Authenticated |
 | `PG-STAT-ARB` | `/stat-arb` | `frontend/src/routes/(main)/_terminal/stat-arb.tsx` → `dashboard/stat-arb/index.tsx` | `AnalyticsLayout` | Linked panes | All Authenticated |

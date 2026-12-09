@@ -73,6 +73,10 @@ function clampSize(size: number, minSize: number, maxSize?: number): number {
   return maxSize !== undefined ? Math.min(maxSize, clampedMin) : clampedMin;
 }
 
+const LEGACY_PANEL_ALIASES: Record<string, readonly string[]> = {
+  intelligence: ["watchlist"],
+};
+
 function mergePanelsWithDefaults(
   stored: unknown,
   defaults: readonly WorkspacePanelConfig[],
@@ -85,14 +89,29 @@ function mergePanelsWithDefaults(
     }
   }
   return defaults.map((def) => {
-    const saved = byId.get(def.id);
+    let saved = byId.get(def.id);
+    let migratedFromLegacy = false;
+    if (!saved) {
+      const aliases = LEGACY_PANEL_ALIASES[def.id];
+      if (aliases) {
+        for (const alias of aliases) {
+          const legacy = byId.get(alias);
+          if (legacy) {
+            saved = legacy;
+            migratedFromLegacy = true;
+            break;
+          }
+        }
+      }
+    }
     if (!saved) return { ...def };
     const size =
       typeof saved.size === "number" ? clampSize(saved.size, def.minSize, def.maxSize) : def.defaultSize;
     return {
       ...def,
-      visible: typeof saved.visible === "boolean" ? saved.visible : def.visible,
-      size,
+      // When migrating from legacy hidden Watchlist to Asset Intelligence, adopt the new default visibility & 240px width
+      visible: migratedFromLegacy ? def.visible : typeof saved.visible === "boolean" ? saved.visible : def.visible,
+      size: migratedFromLegacy ? def.defaultSize : size,
       symbol: typeof saved.symbol === "string" ? saved.symbol : def.symbol,
       timeframe: typeof saved.timeframe === "string" ? saved.timeframe : def.timeframe,
     };
@@ -123,6 +142,12 @@ export function createDefaultWorkspaceState(
   };
 }
 
+function normalizePersistedMode(mode: unknown, pageKey: string, defaultMode: ViewMode): ViewMode {
+  if (!isValidMode(mode)) return defaultMode;
+  if (mode === "multi" && pageKey.startsWith("asset-terminal")) return defaultMode;
+  return mode;
+}
+
 export function loadWorkspaceState(
   scope: WorkspaceScope,
   defaultPanels: readonly WorkspacePanelConfig[],
@@ -138,7 +163,7 @@ export function loadWorkspaceState(
     if (!parsed || parsed.version !== WORKSPACE_SCHEMA_VERSION) return fallback;
 
     const panels = mergePanelsWithDefaults(parsed.panels, defaultPanels);
-    const mode: ViewMode = isValidMode(parsed.mode) ? parsed.mode : defaultMode;
+    const mode: ViewMode = normalizePersistedMode(parsed.mode, scope.pageKey, defaultMode);
 
     const validPresets: WorkspacePreset[] = [fallback.presets[0]];
     if (Array.isArray(parsed.presets)) {
@@ -158,7 +183,7 @@ export function loadWorkspaceState(
           id: preset.id,
           name: preset.name.trim().slice(0, 48),
           pageKey: scope.pageKey,
-          mode: isValidMode(preset.mode) ? preset.mode : defaultMode,
+          mode: normalizePersistedMode(preset.mode, scope.pageKey, defaultMode),
           panels: mergePanelsWithDefaults(preset.panels, defaultPanels),
           builtIn: false,
         });

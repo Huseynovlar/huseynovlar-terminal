@@ -216,7 +216,9 @@ export interface WorkspaceToolbarProps {
   panels?: readonly WorkspacePanelConfig[];
   onTogglePanel?: (panelId: string) => void;
   focusedPanelId?: string | null;
+  onFocusChart?: () => void;
   onExitFocus?: () => void;
+  extraActions?: React.ReactNode;
   presets?: readonly WorkspacePreset[];
   activePresetId?: string;
   onSelectPreset?: (presetId: string) => void;
@@ -238,7 +240,7 @@ const MULTI_LAYOUT_ITEMS: ReadonlyArray<{ id: MultiChartSlotLayout; label: strin
 ];
 
 function resolvePanelIcon(panelId: string, visible: boolean): React.ReactNode {
-  if (panelId === "watchlist") return <PanelLeft />;
+  if (panelId === "intelligence" || panelId === "watchlist") return <PanelLeft />;
   if (panelId === "microstructure" || panelId === "dom") return <PanelRight />;
   if (panelId === "dock" || panelId === "positions") return <PanelBottom />;
   return visible ? <Eye /> : <EyeOff />;
@@ -252,7 +254,9 @@ export function WorkspaceToolbar({
   panels,
   onTogglePanel,
   focusedPanelId,
+  onFocusChart,
   onExitFocus,
+  extraActions,
   presets,
   activePresetId,
   onSelectPreset,
@@ -297,7 +301,7 @@ export function WorkspaceToolbar({
         className,
       )}
     >
-      {/* Left: Compact IconButtons for Watchlist / DOM / Bottom Dock visibility (MD v1.4 §3.22) */}
+      {/* Left: Compact IconButtons for Asset Intelligence / DOM / Bottom Dock visibility */}
       <div className="flex min-w-0 items-center gap-1">
         {panels && onTogglePanel
           ? panels.map((panel) => (
@@ -315,7 +319,7 @@ export function WorkspaceToolbar({
           : null}
       </div>
 
-      {/* Right: Single/Split/Multi, Multi grid count, Focus, Custom Preset DropSelect, Save Popover, Reset */}
+      {/* Right: Optional mode selector, Focus/Restore Chart, extraActions (MultiChart), Presets, Save, Reset */}
       <div className="flex shrink-0 items-center gap-1.5">
         {mode && onModeChange ? (
           <SegmentedControl
@@ -345,9 +349,19 @@ export function WorkspaceToolbar({
             onClick={onExitFocus}
             title="Восстановить раскладку (Esc)"
           >
-            Выйти из Focus
+            Восстановить
           </TerminalButton>
+        ) : onFocusChart ? (
+          <IconButton
+            size="sm"
+            variant="secondary"
+            icon={<Square />}
+            onClick={onFocusChart}
+            label="Фокус на основном графике"
+          />
         ) : null}
+
+        {extraActions}
 
         {presets && presets.length > 0 && onSelectPreset ? (
           <DropSelect

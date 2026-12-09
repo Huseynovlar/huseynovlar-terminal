@@ -1,15 +1,15 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 
-export type WorkspaceFocusTarget = "chart" | "watchlist" | "microstructure" | "dock" | null;
+export type WorkspaceFocusTarget = "chart" | "intelligence" | "watchlist" | "microstructure" | "dock" | null;
 
 interface TerminalWorkspaceShellProps {
   /** 44px single-line top bar (ticker switcher, price, KPIs, actions). */
   topBar: ReactNode;
-  /** Optional 40px WorkspaceToolbar (panel toggles, Single/Split/Multi, Focus, Named Presets). */
+  /** Optional 40px WorkspaceToolbar (panel toggles, Focus/Restore, MultiChart link, Named Presets). */
   workspaceToolbar?: ReactNode;
   /** Optional inline banner below top bar (e.g. AI Brief). */
   banner?: ReactNode;
-  /** Optional left side pane (e.g. compact Watchlist). */
+  /** Optional left side pane (e.g. Asset Intelligence). */
   leftPane?: ReactNode;
   /** Desktop pixel width for the left side pane (clamped to 200px..30vw). */
   leftWidth?: number;
@@ -21,7 +21,7 @@ interface TerminalWorkspaceShellProps {
   mainPane: ReactNode;
   /** Optional right side pane (e.g. MicrostructurePanel: DOM + Tick Chart). */
   sidePane?: ReactNode;
-  /** Desktop pixel width for the right side pane (clamped to 280px..38vw). */
+  /** Desktop pixel width for the right side pane (clamped to 240px..38vw). */
   sideWidth?: number;
   /** Whether the right side pane is currently visible. */
   sideVisible?: boolean;
@@ -46,10 +46,10 @@ interface TerminalWorkspaceShellProps {
 }
 
 /**
- * Unified edge-to-edge full-viewport trading workspace template (MD v1.3 §10, §12).
+ * Unified edge-to-edge full-viewport trading workspace template (MD v1.4 §10, §12).
  * - Stretches cleanly to 100% viewport height with zero empty bottom strips.
- * - Supports independent hide/show/resize of Watchlist (left), DOM/Tick Tape (right), and Bottom Dock.
- * - Supports transient Focus Mode for ANY panel (including non-first panels) without unmounting `mainPane`.
+ * - Supports independent hide/show/resize of Asset Intelligence (left), DOM/Tick Tape (right), and Bottom Dock.
+ * - Supports transient Focus Mode for ANY panel (including chart focus) without unmounting `mainPane`.
  */
 export function TerminalWorkspaceShell({
   topBar,
@@ -61,19 +61,20 @@ export function TerminalWorkspaceShell({
   onLeftResizeStart,
   mainPane,
   sidePane,
-  sideWidth = 300,
+  sideWidth = 280,
   sideVisible = true,
   onSideResizeStart,
   strip,
   bottomDock,
-  dockHeight = 200,
+  dockHeight = 188,
   dockCollapsed = false,
   dockVisible = true,
   onDockResizeStart,
   focusedPanel = null,
   overlays,
 }: TerminalWorkspaceShellProps) {
-  const showLeft = Boolean(leftPane) && (focusedPanel === "watchlist" || (!focusedPanel && leftVisible));
+  const isLeftFocused = focusedPanel === "intelligence" || focusedPanel === "watchlist";
+  const showLeft = Boolean(leftPane) && (isLeftFocused || (!focusedPanel && leftVisible));
   const showChart = !focusedPanel || focusedPanel === "chart";
   const showRight = Boolean(sidePane) && (focusedPanel === "microstructure" || (!focusedPanel && sideVisible));
   const showStrip = Boolean(strip) && !focusedPanel;
@@ -101,24 +102,24 @@ export function TerminalWorkspaceShell({
       {/* OPTIONAL INLINE BANNER */}
       {banner}
 
-      {/* 2. MAIN WORKSPACE: LEFT WATCHLIST + CHART + RIGHT DOM/TAPE */}
+      {/* 2. MAIN WORKSPACE: LEFT ASSET INTELLIGENCE + CHART + RIGHT DOM/TAPE */}
       <div
         className={`flex min-h-0 flex-col lg:flex-row lg:overflow-hidden ${
           showUpperRow ? "flex-1" : "hidden"
         }`}
       >
-        {/* LEFT PANE (Watchlist) */}
+        {/* LEFT PANE (Asset Intelligence) */}
         {leftPane ? (
           <>
             <div
               className={
                 !showLeft
                   ? "hidden"
-                  : focusedPanel === "watchlist"
+                  : isLeftFocused
                     ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-surface)]"
                     : "flex h-[320px] min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:h-auto lg:w-[var(--ws-left-w)] lg:min-w-[200px] lg:max-w-[30vw] lg:border-b-0"
               }
-              style={focusedPanel === "watchlist" ? undefined : { ["--ws-left-w" as string]: `${leftWidth}px` }}
+              style={isLeftFocused ? undefined : { ["--ws-left-w" as string]: `${leftWidth}px` }}
             >
               {leftPane}
             </div>

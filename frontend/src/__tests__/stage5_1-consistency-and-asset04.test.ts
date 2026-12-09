@@ -222,13 +222,78 @@ describe("Stage 5.1 — ASSET-04 Deal Counter & Marker Sync Regressions", () => 
 });
 
 describe("Stage 5.1 — Asset Terminal, Markets Directory, AI Entrypoint & Profile Popover", () => {
-  it("AssetTerminalView consolidates AI actions into global Topbar, removes repeated Derivatives title, and wires Multi View ChartCell", () => {
+  it("AssetTerminalView removes Multi View & duplicate Watchlist, uses AssetIntelligencePanel (240/280/188px), MultiChart handoff, and preserves ASSET-04", () => {
     const src = readSrc("components/terminal/AssetTerminalView.tsx");
     assert.match(src, /setAiContextActions/);
     assert.doesNotMatch(src, /Деривативы и позиционирование — \{displayCode\}/);
-    assert.match(src, /data-multi-view-grid=\{multiLayout\}/);
+    assert.doesNotMatch(src, /data-multi-view-grid/);
+    assert.doesNotMatch(src, /<ChartCell\b/);
+    assert.doesNotMatch(src, /portfolioWatchlist/);
+    assert.match(src, /<AssetIntelligencePanel/);
+    assert.match(src, /id:\s*"intelligence".*size:\s*240/);
+    assert.match(src, /id:\s*"microstructure".*size:\s*280/);
+    assert.match(src, /id:\s*"dock".*size:\s*188/);
+    assert.match(src, /to:\s*"\/multichart"/);
     assert.match(src, /totalDealsCount=\{filteredDeals\.length\}/);
-    assert.match(src, /portfolioWatchlist/);
+
+    const intel = readSrc("components/terminal/AssetIntelligencePanel.tsx");
+    assert.match(intel, /Market Snapshot/);
+    assert.match(intel, /Волатильность/);
+    assert.match(intel, /Технический анализ/);
+    assert.match(intel, /Ключевые уровни/);
+    assert.match(intel, /Торговый робот/);
+    assert.match(intel, /Экспозиция/);
+    assert.match(intel, /Ближайшие события/);
+    assert.match(intel, /Спецификация/);
+  });
+
+  it("workspace-store safely migrates legacy 'watchlist' panel and 'multi' mode on Asset Terminal while preserving custom presets", async () => {
+    const { buildWorkspaceStorageKey, loadWorkspaceState } = await import(
+      "../design-system/layout/workspace-store.ts"
+    );
+    const scope = { userId: "u1", pageKey: "asset-terminal-portfolio", windowId: "main" };
+    const key = buildWorkspaceStorageKey(scope);
+    const legacyPayload = JSON.stringify({
+      version: 1,
+      activePresetId: "my-desk",
+      mode: "multi",
+      panels: [
+        { id: "watchlist", label: "Watchlist", visible: false, size: 224, defaultSize: 224, minSize: 196 },
+        { id: "microstructure", label: "DOM / Tick Tape", visible: true, size: 310, defaultSize: 296, minSize: 268 },
+        { id: "dock", label: "Нижняя панель", visible: true, size: 200, defaultSize: 188, minSize: 140 },
+      ],
+      presets: [
+        {
+          version: 1,
+          id: "my-desk",
+          name: "My Desk",
+          pageKey: scope.pageKey,
+          mode: "multi",
+          panels: [
+            { id: "watchlist", label: "Watchlist", visible: false, size: 224, defaultSize: 224, minSize: 196 },
+            { id: "microstructure", label: "DOM / Tick Tape", visible: false, size: 280, defaultSize: 280, minSize: 240 },
+            { id: "dock", label: "Нижняя панель", visible: true, size: 210, defaultSize: 188, minSize: 140 },
+          ],
+        },
+      ],
+    });
+    const defaults = [
+      { id: "intelligence", label: "Asset Intelligence", visible: true, size: 240, defaultSize: 240, minSize: 210, maxSize: 360 },
+      { id: "microstructure", label: "DOM / Tick Tape", visible: true, size: 280, defaultSize: 280, minSize: 240, maxSize: 460 },
+      { id: "dock", label: "Нижняя панель", visible: true, size: 188, defaultSize: 188, minSize: 140, maxSize: 420 },
+    ];
+    const loaded = loadWorkspaceState(scope, defaults, "split", {
+      getItem: (k: string) => (k === key ? legacyPayload : null),
+    });
+    assert.equal(loaded.mode, "split");
+    assert.equal(loaded.activePresetId, "my-desk");
+    assert.equal(loaded.panels.find((p) => p.id === "intelligence")?.size, 240);
+    assert.equal(loaded.panels.find((p) => p.id === "intelligence")?.visible, true);
+    assert.equal(loaded.panels.find((p) => p.id === "microstructure")?.size, 310);
+    const customPreset = loaded.presets.find((p) => p.id === "my-desk");
+    assert.ok(customPreset, "Custom user preset must be preserved");
+    assert.equal(customPreset.mode, "split");
+    assert.equal(customPreset.panels.find((p) => p.id === "microstructure")?.visible, false);
   });
 
   it("Markets Directory (P0) uses flex-1 min-h-0 scroll ownership and white 25/50/100 pagination footer", () => {

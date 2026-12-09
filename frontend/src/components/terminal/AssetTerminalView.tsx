@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ChevronDown,
   Copy,
+  LayoutGrid,
   Maximize2,
   Minimize2,
   MoreVertical,
@@ -24,24 +25,17 @@ import {
 
 import {
   IconButton,
-  type MultiChartSlotLayout,
   PageTabs,
   PanelHeader,
+  TerminalButton,
   useWorkspaceLayout,
-  type ViewMode,
   type WorkspacePanelConfig,
   WorkspaceToolbar,
 } from "@/design-system";
 import type { WorkspaceFocusTarget } from "@/framework/templates/TerminalWorkspaceShell";
 
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
-import {
-  ChartCell,
-  type ChartCellConfig,
-  type ChartTimeframe,
-  type CrosshairSyncEvent,
-  type ZoomSyncEvent,
-} from "@/components/multichart/ChartCell";
+import { AssetIntelligencePanel } from "@/components/terminal/AssetIntelligencePanel";
 import {
   filterRoundTripDeals,
   formatDealsCounterLabel,
@@ -240,9 +234,9 @@ export interface AssetTerminalViewProps {
  * - "Справочник рынков" (`mode="market"`): 24h market statistics, clean market chart & "★ Добавить в Мои активы" action.
  */
 const DEFAULT_ASSET_WORKSPACE_PANELS: WorkspacePanelConfig[] = [
-  { id: "watchlist", label: "Watchlist", visible: false, size: 224, defaultSize: 224, minSize: 196, maxSize: 340 },
-  { id: "microstructure", label: "DOM / Tick Tape", visible: true, size: 296, defaultSize: 296, minSize: 268, maxSize: 460 },
-  { id: "dock", label: "Позиции и данные", visible: true, size: 188, defaultSize: 188, minSize: 140, maxSize: 420 },
+  { id: "intelligence", label: "Asset Intelligence", visible: true, size: 240, defaultSize: 240, minSize: 210, maxSize: 360 },
+  { id: "microstructure", label: "DOM / Tick Tape", visible: true, size: 280, defaultSize: 280, minSize: 240, maxSize: 460 },
+  { id: "dock", label: "Нижняя панель", visible: true, size: 188, defaultSize: 188, minSize: 140, maxSize: 420 },
 ];
 
 export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
@@ -250,21 +244,20 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const canonSym = useMemo(() => canonicalMarketSymbol(symbol), [symbol]);
 
-  // Centralized Workspace Manager (MD §12): Watchlist / DOM / Dock hide, resize, Single/Split/Multi, Focus & Named Presets
+  // Centralized Workspace Manager (MD v1.4 §12): Asset Intelligence / DOM / Dock hide, resize, Chart Focus & Named Presets
   const workspace = useWorkspaceLayout(
     { userId: "default", pageKey: `asset-terminal-${mode}`, windowId: "main" },
     DEFAULT_ASSET_WORKSPACE_PANELS,
     "split",
   );
-  const watchlistPanel = workspace.state.panels.find((p) => p.id === "watchlist");
+  const intelligencePanel = workspace.state.panels.find((p) => p.id === "intelligence");
   const microPanel = workspace.state.panels.find((p) => p.id === "microstructure");
   const dockPanel = workspace.state.panels.find((p) => p.id === "dock");
-  const [watchlistFilter, setWatchlistFilter] = useState("");
 
   // Resizable cockpit layout persisted in localStorage + Workspace store
-  const [leftWidth, setLeftWidth] = useState<number>(() => watchlistPanel?.size ?? 224);
+  const [leftWidth, setLeftWidth] = useState<number>(() => intelligencePanel?.size ?? 240);
   const [rightWidth, setRightWidth] = useState<number>(() =>
-    microPanel?.size ?? readNumStorage(LS_RIGHT_W, 296, 268, 460),
+    microPanel?.size ?? readNumStorage(LS_RIGHT_W, 280, 240, 460),
   );
   const [dockHeight, setDockHeight] = useState<number>(() =>
     dockPanel?.size ?? readNumStorage(LS_DOCK_H, 188, 140, 420),
@@ -272,10 +265,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [dockCollapsed, setDockCollapsed] = useState(false);
 
   useEffect(() => {
-    if (watchlistPanel?.size) setLeftWidth(watchlistPanel.size);
+    if (intelligencePanel?.size) setLeftWidth(intelligencePanel.size);
     if (microPanel?.size) setRightWidth(microPanel.size);
     if (dockPanel?.size) setDockHeight(dockPanel.size);
-  }, [watchlistPanel?.size, microPanel?.size, dockPanel?.size]);
+  }, [intelligencePanel?.size, microPanel?.size, dockPanel?.size]);
 
   useEffect(() => {
     if (!workspace.state.focusedPanelId) return;
@@ -285,27 +278,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     window.addEventListener("keydown", onEsc);
     return () => window.removeEventListener("keydown", onEsc);
   }, [workspace.state.focusedPanelId, workspace.focusPanel]);
-
-  const handleWorkspaceModeChange = useCallback(
-    (nextMode: ViewMode) => {
-      workspace.setMode(nextMode);
-      workspace.focusPanel(null);
-      if (nextMode === "single") {
-        workspace.togglePanel("watchlist", false);
-        workspace.togglePanel("microstructure", false);
-        workspace.togglePanel("dock", false);
-      } else if (nextMode === "split") {
-        workspace.togglePanel("watchlist", false);
-        workspace.togglePanel("microstructure", true);
-        workspace.togglePanel("dock", true);
-      } else if (nextMode === "multi") {
-        workspace.togglePanel("watchlist", true);
-        workspace.togglePanel("microstructure", true);
-        workspace.togglePanel("dock", true);
-      }
-    },
-    [workspace],
-  );
 
   // Domain state
   const [hub, setHub] = useState<AssetHubDetail | null>(null);
@@ -419,9 +391,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switcherQuery, setSwitcherQuery] = useState("");
   const [switcherOptions, setSwitcherOptions] = useState<Array<{ code: string; name: string; group: string }>>([]);
-  const [portfolioWatchlist, setPortfolioWatchlist] = useState<Array<{ code: string; name: string; group: string }>>([]);
-  const [watchlistLoading, setWatchlistLoading] = useState(true);
-  const [watchlistError, setWatchlistError] = useState<string | null>(null);
+  const [chartTimeframe, setChartTimeframe] = useState<string>("M5");
+  const [latestBars, setLatestBars] = useState<ChartBundleResponse["bars"] | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [addingPortfolio, setAddingPortfolio] = useState(false);
@@ -430,120 +401,6 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     mode === "portfolio" || inPortfolio || deals.length > 0 || Boolean(pendingDealFocusRef.current)
       ? "portfolio"
       : "market";
-
-  // Multi View state (reuses MultiChart ChartCell engine — 2, 3, or 4 independent charts)
-  const MULTI_STORAGE_KEY = "ht_asset_multi_view_v1";
-  const [multiLayout, setMultiLayout] = useState<MultiChartSlotLayout>(() => {
-    if (typeof window === "undefined") return "2x1";
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(MULTI_STORAGE_KEY) || "null") as {
-        layout?: MultiChartSlotLayout;
-      } | null;
-      if (saved?.layout === "2x1" || saved?.layout === "3" || saved?.layout === "2x2") return saved.layout;
-    } catch {
-      // ignore
-    }
-    return "2x1";
-  });
-  const [multiSlots, setMultiSlots] = useState<ChartCellConfig[]>(() => {
-    const primarySym = canonicalMarketSymbol(symbol) || symbol.toUpperCase();
-    const fallbackSymbols = [primarySym, "USTEC", "US500", "BTCUSD"].map((s, idx) =>
-      idx === 0 ? primarySym : s === primarySym ? "XAUUSD" : s,
-    );
-    if (typeof window !== "undefined") {
-      try {
-        const saved = JSON.parse(window.localStorage.getItem(MULTI_STORAGE_KEY) || "null") as {
-          slots?: ChartCellConfig[];
-        } | null;
-        if (Array.isArray(saved?.slots) && saved.slots.length >= 2) {
-          return saved.slots.slice(0, 4).map((slot, idx) => ({
-            id: slot.id || `slot-${idx + 1}`,
-            symbol: idx === 0 ? primarySym : slot.symbol || fallbackSymbols[idx] || "USTEC",
-            timeframe: slot.timeframe || (idx === 0 ? "M5" : "M15"),
-            indicators: Array.isArray(slot.indicators) ? slot.indicators : [],
-            showMt5Zones: Boolean(slot.showMt5Zones),
-          }));
-        }
-      } catch {
-        // ignore
-      }
-    }
-    return fallbackSymbols.map((sym, idx) => ({
-      id: `slot-${idx + 1}`,
-      symbol: sym,
-      timeframe: (idx === 0 ? "M5" : idx === 1 ? "M15" : idx === 2 ? "H1" : "H4") as ChartTimeframe,
-      indicators: [],
-      showMt5Zones: idx === 0,
-    }));
-  });
-  const [activeMultiSlotId, setActiveMultiSlotId] = useState<string>("slot-1");
-  const [maximizedMultiSlotId, setMaximizedMultiSlotId] = useState<string | null>(null);
-  const [multiCrosshairEvent, setMultiCrosshairEvent] = useState<CrosshairSyncEvent | null>(null);
-  const [multiZoomEvent, setMultiZoomEvent] = useState<ZoomSyncEvent | null>(null);
-
-  const visibleMultiSlotCount = multiLayout === "2x1" ? 2 : multiLayout === "3" ? 3 : 4;
-  const visibleMultiSlots = useMemo(
-    () => multiSlots.slice(0, visibleMultiSlotCount),
-    [multiSlots, visibleMultiSlotCount],
-  );
-  const activeMultiSlot = useMemo(
-    () => visibleMultiSlots.find((s) => s.id === activeMultiSlotId) ?? visibleMultiSlots[0] ?? null,
-    [visibleMultiSlots, activeMultiSlotId],
-  );
-
-  // Persist Multi View layout & slots
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(MULTI_STORAGE_KEY, JSON.stringify({ layout: multiLayout, slots: multiSlots }));
-    } catch {
-      // ignore
-    }
-  }, [multiLayout, multiSlots]);
-
-  // Keep slot-1 synced when route symbol changes directly
-  useEffect(() => {
-    const nextSym = canonicalMarketSymbol(symbol) || symbol.toUpperCase();
-    setMultiSlots((prev) => {
-      if (prev.length === 0) return prev;
-      if (prev[0]?.symbol === nextSym) return prev;
-      return prev.map((s, idx) => (idx === 0 ? { ...s, symbol: nextSym } : s));
-    });
-  }, [symbol]);
-
-  // Auto-load authorized portfolio assets for Watchlist panel by default (§3.22)
-  useEffect(() => {
-    let active = true;
-    setWatchlistLoading(true);
-    setWatchlistError(null);
-    apiRequestPaged<{ code: string; name: string; group?: string; asset_class?: string }>("/assets", 1, 100)
-      .then((res) => {
-        if (!active) return;
-        const seen = new Set<string>();
-        const deduped: Array<{ code: string; name: string; group: string }> = [];
-        for (const item of res.items ?? []) {
-          if (!item?.code) continue;
-          const canon = canonicalMarketSymbol(item.code) || item.code.toUpperCase();
-          const group = item.group || item.asset_class || "";
-          const key = `${canon}::${group.toUpperCase()}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          deduped.push({ code: item.code, name: item.name || item.code, group });
-        }
-        setPortfolioWatchlist(deduped);
-        setSwitcherOptions((prev) => (prev.length > 0 ? prev : deduped));
-      })
-      .catch((err) => {
-        if (!active) return;
-        setWatchlistError(err instanceof Error ? err.message : "Не удалось загрузить портфель");
-      })
-      .finally(() => {
-        if (active) setWatchlistLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Load quick switcher options when dropdown is opened
   useEffect(() => {
@@ -1367,6 +1224,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const handleBundleLoaded = useCallback((bundle: ChartBundleResponse) => {
     sourceSwitchingRef.current = false;
     setSourceSwitching(false);
+    if (bundle.timeframe) {
+      setChartTimeframe(bundle.timeframe.toUpperCase());
+    }
+    if (Array.isArray(bundle.bars) && bundle.bars.length > 0) {
+      setLatestBars(bundle.bars);
+    }
     if (bundle.market_stats) {
       setMarketStats(bundle.market_stats);
       if (bundle.market_stats.price > 0 && prevPriceRef.current === null) {
@@ -1494,13 +1357,13 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     const startW = leftWidth;
     let latest = startW;
     const onMove = (mv: MouseEvent) => {
-      latest = Math.max(200, Math.min(360, startW + (mv.clientX - startX)));
+      latest = Math.max(210, Math.min(360, startW + (mv.clientX - startX)));
       setLeftWidth(latest);
     };
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
-      workspace.commitPanelSize("watchlist", Math.round(latest));
+      workspace.commitPanelSize("intelligence", Math.round(latest));
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -1512,7 +1375,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     const startW = rightWidth;
     let latest = startW;
     const onMove = (mv: MouseEvent) => {
-      latest = Math.max(280, Math.min(480, startW + (startX - mv.clientX)));
+      latest = Math.max(240, Math.min(460, startW + (startX - mv.clientX)));
       setRightWidth(latest);
       try {
         window.localStorage.setItem(LS_RIGHT_W, String(Math.round(latest)));
@@ -1745,8 +1608,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     [robots, selectedAccountId],
   );
 
-  const activeWorkspaceSymbol =
-    workspace.state.mode === "multi" && activeMultiSlot ? activeMultiSlot.symbol : displayCode;
+  const activeWorkspaceSymbol = displayCode;
 
   // Register contextual AI actions (AI Прогноз + AI Обзор) under single global Topbar AI Сводка (§1.4, §3.22)
   useEffect(() => {
@@ -1833,21 +1695,22 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     navigateBackWithState(router, mode === "portfolio" ? "/portfolio" : "/markets");
   };
 
-  const filteredWatchlist = useMemo(() => {
-    const q = watchlistFilter.trim().toLowerCase();
-    if (!q) return portfolioWatchlist;
-    return portfolioWatchlist.filter(
-      (opt) =>
-        opt.code.toLowerCase().includes(q) ||
-        opt.name.toLowerCase().includes(q) ||
-        opt.group.toLowerCase().includes(q),
-    );
-  }, [portfolioWatchlist, watchlistFilter]);
+  const handleOpenMultiChart = useCallback(() => {
+    const validTfs = ["M1", "M5", "M15", "H1", "H4", "D1"];
+    const baseTf = validTfs.includes(chartTimeframe) ? chartTimeframe : "M5";
+    const mtfSet = [baseTf, ...["M5", "M15", "H1", "H4"].filter((tf) => tf !== baseTf)].slice(0, 4);
+    void navigate({
+      to: "/multichart",
+      search: { symbol: displayCode, tfs: mtfSet.join(",") } as never,
+    });
+  }, [chartTimeframe, displayCode, navigate]);
+
+  const effectiveBars = latestBars ?? bootstrapBars?.bars ?? null;
 
   return (
     <TerminalWorkspaceShell
       leftWidth={leftWidth}
-      leftVisible={watchlistPanel?.visible ?? false}
+      leftVisible={intelligencePanel?.visible ?? true}
       onLeftResizeStart={startLeftResize}
       sideWidth={rightWidth}
       sideVisible={microPanel?.visible ?? true}
@@ -1859,14 +1722,22 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       focusedPanel={(workspace.state.focusedPanelId as WorkspaceFocusTarget) ?? null}
       workspaceToolbar={
         <WorkspaceToolbar
-          mode={workspace.state.mode}
-          onModeChange={handleWorkspaceModeChange}
-          multiLayout={multiLayout}
-          onMultiLayoutChange={setMultiLayout}
           panels={workspace.state.panels}
           onTogglePanel={workspace.togglePanel}
           focusedPanelId={workspace.state.focusedPanelId}
+          onFocusChart={() => workspace.focusPanel("chart")}
           onExitFocus={() => workspace.focusPanel(null)}
+          extraActions={
+            <TerminalButton
+              size="sm"
+              variant="secondary"
+              leftIcon={<LayoutGrid />}
+              onClick={handleOpenMultiChart}
+              title={`Открыть ${displayCode} (${chartTimeframe}) в MultiChart`}
+            >
+              MultiChart
+            </TerminalButton>
+          }
           presets={workspace.state.presets}
           activePresetId={workspace.state.activePresetId}
           onSelectPreset={workspace.selectPreset}
@@ -1876,93 +1747,32 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         />
       }
       leftPane={
-        <div className="flex h-full min-h-0 flex-1 flex-col">
-          <PanelHeader
-            title="Watchlist"
-            meta={watchlistLoading ? "…" : `Портфель · ${filteredWatchlist.length}`}
-            focused={workspace.state.focusedPanelId === "watchlist"}
-            onToggleFocus={() => workspace.focusPanel("watchlist")}
-            onClose={() => {
-              if (workspace.state.focusedPanelId === "watchlist") workspace.focusPanel(null);
-              workspace.togglePanel("watchlist", false);
-            }}
-          />
-          <div className="border-b border-[var(--border-subtle)] p-1.5">
-            <input
-              type="search"
-              value={watchlistFilter}
-              onChange={(e) => setWatchlistFilter(e.target.value)}
-              placeholder="Поиск в портфеле…"
-              className="h-[var(--control-sm)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none focus:border-[var(--focus-ring)]"
-            />
-          </div>
-          <div className="scroll-owner min-h-0 flex-1 overflow-y-auto">
-            {watchlistLoading ? (
-              <div className="space-y-1 p-2">
-                <TerminalSkeleton className="h-6 w-full" />
-                <TerminalSkeleton className="h-6 w-full" />
-                <TerminalSkeleton className="h-6 w-full" />
-              </div>
-            ) : watchlistError ? (
-              <div className="px-2 py-4 text-center text-[11px] text-[var(--color-loss)]">{watchlistError}</div>
-            ) : filteredWatchlist.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 px-2 py-4 text-center text-[11px] text-[var(--text-secondary)]">
-                <span>
-                  {portfolioWatchlist.length === 0
-                    ? "В портфеле пока нет отслеживаемых инструментов"
-                    : "По фильтру ничего не найдено"}
-                </span>
-                {portfolioWatchlist.length === 0 ? (
-                  <Link
-                    to="/portfolio"
-                    className="inline-flex h-[var(--control-xs)] items-center rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--color-primary)] hover:bg-[var(--bg-hover)]"
-                  >
-                    Открыть портфель
-                  </Link>
-                ) : null}
-              </div>
-            ) : (
-              filteredWatchlist.map((opt) => {
-                const isCurrent =
-                  canonicalMarketSymbol(opt.code) === canonicalMarketSymbol(activeWorkspaceSymbol);
-                return (
-                  <button
-                    key={`${opt.code}:${opt.group}`}
-                    type="button"
-                    onClick={() => {
-                      if (workspace.state.mode === "multi" && activeMultiSlot) {
-                        setMultiSlots((prev) =>
-                          prev.map((slot) =>
-                            slot.id === activeMultiSlot.id ? { ...slot, symbol: opt.code } : slot,
-                          ),
-                        );
-                        return;
-                      }
-                      if (mode === "portfolio") {
-                        void navigate({ to: "/dashboard/hubs/$code", params: { code: opt.code } });
-                      } else {
-                        void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: opt.code } });
-                      }
-                    }}
-                    className={`flex h-[var(--table-row-compact)] w-full items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2 text-left text-[11px] transition-colors duration-[var(--motion-micro)] ${
-                      isCurrent
-                        ? "bg-[var(--bg-selected)] font-semibold text-[var(--text-primary)]"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <AssetLogo symbol={opt.code} size={14} />
-                      <span className="truncate font-semibold text-[var(--text-primary)]">{opt.code}</span>
-                    </span>
-                    <span className="max-w-[90px] truncate text-[10px] text-[var(--text-secondary)]">
-                      {opt.name}
-                    </span>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
+        <AssetIntelligencePanel
+          symbol={displayCode}
+          mode={effectiveMode}
+          loading={loadingMeta && bootstrapLoading}
+          livePrice={displayPrice}
+          marketStats={marketStats}
+          bars={effectiveBars}
+          mtfConfluence={mtfConfluence}
+          mt5Zones={mt5Zones}
+          robots={filteredRobotsList}
+          positions={filteredOpenPositions}
+          calendarEvents={marketCalendar}
+          spec={{
+            assetClass: displayClass || tickerMeta?.asset_class || hub?.group || null,
+            exchange: tickerMeta?.exchange || null,
+            provider: selectedProvider || feedProvider || marketStats?.provider || null,
+            brokerSymbols: tickerMeta?.broker_symbols ?? hub?.broker_symbols,
+          }}
+          privacyMode={privacyMode}
+          focused={workspace.state.focusedPanelId === "intelligence"}
+          onToggleFocus={() => workspace.focusPanel("intelligence")}
+          onClose={() => {
+            if (workspace.state.focusedPanelId === "intelligence") workspace.focusPanel(null);
+            workspace.togglePanel("intelligence", false);
+          }}
+        />
       }
       topBar={
         <>
@@ -2337,106 +2147,23 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           </div>
 
           <div className="min-h-0 flex-1 overflow-hidden">
-            {workspace.state.mode === "multi" ? (
-              <div
-                data-multi-view-grid={multiLayout}
-                className={`grid h-full min-h-0 w-full gap-1 bg-[var(--bg-workspace)] p-1 ${
-                  maximizedMultiSlotId
-                    ? "grid-cols-1 grid-rows-1"
-                    : multiLayout === "2x1"
-                      ? "grid-cols-1 md:grid-cols-2 grid-rows-1"
-                      : multiLayout === "3"
-                        ? "grid-cols-1 md:grid-cols-2 grid-rows-2"
-                        : "grid-cols-1 md:grid-cols-2 grid-rows-2"
-                }`}
-              >
-                {visibleMultiSlots
-                  .filter((slot) => !maximizedMultiSlotId || slot.id === maximizedMultiSlotId)
-                  .map((slot, idx) => (
-                    <div
-                      key={slot.id}
-                      className={`min-h-0 min-w-0 ${
-                        !maximizedMultiSlotId && multiLayout === "3" && idx === 0 ? "md:col-span-2" : ""
-                      }`}
-                    >
-                      <ChartCell
-                        cell={slot}
-                        isActive={activeMultiSlot?.id === slot.id}
-                        isMaximized={maximizedMultiSlotId === slot.id}
-                        canClose={visibleMultiSlots.length > 2}
-                        syncCrosshair={true}
-                        syncZoom={false}
-                        crosshairEvent={multiCrosshairEvent}
-                        zoomEvent={multiZoomEvent}
-                        onBroadcastCrosshair={setMultiCrosshairEvent}
-                        onBroadcastZoom={setMultiZoomEvent}
-                        replayActive={false}
-                        replayPickingStart={false}
-                        replayStartTs={null}
-                        replayCursorTs={null}
-                        paperTrade={null}
-                        onSelect={() => setActiveMultiSlotId(slot.id)}
-                        onChangeSymbol={(nextSym) =>
-                          setMultiSlots((prev) =>
-                            prev.map((item) => (item.id === slot.id ? { ...item, symbol: nextSym } : item)),
-                          )
-                        }
-                        onChangeTimeframe={(nextTf) =>
-                          setMultiSlots((prev) =>
-                            prev.map((item) => (item.id === slot.id ? { ...item, timeframe: nextTf } : item)),
-                          )
-                        }
-                        onToggleIndicator={(ind) =>
-                          setMultiSlots((prev) =>
-                            prev.map((item) =>
-                              item.id === slot.id
-                                ? {
-                                    ...item,
-                                    indicators: item.indicators.includes(ind)
-                                      ? item.indicators.filter((x) => x !== ind)
-                                      : [...item.indicators, ind],
-                                  }
-                                : item,
-                            ),
-                          )
-                        }
-                        onToggleMt5Zones={() =>
-                          setMultiSlots((prev) =>
-                            prev.map((item) =>
-                              item.id === slot.id ? { ...item, showMt5Zones: !item.showMt5Zones } : item,
-                            ),
-                          )
-                        }
-                        onToggleMaximize={() =>
-                          setMaximizedMultiSlotId((prev) => (prev === slot.id ? null : slot.id))
-                        }
-                        onClose={() => {
-                          if (multiLayout === "2x2") setMultiLayout("3");
-                          else if (multiLayout === "3") setMultiLayout("2x1");
-                        }}
-                      />
-                    </div>
-                  ))}
-              </div>
-            ) : (
-              <KLineChartPro
-                symbol={displayCode}
-                mode={effectiveMode}
-                accountId={selectedAccountId === "ALL" ? null : selectedAccountId}
-                totalDealsCount={filteredDeals.length}
-                dealsLoading={loadingMeta || dealsLoading}
-                mt5Zones={mt5Zones}
-                focusedTrade={sideInspector?.kind === "trade" ? sideInspector.trade : null}
-                feedHealth={feedHealth}
-                feedProvider={feedProvider}
-                feedLatencyMs={feedLatencyMs}
-                initialBundle={bootstrapBars}
-                initialProviders={bootstrapProviders}
-                bootstrapLoading={bootstrapLoading}
-                onBundleLoaded={handleBundleLoaded}
-                onProviderChange={handleProviderChange}
-              />
-            )}
+            <KLineChartPro
+              symbol={displayCode}
+              mode={effectiveMode}
+              accountId={selectedAccountId === "ALL" ? null : selectedAccountId}
+              totalDealsCount={filteredDeals.length}
+              dealsLoading={loadingMeta || dealsLoading}
+              mt5Zones={mt5Zones}
+              focusedTrade={sideInspector?.kind === "trade" ? sideInspector.trade : null}
+              feedHealth={feedHealth}
+              feedProvider={feedProvider}
+              feedLatencyMs={feedLatencyMs}
+              initialBundle={bootstrapBars}
+              initialProviders={bootstrapProviders}
+              bootstrapLoading={bootstrapLoading}
+              onBundleLoaded={handleBundleLoaded}
+              onProviderChange={handleProviderChange}
+            />
           </div>
 
           {/* Full ep_ipc Inspector Modal */}
