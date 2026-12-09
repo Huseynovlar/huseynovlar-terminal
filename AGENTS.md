@@ -21,7 +21,7 @@ After successful synchronization, use task-scoped mandatory reading instead of l
 - Prefer semantic symbol navigation (Serena), structural search (ast-grep), or targeted rg/file reads, whichever is simplest. Use RTK for supported commands and Context Mode for large outputs when available; fall back to ordinary tools otherwise.
 - Use Context7 only for relevant external API documentation. Preserve full diagnostic output when compression obscures errors.
 - Avoid rereading unchanged material within a task; refresh relevant evidence after synchronization or edits.
-- Default to one agent. Delegate only bounded independent investigations or reviews when their benefit justifies additional context and cost. Subagents must not edit the shared working tree concurrently or commit/push independently.
+- Execute tasks with a single agent. Never spawn or delegate to subagents unless the user explicitly requests it for the current task, and only in exceptional cases. Follow the supplied specification strictly; do not expand scope, initiate unrelated investigations, or duplicate work. Preserve all required acceptance checks. If explicitly authorized, subagents must not edit the shared working tree concurrently or commit/push independently.
 - Run targeted tests during implementation, then every applicable mandatory verification in section 4. After repeated unsuccessful fixes, reassess the root cause rather than repeating the same approach.
 - Keep final reports concise and evidence-based; explicitly distinguish verified results from blocked checks.
 - Never add `[build-desktop]` to commit messages unless explicitly authorized by the repository owner.
