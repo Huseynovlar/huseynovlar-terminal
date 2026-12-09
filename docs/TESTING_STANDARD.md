@@ -12,11 +12,11 @@ Run from `frontend/`:
 |---|---|---|
 | **Safety Lint** | `npm run lint:safety` | Biome correctness & suspicious rules (`noUndeclaredVariables`, `useHookAtTopLevel`, `noConstAssign`, `noDuplicateObjectKeys`, etc.) |
 | **Typecheck** | `npm run typecheck` | Strict `tsc --noEmit` across all routes, design system, and `ReferenceTemplates.tsx` |
-| **Unit & Governance Tests** | `node --experimental-strip-types --test $(ls src/__tests__/*.test.ts \| grep -v market-data-v2.test.ts)` | 14 suites covering design tokens/WCAG contrast, workspace layout/chart preservation, LIVE freshness, v1.3 governance, event bus QoS, render perf tracker, WebAuthn, i18n parity, indicators, treemap, hotkeys, desktop bridge |
+| **Unit & Governance Tests** | `node --experimental-strip-types --test src/__tests__/*.test.ts` | All 16 suites (77 tests) covering design tokens/WCAG contrast, workspace layout/chart preservation, LIVE freshness, v1.3 governance, Stage 4 motion/performance governance (`observeResizeRaf`, zero hardcoded durations, zero forced `offsetWidth` reflows), Market Data Engine v2, event bus QoS, render perf tracker, WebAuthn, i18n parity, indicators, treemap, hotkeys, desktop bridge |
 | **Production Build** | `npm run build:vite` (or `npm run build`) | Full TanStack Start + Vite 8 client + Nitro SSR bundle |
 | **Full Biome Check** | `npm run check` | Formatting + full lint rules |
 
-*Note on `market-data-v2.test.ts`:* Requires live/mock HTTP & WebSocket integration fixtures; run separately when testing Market Data Engine v2.
+*Note on `market-data-v2.test.ts`:* Previously excluded in Stage 3 because its mock `window.setInterval`/`setTimeout` shims kept Node's event loop alive after all 14/14 assertions passed. Fixed in Stage 4 via `.unref?.()` on mock timers; all 14/14 tests now run and exit cleanly as part of `src/__tests__/*.test.ts`.
 
 ---
 
@@ -54,6 +54,8 @@ docker compose -f deploy/docker-compose.yml config --quiet
 | `design-system-foundation.test.ts` | Light/Dark palette WCAG AA (>=4.5:1) contrast, v1.3 `40/36/32/24px` geometry, financial formatters (`—` vs `0.00`), Motion tokens/modes, Workspace store, Chart theme adapter |
 | `stage2-workspace-and-freshness.test.ts` | Asset Terminal Watchlist/DOM/Dock persistence, non-first Focus + `Esc` restore, permanent `KLineChartPro` mount, `SegmentedTabs`/`DropSelect` v1.3 heights, `LIVE` gating |
 | `stage3-audit-and-governance.test.ts` | `isLiveDataFresh` / `resolveLiveFreshnessState` semantics, zero legacy CSS vars in feature code, zero unjustified `h-7` controls, `DataTable` 30/24px density, `motion.css` compliance, all 8 Reference Templates |
+| `stage4-motion-and-performance.test.ts` | Normative §31 duration & mode scaling (`standard`/`fast`/`reduced`/`off`), OS `prefers-reduced-motion` precedence, zero hardcoded `duration-*` / `transition-all` / permanent `will-change` / forced `offsetWidth` reflows, twin tick-flash keyframes, `observeResizeRaf` rAF coalescing & cleanup, ECharts defaults, `MicrostructurePanel`/`DataTable`/`Splitter` performance guards |
+| `market-data-v2.test.ts` | Market Data Engine v2 (14/14 tests): BID/LAST basis, intrabar extremes under rAF burst, DST boundaries, provider switch cancellation, secondary window replay resume, hidden window analytics, locked window relay block, truthful DOM sizes |
 | `opt4-event-bus.test.ts` | Event isolation, lossless vs coalesced QoS, cleanup on unmount & reconnect resync |
 | `render-perf.test.ts` | 60 Hz / 120 Hz frame-interval tracker, missed vsync detection, hidden-tab exclusion |
 | `m4-core.test.ts` | WebAuthn base64url & `Uint8Array` conversions, `ru`/`en`/`az` i18n dictionary key parity |

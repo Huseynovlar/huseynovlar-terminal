@@ -73,7 +73,8 @@ Before committing any new page or feature:
 
 1. `npm run lint:safety` passes (0 errors).
 2. `npm run typecheck` passes (0 errors).
-3. Unit & governance tests pass (`stage3-audit-and-governance.test.ts` enforces zero legacy CSS vars, zero unjustified `h-7` controls, Motion compliance, LIVE freshness).
+3. All unit & governance tests pass (`node --experimental-strip-types --test src/__tests__/*.test.ts` — enforces zero legacy CSS vars, zero unjustified `h-7` controls, zero hardcoded `duration-*` / `transition-all` / permanent `will-change` / forced `offsetWidth` reflows, Motion System §31 compliance, LIVE freshness, and Market Data Engine v2 invariants).
 4. `npm run build:vite` succeeds cleanly.
-5. Verified in Light & Dark themes, RU & EN locales, Standard & Compact table density, and keyboard navigation (`Tab`, `Esc`, focus ring).
-6. Updated [`docs/PAGE_REGISTRY.md`](./PAGE_REGISTRY.md), [`docs/UI_COMPONENTS.md`](./UI_COMPONENTS.md), and [`docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./TERMINAL_MASTER_DEVELOPMENT_GUIDE.md) if routes, components, or contracts changed.
+5. Charts, maps, and virtualized tables MUST coalesce resize/scroll updates via `observeResizeRaf` / `requestAnimationFrame` with clean unmount cancellation (zero idle rAF spin-loops, zero artificial 60 FPS cap).
+6. Verified in Light & Dark themes, RU & EN locales, Standard & Compact table density, Standard/Fast/Reduced/Off motion modes, and keyboard navigation (`Tab`, `Esc`, focus ring).
+7. Updated [`docs/PAGE_REGISTRY.md`](./PAGE_REGISTRY.md), [`docs/UI_COMPONENTS.md`](./UI_COMPONENTS.md), [`docs/MOTION_SYSTEM.md`](./MOTION_SYSTEM.md), and [`docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./TERMINAL_MASTER_DEVELOPMENT_GUIDE.md) if routes, components, or contracts changed.

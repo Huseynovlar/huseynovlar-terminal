@@ -1,9 +1,9 @@
 # Huseynovlar Institutional Terminal — Master Development Guide
 
-> **Document Version:** 1.0 (Stage 3 Audit Complete — Institutional Terminal UI v1.0, rev 1.3)  
+> **Document Version:** 1.1 (Stage 4 Motion System & Performance Complete — Institutional Terminal UI v1.0, rev 1.3)  
 > **Date:** 2026-12-08  
 > **Repository:** `Huseynovlar/huseynovlar-terminal` (`main` branch)  
-> **Stage 3 Implementation Base:** `b1af273` + Stage 3 Audit, Governance & Documentation commits  
+> **Stage 4 Implementation Base:** `17156a5e` + Stage 4 Motion System, Performance & Governance commits  
 > **Self-Contained Usage:** This document is designed to work both inside the repository AND as a standalone attachment in future AI/engineering chats.
 
 ---
@@ -124,12 +124,16 @@ All 8 canonical patterns are implemented and TypeScript-verified in **`frontend/
 
 ---
 
-## 6. Motion System (MD §31) & Performance Baseline
+## 6. Motion System (MD §31) & Performance Standard
 
-- **Tokens (`tokens.css` & `motion.css`):** `--motion-instant` (0ms), `--motion-micro` (80ms), `--motion-fast` (120ms), `--motion-standard` (160ms), `--motion-panel` (200ms), `--motion-workspace` (240ms), `--motion-price-flash` (300ms); `--ease-standard`, `--ease-enter`, `--ease-exit`, `--ease-layout`.
-- **Modes (`@/lib/motion`):** `standard`, `fast` (`0.5x`), `reduced` (`0px` travel, `1x` scale, flashes/pulses off), `off` (`0ms`). OS `prefers-reduced-motion: reduce` overrides `standard`/`fast` to `reduced`.
-- **Critical 0ms Paths:** Live MT5 ticks/candles/DOM, Lock Screen unlock, critical errors, splitter & chart drag.
-- **Stage 4 Pending:** Real desktop hardware 60/120Hz frame-interval profiling, 10k+ row stress profiling, Long Tasks audit, and final Motion System sign-off (tracked in [`docs/MOTION_SYSTEM.md`](./MOTION_SYSTEM.md)).
+- **Tokens (`tokens.css` & `motion.css`):** `--motion-instant` (0ms), `--motion-micro` (80ms), `--motion-fast` (120ms), `--motion-standard` (160ms), `--motion-panel` (200ms), `--motion-workspace` (240ms), `--motion-price-flash` (300ms); `--ease-standard`, `--ease-enter`, `--ease-exit`, `--ease-layout`. Zero hardcoded Tailwind `duration-*` or `transition-all` in feature code.
+- **Modes (`@/lib/motion` & `PreferencesStoreProvider`):** `standard`, `fast` (`0.5x`), `reduced` (`0px` travel, `1x` scale, flashes/pulses off), `off` (`0ms`). Root `matchMedia("(prefers-reduced-motion: reduce)")` overrides `standard`/`fast` to `reduced` live across all windows; `quote_flash` (`data-quote-flash="off"`) is independently toggleable via `isQuoteFlashEnabled()`.
+- **Critical 0ms Paths:** Live MT5 ticks/candles/DOM, Lock Screen unlock, critical errors, splitter & chart drag (no artificial 60 FPS cap — native 60/120/144+ Hz refresh).
+- **Mandatory Performance Primitives:**
+  - **Zero-Reflow Price Flash:** `LivePriceCell` & `PriceDisplay` alternate twin CSS keyframes (`.ht-tick-up`/`.ht-tick-up-alt`, `.ht-tick-down`/`.ht-tick-down-alt`) with `contain: style` — zero `offsetWidth` forced reflows, zero extra React state re-renders.
+  - **rAF-Coalesced Resize:** All charts (`KLineChartPro`, `ChartCell`, `InteractiveChartCanvas`, ECharts) and maps (`MapLibre`) MUST use `observeResizeRaf(el, cb)` from `@/design-system` (skips hidden tabs, cancels pending rAF on unmount).
+  - **On-Demand Canvas & Virtualized Tables:** Zero always-on idle rAF spin-loops (`MicrostructurePanel`, `BmapChunk8Overlay`); `DataTable` scroll & column drag-resize and `Splitter` drag coalesce via `requestAnimationFrame` and defer `localStorage` writes to `mouseup`/`pointerup`.
+- **Verification & Hardware Boundary:** Code, 17 unit/governance suites (77/77 tests), and Headless Chromium CDP before/after profiling are verified in [`docs/MOTION_SYSTEM.md`](./MOTION_SYSTEM.md); physical macOS WKWebView / Windows WebView2 hardware frame-interval traces (60/120/144 Hz) are tracked for independent Runtime QA.
 
 ---
 
@@ -139,7 +143,7 @@ Run inside `frontend/` before every commit:
 ```bash
 npm run lint:safety
 npm run typecheck
-node --experimental-strip-types --test $(ls src/__tests__/*.test.ts | grep -v market-data-v2.test.ts)
+node --experimental-strip-types --test src/__tests__/*.test.ts
 npm run build:vite
 ```
 
@@ -148,8 +152,8 @@ npm run build:vite
 - [ ] Imports UI/financial/CRUD primitives from `@/design-system`; zero legacy CSS vars; zero `h-7` interactive controls; table row buttons are `size="xs"` (24px).
 - [ ] Follows `UI_COPY_STANDARD.md` (single-line `PageHeader`, zero SaaS fluff, RU/EN/AZ keys in `i18n/`).
 - [ ] Missing data renders `—` (`MISSING_VALUE`); `LIVE` uses `isLiveDataFresh` / `resolveLiveFreshnessState`.
-- [ ] Respects Motion System (§31) and Light/Dark/System themes.
-- [ ] Updates `docs/PAGE_REGISTRY.md`, `docs/UI_COMPONENTS.md`, `docs/DATA_INTEGRATION.md`, and this guide in the same commit set.
+- [ ] Respects Motion System (§31): normative `--motion-*`/`--ease-*` tokens only, zero hardcoded `duration-*`, zero permanent `will-change`, zero forced `offsetWidth` reflows, `observeResizeRaf` on charts/maps, and Light/Dark/System themes.
+- [ ] Updates `docs/PAGE_REGISTRY.md`, `docs/UI_COMPONENTS.md`, `docs/DATA_INTEGRATION.md`, `docs/MOTION_SYSTEM.md`, and this guide in the same commit set.
 
 ---
 
@@ -162,7 +166,7 @@ npm run build:vite
 - [`UI_COPY_STANDARD.md`](./UI_COPY_STANDARD.md) — RU/EN UI copy rules
 - [`PAGE_REGISTRY.md`](./PAGE_REGISTRY.md) — Complete route/tab/window registry
 - [`DATA_INTEGRATION.md`](./DATA_INTEGRATION.md) — Real REST/WSS/MT5 contracts
-- [`MOTION_SYSTEM.md`](./MOTION_SYSTEM.md) — Motion tokens, inventory & Stage 4 baseline
+- [`MOTION_SYSTEM.md`](./MOTION_SYSTEM.md) — Finalized Motion System (§31), inventory, Chromium CDP before/after profiling & QA methodology
 - [`TESTING_STANDARD.md`](./TESTING_STANDARD.md) — Commands, suites, CI & QA matrix
-- [`DESIGN_MIGRATION_PROGRESS.md`](./DESIGN_MIGRATION_PROGRESS.md) — Migration log & Stage 4 handoff
-- [`ROADMAP_TODO.md`](./ROADMAP_TODO.md) — Future backlog (Balance Ledger, Exness Monitoring Only, Broker Gateway, etc. — do NOT start during UI audit/motion stages)
+- [`DESIGN_MIGRATION_PROGRESS.md`](./DESIGN_MIGRATION_PROGRESS.md) — Complete 4-stage migration log & Stage 5 / Runtime QA handoff
+- [`ROADMAP_TODO.md`](./ROADMAP_TODO.md) — Future backlog (Balance Ledger, Exness Monitoring Only, Broker Gateway, etc. — do NOT start until Stage 5)

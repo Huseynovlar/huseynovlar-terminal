@@ -124,7 +124,7 @@ Keep a component inside its route until it is reused by another feature. Do not 
 - **Honest `LIVE` Freshness & Precision:** Never gate `LIVE` solely on `livePrice !== null` or an open WebSocket; always use `isLiveDataFresh` / `resolveLiveFreshnessState`. Missing values MUST render `—` (`MISSING_VALUE`), never `0.00`.
 - **Typography:** Local `Inter` (`/fonts/inter/font.css`) with `.financial-number` (`tabular-nums lining-nums`); `IBM Plex Mono` only for technical logs/code.
 - **Monitoring & Analytics First:** Never add manual BUY/SELL order execution forms, execution endpoints, or trading shortcuts.
-- **Motion System (MD §31):** Consume `--motion-*` / `--ease-*` tokens and `@/lib/motion` helpers. Zero `animate-pulse`, zero `transition-all`, zero button/icon scale-on-hover/press, zero financial number count-up, 0ms delay on Lock Screen and live prices.
-- **Governance Gate:** Run `npm run lint:safety && npm run typecheck && node --experimental-strip-types --test $(ls src/__tests__/*.test.ts | grep -v market-data-v2.test.ts) && npm run build:vite`.
+- **Motion System & Performance (MD §31 — Stage 4 Enforced):** Consume `--motion-*` / `--ease-*` tokens and `@/lib/motion` (`observeResizeRaf`, `isQuoteFlashEnabled`, `useAnimatedPresence`, `useEffectiveMotionMode`, `getEChartsAnimationOption`). Zero `animate-pulse`, zero `transition-all`, zero hardcoded `duration-*`, zero permanent `will-change`, zero forced `offsetWidth` reflows on live price ticks, zero button/icon scale-on-hover/press, zero financial number count-up, 0ms delay on Lock Screen and live prices.
+- **Governance Gate:** Run `npm run lint:safety && npm run typecheck && node --experimental-strip-types --test src/__tests__/*.test.ts && npm run build:vite`.
 
 

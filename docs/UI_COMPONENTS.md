@@ -17,7 +17,8 @@
 
 ## 2. Motion Foundation (MD §31 — [`docs/MOTION_SYSTEM.md`](./MOTION_SYSTEM.md))
 - **CSS Variables:** `--motion-instant` (0ms), `--motion-micro` (80ms), `--motion-fast` (120ms), `--motion-standard` (160ms), `--motion-panel` (200ms), `--motion-workspace` (240ms), `--motion-price-flash` (300ms); `--ease-standard`, `--ease-enter`, `--ease-exit`, `--ease-layout`.
-- **JS Helpers (`@/design-system`):** `resolveEffectiveMotionMode`, `getMotionDurationMs`, `applyMotionModeToDom`, `useEffectiveMotionMode`, `useAnimatedPresence`, `getEChartsAnimationOption`.
+- **Zero-Reflow Price Flash:** Twin keyframes `.ht-tick-up` / `.ht-tick-up-alt` and `.ht-tick-down` / `.ht-tick-down-alt` (used by `LivePriceCell` & `PriceDisplay`, zero `offsetWidth` forced reflow, disabled automatically when `data-quote-flash="off"` or in `reduced`/`off` modes).
+- **JS Helpers (`@/design-system`):** `resolveEffectiveMotionMode`, `getMotionDurationMs`, `applyMotionModeToDom`, `isQuoteFlashEnabled`, `observeResizeRaf`, `useEffectiveMotionMode`, `useAnimatedPresence`, `getEChartsAnimationOption`.
 
 ---
 

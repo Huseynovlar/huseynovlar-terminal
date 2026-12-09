@@ -40,7 +40,7 @@ Before modifying code, verify `git status` and `origin/main` (`git fetch origin`
 - **Control & Input Scale (`40 / 36 / 32 / 24 px`):** `--control-lg` (40), `--control-md` (36), `--control-sm` (32), `--control-xs` (24 — mandatory inside table rows). Legacy 28px (`h-7`) controls are prohibited on interactive controls.
 - **No Legacy CSS Aliases in Feature Code:** Always use normative tokens (`--bg-workspace`, `--bg-surface`, `--bg-toolbar`, `--bg-control`, `--border-default`, `--border-subtle`, `--border-active`, `--text-primary`, `--text-secondary`, `--color-primary`, `--color-profit`, `--color-loss`, `--color-warning`, `--motion-*`, `--ease-*`). Never use legacy `--bg-canvas`, `--bg-panel`, `--bg-elevated`, `--border-strong`, `--text-muted`, `--bull`, `--bear`, `--accent-blue`, `--accent-amber`, `--dur-*`, or `--ease-pro`.
 - **No Empty Bottom Strips:** Use `FixedLayout`, `AnalyticsLayout`, `MultiPaneLayout`, or `DashboardLayout` with explicit `scroll-owner` (`ScrollArea`) and zero `h-[calc(100d?vh-X)]` hacks.
-- **Motion System (MD §31):** See [`docs/MOTION_SYSTEM.md`](./docs/MOTION_SYSTEM.md). Zero `animate-pulse`, zero `transition-all`, zero button scale-on-hover/press, zero financial number count-up, 0ms delay on Lock Screen, critical errors, and live prices.
+- **Motion System (MD §31):** See [`docs/MOTION_SYSTEM.md`](./docs/MOTION_SYSTEM.md). Zero `animate-pulse`, zero `transition-all`, zero hardcoded Tailwind `duration-*`, zero permanent `will-change`, zero button scale-on-hover/press, zero financial number count-up, zero forced `offsetWidth` reflows on live ticks (use twin keyframes + `isQuoteFlashEnabled`), rAF-coalesced `observeResizeRaf` for charts/maps, 0ms delay on Lock Screen, critical errors, and live prices.
 - **Untouched Shadcn Wrappers:** Do not modify files in `frontend/src/components/ui/` or `frontend/src/components/calendar/`.
 - **Reference Templates:** Start any new screen from [`frontend/src/design-system/examples/ReferenceTemplates.tsx`](./frontend/src/design-system/examples/ReferenceTemplates.tsx) and follow [`docs/TERMINAL_DEVELOPMENT_STANDARD.md`](./docs/TERMINAL_DEVELOPMENT_STANDARD.md).
 
@@ -53,7 +53,7 @@ After modifying frontend code, ALWAYS run inside `frontend/`:
 ```bash
 npm run lint:safety
 npm run typecheck
-node --experimental-strip-types --test $(ls src/__tests__/*.test.ts | grep -v market-data-v2.test.ts)
+node --experimental-strip-types --test src/__tests__/*.test.ts
 npm run build:vite
 ```
 

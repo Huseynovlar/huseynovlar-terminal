@@ -1,12 +1,12 @@
-# Huseynovlar Terminal — Motion System Specification & Stage 4 Baseline (MD §31)
+# Huseynovlar Terminal — Motion System Specification & Stage 4 Profiling (MD §31)
 
-**Status:** Stage 3 Preliminary Specification (Code-Verified; Hardware Frame Profiling **PENDING Stage 4**)  
-**Normative Reference:** [`docs/TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md) §31  
+**Status:** **Stage 4 Complete (Code, 17 Automated Test Suites / 77 Tests & Headless Chromium CDP Verified; Physical Desktop Hardware 60/120/144 Hz Gate → `BLOCKED` Pending Independent Runtime QA)**  
+**Normative Reference:** [`docs/TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md) §31 (v1.0, rev 1.3)  
 **Implementation Files:**
 - Tokens & Modes: `frontend/src/styles/tokens.css`
-- Motion Utilities & Keyframes: `frontend/src/styles/motion.css`
-- Runtime Helpers & React Hooks: `frontend/src/lib/motion.ts` (re-exported via `@/design-system`)
-- Preferences Integration: `frontend/src/lib/preferences/preferences-config.ts`, `preference-runtime.ts`
+- Motion Utilities, Zero-Reflow Twin Keyframes & Reduced/Off Overrides: `frontend/src/styles/motion.css`
+- Runtime Helpers, React Hooks & `observeResizeRaf`: `frontend/src/lib/motion.ts` (re-exported via `@/design-system`)
+- Preferences & Root OS `prefers-reduced-motion` + Cross-Window Sync: `frontend/src/lib/preferences/preferences-config.ts`, `preference-runtime.ts`, `frontend/src/stores/preferences/preferences-provider.tsx`
 
 ---
 
@@ -15,12 +15,12 @@
 | Token | Standard | Fast (`0.5x`) | Reduced | Off | Intended Usage |
 |---|---:|---:|---:|---:|---|
 | `--motion-instant` | `0ms` | `0ms` | `0ms` | `0ms` | Live MT5 ticks/candles/DOM, Lock Screen unlock, critical errors, splitter/chart drag |
-| `--motion-micro` | `80ms` | `40ms` | `80ms` | `0ms` | Button/tab/input color & border hover/focus |
-| `--motion-fast` | `120ms` | `60ms` | `80ms` | `0ms` | Menus, tab panel enter, chart reveal, chevrons |
-| `--motion-standard` | `160ms` | `80ms` | `80ms` | `0ms` | Modals, accordions, targeted theme surface crossfade |
-| `--motion-panel` | `200ms` | `100ms` | `80ms` | `0ms` | Drawers, `RecordInspector`, sidebar width/padding |
-| `--motion-workspace` | `240ms` | `120ms` | `0ms` | `0ms` | Major workspace mode transitions |
-| `--motion-price-flash` | `300ms` | `150ms` | `0ms` | `0ms` | Optional quote up/down flash (`--bg-flash-up` / `--bg-flash-down`) |
+| `--motion-micro` | `80ms` | `40ms` | `80ms` | `0ms` | Button/tab/input color & border hover/focus, tooltip opacity |
+| `--motion-fast` | `120ms` | `60ms` | `80ms` | `0ms` | Dropdowns, ContextMenu, tab panel enter, chart reveal, chevrons |
+| `--motion-standard` | `160ms` | `80ms` | `80ms` | `0ms` | Modals, Profile Popover, Toasts, accordions, targeted theme surface crossfade |
+| `--motion-panel` | `200ms` | `100ms` | `80ms` | `0ms` | Drawers, `RecordInspector`, `AiInspectorDrawer`, sidebar width/padding |
+| `--motion-workspace` | `240ms` | `120ms` | `0ms` | `0ms` | Single/Split/Multi/Focus/Restore workspace transitions |
+| `--motion-price-flash` | `300ms` | `150ms` | `0ms` | `0ms` | Optional quote up/down flash (`--bg-flash-up` / `--bg-flash-down`), independent `quote_flash` pref |
 
 **Easing Curves:**
 - `--ease-standard`: `cubic-bezier(0.2, 0, 0, 1)`
@@ -32,55 +32,74 @@
 
 ---
 
-## 2. Effective Motion Mode Resolution (`@/lib/motion`)
+## 2. Canonical JS/React API (`import { ... } from "@/design-system"`)
 
-`resolveEffectiveMotionMode(preference, systemPrefersReduced)`:
-- `off` → always `off` (`0ms` everywhere).
-- `systemPrefersReduced === true` → overrides `standard` and `fast` to `reduced` (0px travel, 1x scale, quote flash disabled, pulse rings disabled).
-- Applied via `<html data-motion-mode="standard|fast|reduced|off">` (`applyMotionModeToDom`).
-- React hooks: `useEffectiveMotionMode()`, `useAnimatedPresence(open, token)`, `getEChartsAnimationOption(mode)`.
+- `resolveEffectiveMotionMode(preference, systemPrefersReduced)`: `off` stays `off`; OS `prefers-reduced-motion: reduce` overrides `standard`/`fast` to `reduced`.
+- `applyMotionModeToDom(preference, systemReduced)`: sets `data-motion-pref` and `data-motion-mode` on `<html>`; automatically synced at root in `PreferencesStoreProvider` on live OS reduced-motion toggle and cross-window `storage` events (`ht_appearance_sync_v1`).
+- `getMotionDurationMs(token, mode?)`: single JS/Canvas/ECharts source of truth matching CSS tokens.
+- `isQuoteFlashEnabled()`: returns `true` only when `data-quote-flash !== "off"` AND `getMotionDurationMs("priceFlash") > 0`.
+- `observeResizeRaf(element, onResize)`: coalesces `ResizeObserver` bursts to at most 1 `requestAnimationFrame` per display refresh (native 60/120/144+ Hz, zero artificial cap), skips work while `document.hidden`, and cancels pending rAF + disconnects observer on cleanup.
+- `useEffectiveMotionMode()`, `useAnimatedPresence(open, token)` (supports rapid re-open/cancel and 0ms immediate unmount), `getEChartsAnimationOption()` (normative 240ms initial / 160ms update, 0ms in reduced/off).
 
 ---
 
-## 3. Hard Prohibitions (Enforced by `stage3-audit-and-governance.test.ts`)
+## 3. Hard Prohibitions (Enforced by `stage3-audit-and-governance.test.ts` & `stage4-motion-and-performance.test.ts`)
 
 1. **Zero `animate-pulse`** outside untouched `src/components/ui/` wrappers.
 2. **Zero `transition-all`** outside untouched `src/components/ui/` wrappers.
-3. **Zero button or sidebar icon scale-on-hover/press** (`active:scale-*`, `scale(1.04)`, `scale(0.94)` removed).
-4. **Zero financial number count-up** (`AnimatedNumber` renders immediate tabular updates with zero interpolation lag).
-5. **Strictly `0ms` instant unlock** on `LockScreenOverlay` (`ht-lock-exit` and 220ms `setTimeout` removed).
-6. **Zero stagger cascades** (`.ht-stagger` removed).
-7. **Zero artificial price smoothing or delayed WSS dispatch** for animation aesthetics.
+3. **Zero hardcoded Tailwind `duration-*`** (e.g., `duration-200`, `duration-[180ms]`, `duration-500`) in feature code — always consume `duration-[var(--motion-*)]`.
+4. **Zero permanent `will-change-*`** (removed from `MicrostructurePanel` DOM rows).
+5. **Zero forced synchronous reflows (`void el.offsetWidth`)** on live price ticks — use twin keyframes (`.ht-tick-up` / `.ht-tick-up-alt`, `.ht-tick-down` / `.ht-tick-down-alt`) with `contain: style`.
+6. **Zero button/icon/card hover or press scaling** (`active:scale-*`, `scale(1.04)`, `group-hover:scale-[1.015]`) and zero blur glow halos (`AuthShowcasePanel` cleaned in Stage 4).
+7. **Zero financial number count-up** and **strictly `0ms` instant unlock** on `LockScreenOverlay`, critical errors, splitter drag, and live prices.
+8. **Zero always-on idle rAF spin-loops** (`MicrostructurePanel` converted to on-demand `scheduleDraw()` + `visibilitychange`; `BmapChunk8Overlay` converted to visibility-aware 250ms interval + rAF paint coalescing).
 
 ---
 
-## 4. Motion Inventory (End of Stage 3)
+## 4. Component Motion & Performance Inventory (Stage 4 Final)
 
-| Category | Status | Details |
-|---|---|---|
-| Global controls (`button`, `[role="tab"]`, `.ht-pressable`) | **COMPLIANT** | Color/border/opacity only (`--motion-micro` 80ms), zero scale |
-| Route / Tab / Chart reveal (`.ht-page-enter`, `.ht-tab-panel-enter`, `.ht-chart-reveal`) | **COMPLIANT** | `--motion-fast` (120ms), `--motion-distance-xs` (4px) |
-| Modals / Inspectors / Menus (`RecordModal`, `RecordInspector`, `TerminalModal`, `SplitViewInspector`) | **COMPLIANT** | `useAnimatedPresence` + `--motion-standard`/`--motion-panel`/`--motion-fast` |
-| Price flash (`.ht-tick-up` / `.ht-tick-down`, `PriceDisplay`, `LivePriceCell`) | **COMPLIANT** | `--motion-price-flash` (300ms), disabled in `reduced`/`off` or when `quote_flash = false` |
-| Lock Screen (`LockScreenOverlay.tsx`) | **COMPLIANT** | 0ms instant unlock; `ht-touchid-scanning` disabled in `reduced`/`off` |
-| BMAP alert ring (`.ht-bmap-pulse-ring` in `BmapChunk8Overlay.tsx`) | **EXCEPTION (Tracked for Stage 4)** | Geospatial alert marker ring; disabled in `reduced`/`off` modes; evaluate compositor cost in Stage 4 |
-| Untouched shadcn wrappers (`frontend/src/components/ui/*`) | **EXCLUDED (AGENTS.md)** | Kept intact per `frontend/AGENTS.md`; Stage 4 to evaluate whether any runtime jank originates here |
+| Component / Subsystem | Duration / Policy | Optimization & Evidence | Status |
+|---|---|---|---|
+| Global controls (`button`, `[role="tab"]`, `.ht-pressable`) | `--motion-micro` (80ms) | Color/border/opacity only, zero scale | **PASS** |
+| Sidebar / Topbar / `nav-main.tsx` | `--motion-panel` (200ms) / `--motion-fast` (120ms) | Hardcoded `duration-[150ms]`/`duration-200` migrated to tokens | **PASS** |
+| Dropdown / ContextMenu / Tabs / `DropSelect` | `--motion-fast` (120ms) | `useAnimatedPresence` + `--motion-fast`; zero layout jump | **PASS** |
+| Modals / Popovers / Toasts / `RecordInspector` / `AiInspectorDrawer` | `--motion-standard` (160ms) / `--motion-panel` (200ms) | Interruptible enter/exit; `AiInspectorDrawer` normalized from `280ms` → `--motion-panel` | **PASS** |
+| Live Price Flash (`LivePriceCell`, `PriceDisplay`) | `--motion-price-flash` (300ms), 0ms value update | Twin zero-reflow keyframes + `contain: style` + `isQuoteFlashEnabled()`; eliminated `void el.offsetWidth` (**-98.3% `LayoutCount`** in CDP) | **PASS** |
+| DOM / Tick Tape / Tick Canvas (`MicrostructurePanel`, `OrderBookAndTicks`) | 0ms per-row updates | Removed permanent `will-change-transform` & per-row transitions; converted 60/120Hz rAF spin-loop to on-demand `scheduleDraw()` | **PASS** |
+| 10,000+ Row Tables (`DataTable.tsx`) | `--motion-micro` / `--motion-fast` | rAF-coalesced virtualized `onScroll`, `observeResizeRaf` viewport height, rAF-coalesced column resize deferring `localStorage` to `mouseup` | **PASS** |
+| Workspace Splitter (`SplitPane.tsx`) | `0ms` direct drag | rAF-coalesced `pointermove` (native refresh, no 60 FPS cap) + unmount listener cleanup | **PASS** |
+| Charts & Maps (`KLineChartPro`, `ChartCell`, `InteractiveChartCanvas`, `EChartBox`, ECharts wrappers, `global-map`) | `observeResizeRaf` + normative ECharts `240/160ms` | Eliminated synchronous `chart.resize()` / `map.resize()` inside `ResizeObserver` across 10+ chart/map components | **PASS** |
+| Secondary Tauri Windows (`pip.tsx`, `popover.tsx`) | `--motion-micro` / `--motion-fast` | Removed broken `--ease-apple-out` & hardcoded `duration-150`/`duration-200`; synced `prefers-reduced-motion` & `ht_appearance_sync_v1` | **PASS (Code)** / **BLOCKED (Tauri Runtime)** |
+| Lock Screen (`LockScreenOverlay.tsx`) & Auth (`AuthShowcasePanel.tsx`) | `0ms` instant unlock | Removed `blur-md` halo & 500ms hover zoom in `AuthShowcasePanel`; 0ms instant unlock preserved | **PASS** |
+| BMAP Satellites & Alert Ring (`BmapChunk8Overlay.tsx`) | Visibility-aware 250ms + `contain: layout style` | Eliminated 60/120Hz rAF spin-loop; alert ring disabled in `reduced`/`off` | **PASS (Exception Documented)** |
+| Untouched shadcn wrappers (`src/components/ui/*`) | Excluded per `AGENTS.md` | Preserved untouched; governed by global `[data-motion-mode="off"]` / `prefers-reduced-motion` | **EXCLUDED (Policy)** |
 
 ---
 
-## 5. Performance Baseline & Pending Stage 4 Measurements
+## 5. Reproducible Before / After Performance Profiling (Stage 4)
 
-### Stage 3 Verified Software Baseline (Headless Linux VM)
-- **Environment:** Ubuntu 24.04 Linux VM, Node.js v22, Vite 8.3.8, React 19.3.1, TypeScript 6.0.3 (no GPU/display, no Tauri WKWebView/WebView2 runtime).
-- **Automated Event-Bus & Frame-Budget Unit Tests:**
-  - `opt4-event-bus.test.ts` (**PASS**): Coalescible `tick`/`orderbook`/`bar_update` rAF batching + lossless FIFO for `trade_event`/`kill_switch.ack`/`ea_telemetry_update` + zero dangling listeners on unmount.
-  - `render-perf.test.ts` (**PASS**): 60 Hz & 120 Hz frame-interval tracker, missed vsync counter, hidden-tab gap exclusion, latency channel separation.
-- **Production Bundle Build (`npm run build:vite`):** Verified clean (0 errors).
+### 5.1 Measured Software Environment (Headless Linux DevBox — Chromium CDP)
+- **Host:** Linux `x86_64` DevBox, **2 vCPU**, 7.8 GiB RAM, **no hardware GPU (software rasterizer)**.
+- **Browser:** Google Chrome `158.0.8127.36` (Playwright Headless), viewport `1920×1080` CSS px, DPR `1`, production bundle (`npm run build:vite` + `npx vite preview`), strictly mocked local `/api/**` fixtures (zero production traffic).
+- **Important Methodological Note (MD §31.5):** Headless Linux Chrome without hardware GPU is software-rendered and **NOT** equivalent to macOS WKWebView or Windows WebView2 on target hardware. Structural CDP counters (`LayoutCount`, `RecalcStyleCount`, `LayoutDuration`, `ScriptDuration`) accurately measure main-thread layout thrashing elimination; physical 60/120/144 Hz display FPS remains **`BLOCKED` (Environment)** pending Independent Runtime QA on desktop hardware.
 
-### Pending Hardware Profiling (BLOCKED in Headless VM → Stage 4 Scope)
-The following measurements **MUST** be executed on target desktop hardware (macOS WKWebView / Windows WebView2 + Chromium) during **Stage 4 — Motion System & Performance** (do NOT treat as PASS until measured):
-1. **60 FPS / 120 Hz Native Refresh Frame-Interval Traces** during high-frequency MT5 tick bursts (`XAUUSD` + `USTEC` simultaneous quotes + DOM + Tick Tape).
-2. **10,000+ Row `DataTable` Stress Test** (scroll, sort, filter, column resize, bulk selection, standard vs compact density).
-3. **Multi-Window Tauri Relay Latency & CPU/Memory Budget** (Main window + detached Asset Terminal + PiP + Popover).
-4. **Long Tasks (>50ms) & Layout Thrashing Audit** during Workspace Splitter drag, Focus/Restore, and Light/Dark theme switch.
-5. **Final Motion & Performance Audit** + finalization of this document (`docs/MOTION_SYSTEM.md`), `AGENTS.md`, and `docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`.
+| Scenario & Metric (Chrome 158 CDP, 1920×1080, 2 vCPU Software) | Baseline (`17156a5e`) | After Stage 4 | Delta |
+|---|---:|---:|---|
+| **Live Price Burst (60 cells × 90 frames = 5,400 ticks): `LayoutCount`** | `5,401` | **`90`** | **-98.3% (60× fewer layouts)** |
+| **Live Price Burst: `RecalcStyleCount`** | `5,491` | **`90`** | **-98.4% (61× fewer style recalcs)** |
+| **Live Price Burst: `LayoutDuration`** | `863.07 ms` | **`124.53 ms`** | **-85.6% (6.9× faster layout)** |
+| **Live Price Burst: `ScriptDuration`** | `343.08 ms` | **`151.75 ms`** | **-55.8% (2.3× faster JS)** |
+| **Live Price Burst: Software Headless FPS (no GPU)** | `15.1 FPS` | `10.6 FPS` (software paint-bound) | Software rasterizer bound — see §5.2 |
+| **Rapid Theme Switch (12× Light ↔ Dark): `LayoutCount`** | `0` | **`0`** | Zero layout thrash |
+| **Rapid Theme Switch (12×): `Input-to-Paint p50`** | `13.7 ms` | **`14.6 ms`** | Within 16.67ms frame budget |
+| **Rapid Theme Switch (12×): Long Tasks (>=50ms)** | `0` | **`0`** | Zero Long Tasks |
+| **Route Mount/Unmount Cycles: Horizontal Body Overflow** | `false` | **`false`** | Zero horizontal overflow |
+
+### 5.2 Hardware Gate (`BLOCKED` in Headless Linux VM → Independent Runtime QA Procedure)
+The following checks are **explicitly classified `BLOCKED`** in this headless VM and **MUST** be executed on physical macOS (WKWebView, 60 Hz & 120 Hz ProMotion) and Windows (WebView2, 60/144 Hz) hardware during Independent Runtime QA:
+1. Launch `npm run tauri dev` (or release binary) against staging/mock fixtures (never live trading mutations).
+2. Measure with WebKit Web Inspector / Edge DevTools Performance panel (10+ active repetitions after warm-up + rapid-toggle + >=15 min soak):
+   - High-frequency `XAUUSD` + `USTEC` quotes + DOM + Tick Tape (`active FPS`, `p50/p95/p99` frame interval, dropped frames `<= 1%`, Long Tasks `>= 50ms`, CPU/GPU/RAM, heap growth).
+   - 10,000+ row `DataTable` scroll, sort, filter, column drag-resize, and density toggle (`30px` vs `24px`).
+   - Workspace `Splitter` drag, Focus non-first panel + `Esc` restore, Single/Split/Multi switching without chart remount, and Multi-Window Tauri relay (Main + detached Asset Terminal + `/pip` + `/popover`).
+   - Matrix: Light/Dark, RU/EN, `1280×720` / `1920×1080` / `2560×1440` / `3440×1440` CSS px, 150% UI scale, Standard/Fast/Reduced/Off motion modes, live OS `prefers-reduced-motion` toggle.

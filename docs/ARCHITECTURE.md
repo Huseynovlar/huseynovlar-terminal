@@ -1,8 +1,8 @@
 # Мастер-архитектура: Huseynovlar Institutional Multi-Asset Trading & Risk Terminal
 
 > [!NOTE]
-> **Актуальная архитектура (v1.0 rev 1.3 / Stage 3 Verified)** — персональный институциональный терминал мониторинга, аналитики и контроля автоматической торговли на домене **`https://terminal.huseynovlar.org`**, доступный **исключительно внутри NetBird VPN**.
-> **Визуальный стандарт:** **Huseynovlar Institutional Terminal UI v1.0 (редакция 1.3)** — локальный `Inter` (`tabular-nums`), палитра Light `#E9EEF5` / Dark `#10151D`, единый импорт `@/design-system`, элементы управления `40/36/32/24 px`, таблицы `30/24 px`, полная локализация **`RU / EN / AZ`**, Motion System (§31), 100% серверная персистентность настроек и графиков (см. [`TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md) и [`TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./TERMINAL_MASTER_DEVELOPMENT_GUIDE.md)).
+> **Актуальная архитектура (v1.0 rev 1.3 / Stage 4 Motion & Performance Verified)** — персональный институциональный терминал мониторинга, аналитики и контроля автоматической торговли на домене **`https://terminal.huseynovlar.org`**, доступный **исключительно внутри NetBird VPN**.
+> **Визуальный стандарт и производительность:** **Huseynovlar Institutional Terminal UI v1.0 (редакция 1.3)** — локальный `Inter` (`tabular-nums`), палитра Light `#E9EEF5` / Dark `#10151D`, единый импорт `@/design-system`, элементы управления `40/36/32/24 px`, таблицы `30/24 px`, полная локализация **`RU / EN / AZ`**, Motion System (§31, zero-reflow twin keyframes, `observeResizeRaf`, on-demand canvas rAF, rAF-coalesced `DataTable`/`Splitter`), 100% серверная персистентность настроек и графиков (см. [`TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md), [`MOTION_SYSTEM.md`](./MOTION_SYSTEM.md) и [`TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./TERMINAL_MASTER_DEVELOPMENT_GUIDE.md)).
 
 ---
 
