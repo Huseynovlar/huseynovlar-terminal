@@ -308,7 +308,7 @@ async def account_status(db, account):
 
     from app.modules.balance_ledger.domain import usd
     from app.modules.balance_ledger.flags import capture, visible
-    from app.modules.balance_ledger.history_sync import live, receipts
+    from app.modules.balance_ledger.history_sync import live, plausible, receipts
 
     if not capture(account.id):
         return {"state": "DISABLED"}
@@ -325,6 +325,8 @@ async def account_status(db, account):
     last_ack = await db.scalar(
         select(r.ack).where(r.ledger_account_id == owner).order_by(r.committed_at.desc()).limit(1)
     )
+    if row["last_ack_at"] is None:
+        last_ack = None
     e = s.events.c
     counts = (
         await db.execute(
@@ -425,7 +427,9 @@ async def account_status(db, account):
     delivery_reason = diagnostic.get("reason")
     if gaps and not delivery_reason:
         phase, delivery_reason = "GAP_REPAIR", "COVERAGE_GAP"
-    if expired:
+    if not plausible(row["available_from_msc"], row["available_until_msc"]):
+        phase, delivery_reason = "DEGRADED", "RANGE_REGRESSION"
+    elif expired:
         phase, delivery_reason = "DEGRADED", "LEASE_EXPIRED"
     return {
         "state": phase,

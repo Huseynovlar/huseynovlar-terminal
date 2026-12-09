@@ -67,8 +67,8 @@ void HistoryEnsureWorker()
       "\r\nexpertmode=0\r\n<inputs>\r\nLedgerWorkerParent="+IntegerToString(ChartID())+
       "\r\nLedgerWorkerLegacyCursor="+IntegerToString((long)g_lastSyncedDealTicket)+
       "\r\nInitialHistoryDays="+IntegerToString(InitialHistoryDays)+
-      "\r\nLedgerHistoryRepair=true\r\nLedgerHistoryFrom="+TimeToString(LedgerHistoryFrom,TIME_DATE|TIME_SECONDS)+
-      "\r\nLedgerHistoryUntil="+TimeToString(LedgerHistoryUntil,TIME_DATE|TIME_SECONDS)+
+      "\r\nLedgerHistoryRepair=true\r\nLedgerWorkerFromSec="+IntegerToString((long)LedgerHistoryFrom)+
+      "\r\nLedgerWorkerUntilSec="+IntegerToString((long)LedgerHistoryUntil)+
       "\r\nAccountApiKey="+AccountApiKey+"\r\nApiBaseUrl="+ApiBaseUrl+"\r\n</inputs>\r\n</expert>\r\n</chart>\r\n";
    int file=FileOpen(tpl,FILE_WRITE|FILE_TXT|FILE_UNICODE);
    if(file==INVALID_HANDLE) return;
@@ -126,10 +126,15 @@ bool HistoryEvent(ulong t,string &json)
    return true;
   }
 
+bool HistoryPlausibleRange(const long start,const long end)
+  {
+   return start>=946684800000 && start<end && end<=((long)TimeTradeServer()+86400)*1000;
+  }
+
 bool HistoryPage()
   {
    long start=ExtractJsonLongField(history_state,"window_from_msc",-1), end=ExtractJsonLongField(history_state,"window_until_msc",-1);
-   if(start<0 || end<=start || end-start>2678400000) return false;
+   if(!HistoryPlausibleRange(start,end) || end-start>2678400000) return false;
    static int scan=0,total=0,used=0,eligible=0;
    static ulong tickets[64];
    static long times[64];
@@ -214,9 +219,10 @@ void HistoryWorkerStep()
       history_diagnostic="";
       return;
      }
+   static int discovery_index=0;
    if(GetTickCount64()<history_due)
      {
-      if(history_legacy && GetTickCount64()>=history_legacy_due) HistoryLegacyCatchup();
+      if(discovery_index==0 && history_legacy && history_state=="" && GetTickCount64()>=history_legacy_due) HistoryLegacyCatchup();
       return;
      }
    history_legacy_selected=false;
@@ -241,23 +247,42 @@ void HistoryWorkerStep()
    else if(history_state=="" || ExtractJsonStringField(history_state,"state")=="SYNCED")
      {
       datetime now=TimeTradeServer();
-      datetime until=LedgerHistoryUntil>0?LedgerHistoryUntil:now;
-      if(until>now) until=now;
-      if(!HistorySelect(LedgerHistoryFrom,until)){ history_due=GetTickCount64()+10000; return; }
-      long start=(long)LedgerHistoryFrom*1000,end=(long)until*1000;
-      if(LedgerHistoryUntil>0 && until==LedgerHistoryUntil) end+=1000;
-      if(start==0 && HistoryDealsTotal()>0)
+      const long earliest=946684800; // 2000-01-01, before MT5 broker history
+      if(now<earliest || (LedgerWorkerFromSec!=0 && LedgerWorkerFromSec<earliest)
+         || (LedgerWorkerUntilSec!=0 && LedgerWorkerUntilSec<earliest))
+        { history_due=GetTickCount64()+30000; return; }
+      datetime until=(datetime)(LedgerWorkerUntilSec>0 && LedgerWorkerUntilSec<now ? LedgerWorkerUntilSec : now);
+      static int discovery_total=0;
+      static long discovery_first=0,discovery_end=0;
+      if(discovery_index==0)
         {
-         ulong first=HistoryDealGetTicket(0);
-         if(first==0 || !HistoryDealGetInteger(first,DEAL_TIME_MSC,start)) return;
+         if(!HistorySelect((datetime)LedgerWorkerFromSec,until)){ history_due=GetTickCount64()+10000; return; }
+         discovery_total=HistoryDealsTotal();
+         discovery_first=LedgerWorkerFromSec*1000;
+         discovery_end=(long)until*1000;
+         if(LedgerWorkerUntilSec>0 && until==LedgerWorkerUntilSec) discovery_end+=1000;
         }
-      if(start==0 && HistoryDealsTotal()==0)
-        { Print("[Ledger] No broker history boundary available"); history_due=GetTickCount64()+60000; return; }
-      if(start>=end){ history_due=GetTickCount64()+30000; return; }
+      if(LedgerWorkerFromSec==0)
+        {
+         int stop=(int)MathMin(discovery_total,discovery_index+2048);
+         for(;discovery_index<stop;discovery_index++)
+           {
+            ulong ticket=HistoryDealGetTicket(discovery_index);
+            long stamp;
+            if(ticket==0 || !HistoryDealGetInteger(ticket,DEAL_TIME_MSC,stamp) || stamp<earliest*1000)
+              { discovery_index=0; history_due=GetTickCount64()+30000; return; }
+            if(discovery_first==0 || stamp<discovery_first) discovery_first=stamp;
+           }
+         if(discovery_index<discovery_total) return;
+        }
+      long start=discovery_first,end=discovery_end;
+      discovery_index=0;
+      if(!HistoryPlausibleRange(start,end)){ history_due=GetTickCount64()+30000; return; }
       bool review=TimeLocal()>=history_review && history_state!="";
-      string body=StringFormat("{\"available_from_msc\":%I64d,\"available_until_msc\":%I64d,\"lease\":%s,\"recheck\":%s,\"force_range\":%s}",start,end,history_lease==""?"null":"\""+history_lease+"\"",review?"true":"false",(LedgerHistoryFrom>0 || LedgerHistoryUntil>0)?"true":"false");
+      string body=StringFormat("{\"available_from_msc\":%I64d,\"available_until_msc\":%I64d,\"lease\":%s,\"recheck\":%s,\"force_range\":%s}",start,end,history_lease==""?"null":"\""+history_lease+"\"",review?"true":"false",(LedgerWorkerFromSec>0 || LedgerWorkerUntilSec>0)?"true":"false");
       status=HistoryRequest("POST","handshake",body,response);
-      if(status==200 && ExtractJsonLongField(response,"version")==1 && ExtractJsonStringField(response,"lease")!="")
+      if(status==200 && ExtractJsonLongField(response,"version")==1 && ExtractJsonStringField(response,"lease")!=""
+         && HistoryPlausibleRange(ExtractJsonLongField(response,"available_from_msc"),ExtractJsonLongField(response,"available_until_msc")))
         {
          history_legacy=false;
          history_lease=ExtractJsonStringField(response,"lease"); history_state=response;

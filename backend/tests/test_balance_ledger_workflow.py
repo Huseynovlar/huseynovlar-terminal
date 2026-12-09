@@ -278,6 +278,7 @@ async def test_periodic_reconciliation_and_operator_status(factory, monkeypatch)
     from app.modules.balance_ledger import automatic, flags
     from app.modules.balance_ledger import history_sync as h
 
+    monkeypatch.setattr(h, "MIN_BROKER_MSC", 1)  # Synthetic relative-time fixture
     monkeypatch.setattr(h, "capture", lambda key: key == "a")
     monkeypatch.setattr(flags, "capture", lambda key: key == "a")
     monkeypatch.setattr(flags, "visible", lambda key: False)
@@ -416,6 +417,7 @@ async def test_dense_window_restart_and_account_isolation(factory, monkeypatch):
 
     from app.modules.balance_ledger import history_sync as h
 
+    monkeypatch.setattr(h, "MIN_BROKER_MSC", 1)  # Synthetic relative-time fixture
     monkeypatch.setattr(h, "capture", lambda key: key in {"a", "b"})
     async with factory.kw["bind"].begin() as conn:
         await conn.run_sync(h.metadata.create_all)

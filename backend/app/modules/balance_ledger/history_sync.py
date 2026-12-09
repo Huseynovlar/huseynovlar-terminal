@@ -102,6 +102,18 @@ def authorize(account):
         raise HTTPException(403, "History capture disabled for account")
 
 
+MIN_BROKER_MSC = 946684800000
+
+
+def plausible(start, end):
+    # Broker wall time can lead UTC by a timezone offset.
+    return (
+        start is not None
+        and end is not None
+        and MIN_BROKER_MSC <= start < end <= (int(datetime.now(UTC).timestamp()) + 86400) * 1000
+    )
+
+
 def public(row):
     fields = (
         "state",
@@ -114,7 +126,10 @@ def public(row):
         "cursor_ticket",
         "last_ack_at",
     )
-    return {field: row[field] for field in fields}
+    result = {field: row[field] for field in fields}
+    if not plausible(row["available_from_msc"], row["available_until_msc"]):
+        result["state"] = "DEGRADED"
+    return result
 
 
 async def state(db, account):
@@ -159,14 +174,15 @@ def uncovered(ranges, delivered):
 def confirmed(row):
     # 0009 rows have an implicit contiguous prefix of the current pass.
     if row["delivered_ranges"] is not None:
-        return row["delivered_ranges"]
-    return merge_ranges([[row["available_from_msc"], row["window_from_msc"]]])
+        return [pair for pair in row["delivered_ranges"] if plausible(*pair)]
+    bounds = [row["available_from_msc"], row["window_from_msc"]]
+    return [bounds] if plausible(*bounds) else []
 
 
 async def handshake(db, account, body):
     authorize(account)
     start, end = body.available_from_msc, body.available_until_msc
-    if start >= end:
+    if not plausible(start, end):
         raise HTTPException(422, "Expected half-open broker history range")
     owner = (await lock_account(db, account))["id"]
     key = sync.c.ledger_account_id == owner
@@ -176,19 +192,28 @@ async def handshake(db, account, body):
         raise HTTPException(409, "Active history lease")
     token = row["lease_owner"] if live(row, now) else token_hex(32)
     values = dict(diagnostic=None, lease_owner=token, lease_until=now + timedelta(minutes=2))
-    if row:
+    repair = row and not plausible(row["available_from_msc"], row["available_until_msc"])
+    if repair:
+        values.update(
+            delivered_ranges=confirmed(row),
+            missing_ranges=[pair for pair in (row["missing_ranges"] or []) if plausible(*pair)],
+            last_ack_at=None,
+            last_synced_at=None,
+        )
+    elif row:
         values["delivered_ranges"] = confirmed(row)
         if start > row["window_from_msc"] and not body.force_range:
             values["missing_ranges"] = uncovered(
                 [*(row["missing_ranges"] or []), [row["window_from_msc"], min(start, row["available_until_msc"])]],
                 values["delivered_ranges"],
             )
-    if row and not body.force_range and end < row["available_until_msc"]:
+    if row and not repair and not body.force_range and end < row["available_until_msc"]:
         await db.execute(update(sync).where(key).values(diagnostic={"phase": "DEGRADED", "reason": "RANGE_REGRESSION"}))
         await db.commit()
         raise HTTPException(409, "Broker range no longer covers checkpoint")
     if (
         not row
+        or repair
         or start < row["available_from_msc"]
         or start > row["window_from_msc"]
         or body.recheck
@@ -252,6 +277,10 @@ async def ingest(db, account, batch):
     key = sync.c.ledger_account_id == owner
     row = (await db.execute(select(sync).where(key))).mappings().first()
     now = datetime.now(UTC)
+    if not plausible(batch.start, batch.end) or (
+        row and not plausible(row["available_from_msc"], row["available_until_msc"])
+    ):
+        raise HTTPException(409, "Rediscover broker history range")
     checksum = digest(batch.model_dump(exclude={"lease", "batch_id"}))
     receipt = (
         (

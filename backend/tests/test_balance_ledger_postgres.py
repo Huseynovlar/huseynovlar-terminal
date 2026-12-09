@@ -121,6 +121,7 @@ async def test_migration_and_concurrent_ingress(pg_engine, monkeypatch):
 
     from app.modules.balance_ledger import history_sync as h
 
+    monkeypatch.setattr(h, "MIN_BROKER_MSC", 1)  # Synthetic relative-time fixture
     monkeypatch.setattr(h, "capture", lambda key: key == "a")
     async with factory() as db:
         account = await db.get(TradingAccount, "a")

@@ -11,6 +11,7 @@ from app.modules.balance_ledger import schema_v1 as s
 
 @pytest.mark.asyncio
 async def test_atomic_delivery_and_takeover(monkeypatch):
+    monkeypatch.setattr(h, "MIN_BROKER_MSC", 1)  # Synthetic relative-time fixture
     monkeypatch.setattr(h, "capture", lambda account_id: account_id == "a")
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
@@ -53,7 +54,7 @@ async def test_atomic_delivery_and_takeover(monkeypatch):
             batch_id="first", lease=hello["lease"], start=1, end=h.WINDOW + 1, complete=False, events=[event]
         )
         with pytest.raises(HTTPException, match="checkpoint changed"):
-            await h.ingest(db, account, batch.model_copy(update={"start": 0}))
+            await h.ingest(db, account, batch.model_copy(update={"start": 2}))
         with pytest.raises(HTTPException, match="Repeated ticket"):
             await h.ingest(db, account, batch.model_copy(update={"events": batch.events * 2}))
         monkeypatch.setattr(h, "capture", lambda _: False)
@@ -114,10 +115,39 @@ async def test_atomic_delivery_and_takeover(monkeypatch):
         )
         await h.ingest(db, account, repaired.model_copy(update={"batch_id": "restore", "lease": reviewed["lease"]}))
         assert (await db.execute(select(h.sync.c.missing_ranges))).scalar_one() == []
+        # Reproduce the deployed checkpoint with receipts and evidence already present.
+        monkeypatch.setattr(h, "MIN_BROKER_MSC", 946684800000)
+        await db.execute(
+            update(h.sync).values(
+                state="SYNCED",
+                available_from_msc=1970000,
+                available_until_msc=1971000,
+                window_from_msc=1971000,
+                window_until_msc=1971000,
+                delivered_ranges=[[1970000, 1971000]],
+                lease_until=None,
+            )
+        )
+        await db.commit()
+        tables = (s.events, s.evidence, h.receipts)
+        counts = [await db.scalar(select(func.count()).select_from(table)) for table in tables]
+        assert (await h.state(db, account))["state"] == "DEGRADED"
+        with pytest.raises(HTTPException) as invalid:
+            await h.handshake(db, account, h.Handshake(available_from_msc=1970000, available_until_msc=1971000))
+        assert invalid.value.status_code == 422
+        start = 1700000000000
+        restored = await h.handshake(
+            db, account, h.Handshake(available_from_msc=start, available_until_msc=start + h.WINDOW + 1)
+        )
+        assert restored["state"] == "GAP_REPAIR" and restored["window_from_msc"] == start
+        row = (await db.execute(select(h.sync))).mappings().one()
+        assert (row["delivered_ranges"], row["missing_ranges"], row["cursor_ticket"]) == ([], [], None)
+        assert [await db.scalar(select(func.count()).select_from(table)) for table in tables] == counts
     await engine.dispose()
 
 
-def test_coverage_retention_and_restore():
+def test_coverage_retention_and_restore(monkeypatch):
+    monkeypatch.setattr(h, "MIN_BROKER_MSC", 1)
     assert h.uncovered([[1, 20], [20, 50]], [[3, 9], [11, 29], [32, 55]]) == [[1, 3], [9, 11], [29, 32]]
     assert h.confirmed({"delivered_ranges": [[1, 20]], "available_from_msc": 19, "window_from_msc": 30}) == [[1, 20]]
     assert h.confirmed({"delivered_ranges": None, "available_from_msc": 6, "window_from_msc": 6}) == []
@@ -176,3 +206,18 @@ async def test_history_body_limit_applies_to_direct_ingest(client):
     )
     assert response.status_code == 413
     assert (await client.get("/api/v1/accounts/a/ledger-sync")).status_code == 401
+
+
+def test_worker_template_transports_epoch_seconds():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "mql5"
+    bridge = (root / "ExnessPanelBridge.mq5").read_text()
+    worker = (root / "LedgerHistoryWorker.mqh").read_text()
+    for name in ("From", "Until"):
+        field = f"LedgerWorker{name}Sec"
+        assert f"input long   {field} = 0;" in bridge
+        assert f'{field}="+IntegerToString((long)LedgerHistory{name})' in worker
+        assert f"TimeToString(LedgerHistory{name}" not in worker
+    assert "HistorySelect((datetime)LedgerWorkerFromSec,until)" in worker
+    assert "LedgerWorkerUntilSec>0 && until==LedgerWorkerUntilSec" in worker
