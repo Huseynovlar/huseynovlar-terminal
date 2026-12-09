@@ -37,8 +37,8 @@ interface ExternalPortfolio {
   unrealized_pnl_usd: number;
   realized_pnl_usd: number;
   commission_usd: number;
-  xirr_pct: number;
-  twr_pct: number;
+  xirr_pct: number | null;
+  twr_pct: number | null;
   positions_count: number;
   positions: ExternalPosition[];
 }
@@ -269,22 +269,36 @@ export function ExternalPortfoliosPanel() {
               <div className="text-[10px] uppercase text-[var(--text-secondary)]">XIRR (годовых)</div>
               <div
                 className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                  active.xirr_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
+                  active.xirr_pct == null
+                    ? "text-[var(--text-secondary)]"
+                    : active.xirr_pct > 0
+                      ? "text-[var(--color-profit)]"
+                      : active.xirr_pct < 0
+                        ? "text-[var(--color-loss)]"
+                        : "text-[var(--text-primary)]"
                 }`}
               >
-                {active.xirr_pct > 0 ? "+" : ""}
-                {active.xirr_pct.toFixed(2)}%
+                {active.xirr_pct == null
+                  ? "—"
+                  : `${active.xirr_pct > 0 ? "+" : ""}${active.xirr_pct.toFixed(2)}%`}
               </div>
             </div>
             <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
               <div className="text-[10px] uppercase text-[var(--text-secondary)]">TWR (взвеш. по времени)</div>
               <div
                 className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                  active.twr_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
+                  active.twr_pct == null
+                    ? "text-[var(--text-secondary)]"
+                    : active.twr_pct > 0
+                      ? "text-[var(--color-profit)]"
+                      : active.twr_pct < 0
+                        ? "text-[var(--color-loss)]"
+                        : "text-[var(--text-primary)]"
                 }`}
               >
-                {active.twr_pct > 0 ? "+" : ""}
-                {active.twr_pct.toFixed(2)}%
+                {active.twr_pct == null
+                  ? "—"
+                  : `${active.twr_pct > 0 ? "+" : ""}${active.twr_pct.toFixed(2)}%`}
               </div>
             </div>
           </div>

@@ -16,7 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 
-import { AnimatedNumber, AssetIcon, LivePriceCell, TerminalSkeleton } from "@/components/core";
+import { AssetIcon, LivePriceCell, TerminalSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
 import type { LiveRowQuote } from "@/framework/use-market-list-stream";
 import { formatAccountWithBroker } from "@/lib/account-label";
@@ -71,11 +71,11 @@ export function TickerKpiWidget({
 }) {
   const navigate = useNavigate();
   const px = quote?.price ?? fallbackPrice ?? 0;
-  const pct = quote?.changePct ?? fallbackPct ?? 0;
+  const pct = quote?.changePct ?? fallbackPct ?? null;
   const high = quote?.high24h ?? null;
   const low = quote?.low24h ?? null;
   const spark = quote?.spark ?? [];
-  const pos = pct >= 0;
+  const pos = (pct ?? 0) >= 0;
 
   return (
     <div
@@ -104,13 +104,14 @@ export function TickerKpiWidget({
         </div>
         <span
           className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
-            pos
-              ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
-              : "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
+            pct === null
+              ? "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
+              : pos
+                ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                : "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
           }`}
         >
-          {pos ? "+" : ""}
-          {pct.toFixed(2)}%
+          {pct === null ? "—" : `${pos ? "+" : ""}${pct.toFixed(2)}%`}
         </span>
       </div>
 
@@ -562,34 +563,68 @@ export function DividendIncomeWidget({ customTitle }: { customTitle?: string }) 
   );
 }
 
+function classifyFearGreedValue(value: number): string {
+  if (value <= 24) return "Extreme Fear";
+  if (value <= 44) return "Fear";
+  if (value <= 55) return "Neutral";
+  if (value <= 74) return "Greed";
+  return "Extreme Greed";
+}
+
 /** 6. NEW: Crypto Fear & Greed Gauge Widget (`fear_greed_gauge`) */
 export function FearGreedGaugeWidget({ customTitle }: { customTitle?: string }) {
   const [data, setData] = useState<{ value: number; classification: string; trend7d: number[] } | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
     void apiRequest<{
-      fear_greed?: { value?: number; classification?: string; history_7d?: Array<{ value: number }> };
+      fear_greed?: {
+        value?: number | null;
+        label?: string | null;
+        classification?: string | null;
+        history?: Array<{ value: number }>;
+        history_7d?: Array<{ value: number }>;
+      };
     }>("/institutional/onchain/sentiment-dex")
       .then((res) => {
         if (!active) return;
         const fg = res.fear_greed;
-        setData({
-          value: Number(fg?.value ?? 52),
-          classification: String(fg?.classification || "Neutral"),
-          trend7d: (fg?.history_7d ?? []).map((h) => Number(h.value)).filter(Number.isFinite),
-        });
+        const rawVal = fg?.value;
+        if (typeof rawVal === "number" && Number.isFinite(rawVal)) {
+          const clamped = Math.min(100, Math.max(0, Math.round(rawVal)));
+          const serverLabel = (fg?.label || fg?.classification || "").trim();
+          const rawHistory = fg?.history_7d ?? fg?.history?.slice(-7) ?? [];
+          setData({
+            value: clamped,
+            classification: serverLabel || classifyFearGreedValue(clamped),
+            trend7d: rawHistory.map((h) => Number(h.value)).filter(Number.isFinite),
+          });
+        } else {
+          setData(null);
+        }
       })
       .catch(() => {
-        if (active) setData({ value: 50, classification: "Neutral", trend7d: [48, 51, 49, 53, 52, 50] });
+        if (active) setData(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
   }, []);
 
-  const val = data?.value ?? 50;
-  const color = val >= 60 ? "var(--color-profit)" : val <= 40 ? "var(--color-loss)" : "var(--color-warning)";
+  const val = data?.value ?? null;
+  const color =
+    val === null
+      ? "var(--text-secondary)"
+      : val >= 56
+        ? "var(--color-profit)"
+        : val <= 44
+          ? "var(--color-loss)"
+          : "var(--color-warning)";
 
   return (
     <Link
@@ -604,25 +639,48 @@ export function FearGreedGaugeWidget({ customTitle }: { customTitle?: string }) 
         <span className="font-mono text-[10px] text-[var(--color-primary)]">Ончейн →</span>
       </div>
 
-      <div className="flex items-baseline justify-between">
-        <span className="font-mono text-[26px] font-bold tabular-nums" style={{ color }}>
-          <AnimatedNumber value={val} format={(v) => String(Math.round(v))} durationMs={480} />
-        </span>
-        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-primary)]">
-          {data?.classification || "—"}
-        </span>
-      </div>
+      {loading ? (
+        <div className="space-y-2">
+          <div className="flex items-baseline justify-between">
+            <TerminalSkeleton className="h-8 w-12" />
+            <TerminalSkeleton className="h-5 w-24" />
+          </div>
+          <TerminalSkeleton className="h-2 w-full" />
+        </div>
+      ) : val === null ? (
+        <div className="flex flex-1 items-center justify-between text-[11px] text-[var(--text-secondary)]">
+          <span className="font-mono text-[22px] font-semibold tabular-nums">—</span>
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-0.5 font-mono text-[10px]">
+            UNAVAILABLE
+          </span>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-baseline justify-between">
+            <span className="financial-number text-[26px] font-bold" style={{ color }}>
+              {val}
+            </span>
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-primary)]">
+              {data?.classification || classifyFearGreedValue(val)}
+            </span>
+          </div>
 
-      <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-workspace)]">
-        <div
-          className="ht-bar-fill h-full"
-          style={{ width: `${Math.min(100, Math.max(0, val))}%`, backgroundColor: color }}
-        />
-      </div>
+          <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-workspace)]">
+            <div
+              className="ht-bar-fill h-full"
+              style={{ width: `${val}%`, backgroundColor: color }}
+            />
+          </div>
 
-      <div className="ht-sparkline-enter">
-        <MiniSparkline data={data?.trend7d ?? []} positive={val >= 50} />
-      </div>
+          <div className="ht-sparkline-enter">
+            {data && data.trend7d.length >= 2 ? (
+              <MiniSparkline data={data.trend7d} positive={val >= 50} />
+            ) : (
+              <span className="font-mono text-[10px] text-[var(--text-secondary)]">Нет 7d истории</span>
+            )}
+          </div>
+        </>
+      )}
     </Link>
   );
 }
@@ -860,38 +918,43 @@ export function Mt5HealthWidget({ customTitle }: { customTitle?: string }) {
     activeRobots: number;
     containersRunning: number;
     containersTotal: number;
-    cpuPct: number;
-    ramPct: number;
+    cpuPct: number | null;
+    ramPct: number | null;
   }>({
     bridgeConnected: false,
     activeRobots: 0,
     containersRunning: 0,
     containersTotal: 0,
-    cpuPct: 0,
-    ramPct: 0,
+    cpuPct: null,
+    ramPct: null,
   });
 
   useEffect(() => {
     let active = true;
     Promise.allSettled([
       apiRequest<{ bridge_connected?: boolean; active_robots_count?: number }>("/accounts/summary?env=all"),
-      apiRequest<Array<{ status?: string; state?: string; cpu_percent?: number; memory_percent?: number }>>("/ops/containers"),
+      apiRequest<Array<{ status?: string; state?: string; cpu_percent?: number | null; memory_percent?: number | null }>>("/ops/containers"),
     ]).then(([accRes, cRes]) => {
       if (!active) return;
       const containers = cRes.status === "fulfilled" && Array.isArray(cRes.value) ? cRes.value : [];
       const running = containers.filter((c) => (c.state || c.status || "").toLowerCase().includes("run")).length;
-      const cpuSum = containers.reduce((s, c) => s + Number(c.cpu_percent ?? 0), 0);
-      const ramAvg =
-        containers.length > 0
-          ? containers.reduce((s, c) => s + Number(c.memory_percent ?? 0), 0) / containers.length
-          : 0;
+      const cpuValues = containers
+        .map((c) => c.cpu_percent)
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      const ramValues = containers
+        .map((c) => c.memory_percent)
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      const cpuPct =
+        cpuValues.length > 0 ? Math.min(100, cpuValues.reduce((s, v) => s + v, 0)) : null;
+      const ramPct =
+        ramValues.length > 0 ? Math.min(100, ramValues.reduce((s, v) => s + v, 0) / ramValues.length) : null;
       setHealth({
         bridgeConnected: accRes.status === "fulfilled" ? Boolean(accRes.value.bridge_connected) : false,
         activeRobots: accRes.status === "fulfilled" ? Number(accRes.value.active_robots_count ?? 0) : 0,
         containersRunning: running,
         containersTotal: containers.length,
-        cpuPct: Math.min(100, cpuSum),
-        ramPct: Math.min(100, ramAvg),
+        cpuPct,
+        ramPct,
       });
     });
     return () => {
@@ -932,11 +995,21 @@ export function Mt5HealthWidget({ customTitle }: { customTitle?: string }) {
         </div>
         <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
           <div className="text-[9.5px] text-[var(--text-secondary)]">Host CPU</div>
-          <div className="font-semibold text-[var(--color-primary)] tabular-nums">{health.cpuPct.toFixed(1)}%</div>
+          <div
+            className="font-semibold tabular-nums"
+            style={{ color: health.cpuPct === null ? "var(--text-secondary)" : "var(--color-primary)" }}
+          >
+            {health.cpuPct === null ? "—" : `${health.cpuPct.toFixed(1)}%`}
+          </div>
         </div>
         <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
           <div className="text-[9.5px] text-[var(--text-secondary)]">Host RAM</div>
-          <div className="font-semibold text-[var(--color-warning)] tabular-nums">{health.ramPct.toFixed(1)}%</div>
+          <div
+            className="font-semibold tabular-nums"
+            style={{ color: health.ramPct === null ? "var(--text-secondary)" : "var(--color-warning)" }}
+          >
+            {health.ramPct === null ? "—" : `${health.ramPct.toFixed(1)}%`}
+          </div>
         </div>
       </div>
     </Link>

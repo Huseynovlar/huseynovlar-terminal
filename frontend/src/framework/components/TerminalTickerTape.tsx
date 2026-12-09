@@ -19,7 +19,7 @@ const MACRO_SYMBOLS = ["DXY", "VIX", "USOIL", "UKOIL", "XAUUSD", "XAGUSD", "USTE
 const CRYPTO_SYMBOLS = ["BTCUSD", "ETHUSD", "SOLUSD", "BNBUSD", "XRPUSD", "LINKUSD", "AVAXUSD", "DOGEUSD"];
 
 // Persistent module-level cache so route transitions NEVER erase prices or reset news
-const persistentQuoteCache: Record<string, { price: number | null; changePct: number }> = {};
+const persistentQuoteCache: Record<string, { price: number | null; changePct: number | null }> = {};
 let persistentPortfolioSymbols: string[] = ["XAUUSD", "USTEC", "BTCUSD", "ETHUSD", "EURUSD"];
 let persistentNewsCache: Array<{ id: string; title: string; source: string; impact?: string }> = [];
 let portfolioLoadedOnce = false;
@@ -156,13 +156,16 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
       const canon = canonicalMarketSymbol(sym);
       const q = liveQuotes[canon];
       if (q?.price != null && Number.isFinite(q.price) && q.price > 0) {
-        persistentQuoteCache[canon] = { price: q.price, changePct: q.changePct ?? 0 };
+        persistentQuoteCache[canon] = {
+          price: q.price,
+          changePct: q.changePct ?? persistentQuoteCache[canon]?.changePct ?? null,
+        };
       }
       const cached = persistentQuoteCache[canon];
       return {
         sym,
         price: q?.price ?? cached?.price ?? null,
-        changePct: q?.changePct ?? cached?.changePct ?? 0,
+        changePct: q?.changePct ?? cached?.changePct ?? null,
         flash: q?.flash ?? null,
       };
     });
@@ -178,7 +181,7 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
 
   return (
     <div
-      className="ht-ticker-wrap relative flex h-7 w-full items-center overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] select-none"
+      className="ht-ticker-wrap relative flex h-7 w-full items-center overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] select-none"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
@@ -213,7 +216,8 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
             {(isStatic ? [0] : [0, 1]).map((pass) => (
               <div key={pass} className="flex shrink-0 items-center gap-2 pr-2">
                 {priceItems.map((item, idx) => {
-                  const up = item.changePct >= 0;
+                  const pct = item.changePct;
+                  const up = pct !== null && pct >= 0;
                   return (
                     <button
                       key={`${pass}-${item.sym}-${idx}`}
@@ -263,13 +267,20 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
                     >
                       <span className="font-semibold text-[var(--text-primary)]">{item.sym}</span>
                       <span className="text-[var(--text-secondary)]">{fmtTapePrice(item.price)}</span>
-                      {item.price ? (
+                      {item.price && pct !== null && Number.isFinite(pct) ? (
                         <span
                           className="text-[10px] font-semibold"
-                          style={{ color: up ? "var(--color-profit)" : "var(--color-loss)" }}
+                          style={{
+                            color:
+                              pct > 0
+                                ? "var(--color-profit)"
+                                : pct < 0
+                                  ? "var(--color-loss)"
+                                  : "var(--text-secondary)",
+                          }}
                         >
-                          {up ? "+" : ""}
-                          {item.changePct.toFixed(2)}%
+                          {up && pct > 0 ? "+" : ""}
+                          {pct.toFixed(2)}%
                         </span>
                       ) : null}
                     </button>

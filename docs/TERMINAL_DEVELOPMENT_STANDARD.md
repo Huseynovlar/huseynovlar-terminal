@@ -15,10 +15,13 @@ Every authenticated page renders inside `TerminalShellLayout` (`Sidebar 216/48px
 | `MultiPaneLayout` | Interactive multi-panel workspaces (Asset Terminal, Multi-Chart, BMAP) with resizable panes, Focus Mode, and Named Presets | Independent `ScrollArea` per pane | `MultiPaneReferenceTemplate` |
 | `DashboardLayout` | Main overview dashboard ONLY (sole place where standalone KPI widget cards are permitted) | Widget grid `ScrollArea` | `DashboardReferenceTemplate` |
 
-**Hard Layout Rules:**
+**Hard Layout & Loading Rules:**
 - Zero document/body scroll (`overflow: hidden` on shell; explicit `min-h-0 min-w-0` on every flex/grid ancestor).
 - Zero `h-[calc(100vh-X)]` or `h-[calc(100dvh-X)]` height hacks.
 - Zero non-functional empty bottom strips; render `StatusBar` (`26px`) only with real telemetry.
+- Primary page tabs MUST use `PageTabs` inside `PageHeader`/`TerminalPageShell` `toolbar`; tab-specific filters/controls MUST be scoped to their relevant tab.
+- `AI Сводка` belongs ONLY in the global Topbar (`TerminalShellLayout`); do NOT set `showAiButton={true}` on `PageHeader` / `TerminalPageShell`.
+- Route-level and in-page loading MUST use geometry-matching skeletons (`RouteSkeleton`, `FixedTableSkeleton`, `DashboardSkeleton`, `AnalyticsSkeleton`, `AssetTerminalSkeleton`, `MultiChartSkeleton`, `MapSkeleton`, `InspectorSkeleton`, `FormSkeleton`). Never gate `setLoading(false)` behind `&& !silent` when latest request ID resolves.
 
 ---
 

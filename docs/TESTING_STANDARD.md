@@ -12,7 +12,7 @@ Run from `frontend/`:
 |---|---|---|
 | **Safety Lint** | `npm run lint:safety` | Biome correctness & suspicious rules (`noUndeclaredVariables`, `useHookAtTopLevel`, `noConstAssign`, `noDuplicateObjectKeys`, etc.) |
 | **Typecheck** | `npm run typecheck` | Strict `tsc --noEmit` across all routes, design system, and `ReferenceTemplates.tsx` |
-| **Unit & Governance Tests** | `node --experimental-strip-types --test src/__tests__/*.test.ts` | All 16 suites (77 tests) covering design tokens/WCAG contrast, workspace layout/chart preservation, LIVE freshness, v1.3 governance, Stage 4 motion/performance governance (`observeResizeRaf`, zero hardcoded durations, zero forced `offsetWidth` reflows), Market Data Engine v2, event bus QoS, render perf tracker, WebAuthn, i18n parity, indicators, treemap, hotkeys, desktop bridge |
+| **Unit & Governance Tests** | `node --experimental-strip-types --test src/__tests__/*.test.ts` | All 17 files / 23 suites (90 tests) covering design tokens/WCAG contrast, workspace layout/chart preservation, LIVE freshness, v1.3 governance, Stage 4 motion/performance governance, **Stage 5 review & data integrity** (`resolveRouteSkeletonKind`, `classifyRuntimeError`, RU pluralization, signed-zero normalization, Sidebar non-cyclic width & smooth motion, compositor `::after` tick flash, single global AI Summary, loading race guards, Dashboard preset, financial integrity), Market Data Engine v2, event bus QoS, render perf tracker, WebAuthn, i18n parity, indicators, treemap, hotkeys, desktop bridge |
 | **Production Build** | `npm run build:vite` (or `npm run build`) | Full TanStack Start + Vite 8 client + Nitro SSR bundle |
 | **Full Biome Check** | `npm run check` | Formatting + full lint rules |
 

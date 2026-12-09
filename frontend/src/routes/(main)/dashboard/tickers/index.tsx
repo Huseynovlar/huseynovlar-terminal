@@ -528,6 +528,7 @@ function MarketTickersPage() {
 
   return (
     <TerminalPageShell
+      layout="fixed"
       title="Справочник рынков"
       badge={`${total}`}
       actions={

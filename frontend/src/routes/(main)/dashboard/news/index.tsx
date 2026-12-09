@@ -690,7 +690,7 @@ function NewsWirePage() {
                               <div className="text-[11px] font-semibold text-[var(--text-primary)]">
                                 {q ? `$${q.price.toLocaleString("en-US", { maximumFractionDigits: 4 })}` : "—"}
                               </div>
-                              {q ? (
+                              {q && q.changePct !== null ? (
                                 <div
                                   className="text-[10px] font-semibold"
                                   style={{ color: q.changePct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}

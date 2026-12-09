@@ -147,7 +147,7 @@ export function TreasuryCashflowChart({ series, addOperationTo = "/dashboard/tre
           Движение капитала по месяцам (USD · Внутренние переводы исключены)
         </span>
         <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-          DEAL_TYPE_BALANCE · &gt;0 Пополнение · &lt;0 Вывод
+          Балансовые операции · &gt;0 Пополнение · &lt;0 Вывод
         </span>
       </div>
       {series.length > 0 ? (
@@ -158,7 +158,7 @@ export function TreasuryCashflowChart({ series, addOperationTo = "/dashboard/tre
             Нет внешних пополнений или выводов за выбранный период
           </div>
           <p className="max-w-lg text-[11px] text-[var(--text-secondary)]">
-            Агрегируются балансовые операции MT5 (<code className="font-mono">DEAL_TYPE_BALANCE</code>,{" "}
+            Агрегируются балансовые операции MT5 (
             <span className="text-[var(--color-profit)]">&gt;0</span> пополнение,{" "}
             <span className="text-[var(--color-loss)]">&lt;0</span> вывод) с конвертацией USC → USD. Внутренние переводы
             исключаются автоматически.

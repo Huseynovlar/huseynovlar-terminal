@@ -285,5 +285,8 @@ test("BUG-12: AssetTerminalView keys every dock DataTable and uses TableSkeleton
     path.join(SRC_ROOT, "components/core/RouteSkeleton.tsx"),
     "utf8",
   );
-  assert.ok(routeSkelSrc.includes("<TableSkeleton"), "RouteSkeleton must use unified <TableSkeleton />");
+  assert.ok(
+    routeSkelSrc.includes("<FixedTableSkeleton") || routeSkelSrc.includes("<TableSkeleton"),
+    "RouteSkeleton must use unified <FixedTableSkeleton /> / <TableSkeleton />",
+  );
 });

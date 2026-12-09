@@ -5,7 +5,7 @@
 **Редакция 1.3:** утверждены новые размеры кнопок и полей ввода `40 / 36 / 32 / 24 px` (вместо `36 / 32 / 28 / 24 px`) при неизменных Topbar/PageHeader/PageToolbar/Sidebar/таблицах; добавлено правило запрета пустых нефункциональных нижних полос и обязательного растяжения последнего рабочего блока до нижней границы viewport.  
 **Редакция 1.2:** добавлен обязательный Motion System и четырёхэтапный workflow; сохранены требования редакции 1.1.  
 **Редакция 1.1:** Monitoring & Analytics First; уточнение пункта 53, полноты миграции и доказательств приёмки.  
-**Статус:** утверждённый стандарт (v1.0 rev 1.3); этапы 1–4 реализованы и проверены на коде, 16 тестовых наборах и Chromium CDP профилировании (см. `docs/MOTION_SYSTEM.md`, `docs/DESIGN_MIGRATION_PROGRESS.md`, `docs/REQUIREMENTS_TRACEABILITY_MATRIX.md`); аппаратная приёмка Tauri WKWebView/WebView2 вынесена в независимый Runtime QA.  
+**Статус:** утверждённый стандарт (v1.0 rev 1.3); этапы 1–5 реализованы и проверены на коде, 90 автоматических тестах и Playwright/Chromium CDP профилировании (см. `docs/TERMINAL_BUG_REGISTRY.md`, `docs/UI_RUNTIME_AUDIT.md`, `docs/MOTION_SYSTEM.md`, `docs/DESIGN_MIGRATION_PROGRESS.md`, `docs/REQUIREMENTS_TRACEABILITY_MATRIX.md`); аппаратная приёмка Tauri WKWebView/WebView2 на физических macOS/Windows дисплеях отмечена `BLOCKED (Env)`.  
 **Проект:** Huseynovlar Terminal — React, Tauri v2, KLineCharts, ECharts, MapLibre; существующие интеграции FastAPI, PostgreSQL, Redis, WSS и MT5 сохраняются.
 
 ## 0. Назначение, приоритет и границы работ

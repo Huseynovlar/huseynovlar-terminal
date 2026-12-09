@@ -210,7 +210,7 @@ interface HotSignalRow {
 export function HotSignalsWidget({
   quotes,
 }: {
-  quotes: Record<string, { price: number; changePct: number }>;
+  quotes: Record<string, { price: number; changePct: number | null }>;
 }) {
   const navigate = useNavigate();
   const [arbSignals, setArbSignals] = useState<HotSignalRow[]>([]);
@@ -254,7 +254,10 @@ export function HotSignalsWidget({
   }, []);
 
   const moverSignals: HotSignalRow[] = Object.entries(quotes)
-    .filter(([, q]) => q.price > 0 && Math.abs(q.changePct) >= 1.5)
+    .filter((entry): entry is [string, typeof entry[1] & { changePct: number }] => {
+      const q = entry[1];
+      return q.price > 0 && q.changePct !== null && Math.abs(q.changePct) >= 1.5;
+    })
     .sort((a, b) => Math.abs(b[1].changePct) - Math.abs(a[1].changePct))
     .slice(0, 4 - arbSignals.length)
     .map(([sym, q]) => ({

@@ -52,7 +52,7 @@
 - **Layouts:** `FixedLayout` (`header`, `kpi`, `toolbar`, `inspector`, `children`), `AnalyticsLayout` (`header`, `tabs`, `filters`, `children`), `MultiPaneLayout` (`header`, `toolbar`, `docked`, `children`), `DashboardLayout` (`header`, `toolbar`, `children`).
 - **StatusBar:** `StatusBar` (`left`, `right` — 26px; returns `null` when empty).
 - **Splitter:** `Splitter` (`orientation`, `value`, `min`, `max`, `defaultSize`, `reverse`, `onResize`, `onCommit`, `onReset`).
-- **WorkspaceToolbar:** `WorkspaceToolbar` (`mode`, `onModeChange`, `panels`, `onTogglePanel`, `focusedPanelId`, `onExitFocus`, `presets`, `activePresetId`, `onSelectPreset`, `onSavePreset`, `onResetLayout`).
+- **WorkspaceToolbar:** `WorkspaceToolbar` (`mode`, `onModeChange`, `panels`, `onTogglePanel`, `focusedPanelId`, `onExitFocus`, `presets`, `activePresetId`, `onSelectPreset`, `onSavePreset`, `onResetLayout`) — Stage 5: compact `IconButton` panel toggles + anchored Popover preset naming (never stretches toolbar).
 - **State Hook:** `useWorkspaceLayout(scope, defaultPanels, defaultMode)` → `{ state, setMode, togglePanel, commitPanelSize, resetPanelSize, focusPanel, savePreset, selectPreset, deletePreset, resetLayout }`.
 
 ---
@@ -66,9 +66,10 @@
 
 ---
 
-## 7. Shared Core Components & Chart Adapters (Re-exported from `@/design-system`)
+## 7. Shared Core Components, Skeleton System & Chart Adapters (Re-exported from `@/design-system`)
 
-- **Core:** `DataTable` (MD §7 `30px` standard / `24px` compact, virtualized for 10k+ rows, `32px` toolbar controls), `PageHeader` (Variant A, 44px), `SegmentedTabs`, `DropSelect`, `ConfirmDialog`, `ContextMenu`, `FreshnessBadge`, `LastUpdatedMeta`, `LivePriceCell`, `TerminalModal`, `SplitViewInspector`, `AssetIcon`, `UserAvatar`, `TableSkeleton`, `TerminalSkeleton`.
+- **Core:** `DataTable` (MD §7 `30px` standard / `24px` compact, virtualized for 10k+ rows, `32px` toolbar controls), `PageHeader` (Variant A, 44px, `showAiButton = false` by default — single global `AI Сводка` in Topbar), `SegmentedTabs`, `DropSelect`, `ConfirmDialog`, `ContextMenu`, `FreshnessBadge`, `LastUpdatedMeta`, `LivePriceCell`, `TerminalModal`, `SplitViewInspector`, `AssetIcon`, `UserAvatar`.
+- **Unified Skeleton System (Stage 5):** `RouteSkeleton`, `resolveRouteSkeletonKind`, `DashboardSkeleton`, `AssetTerminalSkeleton`, `MultiChartSkeleton`, `FixedTableSkeleton`, `AnalyticsSkeleton`, `MapSkeleton`, `TreemapSkeleton`, `InspectorSkeleton`, `FormSkeleton`, `TableSkeleton`, `ChartSkeleton`, `KpiGridSkeleton`, `TerminalSkeleton`.
 - **Shell Templates:** `TerminalPageShell`, `SettingsPageShell`, `TerminalWorkspaceShell`.
 - **Chart Adapters:** `getChartPalette`, `getEChartsBaseTheme`, `getKLineChartThemeStyles`, `getResolvedThemeMode`.
 

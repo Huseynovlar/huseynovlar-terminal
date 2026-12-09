@@ -7,7 +7,7 @@ import { enqueueMarketQuoteUpdate } from "@/stores/market-quotes-store";
 
 export interface LiveRowQuote {
   price: number;
-  changePct: number;
+  changePct: number | null;
   high24h: number | null;
   low24h: number | null;
   volume24h: number | null;
@@ -18,7 +18,7 @@ export interface LiveRowQuote {
 }
 
 /**
- * Multi-symbol `/ws/market` live subscriber for list/screener pages.
+ * Multi-symbol market live subscriber for list/screener pages.
  * - Uses shared ref-counted `marketWsHub` (zero duplicate WebSocket connections).
  * - Subscribes only to visible rows; sends `unsubscribe` when last consumer stops using a symbol.
  * - Flushes batched quote/DOM updates on every `requestAnimationFrame` (60fps, zero 160ms delay).
@@ -78,10 +78,13 @@ export function useMarketListStream(
               Array.isArray(item.sparkline_24h) && item.sparkline_24h.length > 0
                 ? item.sparkline_24h
                 : existing?.spark ?? [item.price];
+            const parsedChange =
+              item.change_24h_pct != null && Number.isFinite(Number(item.change_24h_pct))
+                ? Number(item.change_24h_pct)
+                : (existing?.changePct ?? null);
             next[canon] = {
               price: existing?.price && existing.price > 0 ? existing.price : item.price,
-              changePct:
-                item.change_24h_pct != null ? Number(item.change_24h_pct) : (existing?.changePct ?? 0),
+              changePct: parsedChange,
               high24h: item.high_24h ?? existing?.high24h ?? item.price,
               low24h: item.low_24h ?? existing?.low24h ?? item.price,
               volume24h: existing?.volume24h ?? null,
@@ -138,7 +141,7 @@ export function useMarketListStream(
             ? Number(serverPct)
             : null;
         const changePct =
-          parsedServerPct !== null ? parsedServerPct : (sameSource ? (cur?.changePct ?? 0) : 0);
+          parsedServerPct !== null ? parsedServerPct : (sameSource ? (cur?.changePct ?? null) : null);
         const flash: "bull" | "bear" | null =
           sameSource && price > prevPx ? "bull" : sameSource && price < prevPx ? "bear" : null;
         const serverSpark = Array.isArray(d.sparkline_24h) ? (d.sparkline_24h as number[]) : null;
@@ -179,7 +182,7 @@ export function useMarketListStream(
         if (!cur) {
           next[sym] = {
             price: ob.mid,
-            changePct: 0,
+            changePct: null,
             high24h: ob.mid,
             low24h: ob.mid,
             volume24h: null,

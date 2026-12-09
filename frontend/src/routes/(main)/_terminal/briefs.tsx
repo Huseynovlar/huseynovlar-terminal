@@ -527,7 +527,7 @@ function BriefsPage() {
               {activeBrief.ai_summary ? (
                 <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 text-[12px] text-[var(--text-secondary)]">
                   <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-primary)]">
-                    AI-разбор дня (/ws/ai)
+                    AI-разбор дня
                   </div>
                   {activeBrief.ai_summary}
                 </div>

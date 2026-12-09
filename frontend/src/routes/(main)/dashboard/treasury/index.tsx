@@ -19,6 +19,7 @@ import {
   TreasuryCashflowChart,
 } from "@/components/treasury/TreasuryCashflowChart";
 import { notify } from "@/components/ui/toast";
+import { PageTabs } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
@@ -428,53 +429,28 @@ function TreasuryListPage() {
   return (
     <TerminalPageShell
       title="Казна и переводы"
+      toolbar={
+        <PageTabs
+          value={activeTab}
+          onChange={(next) => {
+            const tab = next as "mt5" | "wallets" | "stablecoin_liquidity";
+            setActiveTab(tab);
+            setUrlParam("tab", tab === "mt5" ? "" : tab);
+          }}
+          items={[
+            { id: "mt5", label: "Казна и брокерские переводы" },
+            { id: "wallets", label: "Ончейн-переводы / Кошельки" },
+            { id: "stablecoin_liquidity", label: "Ликвидность стейблкоинов" },
+          ]}
+        />
+      }
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <EnvModeSwitcher value={env} onChange={setEnv} />
-          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("mt5");
-                setUrlParam("tab", "");
-              }}
-              className={`rounded-[2px] px-2.5 py-1 font-semibold ${
-                activeTab === "mt5" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Казна и брокерские переводы
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("wallets");
-                setUrlParam("tab", "wallets");
-              }}
-              className={`rounded-[2px] px-2.5 py-1 font-semibold ${
-                activeTab === "wallets" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Ончейн-переводы / Кошельки
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("stablecoin_liquidity");
-                setUrlParam("tab", "stablecoin_liquidity");
-              }}
-              className={`rounded-[2px] px-2.5 py-1 font-semibold ${
-                activeTab === "stablecoin_liquidity"
-                  ? "bg-[var(--color-primary)] text-white"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Ликвидность стейблкоинов
-            </button>
-          </div>
+          {activeTab === "mt5" ? <EnvModeSwitcher value={env} onChange={setEnv} /> : null}
           {activeTab === "mt5" ? (
             <Link
               to="/dashboard/treasury/new"
-              className="inline-flex h-8 items-center rounded-[4px] bg-[var(--color-primary)] px-3 text-xs font-medium text-white hover:opacity-90"
+              className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] bg-[var(--color-primary)] px-3 text-xs font-medium text-white hover:opacity-90"
             >
               <Plus className="mr-1.5 size-3.5" />
               Добавить операцию

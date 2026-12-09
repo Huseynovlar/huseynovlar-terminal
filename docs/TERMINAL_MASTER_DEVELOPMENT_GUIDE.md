@@ -1,9 +1,9 @@
 # Huseynovlar Institutional Terminal — Master Development Guide
 
-> **Document Version:** 1.1 (Stage 4 Motion System & Performance Complete — Institutional Terminal UI v1.0, rev 1.3)  
-> **Date:** 2026-12-08  
+> **Document Version:** 1.2 (Stage 5 Independent Final Review, Bug Fix & Data Integrity Complete — Institutional Terminal UI v1.0, rev 1.3)  
+> **Date:** 2026-12-09  
 > **Repository:** `Huseynovlar/huseynovlar-terminal` (`main` branch)  
-> **Stage 4 Implementation Base:** `17156a5e` + Stage 4 Motion System, Performance & Governance commits  
+> **Stage 5 Implementation Base:** `525f6c9e` + Stage 5 Stabilization, Skeleton System, Data Integrity & Motion Remediation commits  
 > **Self-Contained Usage:** This document is designed to work both inside the repository AND as a standalone attachment in future AI/engineering chats.
 
 ---
@@ -16,13 +16,15 @@ Huseynovlar Terminal is a private, self-hosted institutional desktop & web termi
 ### Non-Negotiable Prohibitions
 1. **NO Manual Order Execution:** NEVER add manual BUY/SELL order forms, execution endpoints, trading hotkeys, drag-to-trade, or new trading write paths (`MD §20 = NOT APPLICABLE`). Preserve only existing authorized operational controls (e.g., 2FA `KillSwitchModal`, MT5 Docker container lifecycle, accounts/robots/treasury CRUD).
 2. **NO Unauthorized Backend / Financial / Protocol Changes:** Do not alter robot algorithms, MT5 Bridge (`mql5/`), `ep_ipc`, financial math (`USC ÷ 100 → USD`), WSS protocols, PostgreSQL/Redis schemas, RBAC, or auth/session flows during UI work.
-3. **NO Fake Zeros or Fake `LIVE` Badges:**
-   - Missing financial values MUST render `MISSING_VALUE` (`"—"`), NEVER `0.00`.
+3. **NO Fake Zeros, Fake Fallbacks, or Fake `LIVE` Badges:**
+   - Missing financial values MUST render `MISSING_VALUE` (`"—"`), NEVER `0.00`, `+0.00%`, `0.0%` CPU/RAM, `-0.00R`, or fabricated `50 Neutral` / `fx_metals` fallbacks.
+   - Empty portfolios with no positions, cashflows, realized PnL, or cash balance MUST return `twr_pct: null` (`—`), while true capital loss preserves `-100.00%`.
    - `LIVE` MUST verify BOTH active transport AND fresh data timestamp (`isLiveDataFresh` / `resolveLiveFreshnessState`), NEVER `livePrice !== null` or open-WS alone.
 4. **NO AI-Template / Consumer SaaS UI:** Zero decorative page subtitles, zero marketing clichés, zero glassmorphism (`backdrop-blur`), zero gradients/glow, zero oversized cards, zero `animate-pulse`, zero `transition-all`, zero button scale-on-hover/press, zero financial number count-up.
 5. **NO Legacy CSS Aliases or 28px (`h-7`) Controls in Feature Code:** Always use v1.3 normative tokens (`--bg-workspace`, `--bg-surface`, `--bg-toolbar`, `--border-default`, `--text-primary`, `--text-secondary`, `--color-primary`, `--color-profit`, `--color-loss`, `--color-warning`, `--motion-*`, `--ease-*`) and the `40/36/32/24px` control scale.
-6. **NO Modifications to `frontend/src/components/ui/` or `frontend/src/components/calendar/`:** Keep shadcn `base-nova` wrappers intact; customize at call sites or build on `@/design-system`.
-7. **NO Empty Bottom Strips:** Never use `h-[calc(100vh-X)]` / `h-[calc(100dvh-X)]` hacks or non-functional footers.
+6. **NO Modifications to `frontend/src/components/ui/` or `frontend/src/components/calendar/`:** Keep shadcn `base-nova` wrappers intact; customize at call sites or build on `@/design-system` (and `motion.css` overrides for `[data-slot="sidebar-*"]`).
+7. **NO Empty Bottom Strips, Cyclic Sidebar Tokens, or Generic Route Skeletons:** Never use `h-[calc(100vh-X)]` hacks, cyclic `--sidebar-width: var(--sidebar-width, ...)`, or flash `TableSkeleton` before Asset Terminal / MultiChart.
+8. **Single Global AI Summary:** `AI Сводка` lives exclusively in the global Topbar (`TerminalShellLayout`) reading `getActiveAiPageContext()`; `PageHeader` / `TerminalPageShell` default `showAiButton = false`. Keep standalone analytical AI actions inside pages.
 
 ---
 
@@ -33,14 +35,14 @@ Huseynovlar/huseynovlar-terminal/
 ├── frontend/                   # TanStack Start + React 19 + TypeScript 6 + Vite 8 + Nitro SSR + Tailwind v4
 │   ├── public/fonts/inter/     # Local Inter variable font (Cyrillic/Latin, SIL OFL 1.1)
 │   └── src/
-│       ├── styles/             # tokens.css (SSOT v1.3), motion.css (§31), styles.css, presets/terminal-pro.css
+│       ├── styles/             # tokens.css (SSOT v1.3), motion.css (§31 + Sidebar + ::after tick flash), styles.css, presets/terminal-pro.css
 │       ├── design-system/      # Canonical UI library (@/design-system) + examples/ReferenceTemplates.tsx
-│       ├── components/         # core/ (DataTable, PageHeader, SegmentedTabs, DropSelect), terminal/ (AssetTerminalView, KLineChartPro), m5/, pro/, ui/
+│       ├── components/         # core/ (DataTable, PageHeader, RouteSkeleton, TerminalSkeleton, DropSelect), terminal/ (AssetTerminalView, KLineChartPro), m5/, pro/, ui/
 │       ├── framework/          # TerminalShellLayout, api-client (WS-RPC + HTTP), use-live-socket (LiveEventBus), terminal-store, i18n (ru/en/az)
 │       ├── stores/             # preferences/ (Theme, Density, Scale 90-150%, Motion, Quote Flash), market-quotes-store
 │       ├── services/           # tauriBridge.ts, desktopTransportCoordinator.ts
 │       ├── routes/             # 129 .tsx files ((main)/_terminal/*, (main)/dashboard/*, auth, pip, popover, download)
-│       └── __tests__/          # 14 automated Node test suites
+│       └── __tests__/          # 15 automated Node test suites (90 tests)
 ├── apps/desktop/               # Tauri v2 Desktop App (Rust: lib.rs, menu.rs, biometric.rs, secure_store.rs, keep_awake.rs, vpn_check.rs)
 ├── backend/                    # FastAPI (Python 3.12, SQLAlchemy 2 Async, PostgreSQL 16, Redis 7, 25 modules in app/modules/)
 ├── worker/                     # Async collector (RSS, ForexFactory, Yahoo Treemap, Alerts -> Redis Pub/Sub terminal:live)
@@ -72,9 +74,9 @@ Huseynovlar/huseynovlar-terminal/
 
 ### 3.2 Geometry, Controls & Tables (v1.3)
 - **Control & Input Heights:** `lg = 40px` (`--control-lg`), `md = 36px` (`--control-md`), `sm = 32px` (`--control-sm`), `xs = 24px` (`--control-xs`, mandatory inside table rows).
-- **Shell & Layout:** Topbar `44px`, PageHeader `44px`, PageToolbar `40px`, Sidebar `216px` expanded / `48px` collapsed (row `32px`), PanelHeader `32px`, StatusBar `26px` (optional, functional only), Scrollbar `6px`, Panel gap `8px`, Inspector default `360px` (min `280px`).
+- **Shell & Layout:** Topbar `44px`, PageHeader `44px`, PageToolbar `40px`, Sidebar `216px` expanded / `48px` collapsed (row `32px`, explicit `--sidebar-width: 216px` + `200ms` `--motion-panel` `--ease-layout` transition), PanelHeader `32px`, StatusBar `26px` (optional, functional only), Scrollbar `6px`, Panel gap `8px`, Inspector default `360px` (min `280px`).
 - **Radii:** Control/Panel/Menu `4px`, Modal/Profile Popover `6px`, Docked internal panes `0px`.
-- **Tables (MD §7):** Standard row `30px` (`--table-row-height`), Compact row `24px` (`--table-row-compact`), controlled globally via `[data-table-density="compact"]` (`--active-table-row-height`). Specialized DOM `22px`, Tick Tape `24px`.
+- **Tables (MD §7):** Standard row `30px` (`--table-row-height`), Compact row `24px` (`--table-row-compact`), controlled globally via `[data-table-density="compact"]` (`--active-table-row-height`). Specialized DOM `22px`, Tick Tape `24px`. Tabular pages use `FixedLayout` + sticky `thead` + `ScrollArea` body-only scroll + `25 / 50 / 100` pagination.
 - **Typography:** Local `Inter` with `.financial-number` (`tabular-nums lining-nums`); `IBM Plex Mono` for technical logs/code only.
 
 ---
@@ -85,13 +87,15 @@ Huseynovlar/huseynovlar-terminal/
 - `TerminalButton` (`variant`: `primary|secondary|ghost|destructive|trading-buy|trading-sell`, `size`: `lg|md|sm|xs`, `loading`, `leftIcon`, `rightIcon`)
 - `IconButton` (`label` required, `icon`, `size`, `variant`, `active`, `loading`)
 - `TerminalInput`, `TerminalNumberInput` (`suffix`), `TerminalSearchInput` (`value`, `onChange`), `TerminalCheckbox`, `TerminalSwitch`, `FormField` (`label`, `htmlFor`, `error`, `hint`)
-- `PageTabs` (Variant A, `items: TabOption[]` with `{ id, label }`, fits 40px PageToolbar)
-- `SegmentedControl` (Variant B, `size`: `sm` 32px / `xs` 24px)
+- `PageTabs` (Variant A, `items: TabOption[]` with `{ id, label }`, canonical primary page tabs in 40px `PageToolbar`)
+- `SegmentedControl` (Variant B, `size`: `sm` 32px / `xs` 24px — secondary/inline toggles only)
 - `Panel` (`docked`, `padded`, `scrollable`), `PanelHeader` (`title`, `icon`, `meta`, `actions`, `focused`, `onToggleFocus`, `onClose`), `PanelFooter`, `ScrollArea` (`axis`)
 - `StatusIndicator`, `DataSourceStatus` (11 MD §16 states), `isLiveDataFresh`, `resolveLiveFreshnessState`, `EmptyState`, `ErrorState`, `StaleState` (`updatedAt`, `onRefresh`), `LoadingState`
+- **Skeleton System (Stage 5):** `RouteSkeleton`, `resolveRouteSkeletonKind`, `DashboardSkeleton`, `AssetTerminalSkeleton`, `MultiChartSkeleton`, `FixedTableSkeleton`, `AnalyticsSkeleton`, `MapSkeleton`, `TreemapSkeleton`, `InspectorSkeleton`, `FormSkeleton`, `TableSkeleton`, `ChartSkeleton`, `KpiGridSkeleton`, `TerminalSkeleton`
 
 ### Financial & Data Components
 - Formatters: `formatFinancialCurrency`, `formatSignedPnL`, `formatPrice`, `formatPercent`, `formatLots`, `formatVolume`, `formatLatency`, `formatTerminalDate`, `formatTerminalTime`, `MISSING_VALUE` (`"—"`)
+- Pluralization & Zero Safety (`@/lib/pluralize`): `pluralizeRu`, `formatRuCount`, `formatTradesCountRu`, `formatSecuritiesCountRu`, `normalizeSignedZero`
 - Display: `FinancialNumber`, `PriceDisplay` (`value`, `precision`, `flash`), `PnLDisplay` (`value`, `currency`)
 - KPIs: `MetricGrid` (Variant B — standard analytical KPI strip), `MetricStrip` (Variant C — compact Topbar/toolbar strip)
 - Table & Core (re-exported): `DataTable` (virtualized 10k+ rows, 30/24px density, 32px toolbar), `PageHeader`, `SegmentedTabs`, `DropSelect`, `ConfirmDialog`, `ContextMenu`, `FreshnessBadge`, `LastUpdatedMeta`, `LivePriceCell`
@@ -99,7 +103,7 @@ Huseynovlar/huseynovlar-terminal/
 
 ### Layout Engine, Workspace Manager & CRUD Patterns
 - Layouts: `FixedLayout`, `AnalyticsLayout`, `MultiPaneLayout`, `DashboardLayout`, `StatusBar`
-- Workspace: `Splitter`, `WorkspaceToolbar`, `useWorkspaceLayout(scope, defaultPanels, defaultMode)` (scoped by `userId`, `pageKey`, `windowId`; transient Focus Mode with `Esc` restore; never unmounts `KLineChartPro` charts; zero auto-added panels on ultrawide)
+- Workspace: `Splitter`, `WorkspaceToolbar` (compact `IconButton` panel toggles + anchored Popover preset save), `useWorkspaceLayout(scope, defaultPanels, defaultMode)` (scoped by `userId`, `pageKey`, `windowId`; transient Focus Mode with `Esc` restore; never unmounts `KLineChartPro` charts; zero auto-added panels on ultrawide)
 - CRUD: `RecordModal` (`sm|md|lg|xl`, `isDirty` unsaved guard), `RecordInspector` (docked right, resizable), `RecordEditor`, `useUnsavedChangesGuard`
 
 ### Verified Compilable Reference Examples

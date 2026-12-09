@@ -550,7 +550,7 @@ function CalculatorsPage() {
     >
       <PageHeader
         title="Центр калькуляторов"
-        badge="8 живых авто-калькуляторов · /ws/market + Frankfurter"
+        badge="8 калькуляторов · FX и рыночные котировки"
         aiEntityLabel={`Центр калькуляторов (${search.tab})`}
         actions={
           <div className="flex items-center gap-1.5">

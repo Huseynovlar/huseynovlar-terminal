@@ -226,6 +226,13 @@ const VIEW_MODE_ITEMS: ReadonlyArray<{ id: ViewMode; label: string; icon: React.
   { id: "multi", label: "Multi", icon: <LayoutGrid /> },
 ];
 
+function resolvePanelIcon(panelId: string, visible: boolean): React.ReactNode {
+  if (panelId === "watchlist") return <PanelLeft />;
+  if (panelId === "microstructure" || panelId === "dom") return <PanelRight />;
+  if (panelId === "dock" || panelId === "positions") return <PanelBottom />;
+  return visible ? <Eye /> : <EyeOff />;
+}
+
 export function WorkspaceToolbar({
   mode,
   onModeChange,
@@ -242,6 +249,25 @@ export function WorkspaceToolbar({
 }: WorkspaceToolbarProps) {
   const [saving, setSaving] = React.useState(false);
   const [presetName, setPresetName] = React.useState("");
+  const popoverRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!saving) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSaving(false);
+    };
+    const onOutside = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setSaving(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onOutside);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onOutside);
+    };
+  }, [saving]);
 
   const handleSaveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -254,30 +280,29 @@ export function WorkspaceToolbar({
   return (
     <div
       className={cn(
-        "flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] px-2.5 py-[3px]",
+        "relative flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] px-2.5 py-[3px]",
         className,
       )}
     >
-      {/* Left: Panel visibility toggles (accessible even when all panels are hidden — MD §12) */}
-      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
+      {/* Left: Compact IconButtons for Watchlist / DOM / Bottom Dock visibility (MD §12, ASSET-03) */}
+      <div className="flex min-w-0 items-center gap-1">
         {panels && onTogglePanel
           ? panels.map((panel) => (
-              <TerminalButton
+              <IconButton
                 key={panel.id}
                 size="sm"
                 variant={panel.visible ? "secondary" : "ghost"}
-                leftIcon={panel.visible ? <Eye /> : <EyeOff />}
+                active={panel.visible}
+                icon={resolvePanelIcon(panel.id, panel.visible)}
                 onClick={() => onTogglePanel(panel.id)}
                 aria-pressed={panel.visible}
-                title={panel.visible ? `Скрыть: ${panel.label}` : `Показать: ${panel.label}`}
-              >
-                {panel.label}
-              </TerminalButton>
+                label={panel.visible ? `Скрыть: ${panel.label}` : `Показать: ${panel.label}`}
+              />
             ))
           : null}
       </div>
 
-      {/* Right: Single/Split/Multi, Focus, Named Presets, Reset */}
+      {/* Right: Single/Split/Multi, Focus, Named Presets dropdown, Save Popover, Reset */}
       <div className="flex shrink-0 items-center gap-1.5">
         {mode && onModeChange ? (
           <SegmentedControl
@@ -306,7 +331,7 @@ export function WorkspaceToolbar({
             aria-label="Сохранённые рабочие пространства"
             value={activePresetId ?? "default"}
             onChange={(e) => onSelectPreset(e.target.value)}
-            className="h-[var(--control-sm)] rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--focus-ring)]"
+            className="h-[var(--control-sm)] max-w-[168px] truncate rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--focus-ring)]"
           >
             {presets.map((p) => (
               <option key={p.id} value={p.id}>
@@ -317,32 +342,43 @@ export function WorkspaceToolbar({
         ) : null}
 
         {onSavePreset ? (
-          saving ? (
-            <form onSubmit={handleSaveSubmit} className="inline-flex items-center gap-1">
-              <input
-                type="text"
-                value={presetName}
-                onChange={(e) => setPresetName(e.target.value)}
-                placeholder="Имя раскладки…"
-                autoFocus
-                className="h-[var(--control-sm)] w-32 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--focus-ring)]"
-              />
-              <TerminalButton size="sm" variant="primary" type="submit">
-                ОК
-              </TerminalButton>
-              <TerminalButton size="sm" variant="ghost" onClick={() => setSaving(false)}>
-                Отмена
-              </TerminalButton>
-            </form>
-          ) : (
+          <div ref={popoverRef} className="relative">
             <IconButton
               size="sm"
-              variant="secondary"
+              variant={saving ? "primary" : "secondary"}
+              active={saving}
               label="Сохранить текущую раскладку"
               icon={<Save />}
-              onClick={() => setSaving(true)}
+              onClick={() => setSaving((v) => !v)}
             />
-          )
+            {saving ? (
+              <form
+                onSubmit={handleSaveSubmit}
+                style={{ boxShadow: "var(--shadow-overlay)" }}
+                className="ht-menu-enter absolute right-0 top-[calc(var(--control-sm)+6px)] z-[var(--z-popover)] flex w-64 flex-col gap-2 rounded-[var(--radius-menu)] border border-[var(--border-active)] bg-[var(--bg-surface)] p-2.5"
+              >
+                <div className="text-[11px] font-semibold text-[var(--text-primary)]">
+                  Сохранить раскладку
+                </div>
+                <input
+                  type="text"
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder="Имя раскладки…"
+                  autoFocus
+                  className="h-[var(--control-sm)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--focus-ring)]"
+                />
+                <div className="flex items-center justify-end gap-1.5">
+                  <TerminalButton size="sm" variant="ghost" onClick={() => setSaving(false)}>
+                    Отмена
+                  </TerminalButton>
+                  <TerminalButton size="sm" variant="primary" type="submit" disabled={!presetName.trim()}>
+                    Сохранить
+                  </TerminalButton>
+                </div>
+              </form>
+            ) : null}
+          </div>
         ) : null}
 
         {onResetLayout ? (

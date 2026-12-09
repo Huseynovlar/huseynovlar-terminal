@@ -44,7 +44,7 @@ Authoritative registry of all production routes, secondary Tauri windows, error/
 | `PG-CONSOLE` | `/console` | `frontend/src/routes/(main)/_terminal/console.tsx` | `FixedLayout` | Output `scroll-owner` | All Authenticated |
 | `PG-RES-MARKETS` | `/research/markets` | `frontend/src/routes/(main)/_terminal/research.markets.tsx` | `AnalyticsLayout` | Table + Inspector | All Authenticated |
 | `PG-RES-LISTS` | `/research/lists` | `frontend/src/routes/(main)/_terminal/research.lists.tsx` | `AnalyticsLayout` | Table + Inspector | All Authenticated |
-| `PG-MARKETS` | `/markets` | `frontend/src/routes/(main)/_terminal/markets.index.tsx` → `dashboard/tickers/index.tsx` | `AnalyticsLayout` | Table rows | All Authenticated |
+| `PG-MARKETS` | `/markets` | `frontend/src/routes/(main)/_terminal/markets.index.tsx` → `dashboard/tickers/index.tsx` | `FixedLayout` | Table `ScrollArea` + sticky `thead` | All Authenticated |
 | `PG-ASSET-TERM` | `/markets/$symbol`, `/asset/$symbol`, `/assets/$symbol` | `AssetTerminalView.tsx`, `KLineChartPro.tsx`, `OrderBookAndTicks.tsx` | `MultiPaneLayout` (`TerminalWorkspaceShell`) | Independent Watchlist / DOM / Tape / Dock | All Authenticated |
 | `PG-MULTICHART` | `/multichart` | `frontend/src/routes/(main)/_terminal/multichart.tsx` → `dashboard/multichart/index.tsx` | `MultiPaneLayout` | Chart panes | All Authenticated |
 | `PG-HEATMAP` | `/heatmap` | `frontend/src/routes/(main)/_terminal/heatmap.tsx` → `dashboard/treemap/route.tsx` | `FixedLayout` | Treemap canvas fills viewport | All Authenticated |
@@ -58,7 +58,7 @@ Authoritative registry of all production routes, secondary Tauri windows, error/
 | `PG-MACRO` | `/macro` | `frontend/src/routes/(main)/_terminal/macro.tsx` → `dashboard/macro/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
 | `PG-OWNERSHIP` | `/ownership` | `frontend/src/routes/(main)/_terminal/ownership.tsx` → `dashboard/ownership/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
 | `PG-BMAP` | `/bmap` | `frontend/src/routes/(main)/_terminal/bmap.tsx` → `dashboard/global-map/index.tsx` | `MultiPaneLayout` | MapLibre canvas + Inspector | All Authenticated |
-| `PG-CALENDARS` | `/calendars` | `frontend/src/routes/(main)/_terminal/calendars.tsx` → `dashboard/calendar/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | All Authenticated |
+| `PG-CALENDARS` | `/calendars` | `frontend/src/routes/(main)/_terminal/calendars.tsx` → `dashboard/calendar/index.tsx` | `FixedLayout` (table tabs) / `AnalyticsLayout` (nowcast/FDA) | Table `ScrollArea` + sticky `thead` + `25/50/100` pagination | All Authenticated |
 | `PG-NEWS` | `/news` | `frontend/src/routes/(main)/_terminal/news.tsx` → `dashboard/news/index.tsx` | `FixedLayout` | List + Article Inspector | All Authenticated |
 | `PG-INFRA` | `/infrastructure` | `frontend/src/routes/(main)/_terminal/infrastructure.tsx` → `dashboard/infrastructure/route.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + logs | Operator / Admin |
 | `PG-SETTINGS` | `/settings`, `/settings/errors`, `/settings/about` | `frontend/src/routes/(main)/_terminal/settings.*.tsx`, `dashboard/settings/index.tsx` | `AnalyticsLayout` (`SettingsPageShell`) | Inner `ScrollArea` | All Authenticated |

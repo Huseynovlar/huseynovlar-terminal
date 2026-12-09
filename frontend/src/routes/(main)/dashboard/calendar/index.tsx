@@ -3,9 +3,10 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Clock, ExternalLink } from "lucide-react";
 
-import { LastUpdatedMeta, SegmentedTabs, SplitViewInspector, TableSkeleton } from "@/components/core";
+import { LastUpdatedMeta, SplitViewInspector, TableSkeleton } from "@/components/core";
 import { CalendarFdaNowcastStrip } from "@/components/institutional/CalendarFdaNowcastStrip";
 import { notify } from "@/components/ui/toast";
+import { PageTabs, ScrollArea } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
@@ -209,6 +210,12 @@ function CalendarsHubPage() {
   const [loading, setLoading] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<25 | 50 | 100>(50);
+
+  useEffect(() => {
+    setPage(1);
+  }, [tab, preset, currency, highOnly, portfolioOnly, earningsSub, holidaySub, pageSize]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -378,6 +385,25 @@ function CalendarsHubPage() {
     [corporateEvents, earningsSub],
   );
 
+  const activeTotalCount = useMemo(() => {
+    if (tab === "macro") return macroEvents.length;
+    if (tab === "earnings") return earningsSub === "earnings" ? earnings.length : filteredCorp.length;
+    if (tab === "unlocks") return unlocks.length;
+    if (tab === "holidays") return holidays.length;
+    return 0;
+  }, [tab, macroEvents.length, earningsSub, earnings.length, filteredCorp.length, unlocks.length, holidays.length]);
+
+  const totalPages = Math.max(1, Math.ceil(activeTotalCount / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * pageSize;
+  const pageEnd = pageStart + pageSize;
+
+  const pagedMacroEvents = useMemo(() => macroEvents.slice(pageStart, pageEnd), [macroEvents, pageStart, pageEnd]);
+  const pagedEarnings = useMemo(() => earnings.slice(pageStart, pageEnd), [earnings, pageStart, pageEnd]);
+  const pagedCorp = useMemo(() => filteredCorp.slice(pageStart, pageEnd), [filteredCorp, pageStart, pageEnd]);
+  const pagedUnlocks = useMemo(() => unlocks.slice(pageStart, pageEnd), [unlocks, pageStart, pageEnd]);
+  const pagedHolidays = useMemo(() => holidays.slice(pageStart, pageEnd), [holidays, pageStart, pageEnd]);
+
   useAiPageContext(
     "/calendars",
     {
@@ -394,8 +420,11 @@ function CalendarsHubPage() {
     { entityLabel: `Календарь (${tab} · ${preset})` },
   );
 
+  const isTableTab = tab !== "cleveland" && tab !== "fda";
+
   return (
     <TerminalPageShell
+      layout={isTableTab ? "fixed" : "analytics"}
       title="Календари"
       badge={thinMarketToday ? "ТОНКИЙ РЫНОК (ВЫХОДНОЙ)" : "UTC"}
       meta={<LastUpdatedMeta updatedAt={lastUpdatedAt} />}
@@ -410,24 +439,9 @@ function CalendarsHubPage() {
           </div>
         ) : null
       }
-    >
-      <div className="space-y-3">
-        {holidayWarning ? (
-          <div className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--color-warning)]/50 bg-[var(--color-warning)]/10 px-3 py-2 text-[11.5px] font-medium text-[var(--color-warning)]">
-            <span>{holidayWarning}</span>
-            <button
-              type="button"
-              onClick={() => setParams({ tab: "holidays", sort: "date", dir: "desc" })}
-              className="shrink-0 rounded-[3px] border border-[var(--color-warning)]/40 px-2 py-0.5 text-[10.5px] font-semibold hover:bg-[var(--color-warning)]/15"
-            >
-              Праздники и Экспирации →
-            </button>
-          </div>
-        ) : null}
-
-        {/* 4 Tabs + Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
-          <SegmentedTabs<CalTab>
+      toolbar={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <PageTabs<CalTab>
             value={tab}
             onChange={(nextTab) => {
               setSelectedEvent(null);
@@ -446,6 +460,26 @@ function CalendarsHubPage() {
               { id: "fda", label: "openFDA" },
             ]}
           />
+        </div>
+      }
+    >
+      <div className={isTableTab ? "flex min-h-0 flex-1 flex-col gap-2.5" : "space-y-3"}>
+        {holidayWarning ? (
+          <div className="flex shrink-0 items-center justify-between gap-2 rounded-[4px] border border-[var(--color-warning)]/50 bg-[var(--color-warning)]/10 px-3 py-2 text-[11.5px] font-medium text-[var(--color-warning)]">
+            <span>{holidayWarning}</span>
+            <button
+              type="button"
+              onClick={() => setParams({ tab: "holidays", sort: "date", dir: "desc" })}
+              className="shrink-0 rounded-[3px] border border-[var(--color-warning)]/40 px-2 py-0.5 text-[10.5px] font-semibold hover:bg-[var(--color-warning)]/15"
+            >
+              Праздники и Экспирации →
+            </button>
+          </div>
+        ) : null}
+
+        {/* Filters */}
+        {tab === "macro" || tab === "earnings" || tab === "holidays" ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
 
           {tab === "macro" ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -537,19 +571,21 @@ function CalendarsHubPage() {
             </div>
           ) : null}
         </div>
+        ) : null}
 
         {/* Table Content + Right Split-View */}
         {tab === "cleveland" || tab === "fda" ? (
           <CalendarFdaNowcastStrip mode={tab} />
         ) : (
-        <div className="flex flex-col gap-3 lg:flex-row">
-        <div className="min-w-0 flex-1 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <ScrollArea className="min-h-0 flex-1">
           {loading ? (
             <TableSkeleton rows={10} columns={6} borderless showFilterBar={false} />
           ) : tab === "macro" ? (
             <table className="w-full border-collapse text-left text-[11px]">
-              <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
+              <thead className="sticky top-0 z-10 bg-[var(--bg-workspace)]">
+                <tr className="h-[var(--active-table-header-height,30px)] border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("event_time")}>
                     Дата / Время UTC <SortIcon col="event_time" />
                   </th>
@@ -568,7 +604,7 @@ function CalendarsHubPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {macroEvents.length === 0 ? (
+                {pagedMacroEvents.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-3 py-8 text-center text-[var(--text-secondary)]">
                       Нет макроэкономических событий за выбранный период
@@ -585,10 +621,10 @@ function CalendarsHubPage() {
                     .filter((e) => Date.parse(e.event_time) >= nowMs)
                     .sort((a, b) => Date.parse(a.event_time) - Date.parse(b.event_time))[0];
 
-                  return macroEvents.map((ev, idx) => {
+                  return pagedMacroEvents.map((ev, idx) => {
                     const isSelectedRow = selectedEvent?.id === ev.id;
                     const evMs = Date.parse(ev.event_time);
-                    const prevMs = idx > 0 ? Date.parse(macroEvents[idx - 1].event_time) : null;
+                    const prevMs = idx > 0 ? Date.parse(pagedMacroEvents[idx - 1].event_time) : null;
                     const crossesNow =
                       !nowDividerShown &&
                       !Number.isNaN(evMs) &&
@@ -681,8 +717,8 @@ function CalendarsHubPage() {
             </table>
           ) : tab === "earnings" && earningsSub === "earnings" ? (
             <table className="w-full border-collapse text-left text-[11px]">
-              <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
+              <thead className="sticky top-0 z-10 bg-[var(--bg-workspace)]">
+                <tr className="h-[var(--active-table-header-height,30px)] border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("date")}>
                     Дата <SortIcon col="date" />
                   </th>
@@ -700,7 +736,7 @@ function CalendarsHubPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {earnings.map((e) => (
+                {pagedEarnings.map((e) => (
                   <tr
                     key={e.id}
                     onClick={() =>
@@ -757,8 +793,8 @@ function CalendarsHubPage() {
             </table>
           ) : tab === "earnings" ? (
             <table className="w-full border-collapse text-left text-[11px]">
-              <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
+              <thead className="sticky top-0 z-10 bg-[var(--bg-workspace)]">
+                <tr className="h-[var(--active-table-header-height,30px)] border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("date")}>
                     Дата <SortIcon col="date" />
                   </th>
@@ -774,7 +810,7 @@ function CalendarsHubPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {filteredCorp.map((c) => (
+                {pagedCorp.map((c) => (
                   <tr
                     key={c.id}
                     onClick={() =>
@@ -811,8 +847,8 @@ function CalendarsHubPage() {
             </table>
           ) : tab === "unlocks" ? (
             <table className="w-full border-collapse text-left text-[11px]">
-              <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
+              <thead className="sticky top-0 z-10 bg-[var(--bg-workspace)]">
+                <tr className="h-[var(--active-table-header-height,30px)] border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("date")}>
                     Дата <SortIcon col="date" />
                   </th>
@@ -830,7 +866,7 @@ function CalendarsHubPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {unlocks.map((u) => (
+                {pagedUnlocks.map((u) => (
                   <tr
                     key={u.id}
                     onClick={() =>
@@ -881,8 +917,8 @@ function CalendarsHubPage() {
           ) : (
             /* TAB 4: Праздники и Экспирации (Nager.Date + OPEX / Quadruple Witching / CME / Deribit) */
             <table className="w-full border-collapse text-left text-[11px]">
-              <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
+              <thead className="sticky top-0 z-10 bg-[var(--bg-workspace)]">
+                <tr className="h-[var(--active-table-header-height,30px)] border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("date")}>
                     Дата <SortIcon col="date" />
                   </th>
@@ -899,7 +935,7 @@ function CalendarsHubPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {holidays.map((h) => {
+                {pagedHolidays.map((h) => {
                   const isExp = h.kind === "expiration" || h.status === "EXPIRY" || h.status === "ROLLOVER";
                   return (
                     <tr
@@ -944,6 +980,53 @@ function CalendarsHubPage() {
               </tbody>
             </table>
           )}
+          </ScrollArea>
+          {!loading && activeTotalCount > 0 ? (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-1.5 text-[11px] text-[var(--text-secondary)]">
+              <div className="flex items-center gap-2 font-mono tabular-nums">
+                <span>
+                  {pageStart + 1}–{Math.min(pageEnd, activeTotalCount)} из {activeTotalCount}
+                </span>
+                <div className="inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
+                  {([25, 50, 100] as const).map((size) => (
+                    <button
+                      key={size}
+                      type="button"
+                      onClick={() => setPageSize(size)}
+                      className={`h-[var(--control-xs)] rounded-[3px] px-2 font-mono text-[10px] font-semibold ${
+                        pageSize === size
+                          ? "bg-[var(--color-primary)] text-white"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {size}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 font-mono tabular-nums">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="h-[var(--control-xs)] rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] disabled:opacity-40"
+                >
+                  Назад
+                </button>
+                <span className="px-1">
+                  {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="h-[var(--control-xs)] rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] disabled:opacity-40"
+                >
+                  Вперёд
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <SplitViewInspector

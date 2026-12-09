@@ -365,59 +365,85 @@ html.ht-theme-transition [data-ds-surface="true"] {
 
 @keyframes ht-tick-flash-up {
   0% {
-    background-color: var(--bg-flash-up);
+    opacity: 1;
   }
   100% {
-    background-color: transparent;
+    opacity: 0;
   }
 }
 
 @keyframes ht-tick-flash-up-alt {
   0% {
-    background-color: var(--bg-flash-up);
+    opacity: 1;
   }
   100% {
-    background-color: transparent;
+    opacity: 0;
   }
 }
 
 @keyframes ht-tick-flash-down {
   0% {
-    background-color: var(--bg-flash-down);
+    opacity: 1;
   }
   100% {
-    background-color: transparent;
+    opacity: 0;
   }
 }
 
 @keyframes ht-tick-flash-down-alt {
   0% {
-    background-color: var(--bg-flash-down);
+    opacity: 1;
   }
   100% {
-    background-color: transparent;
+    opacity: 0;
   }
 }
 
 .ht-tick-up,
-.ht-flash-bull {
-  contain: style;
+.ht-tick-up-alt,
+.ht-tick-down,
+.ht-tick-down-alt,
+.ht-flash-bull,
+.ht-flash-bear {
+  position: relative;
+  isolation: isolate;
+  contain: layout paint style;
+}
+
+.ht-tick-up::after,
+.ht-tick-up-alt::after,
+.ht-tick-down::after,
+.ht-tick-down-alt::after,
+.ht-flash-bull::after,
+.ht-flash-bear::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  opacity: 0;
+}
+
+.ht-tick-up::after,
+.ht-flash-bull::after {
+  background-color: var(--bg-flash-up);
   animation: ht-tick-flash-up var(--motion-price-flash) var(--ease-exit);
 }
 
-.ht-tick-up-alt {
-  contain: style;
+.ht-tick-up-alt::after {
+  background-color: var(--bg-flash-up);
   animation: ht-tick-flash-up-alt var(--motion-price-flash) var(--ease-exit);
 }
 
-.ht-tick-down,
-.ht-flash-bear {
-  contain: style;
+.ht-tick-down::after,
+.ht-flash-bear::after {
+  background-color: var(--bg-flash-down);
   animation: ht-tick-flash-down var(--motion-price-flash) var(--ease-exit);
 }
 
-.ht-tick-down-alt {
-  contain: style;
+.ht-tick-down-alt::after {
+  background-color: var(--bg-flash-down);
   animation: ht-tick-flash-down-alt var(--motion-price-flash) var(--ease-exit);
 }
 
@@ -638,45 +664,45 @@ html.ht-theme-transition [data-ds-surface="true"] {
 /* ----------------------------------------------------------------------------
  * 8. Global Reduced-Motion, Quote-Flash-Off & Motion-Off Overrides (MD §31.3)
  * -------------------------------------------------------------------------- */
-[data-quote-flash="off"] .ht-tick-up,
-[data-quote-flash="off"] .ht-tick-up-alt,
-[data-quote-flash="off"] .ht-tick-down,
-[data-quote-flash="off"] .ht-tick-down-alt,
-[data-quote-flash="off"] .ht-flash-bull,
-[data-quote-flash="off"] .ht-flash-bear,
-[data-motion-mode="reduced"] .ht-tick-up,
-[data-motion-mode="reduced"] .ht-tick-up-alt,
-[data-motion-mode="reduced"] .ht-tick-down,
-[data-motion-mode="reduced"] .ht-tick-down-alt,
-[data-motion-mode="reduced"] .ht-flash-bull,
-[data-motion-mode="reduced"] .ht-flash-bear,
+[data-quote-flash="off"] .ht-tick-up::after,
+[data-quote-flash="off"] .ht-tick-up-alt::after,
+[data-quote-flash="off"] .ht-tick-down::after,
+[data-quote-flash="off"] .ht-tick-down-alt::after,
+[data-quote-flash="off"] .ht-flash-bull::after,
+[data-quote-flash="off"] .ht-flash-bear::after,
+[data-motion-mode="reduced"] .ht-tick-up::after,
+[data-motion-mode="reduced"] .ht-tick-up-alt::after,
+[data-motion-mode="reduced"] .ht-tick-down::after,
+[data-motion-mode="reduced"] .ht-tick-down-alt::after,
+[data-motion-mode="reduced"] .ht-flash-bull::after,
+[data-motion-mode="reduced"] .ht-flash-bear::after,
 [data-motion-mode="reduced"] .ht-bmap-pulse-ring,
 [data-motion-mode="reduced"] .ht-touchid-scanning,
 [data-motion-mode="off"] .ht-shimmer-bar::after,
-[data-motion-mode="off"] .ht-tick-up,
-[data-motion-mode="off"] .ht-tick-up-alt,
-[data-motion-mode="off"] .ht-tick-down,
-[data-motion-mode="off"] .ht-tick-down-alt,
-[data-motion-mode="off"] .ht-flash-bull,
-[data-motion-mode="off"] .ht-flash-bear,
+[data-motion-mode="off"] .ht-tick-up::after,
+[data-motion-mode="off"] .ht-tick-up-alt::after,
+[data-motion-mode="off"] .ht-tick-down::after,
+[data-motion-mode="off"] .ht-tick-down-alt::after,
+[data-motion-mode="off"] .ht-flash-bull::after,
+[data-motion-mode="off"] .ht-flash-bear::after,
 [data-motion-mode="off"] .ht-bmap-pulse-ring,
 [data-motion-mode="off"] .ht-touchid-scanning,
 .reduced-motion .ht-shimmer-bar::after,
-.reduced-motion .ht-tick-up,
-.reduced-motion .ht-tick-up-alt,
-.reduced-motion .ht-tick-down,
-.reduced-motion .ht-tick-down-alt,
-.reduced-motion .ht-flash-bull,
-.reduced-motion .ht-flash-bear,
+.reduced-motion .ht-tick-up::after,
+.reduced-motion .ht-tick-up-alt::after,
+.reduced-motion .ht-tick-down::after,
+.reduced-motion .ht-tick-down-alt::after,
+.reduced-motion .ht-flash-bull::after,
+.reduced-motion .ht-flash-bear::after,
 .reduced-motion .ht-bmap-pulse-ring,
 .reduced-motion .ht-touchid-scanning,
 [data-reduced-motion="true"] .ht-shimmer-bar::after,
-[data-reduced-motion="true"] .ht-tick-up,
-[data-reduced-motion="true"] .ht-tick-up-alt,
-[data-reduced-motion="true"] .ht-tick-down,
-[data-reduced-motion="true"] .ht-tick-down-alt,
-[data-reduced-motion="true"] .ht-flash-bull,
-[data-reduced-motion="true"] .ht-flash-bear,
+[data-reduced-motion="true"] .ht-tick-up::after,
+[data-reduced-motion="true"] .ht-tick-up-alt::after,
+[data-reduced-motion="true"] .ht-tick-down::after,
+[data-reduced-motion="true"] .ht-tick-down-alt::after,
+[data-reduced-motion="true"] .ht-flash-bull::after,
+[data-reduced-motion="true"] .ht-flash-bear::after,
 [data-reduced-motion="true"] .ht-bmap-pulse-ring,
 [data-reduced-motion="true"] .ht-touchid-scanning {
   animation: none !important;
@@ -708,12 +734,12 @@ html.ht-theme-transition [data-ds-surface="true"] {
   }
 
   .ht-shimmer-bar::after,
-  .ht-tick-up,
-  .ht-tick-up-alt,
-  .ht-tick-down,
-  .ht-tick-down-alt,
-  .ht-flash-bull,
-  .ht-flash-bear,
+  .ht-tick-up::after,
+  .ht-tick-up-alt::after,
+  .ht-tick-down::after,
+  .ht-tick-down-alt::after,
+  .ht-flash-bull::after,
+  .ht-flash-bear::after,
   .ht-bmap-pulse-ring,
   .ht-touchid-scanning {
     animation: none !important;

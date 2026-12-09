@@ -29,10 +29,12 @@ import { buildDividendsContextMenu } from "@/components/core/context-menu-builde
 import { DividendDetailCard } from "@/components/pro/DividendDetailCard";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
+import { PageTabs } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { useQuantStream } from "@/framework/use-quant-stream";
 import { exportFile } from "@/lib/export-file";
 import { formatUsd } from "@/lib/format-currency";
+import { formatSecuritiesCountRu } from "@/lib/pluralize";
 
 export const Route = createFileRoute("/(main)/_terminal/dividends")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -622,12 +624,18 @@ function DividendsPage() {
     <div className="space-y-2">
       <PageHeader
         title="Дивиденды и Пассивный доход"
-        badge={screener ? `${screener.total} бумаг · Ср. Yield ${screener.summary.avg_yield_pct.toFixed(2)}%` : undefined}
+        badge={
+          screener
+            ? `${formatSecuritiesCountRu(screener.total)} · Ср. Yield ${screener.summary.avg_yield_pct.toFixed(2)}%`
+            : undefined
+        }
         aiEntityLabel={`Дивиденды (${search.symbol})`}
         aiSymbol={search.symbol}
         actions={
           <div className="flex items-center gap-1.5">
-            <EnvModeSwitcher value={search.env} onChange={(env) => updateSearch({ env })} />
+            {activeTab === "calendar" || portfolioOnly ? (
+              <EnvModeSwitcher value={search.env} onChange={(env) => updateSearch({ env })} />
+            ) : null}
             <button
               type="button"
               disabled={pdfBusy}
@@ -640,44 +648,28 @@ function DividendsPage() {
             </button>
           </div>
         }
-      />
-
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
-        <div className="flex flex-wrap items-center gap-1">
-          {[
-            { id: "screener" as const, label: "Скринер «Кто сколько платит»", icon: TrendingUp },
-            { id: "calc" as const, label: "Авто-калькулятор и DRIP", icon: Calculator },
-            { id: "goal" as const, label: "Обратный Goal Planner (12/12)", icon: Target },
-            { id: "calendar" as const, label: "Календарь выплат (12 мес.)", icon: Calendar },
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => updateSearch({ tab: t.id })}
-                className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2.5 text-[11.5px] font-medium ${
-                  active
-                    ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                    : "border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Icon className="size-3.5" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        {screener ? (
-          <div className="flex items-center gap-3 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
-            <span>Monthly: <b className="text-[var(--text-primary)]">{screener.summary.monthly_count}</b></span>
-            <span>Ex-Date ≤7д: <b className="text-[var(--color-warning)]">{screener.summary.upcoming_7d_count}</b></span>
-            <span>Cut Risk: <b className="text-[var(--color-loss)]">{screener.summary.cut_risk_count}</b></span>
+        toolbar={
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <PageTabs
+              value={activeTab}
+              onChange={(next) => updateSearch({ tab: next as typeof activeTab })}
+              items={[
+                { id: "screener", label: "Скринер «Кто сколько платит»", icon: <TrendingUp /> },
+                { id: "calc", label: "Авто-калькулятор и DRIP", icon: <Calculator /> },
+                { id: "goal", label: "Обратный Goal Planner (12/12)", icon: <Target /> },
+                { id: "calendar", label: "Календарь выплат (12 мес.)", icon: <Calendar /> },
+              ]}
+            />
+            {screener ? (
+              <div className="flex items-center gap-3 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
+                <span>Monthly: <b className="text-[var(--text-primary)]">{screener.summary.monthly_count}</b></span>
+                <span>Ex-Date ≤7д: <b className="text-[var(--color-warning)]">{screener.summary.upcoming_7d_count}</b></span>
+                <span>Cut Risk: <b className="text-[var(--color-loss)]">{screener.summary.cut_risk_count}</b></span>
+              </div>
+            ) : null}
           </div>
-        ) : null}
-      </div>
+        }
+      />
 
       {/* TAB 1: SCREENER */}
       {activeTab === "screener" ? (

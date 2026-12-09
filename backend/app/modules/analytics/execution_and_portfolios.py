@@ -545,11 +545,17 @@ def _serialize_external_portfolio(
     cash_bal = float(getattr(p, "cash_balance_usd", 0.0) or 0.0)
     total_val = total_market_value + cash_bal
     ending_val = total_val + total_realized
+    has_activity = bool(positions) or bool(cashflows) or abs(total_realized) > 1e-6 or abs(cash_bal) > 1e-6
+
     if xirr_flows and ending_val > 0:
         xirr_flows.append((now, ending_val))
 
-    xirr_pct = _compute_xirr(xirr_flows)
-    twr_pct = _compute_twr(total_cost or p.initial_cash_usd, ending_val, twr_flows)
+    xirr_pct: float | None = _compute_xirr(xirr_flows) if has_activity and len(xirr_flows) >= 2 else None
+    if not has_activity:
+        twr_pct: float | None = None
+    else:
+        twr_base = total_cost if total_cost > 1e-6 else p.initial_cash_usd
+        twr_pct = _compute_twr(twr_base, ending_val, twr_flows) if twr_base > 1e-6 or twr_flows else None
 
     prov = (getattr(p, "provider", None) or p.kind or "MANUAL").upper()
     last_sync_at = getattr(p, "last_sync_at", None)

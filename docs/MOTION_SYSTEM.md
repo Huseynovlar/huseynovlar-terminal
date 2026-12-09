@@ -89,11 +89,15 @@
 | **Live Price Burst: `RecalcStyleCount`** | `5,491` | **`90`** | **-98.4% (61× fewer style recalcs)** |
 | **Live Price Burst: `LayoutDuration`** | `863.07 ms` | **`124.53 ms`** | **-85.6% (6.9× faster layout)** |
 | **Live Price Burst: `ScriptDuration`** | `343.08 ms` | **`151.75 ms`** | **-55.8% (2.3× faster JS)** |
-| **Live Price Burst: Software Headless FPS (no GPU)** | `15.1 FPS` | `10.6 FPS` (software paint-bound) | Software rasterizer bound — see §5.2 |
+| **Live Price Burst: Software Headless FPS (no GPU)** | `15.1 FPS` | `10.6 FPS` (Stage 4 `background-color` repaint) → **`16.10–18.92 FPS`** (Stage 5 `::after` `opacity`, `quote_flash=on`) / **`54.07–60.46 FPS`** (`quote_flash=off`) | **+52% to +78.5%** vs Stage 4; software rasterizer bound — see §5.2 |
 | **Rapid Theme Switch (12× Light ↔ Dark): `LayoutCount`** | `0` | **`0`** | Zero layout thrash |
 | **Rapid Theme Switch (12×): `Input-to-Paint p50`** | `13.7 ms` | **`14.6 ms`** | Within 16.67ms frame budget |
 | **Rapid Theme Switch (12×): Long Tasks (>=50ms)** | `0` | **`0`** | Zero Long Tasks |
 | **Route Mount/Unmount Cycles: Horizontal Body Overflow** | `false` | **`false`** | Zero horizontal overflow |
+
+### 5.1.1 Stage 5 Motion Remediation Summary
+1. **Sidebar Smooth Expand/Collapse (`BUG-01` / §8):** Fixed cyclic `--sidebar-width` in `TerminalShellLayout.tsx` and added normative `[data-slot="sidebar-gap"]` / `[data-slot="sidebar-container"]` overrides (`var(--motion-panel) var(--ease-layout) !important`) in `motion.css` to replace the removed `--ease-apple-out` token in untouched `src/components/ui/sidebar.tsx`. Verified in Playwright: `216px ↔ 48px`, `0px` workspace overlap, `0.2s` computed transition duration.
+2. **Compositor-Friendly Quote Flashes (`PERF-01`):** Migrated `.ht-tick-up`/`-alt` and `.ht-tick-down`/`-alt` from main-thread `background-color` keyframes to compositor-only `opacity` on `::after` pseudo-elements with `contain: layout paint style`, recovering headless software FPS from `10.6 FPS` to `16.10–18.92 FPS` (`quote_flash=on`) and `54.07–60.46 FPS` (`quote_flash=off`).
 
 ### 5.2 Hardware Gate (`BLOCKED` in Headless Linux VM → Independent Runtime QA Procedure)
 The following checks are **explicitly classified `BLOCKED`** in this headless VM and **MUST** be executed on physical macOS (WKWebView, 60 Hz & 120 Hz ProMotion) and Windows (WebView2, 60/144 Hz) hardware during Independent Runtime QA:

@@ -42,7 +42,8 @@ interface CompetingRisksResponse {
 }
 
 function fmtR(val: number): string {
-  return `${val >= 0 ? "+" : ""}${val.toFixed(3)}R`;
+  const normalized = Math.abs(val) < 0.0005 ? 0 : val;
+  return `${normalized > 0 ? "+" : ""}${normalized.toFixed(3)}R`;
 }
 
 export function CompetingRisksPanel({
@@ -99,7 +100,6 @@ export function CompetingRisksPanel({
     chart.setOption({
       backgroundColor: "transparent",
       animation: false,
-      grid: { left: 48, right: 52, top: 32, bottom: 30 },
       tooltip: {
         trigger: "axis",
         backgroundColor: tooltipBg,

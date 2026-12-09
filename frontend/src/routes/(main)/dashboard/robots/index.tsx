@@ -32,13 +32,13 @@ import {
   EnvModeSwitcher,
   KpiGridSkeleton,
   PageHeader,
-  SegmentedTabs,
   TableSkeleton,
   TerminalModal,
   TwoFactorChallenge,
   type TwoFactorResult,
   useContextMenu,
 } from "@/components/core";
+import { PageTabs } from "@/design-system";
 import { CompetingRisksPanel } from "@/components/analytics/CompetingRisksPanel";
 import { KillSwitchModal } from "@/components/robots/KillSwitchModal";
 import { MultiBacktestCombinerModal, RobotDriftTab } from "@/components/robots/RobotBacktestAndCombiner";
@@ -825,8 +825,7 @@ function RobotsAndBridgesPage() {
           </div>
         }
         toolbar={
-          <SegmentedTabs
-            size="toolbar"
+          <PageTabs
             value={pageTab}
             onChange={(v) => {
               setPageTab(v);

@@ -24,6 +24,7 @@ import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { formatAccountLabel } from "@/lib/account-label";
+import { formatTradesCountRu } from "@/lib/pluralize";
 
 export const Route = createFileRoute("/(main)/dashboard/journal/")({
   component: JournalPage,
@@ -306,7 +307,7 @@ function JournalPage() {
   return (
     <TerminalPageShell
       title="Журнал сделок"
-      badge={sum ? `${sum.total_trades} сделок` : undefined}
+      badge={sum ? formatTradesCountRu(sum.total_trades) : undefined}
       actions={
         <AsyncButton
           size="sm"
@@ -639,9 +640,10 @@ function JournalPage() {
                 sortable: true,
                 sortValue: (tr) => tr.r_multiple ?? 0,
                 render: (tr) => {
-                  const rMult = tr.r_multiple ?? 0;
+                  const raw = tr.r_multiple ?? 0;
+                  const rMult = Math.abs(raw) < 0.005 ? 0 : raw;
                   return (
-                    <span className={`font-mono text-[11px] font-semibold tabular-nums ${rMult >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
+                    <span className={`font-mono text-[11px] font-semibold tabular-nums ${rMult > 0 ? "text-[var(--color-profit)]" : rMult < 0 ? "text-[var(--color-loss)]" : "text-[var(--text-secondary)]"}`}>
                       {rMult > 0 ? "+" : ""}
                       {rMult.toFixed(2)}R
                     </span>

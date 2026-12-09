@@ -40,8 +40,10 @@ import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
+import { PageTabs } from "@/design-system";
 import { formatAccountLabel } from "@/lib/account-label";
 import { formatSignedUsd, formatUsd } from "@/lib/format-currency";
+import { formatTradesCountRu } from "@/lib/pluralize";
 
 export const Route = createFileRoute("/(main)/dashboard/analytics")({
   component: AnalyticsLabPage,
@@ -400,8 +402,24 @@ function AnalyticsLabPage() {
   return (
     <TerminalPageShell
       title="Аналитика и риски"
-      badge={m ? `${m.total_trades} сделок` : undefined}
+      badge={m ? formatTradesCountRu(m.total_trades) : undefined}
       showAiButton={false}
+      toolbar={
+        <PageTabs
+          value={activeTab}
+          onChange={(next) => {
+            const tab = next as "overview" | "execution" | "stop_out" | "azn";
+            setActiveTab(tab);
+            setUrlParam("tab", tab === "overview" ? "" : tab);
+          }}
+          items={[
+            { id: "overview", label: "Аналитика и риски" },
+            { id: "execution", label: "Качество исполнения" },
+            { id: "stop_out", label: "Стресс-тест маржи / Stop Out" },
+            { id: "azn", label: "Валютная атрибуция USD | AZN" },
+          ]}
+        />
+      }
       actions={
         <div className="flex flex-wrap items-center gap-1.5">
           <EnvModeSwitcher
@@ -481,66 +499,6 @@ function AnalyticsLabPage() {
           ) : null}
         </div>
       ) : null}
-
-      {/* Tabs: Analytics Overview vs Execution Quality vs Stop Out Stress Test */}
-      <div className="mb-2 flex flex-wrap items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("overview");
-            setUrlParam("tab", "");
-          }}
-          className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
-            activeTab === "overview"
-              ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          Аналитика и риски
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("execution");
-            setUrlParam("tab", "execution");
-          }}
-          className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
-            activeTab === "execution"
-              ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          Качество исполнения (Execution Quality)
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("stop_out");
-            setUrlParam("tab", "stop_out");
-          }}
-          className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
-            activeTab === "stop_out"
-              ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          Стресс-тест маржи / Stop Out
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("azn");
-            setUrlParam("tab", "azn");
-          }}
-          className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
-            activeTab === "azn"
-              ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          Валютная атрибуция USD | AZN
-        </button>
-      </div>
 
       {activeTab === "execution" ? (
         <ExecutionQualityPanel brokerId={brokerId} accountId={accountId} />

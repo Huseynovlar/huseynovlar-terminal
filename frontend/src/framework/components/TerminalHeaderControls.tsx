@@ -142,19 +142,35 @@ export function TerminalHeaderControls() {
             className="ht-menu-enter pointer-events-none fixed z-[var(--z-tooltip)] w-60 rounded-[var(--radius-menu)] border border-[var(--border-active)] bg-[var(--bg-surface)] p-2.5 font-sans text-[11px] text-[var(--text-primary)]"
           >
             <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
-              <span>6 WSS-каналов</span>
-              {rttMs !== null ? <span className="financial-number">{rttMs}ms</span> : null}
+              <span>Статус потоков и мостов</span>
+              {rttMs !== null ? <span className="financial-number">{rttMs} ms</span> : null}
             </div>
-            <div className="space-y-1.5 font-mono text-[11px] tabular-nums">
+            <div className="space-y-1.5 text-[11px]">
               <div className="flex items-center justify-between">
-                <span className="text-[var(--text-secondary)]">/ws/account</span>
-                <span style={{ color: accountLive ? "var(--color-status-live)" : "var(--color-status-error)" }}>
-                  {accountLive ? "● Активен" : "○ Офлайн"}
+                <span className="text-[var(--text-secondary)]">Поток счетов (WS)</span>
+                <span
+                  className="font-mono text-[10.5px]"
+                  style={{
+                    color: accountLive
+                      ? "var(--color-status-live)"
+                      : status === "reconnecting" || status === "connecting"
+                        ? "var(--color-status-delayed)"
+                        : "var(--color-status-error)",
+                  }}
+                >
+                  {accountLive
+                    ? portfolioFreshLive
+                      ? "● LIVE"
+                      : "● STALE"
+                    : status === "reconnecting" || status === "connecting"
+                      ? "● Переподключение"
+                      : "○ Офлайн"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[var(--text-secondary)]">/ws/market</span>
+                <span className="text-[var(--text-secondary)]">Рыночные котировки</span>
                 <span
+                  className="font-mono text-[10.5px]"
                   style={{
                     color:
                       marketActiveCount > 0
@@ -172,26 +188,24 @@ export function TerminalHeaderControls() {
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[var(--text-secondary)]">/ws/news</span>
-                <span style={{ color: newsConnected ? "var(--color-status-live)" : "var(--text-secondary)" }}>
+                <span className="text-[var(--text-secondary)]">Лента новостей</span>
+                <span
+                  className="font-mono text-[10.5px]"
+                  style={{ color: newsConnected ? "var(--color-status-live)" : "var(--text-secondary)" }}
+                >
                   {newsConnected ? "● Активен" : "○ Ожидание"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[var(--text-secondary)]">/ws/quant</span>
-                <span className="text-[var(--text-secondary)]">○ По запросу</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--text-secondary)]">/ws/bmap</span>
-                <span className="text-[var(--text-secondary)]">○ По запросу</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--text-secondary)]">/ws/ai</span>
-                <span className="text-[var(--text-secondary)]">○ По запросу</span>
+                <span className="text-[var(--text-secondary)]">Аналитика и карты</span>
+                <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">○ По запросу</span>
               </div>
               <div className="mt-1 flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5">
-                <span className="font-sans text-[var(--text-secondary)]">MT5 Мосты</span>
-                <span style={{ color: bridgeOnline > 0 ? "var(--color-status-live)" : "var(--text-secondary)" }}>
+                <span className="text-[var(--text-secondary)]">MT5 Мосты (Broker Bridge)</span>
+                <span
+                  className="font-mono text-[10.5px]"
+                  style={{ color: bridgeOnline > 0 ? "var(--color-status-live)" : "var(--text-secondary)" }}
+                >
                   {bridgeOnline}/{bridgeTotal} подкл.
                 </span>
               </div>

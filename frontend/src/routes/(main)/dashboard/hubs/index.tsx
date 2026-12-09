@@ -22,6 +22,7 @@ import { PortfolioExposureMapPanel } from "@/components/research/PortfolioExposu
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
 import { notify } from "@/components/ui/toast";
+import { PageTabs } from "@/design-system";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { useI18n } from "@/framework/i18n";
@@ -344,111 +345,79 @@ function MyAssetsListPage() {
       title="Мой портфель"
       badge={`${total}`}
       actions={
-        <>
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
-            <input
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Фильтр: XAUUSD, BTC, USTEC..."
-              className="h-[var(--control-sm)] w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder-[var(--text-secondary)] outline-none focus:border-[var(--color-primary)] sm:w-56"
-            />
-          </div>
+        portfolioTab === "mt5" ? (
+          <>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Фильтр: XAUUSD, BTC, USTEC..."
+                className="h-[var(--control-sm)] w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder-[var(--text-secondary)] outline-none focus:border-[var(--color-primary)] sm:w-56"
+              />
+            </div>
 
-          <div className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode("table")}
-              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
-                viewMode === "table"
-                  ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
-              }`}
-              title="Плотная таблица"
-            >
-              <List className="size-3" />
-              Таблица
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("cards")}
-              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
-                viewMode === "cards"
-                  ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
-              }`}
-              title="Кокпит-карточки"
-            >
-              <LayoutGrid className="size-3" />
-              Карточки
-            </button>
-          </div>
+            <div className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("table")}
+                className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
+                  viewMode === "table"
+                    ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
+                }`}
+                title="Плотная таблица"
+              >
+                <List className="size-3" />
+                Таблица
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("cards")}
+                className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
+                  viewMode === "cards"
+                    ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
+                }`}
+                title="Кокпит-карточки"
+              >
+                <LayoutGrid className="size-3" />
+                Карточки
+              </button>
+            </div>
 
-          <Link
-            to="/dashboard/hubs/new"
-            className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:opacity-90"
-          >
-            <Plus className="size-3.5" />
-            {t.hubs.newBtn}
-          </Link>
-        </>
+            <Link
+              to="/dashboard/hubs/new"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:opacity-90"
+            >
+              <Plus className="size-3.5" />
+              {t.hubs.newBtn}
+            </Link>
+          </>
+        ) : undefined
+      }
+      toolbar={
+        <PageTabs
+          value={portfolioTab}
+          onChange={(next) => setPortfolioTab(next as "mt5" | "external" | "azn" | "exposure")}
+          items={[
+            { id: "mt5", label: "Мои активы", badge: total },
+            { id: "external", label: "Внешние и Демо-портфели" },
+            { id: "azn", label: "Доходность USD | AZN" },
+            { id: "exposure", label: "Карта экспозиций (ETF)" },
+          ]}
+        />
       }
     >
       {/* Portfolio Options Net Greeks & ETF/Option Quick Entry Strip */}
-      <div className="mb-2 flex flex-col gap-1.5">
-        <PortfolioOptionsRiskStrip onChanged={() => void load(true)} />
-      </div>
-
-      {/* Tabs: MT5 Assets vs External / Paper Portfolios */}
-      <div className="mb-2 flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
-        <button
-          type="button"
-          onClick={() => setPortfolioTab("mt5")}
-          className={`h-[var(--control-sm)] rounded-[4px] px-3 text-xs font-medium ${
-            portfolioTab === "mt5"
-              ? "bg-[var(--color-primary)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
-          }`}
-        >
-          Мои активы ({total})
-        </button>
-        <button
-          type="button"
-          onClick={() => setPortfolioTab("external")}
-          className={`h-[var(--control-sm)] rounded-[4px] px-3 text-xs font-medium ${
-            portfolioTab === "external"
-              ? "bg-[var(--color-primary)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
-          }`}
-        >
-          Внешние и Демо-портфели (Manual / IBKR / Paper · XIRR / TWR)
-        </button>
-        <button
-          type="button"
-          onClick={() => setPortfolioTab("azn")}
-          className={`h-[var(--control-sm)] rounded-[4px] px-3 text-xs font-medium ${
-            portfolioTab === "azn"
-              ? "bg-[var(--color-primary)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
-          }`}
-        >
-          Доходность USD | AZN (cbar.az)
-        </button>
-        <button
-          type="button"
-          onClick={() => setPortfolioTab("exposure")}
-          className={`h-[var(--control-sm)] rounded-[4px] px-3 text-xs font-medium ${
-            portfolioTab === "exposure"
-              ? "bg-[var(--color-primary)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
-          }`}
-        >
-          Карта экспозиций (ETF)
-        </button>
-      </div>
+      {portfolioTab === "mt5" ? (
+        <div className="mb-2 flex flex-col gap-1.5">
+          <PortfolioOptionsRiskStrip onChanged={() => void load(true)} />
+        </div>
+      ) : null}
 
       {portfolioTab === "external" ? (
         <ExternalPortfoliosPanel />
@@ -664,24 +633,33 @@ function MyAssetsListPage() {
                     align: "right",
                     numeric: true,
                     sortable: true,
-                    sortValue: (hub) => liveQuotes[canonicalMarketSymbol(hub.code)]?.changePct ?? 0,
+                    sortValue: (hub) => liveQuotes[canonicalMarketSymbol(hub.code)]?.changePct ?? Number.NEGATIVE_INFINITY,
                     render: (hub) => {
                       const q = liveQuotes[canonicalMarketSymbol(hub.code)];
+                      const pct = q?.changePct ?? null;
                       const hasSpark = Boolean(q?.spark && q.spark.length >= 2);
                       return (
                         <div className="inline-flex items-center justify-end gap-2 font-mono tabular-nums">
-                          {q && Number.isFinite(q.changePct) ? (
-                            <span className={q.changePct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}>
-                              {q.changePct >= 0 ? "+" : ""}
-                              {q.changePct.toFixed(2)}%
+                          {pct !== null && Number.isFinite(pct) ? (
+                            <span
+                              className={
+                                pct > 0
+                                  ? "text-[var(--color-profit)]"
+                                  : pct < 0
+                                    ? "text-[var(--color-loss)]"
+                                    : "text-[var(--text-secondary)]"
+                              }
+                            >
+                              {pct > 0 ? "+" : ""}
+                              {pct.toFixed(2)}%
                             </span>
                           ) : (
-                            <SparklineSkeleton width={46} height={14} />
+                            <span className="text-[var(--text-secondary)]">—</span>
                           )}
                           {hasSpark ? (
-                            <MiniSparkline points={q?.spark ?? []} positive={(q?.changePct ?? 0) >= 0} />
+                            <MiniSparkline points={q?.spark ?? []} positive={(pct ?? 0) >= 0} />
                           ) : (
-                            <SparklineSkeleton width={56} height={18} />
+                            <span className="w-[52px] text-center text-[10px] text-[var(--text-secondary)]">—</span>
                           )}
                         </div>
                       );
@@ -866,8 +844,23 @@ function MyAssetsListPage() {
                     <div className="text-[16px] font-semibold text-[var(--text-primary)]">
                       {q ? formatPrice(q.price) : "—"}
                     </div>
-                    <div className={`text-[11px] ${(q?.changePct ?? 0) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
-                      {q ? `${q.changePct >= 0 ? "+" : ""}${q.changePct.toFixed(2)}%` : "—"}
+                    <div className="text-[11px]">
+                      {q && q.changePct !== null && Number.isFinite(q.changePct) ? (
+                        <span
+                          className={
+                            q.changePct > 0
+                              ? "text-[var(--color-profit)]"
+                              : q.changePct < 0
+                                ? "text-[var(--color-loss)]"
+                                : "text-[var(--text-secondary)]"
+                          }
+                        >
+                          {q.changePct > 0 ? "+" : ""}
+                          {q.changePct.toFixed(2)}%
+                        </span>
+                      ) : (
+                        <span className="text-[var(--text-secondary)]">—</span>
+                      )}
                     </div>
                   </div>
                   <MiniSparkline points={q?.spark ?? []} positive={(q?.changePct ?? 0) >= 0} />

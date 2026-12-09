@@ -344,8 +344,7 @@ export function RobotRejectionsTab({
             <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center text-[12px] text-[var(--text-secondary)]">
               <p>Нет зарегистрированных отказов за выбранный период.</p>
               <p className="text-[11px]">
-                События автоматически поступают через <code className="font-mono">/api/v1/ingest/rejections</code> из{" "}
-                <code className="font-mono">ep_ipc</code> или через кнопку «Импорт лога Strategy Tester».
+                События отказов автоматически поступают от подключённых мостов MT5 или через кнопку «Импорт лога Strategy Tester».
               </p>
             </div>
           ) : (
