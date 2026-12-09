@@ -276,7 +276,7 @@ function AnalyticsLabPage() {
         if (!silent)
           notify.error("Ошибка загрузки аналитики", err instanceof Error ? err.message : String(err));
       } finally {
-        if (reqId === analyticsReqIdRef.current && !silent) setLoading(false);
+        if (reqId === analyticsReqIdRef.current) setLoading(false);
       }
     },
     [days, env, brokerId, accountId, symbol, robotMagic, side],

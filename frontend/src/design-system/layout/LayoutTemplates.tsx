@@ -1,7 +1,20 @@
 import * as React from "react";
 
 import { cn } from "cn";
-import { Columns2, Eye, EyeOff, LayoutGrid, Maximize2, Minimize2, RotateCcw, Save, Square } from "lucide-react";
+import {
+  Columns2,
+  Eye,
+  EyeOff,
+  LayoutGrid,
+  Maximize2,
+  Minimize2,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
+  RotateCcw,
+  Save,
+  Square,
+} from "lucide-react";
 
 import { SegmentedControl } from "@/design-system/primitives/PageTabs";
 import { ScrollArea } from "@/design-system/primitives/Panel";

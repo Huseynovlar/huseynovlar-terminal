@@ -118,15 +118,19 @@ export function CompetingRisksPanel({
           ].join("<br/>");
         },
       },
+      grid: { top: 44, right: 64, bottom: 40, left: 52 },
       legend: {
-        top: 2,
-        right: 8,
+        top: 4,
+        left: "center",
+        itemGap: 14,
         textStyle: { color: axisColor, fontSize: 11 },
         data: ["P(TP first | age ≥ k)", "P(SL first | age ≥ k)", "E[R] с time-stop"],
       },
       xAxis: {
         type: "category",
         name: "k баров",
+        nameLocation: "middle",
+        nameGap: 24,
         nameTextStyle: { color: axisColor, fontSize: 10 },
         data: data.curves.map((c) => `${c.bar_k}`),
         axisLine: { lineStyle: { color: gridColor } },
@@ -138,6 +142,7 @@ export function CompetingRisksPanel({
           min: 0,
           max: 100,
           name: "%",
+          nameGap: 10,
           nameTextStyle: { color: axisColor, fontSize: 10 },
           splitLine: { lineStyle: { color: gridColor } },
           axisLabel: { color: axisColor, fontSize: 10.5, fontFamily: "IBM Plex Mono, monospace", formatter: "{value}%" },
@@ -145,6 +150,7 @@ export function CompetingRisksPanel({
         {
           type: "value",
           name: "E[R]",
+          nameGap: 10,
           nameTextStyle: { color: axisColor, fontSize: 10 },
           splitLine: { show: false },
           axisLabel: { color: axisColor, fontSize: 10.5, fontFamily: "IBM Plex Mono, monospace" },

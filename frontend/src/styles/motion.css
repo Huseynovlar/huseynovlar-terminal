@@ -125,8 +125,23 @@ html.ht-theme-transition [data-ds-surface="true"] {
 }
 
 /* ----------------------------------------------------------------------------
- * 3. Sidebar Active Indicator & Collapse Label Fade (ZERO icon/button scale)
+ * 3. Sidebar Expand/Collapse, Active Indicator & Label Fade (MD §31.2: 200ms)
+ *    Overrides broken --ease-apple-out in untouched src/components/ui/sidebar.tsx
  * -------------------------------------------------------------------------- */
+[data-slot="sidebar-gap"] {
+  transition: width var(--motion-panel) var(--ease-layout) !important;
+}
+
+[data-slot="sidebar-container"] {
+  transition:
+    width var(--motion-panel) var(--ease-layout),
+    transform var(--motion-panel) var(--ease-layout) !important;
+}
+
+[data-slot="sidebar-inset"] {
+  min-width: 0;
+}
+
 [data-sidebar="menu-button"] {
   position: relative;
   transition:

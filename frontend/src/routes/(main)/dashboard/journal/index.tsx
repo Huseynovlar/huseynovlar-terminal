@@ -213,7 +213,7 @@ function JournalPage() {
         if (reqId !== tradesReqIdRef.current) return;
         if (!silent) notify.error("Ошибка загрузки журнала", err instanceof Error ? err.message : String(err));
       } finally {
-        if (reqId === tradesReqIdRef.current && !silent) setLoading(false);
+        if (reqId === tradesReqIdRef.current) setLoading(false);
       }
     },
     [envMode, dateFilter, period, brokerId, accountId, robotFilter, sideFilter, resultFilter, tagFilter, searchQ, sortField, sortDir],

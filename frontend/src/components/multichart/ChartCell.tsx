@@ -211,6 +211,7 @@ export const ChartCell = memo(function ChartCell({
       styles: getKLineChartThemeStyles(effectiveTheme),
     });
     chart?.setTimezone("UTC");
+    chart?.setOffsetRightDistance(52);
     chart?.setDataLoader({
       getBars: ({ callback }) => {
         callback(activeBarsRef.current, false);

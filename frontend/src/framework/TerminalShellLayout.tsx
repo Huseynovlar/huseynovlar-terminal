@@ -4,7 +4,7 @@ import { Outlet, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bot, Link2, PanelRight, Sun } from "lucide-react";
 
-import { KpiGridSkeleton, TableSkeleton, TerminalSkeleton } from "@/components/core";
+import { KpiGridSkeleton, RouteSkeleton, TerminalSkeleton } from "@/components/core";
 import { DesktopRuntimeBridge } from "@/components/desktop/DesktopRuntimeBridge";
 import { AiInspectorDrawer } from "@/components/pro/AiInspectorDrawer";
 import { TerminalCommandBar } from "@/components/pro/TerminalCommandBar";
@@ -25,6 +25,7 @@ import { HotkeyEngine } from "@/framework/components/HotkeyEngine";
 import { LockScreenOverlay } from "@/framework/components/LockScreenOverlay";
 import { HeaderUtcClock, TerminalHeaderControls } from "@/framework/components/TerminalHeaderControls";
 import { queueServerPreferenceSync, useTerminalStore } from "@/framework/terminal-store";
+import { getActiveAiPageContext } from "@/framework/use-ai-page-context";
 import { trackRouteTransition } from "@/hooks/usePersistedRouteFilters";
 import { AccountSwitcher } from "@/routes/(main)/dashboard/-components/header/account-switcher";
 import { AppSidebar, type CurrentTerminalUser } from "@/routes/(main)/dashboard/-components/sidebar/app-sidebar";
@@ -481,8 +482,8 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
         className="h-dvh max-h-dvh overflow-hidden"
         style={
           {
-            "--sidebar-width": "var(--sidebar-width, 216px)",
-            "--sidebar-width-icon": "var(--sidebar-collapsed, 48px)",
+            "--sidebar-width": "216px",
+            "--sidebar-width-icon": "48px",
           } as CSSProperties
         }
       >
@@ -551,7 +552,12 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
           >
             <div className="flex w-full items-center justify-between gap-2 px-3">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                {!focusMode ? <SidebarTrigger className="-ml-1 shrink-0" /> : null}
+                {!focusMode ? (
+                  <SidebarTrigger
+                    className="relative z-10 -ml-1 shrink-0"
+                    style={{ WebkitAppRegion: "no-drag" } as CSSProperties}
+                  />
+                ) : null}
                 <Separator
                   orientation="vertical"
                   className="shrink-0 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
@@ -651,15 +657,22 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   variant="ghost"
                   size="sm"
                   className="h-[var(--control-sm)] gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium"
-                  onClick={() =>
+                  onClick={() => {
+                    const activeCtx = getActiveAiPageContext();
+                    const fullRoute =
+                      typeof window !== "undefined"
+                        ? `${window.location.pathname}${window.location.search}`
+                        : routeLoc.pathname;
                     useTerminalStore.getState().openAiDrawer(
                       {
-                        pageRoute: typeof window !== "undefined" ? window.location.pathname : "/dashboard",
+                        pageRoute: fullRoute,
+                        symbol: activeCtx?.symbol,
+                        entityLabel: activeCtx?.entityLabel,
                         autoRun: true,
                       },
                       "chat",
-                    )
-                  }
+                    );
+                  }}
                   title="AI Сводка текущей страницы"
                 >
                   <Bot className="size-3.5 text-[var(--text-secondary)]" />
@@ -683,14 +696,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
           </header>
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
             <div className="pro-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-[var(--page-padding)] has-data-[content-padding=false]:overflow-hidden has-data-[content-padding=false]:p-0 has-data-[layout-kind]:overflow-hidden">
-              <Suspense
-                fallback={
-                  <div className="space-y-3 p-1">
-                    <KpiGridSkeleton count={4} />
-                    <TableSkeleton rows={6} columns={6} />
-                  </div>
-                }
-              >
+              <Suspense fallback={<RouteSkeleton pathname={routeLoc.pathname} />}>
                 <div key={routeLoc.pathname} className="ht-page-enter flex min-h-0 flex-1 flex-col">
                   <Outlet />
                 </div>

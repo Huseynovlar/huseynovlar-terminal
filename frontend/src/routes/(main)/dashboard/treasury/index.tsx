@@ -167,7 +167,7 @@ function TreasuryListPage() {
         if (reqId !== reportReqIdRef.current) return;
         if (!silent) notify.error("Ошибка загрузки казны", err instanceof Error ? err.message : String(err));
       } finally {
-        if (reqId === reportReqIdRef.current && !silent) setLoading(false);
+        if (reqId === reportReqIdRef.current) setLoading(false);
       }
     },
     [env, brokerFilter, accountFilter, sortState.field, sortState.dir],

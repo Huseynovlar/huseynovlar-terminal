@@ -520,10 +520,21 @@ class Settings(BaseSettings):
         return parse_docker_nodes(raw)
 
     def load_yaml_config(self, filename: str) -> dict[str, Any]:
-        path = self.config_dir / filename
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
+        candidates = [
+            self.config_dir / filename,
+            Path("/app/config") / filename,
+            Path(__file__).resolve().parents[3] / "config" / filename,
+        ]
+        path: Path | None = None
+        mtime = 0.0
+        for candidate in candidates:
+            try:
+                mtime = candidate.stat().st_mtime
+                path = candidate
+                break
+            except OSError:
+                continue
+        if path is None:
             return {}
         cache_key = str(path)
         cached = _YAML_CONFIG_CACHE.get(cache_key)

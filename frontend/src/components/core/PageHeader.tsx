@@ -42,7 +42,7 @@ export function PageHeader({
   backLabel = "Назад",
   backTo,
   onBack,
-  showAiButton = true,
+  showAiButton = false,
   aiEntityLabel,
   aiSymbol,
   className,

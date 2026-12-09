@@ -172,7 +172,7 @@ function NewsWirePage() {
         if (reqId !== newsReqIdRef.current) return;
         if (!silent) notify.error("Ошибка загрузки ленты", err instanceof Error ? err.message : String(err));
       } finally {
-        if (reqId === newsReqIdRef.current && !silent) setLoading(false);
+        if (reqId === newsReqIdRef.current) setLoading(false);
       }
     },
     [category, highImpactOnly, portfolioOnly, searchQuery, sortField, sortDir, pageNum],

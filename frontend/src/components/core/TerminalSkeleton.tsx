@@ -132,8 +132,12 @@ export function TableSkeleton({
         </div>
       ) : null}
 
-      <div className="grid border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-2"
-        style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+      <div
+        className="grid items-center border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3"
+        style={{
+          height: "var(--active-table-header-height, 30px)",
+          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+        }}
       >
         {Array.from({ length: columns }).map((_, c) => (
           <TerminalSkeleton key={c} className={cn("h-2.5 w-16", c > 0 && "ml-auto")} rounded="xs" />
@@ -144,14 +148,17 @@ export function TableSkeleton({
         {Array.from({ length: rows }).map((_, r) => (
           <div
             key={r}
-            className="grid h-9 items-center gap-2 px-3"
-            style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+            className="grid items-center gap-2 px-3"
+            style={{
+              height: "var(--active-table-row-height, 30px)",
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+            }}
           >
             {Array.from({ length: columns }).map((_, c) => (
               <div key={c} className={cn("flex items-center gap-2", c > 0 && "justify-end")}>
-                {c === 0 && showAvatar ? <TerminalSkeleton className="size-5 shrink-0" rounded="full" /> : null}
+                {c === 0 && showAvatar ? <TerminalSkeleton className="size-4 shrink-0" rounded="full" /> : null}
                 <TerminalSkeleton
-                  className="h-3"
+                  className="h-2.5"
                   width={c === 0 ? "65%" : c === columns - 1 ? "45%" : "55%"}
                   rounded="xs"
                 />
@@ -159,6 +166,258 @@ export function TableSkeleton({
             ))}
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** Fixed table page skeleton: 44px PageHeader + 40px toolbar + sticky table header + 30/24px rows + fixed footer. */
+export function FixedTableSkeleton({
+  rows = 12,
+  columns = 7,
+  showKpi = false,
+  className,
+}: {
+  rows?: number;
+  columns?: number;
+  showKpi?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      data-skeleton-variant="fixed-table"
+      aria-hidden="true"
+      className={cn("flex h-full min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden", className)}
+    >
+      <div className="flex h-[var(--page-header-height)] shrink-0 items-center justify-between rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3">
+        <div className="flex items-center gap-2">
+          <TerminalSkeleton className="h-4 w-44" rounded="xs" />
+          <TerminalSkeleton className="h-4 w-16" rounded="xs" />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <TerminalSkeleton className="h-[var(--control-sm)] w-28" />
+          <TerminalSkeleton className="h-[var(--control-sm)] w-24" />
+        </div>
+      </div>
+
+      {showKpi ? <KpiGridSkeleton count={4} /> : null}
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+        <TableSkeleton rows={rows} columns={columns} showFilterBar borderless className="min-h-0 flex-1" />
+        <div className="flex h-9 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3">
+          <TerminalSkeleton className="h-3 w-36" rounded="xs" />
+          <div className="flex items-center gap-1.5">
+            <TerminalSkeleton className="h-6 w-14" />
+            <TerminalSkeleton className="h-6 w-20" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Analytics page skeleton: PageHeader + PageTabs + MetricGrid + primary & secondary charts + summary table. */
+export function AnalyticsSkeleton({ className }: { className?: string }) {
+  return (
+    <div
+      data-skeleton-variant="analytics"
+      aria-hidden="true"
+      className={cn("flex h-full min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden", className)}
+    >
+      <div className="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+        <div className="flex h-[var(--page-header-height)] items-center justify-between px-3">
+          <TerminalSkeleton className="h-4 w-48" rounded="xs" />
+          <div className="flex items-center gap-1.5">
+            <TerminalSkeleton className="h-[var(--control-sm)] w-24" />
+            <TerminalSkeleton className="h-[var(--control-sm)] w-20" />
+          </div>
+        </div>
+        <div className="flex h-[var(--page-toolbar-height)] items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3">
+          <TerminalSkeleton className="h-7 w-28" />
+          <TerminalSkeleton className="h-7 w-32" />
+          <TerminalSkeleton className="h-7 w-28" />
+        </div>
+      </div>
+
+      <KpiGridSkeleton count={4} />
+      <ChartSkeleton height={260} />
+      <div className="grid grid-cols-1 gap-[var(--panel-gap)] lg:grid-cols-2">
+        <ChartSkeleton height={180} />
+        <ChartSkeleton height={180} />
+      </div>
+    </div>
+  );
+}
+
+/** Asset Terminal / MultiPane skeleton: toolbar + candlestick chart + right DOM/Tick Tape + bottom dock (NEVER TableSkeleton). */
+export function AssetTerminalSkeleton({ className }: { className?: string }) {
+  return (
+    <div
+      data-skeleton-variant="asset-terminal"
+      aria-hidden="true"
+      className={cn("flex h-full min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden", className)}
+    >
+      <div className="flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] px-3">
+        <div className="flex items-center gap-2">
+          <TerminalSkeleton className="size-[var(--control-sm)]" />
+          <TerminalSkeleton className="h-4 w-24" rounded="xs" />
+          <TerminalSkeleton className="h-4 w-20" rounded="xs" />
+          <TerminalSkeleton className="h-6 w-44" />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <TerminalSkeleton className="size-[var(--control-sm)]" />
+          <TerminalSkeleton className="size-[var(--control-sm)]" />
+          <TerminalSkeleton className="h-[var(--control-sm)] w-28" />
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 gap-[var(--panel-gap)] overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[var(--panel-gap)]">
+          <ChartSkeleton height="100%" className="min-h-0 flex-1" />
+          <div className="flex h-[180px] shrink-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+            <div className="flex h-8 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3">
+              <TerminalSkeleton className="h-5 w-20" />
+              <TerminalSkeleton className="h-5 w-20" />
+              <TerminalSkeleton className="h-5 w-20" />
+            </div>
+            <TableSkeleton rows={4} columns={6} showFilterBar={false} showAvatar={false} borderless className="flex-1" />
+          </div>
+        </div>
+
+        <div className="hidden w-[300px] shrink-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] xl:flex">
+          <div className="flex h-8 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3">
+            <TerminalSkeleton className="h-3 w-24" rounded="xs" />
+            <TerminalSkeleton className="h-3 w-12" rounded="xs" />
+          </div>
+          <div className="flex-1 space-y-1 p-2">
+            {Array.from({ length: 14 }).map((_, i) => (
+              <div key={i} className="flex items-center justify-between gap-2">
+                <TerminalSkeleton className="h-4 w-20" rounded="xs" />
+                <TerminalSkeleton className="h-4 w-16" rounded="xs" />
+                <TerminalSkeleton className="h-4 w-12" rounded="xs" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** MultiChart cockpit skeleton: toolbar + 2x2 independent chart grid (NEVER TableSkeleton). */
+export function MultiChartSkeleton({ panes = 4, className }: { panes?: number; className?: string }) {
+  return (
+    <div
+      data-skeleton-variant="multichart"
+      aria-hidden="true"
+      className={cn("flex h-full min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden", className)}
+    >
+      <div className="flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] px-3">
+        <div className="flex items-center gap-1.5">
+          <TerminalSkeleton className="h-[var(--control-sm)] w-36" />
+          <TerminalSkeleton className="h-[var(--control-sm)] w-24" />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <TerminalSkeleton className="h-[var(--control-sm)] w-44" />
+          <TerminalSkeleton className="h-[var(--control-sm)] w-20" />
+        </div>
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-[var(--panel-gap)] md:grid-cols-2 md:grid-rows-2">
+        {Array.from({ length: panes }).map((_, idx) => (
+          <ChartSkeleton key={idx} height="100%" className="min-h-[220px]" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Dashboard skeleton matching default institutional row hierarchy (KPI Strip + 8/4 + 6/6 + 6/6). */
+export function DashboardSkeleton({ className }: { className?: string }) {
+  return (
+    <div
+      data-skeleton-variant="dashboard"
+      aria-hidden="true"
+      className={cn("flex h-full min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden", className)}
+    >
+      <KpiGridSkeleton count={5} />
+      <div className="grid grid-cols-1 gap-[var(--panel-gap)] lg:grid-cols-12">
+        <ChartSkeleton height={240} className="lg:col-span-8" />
+        <div className="flex h-[240px] flex-col gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 lg:col-span-4">
+          <TerminalSkeleton className="h-3.5 w-32" rounded="xs" />
+          <TerminalSkeleton className="h-10 w-full" />
+          <TerminalSkeleton className="h-10 w-full" />
+          <TerminalSkeleton className="h-10 w-full" />
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-[var(--panel-gap)] lg:grid-cols-12">
+        <div className="h-[180px] rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 lg:col-span-6">
+          <TerminalSkeleton className="mb-3 h-3.5 w-36" rounded="xs" />
+          <TerminalSkeleton className="h-28 w-full" />
+        </div>
+        <div className="h-[180px] rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 lg:col-span-6">
+          <TerminalSkeleton className="mb-3 h-3.5 w-36" rounded="xs" />
+          <TerminalSkeleton className="h-28 w-full" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Docked right Inspector skeleton (360px default width). */
+export function InspectorSkeleton({ className }: { className?: string }) {
+  return (
+    <div
+      data-skeleton-variant="inspector"
+      aria-hidden="true"
+      className={cn(
+        "flex w-[var(--inspector-width)] shrink-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)]",
+        className,
+      )}
+    >
+      <div className="flex h-[var(--panel-header-height)] items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3">
+        <TerminalSkeleton className="h-3.5 w-32" rounded="xs" />
+        <TerminalSkeleton className="size-5" rounded="xs" />
+      </div>
+      <div className="flex-1 space-y-3 p-3">
+        <TerminalSkeleton className="h-16 w-full" />
+        <div className="space-y-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="flex items-center justify-between gap-2">
+              <TerminalSkeleton className="h-3 w-24" rounded="xs" />
+              <TerminalSkeleton className="h-3 w-28" rounded="xs" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Form / Settings page skeleton (PageHeader + 36px form controls + footer actions). */
+export function FormSkeleton({ fields = 6, className }: { fields?: number; className?: string }) {
+  return (
+    <div
+      data-skeleton-variant="form"
+      aria-hidden="true"
+      className={cn("flex h-full min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden", className)}
+    >
+      <div className="flex h-[var(--page-header-height)] shrink-0 items-center justify-between rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3">
+        <TerminalSkeleton className="h-4 w-44" rounded="xs" />
+        <TerminalSkeleton className="h-[var(--control-sm)] w-24" />
+      </div>
+      <div className="rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+        <div className="grid max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2">
+          {Array.from({ length: fields }).map((_, i) => (
+            <div key={i} className="space-y-1.5">
+              <TerminalSkeleton className="h-3 w-24" rounded="xs" />
+              <TerminalSkeleton className="h-[var(--control-md)] w-full" />
+            </div>
+          ))}
+        </div>
+        <div className="mt-6 flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
+          <TerminalSkeleton className="h-[var(--control-md)] w-24" />
+          <TerminalSkeleton className="h-[var(--control-md)] w-28" />
+        </div>
       </div>
     </div>
   );

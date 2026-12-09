@@ -48,16 +48,28 @@ export {
 } from "./SplitViewInspector";
 export { TerminalModal, type TerminalModalProps, type TerminalModalSize } from "./TerminalModal";
 export {
+  AnalyticsSkeleton,
+  AssetTerminalSkeleton,
   CardHubSkeleton,
   ChartSkeleton,
+  DashboardSkeleton,
+  FixedTableSkeleton,
+  FormSkeleton,
+  InspectorSkeleton,
   KpiGridSkeleton,
   MapSkeleton,
+  MultiChartSkeleton,
   SparklineSkeleton,
   TableSkeleton,
   TerminalSkeleton,
   type TerminalSkeletonProps,
   TreemapSkeleton,
 } from "./TerminalSkeleton";
+export {
+  resolveRouteSkeletonKind,
+  RouteSkeleton,
+  type RouteSkeletonKind,
+} from "./RouteSkeleton";
 export {
   type Require2FAOptions,
   TwoFactorChallenge,

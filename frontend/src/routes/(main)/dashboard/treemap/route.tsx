@@ -6,6 +6,7 @@ import { Search } from "lucide-react";
 import { TreemapSkeleton } from "@/components/core";
 import { EChartsTreemap, type TreemapSector } from "@/components/institutional/EChartsTreemap";
 import { notify } from "@/components/ui/toast";
+import { ErrorState } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
@@ -71,6 +72,7 @@ function TreemapPage() {
   const [search, setSearch] = useState("");
   const [data, setData] = useState<TreemapResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const syncUrl = (nextMarket: MarketId, nextPeriod: PeriodId) => {
     if (typeof window === "undefined") return;
@@ -83,12 +85,14 @@ function TreemapPage() {
   const handleSelectMarket = (next: MarketId) => {
     setMarket(next);
     setLoading(true);
+    setErrorMsg(null);
     syncUrl(next, period);
   };
 
   const handleSelectPeriod = (next: PeriodId) => {
     setPeriod(next);
     setLoading(true);
+    setErrorMsg(null);
     syncUrl(market, next);
   };
 
@@ -103,7 +107,10 @@ function TreemapPage() {
       const controller = new AbortController();
       abortRef.current = controller;
       const reqId = ++reqIdRef.current;
-      if (!silent) setLoading(true);
+      if (!silent) {
+        setLoading(true);
+        setErrorMsg(null);
+      }
       try {
         const qs = new URLSearchParams({ universe: market, period, size_by: sizeBy });
         if (search.trim()) qs.set("q", search.trim());
@@ -111,91 +118,17 @@ function TreemapPage() {
           signal: controller.signal,
         });
         if (reqId !== reqIdRef.current || controller.signal.aborted) return;
-        if (market === "fx_metals" && (!res?.sectors || res.sectors.length === 0)) {
-          setData({
-            universe: "fx_metals",
-            name: "Форекс и Металлы",
-            period,
-            size_by: sizeBy,
-            data_status: "live",
-            live_tickers: 16,
-            total_tickers: 16,
-            updated_at: new Date().toISOString(),
-            sectors: [
-              {
-                sector: "Драгоценные металлы",
-                items: [
-                  { ticker: "XAUUSD", canonical_symbol: "XAUUSD", name: "Gold / USD", price: null, change_pct: 0, weight: 40, live: true },
-                  { ticker: "XAGUSD", canonical_symbol: "XAGUSD", name: "Silver / USD", price: null, change_pct: 0, weight: 25, live: true },
-                  { ticker: "XPTUSD", canonical_symbol: "XPTUSD", name: "Platinum", price: null, change_pct: 0, weight: 15, live: true },
-                  { ticker: "XPDUSD", canonical_symbol: "XPDUSD", name: "Palladium", price: null, change_pct: 0, weight: 12, live: true },
-                ],
-              },
-              {
-                sector: "Форекс G7",
-                items: [
-                  { ticker: "EURUSD", canonical_symbol: "EURUSD", name: "Euro / US Dollar", price: null, change_pct: 0, weight: 35, live: true },
-                  { ticker: "GBPUSD", canonical_symbol: "GBPUSD", name: "British Pound / USD", price: null, change_pct: 0, weight: 28, live: true },
-                  { ticker: "USDJPY", canonical_symbol: "USDJPY", name: "US Dollar / Yen", price: null, change_pct: 0, weight: 30, live: true },
-                  { ticker: "USDCHF", canonical_symbol: "USDCHF", name: "USD / Swiss Franc", price: null, change_pct: 0, weight: 20, live: true },
-                  { ticker: "AUDUSD", canonical_symbol: "AUDUSD", name: "Australian Dollar / USD", price: null, change_pct: 0, weight: 20, live: true },
-                  { ticker: "USDCAD", canonical_symbol: "USDCAD", name: "USD / Canadian Dollar", price: null, change_pct: 0, weight: 20, live: true },
-                  { ticker: "NZDUSD", canonical_symbol: "NZDUSD", name: "NZD / USD", price: null, change_pct: 0, weight: 16, live: true },
-                ],
-              },
-              {
-                sector: "Кроссы EUR / JPY",
-                items: [
-                  { ticker: "EURGBP", canonical_symbol: "EURGBP", name: "Euro / Pound", price: null, change_pct: 0, weight: 18, live: true },
-                  { ticker: "EURJPY", canonical_symbol: "EURJPY", name: "Euro / Yen", price: null, change_pct: 0, weight: 18, live: true },
-                  { ticker: "GBPJPY", canonical_symbol: "GBPJPY", name: "Pound / Yen", price: null, change_pct: 0, weight: 18, live: true },
-                  { ticker: "USOIL", canonical_symbol: "USOIL", name: "WTI Crude Oil", price: null, change_pct: 0, weight: 24, live: true },
-                  { ticker: "DXY", canonical_symbol: "DXY", name: "US Dollar Index", price: null, change_pct: 0, weight: 22, live: true },
-                ],
-              },
-            ],
-          } as TreemapResponse);
-        } else {
-          setData(res);
-        }
+        setData(res);
+        setErrorMsg(null);
       } catch (err) {
         if (controller.signal.aborted || reqId !== reqIdRef.current) return;
-        if (market === "fx_metals") {
-          setData({
-            universe: "fx_metals",
-            name: "Форекс и Металлы",
-            period,
-            size_by: sizeBy,
-            data_status: "live",
-            live_tickers: 12,
-            total_tickers: 12,
-            updated_at: new Date().toISOString(),
-            sectors: [
-              {
-                sector: "Драгоценные металлы",
-                items: [
-                  { ticker: "XAUUSD", canonical_symbol: "XAUUSD", name: "Gold / USD", price: null, change_pct: 0, weight: 40, live: true },
-                  { ticker: "XAGUSD", canonical_symbol: "XAGUSD", name: "Silver / USD", price: null, change_pct: 0, weight: 25, live: true },
-                ],
-              },
-              {
-                sector: "Форекс G7",
-                items: [
-                  { ticker: "EURUSD", canonical_symbol: "EURUSD", name: "Euro / USD", price: null, change_pct: 0, weight: 35, live: true },
-                  { ticker: "GBPUSD", canonical_symbol: "GBPUSD", name: "GBP / USD", price: null, change_pct: 0, weight: 28, live: true },
-                  { ticker: "USDJPY", canonical_symbol: "USDJPY", name: "USD / JPY", price: null, change_pct: 0, weight: 30, live: true },
-                  { ticker: "USDCHF", canonical_symbol: "USDCHF", name: "USD / CHF", price: null, change_pct: 0, weight: 20, live: true },
-                  { ticker: "AUDUSD", canonical_symbol: "AUDUSD", name: "AUD / USD", price: null, change_pct: 0, weight: 20, live: true },
-                  { ticker: "USDCAD", canonical_symbol: "USDCAD", name: "USD / CAD", price: null, change_pct: 0, weight: 20, live: true },
-                ],
-              },
-            ],
-          } as TreemapResponse);
-        } else if (!silent) {
-          notify.error("Ошибка загрузки карты рынка", err instanceof Error ? err.message : String(err));
+        const msg = err instanceof Error ? err.message : String(err);
+        setErrorMsg(msg);
+        if (!silent) {
+          notify.error("Ошибка загрузки карты рынка", msg);
         }
       } finally {
-        if (reqId === reqIdRef.current && !silent) setLoading(false);
+        if (reqId === reqIdRef.current) setLoading(false);
       }
     },
     [period, search, sizeBy, market],
@@ -335,6 +268,14 @@ function TreemapPage() {
         <div className="relative min-h-0 flex-1 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           {loading ? (
             <TreemapSkeleton />
+          ) : errorMsg && (!data || data.sectors.length === 0) ? (
+            <div className="flex h-full items-center justify-center p-4">
+              <ErrorState
+                title="Не удалось загрузить карту рынка"
+                message={errorMsg}
+                onRetry={() => void loadTreemap(false)}
+              />
+            </div>
           ) : data && data.sectors.length > 0 ? (
             <EChartsTreemap
               sectors={data.sectors}

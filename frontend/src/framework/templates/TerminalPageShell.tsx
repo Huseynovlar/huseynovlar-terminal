@@ -48,7 +48,7 @@ export function TerminalPageShell({
   backTo,
   backLabel,
   onBack,
-  showAiButton = true,
+  showAiButton = false,
   aiEntityLabel,
   aiSymbol,
   className,

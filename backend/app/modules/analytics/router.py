@@ -2787,62 +2787,37 @@ CURRENT_DASHBOARD_GRID_VERSION = 3
 
 DEFAULT_DASHBOARD_WIDGETS: list[dict[str, Any]] = [
     # Row 1 (12/12): KPI Strip
+    # Row A (12/12): Core Portfolio KPI Strip
     {"instance_id": "w_kpi_strip", "widget_type": "kpi_strip", "x": 0, "y": 0, "w": 12, "h": 2, "config": {}},
-    # Row 2 (4 + 4 + 4): Net Worth / DD + Open Risk Guard + Accounts Pulse
-    {"instance_id": "w_net_worth", "widget_type": "net_worth_dd", "x": 0, "y": 2, "w": 4, "h": 4, "config": {}},
-    {"instance_id": "w_open_risk", "widget_type": "open_risk_guard", "x": 4, "y": 2, "w": 4, "h": 4, "config": {}},
-    {"instance_id": "w_accounts", "widget_type": "accounts_pulse", "x": 8, "y": 2, "w": 4, "h": 6, "config": {}},
-    # Row 3 (8 + 4): Equity Curve + Robots Pulse
+    # Row B (8 + 4): Equity Curve + Accounts Pulse & Robots Pulse
     {
         "instance_id": "w_equity",
         "widget_type": "equity_curve",
         "x": 0,
-        "y": 6,
+        "y": 2,
         "w": 8,
         "h": 7,
         "config": {"period": "30d"},
     },
-    {"instance_id": "w_robots", "widget_type": "robots_pulse", "x": 8, "y": 8, "w": 4, "h": 5, "config": {}},
-    # Row 4 (12/12): Macro Pulse Strip
-    {"instance_id": "w_open_apis", "widget_type": "open_apis_strip", "x": 0, "y": 13, "w": 12, "h": 3, "config": {}},
-    # Row 5 (4 + 4 + 4): Sessions Timeline + Macro Events + Breaking News
-    {"instance_id": "w_sessions", "widget_type": "sessions_timeline", "x": 0, "y": 16, "w": 4, "h": 6, "config": {}},
-    {"instance_id": "w_macro_events", "widget_type": "macro_events", "x": 4, "y": 16, "w": 4, "h": 6, "config": {}},
-    {"instance_id": "w_news", "widget_type": "breaking_news", "x": 8, "y": 16, "w": 4, "h": 6, "config": {}},
-    # Row 6 (6 + 6): Market Treemap + Hot Signals
+    {"instance_id": "w_accounts", "widget_type": "accounts_pulse", "x": 8, "y": 2, "w": 4, "h": 4, "config": {}},
+    {"instance_id": "w_robots", "widget_type": "robots_pulse", "x": 8, "y": 6, "w": 4, "h": 3, "config": {}},
+    # Row C (6 + 6): Open Risk / Daily DD Guard + Trading Sessions Timeline
+    {"instance_id": "w_open_risk", "widget_type": "open_risk_guard", "x": 0, "y": 9, "w": 6, "h": 5, "config": {}},
+    {"instance_id": "w_sessions", "widget_type": "sessions_timeline", "x": 6, "y": 9, "w": 6, "h": 5, "config": {}},
+    # Row D (6 + 6): Market Sector Heatmap + Single High-Impact Macro Events
     {
         "instance_id": "w_treemap",
         "widget_type": "market_treemap",
         "x": 0,
-        "y": 22,
+        "y": 14,
         "w": 6,
         "h": 6,
         "config": {"segment": "us"},
     },
-    {"instance_id": "w_hot_signals", "widget_type": "hot_signals", "x": 6, "y": 22, "w": 6, "h": 6, "config": {}},
-    # Row 7 (4 + 4 + 4): MT5 Health + Fear & Greed Gauge + High-Impact Timer
-    {"instance_id": "w_mt5_health", "widget_type": "mt5_health", "x": 0, "y": 28, "w": 4, "h": 4, "config": {}},
-    {"instance_id": "w_fear_greed", "widget_type": "fear_greed_gauge", "x": 4, "y": 28, "w": 4, "h": 4, "config": {}},
-    {"instance_id": "w_high_impact", "widget_type": "high_impact_timer", "x": 8, "y": 28, "w": 4, "h": 4, "config": {}},
-    # Row 8 (4 + 4 + 4): Commodities Pulse + BMAP Chokepoints + Dividend Income
-    {"instance_id": "w_commodities", "widget_type": "commodities_pulse", "x": 0, "y": 32, "w": 4, "h": 5, "config": {}},
-    {"instance_id": "w_bmap_straits", "widget_type": "bmap_chokepoints", "x": 4, "y": 32, "w": 4, "h": 5, "config": {}},
-    {"instance_id": "w_dividends", "widget_type": "dividend_income", "x": 8, "y": 32, "w": 4, "h": 5, "config": {}},
-    # Row 9 (4 + 4 + 4): External Net Worth + Active Alerts + Mini Console
-    {
-        "instance_id": "w_ext_net_worth",
-        "widget_type": "external_net_worth",
-        "x": 0,
-        "y": 37,
-        "w": 4,
-        "h": 4,
-        "config": {},
-    },
-    {"instance_id": "w_active_alerts", "widget_type": "active_alerts", "x": 4, "y": 37, "w": 4, "h": 4, "config": {}},
-    {"instance_id": "w_mini_console", "widget_type": "mini_console", "x": 8, "y": 37, "w": 4, "h": 4, "config": {}},
-    # Row 10 (6 + 6): Quick MT5 Risk Calc + SEC Valuation & Risk
-    {"instance_id": "w_mt5_calc", "widget_type": "quick_mt5_risk_calc", "x": 0, "y": 41, "w": 6, "h": 5, "config": {}},
-    {"instance_id": "w_sec_val", "widget_type": "sec_valuation_risk", "x": 6, "y": 41, "w": 6, "h": 5, "config": {}},
+    {"instance_id": "w_macro_events", "widget_type": "macro_events", "x": 6, "y": 14, "w": 6, "h": 6, "config": {}},
+    # Row E (6 + 6): Urgent News & Alerts + MT5 / Docker Infrastructure Health
+    {"instance_id": "w_news", "widget_type": "breaking_news", "x": 0, "y": 20, "w": 6, "h": 5, "config": {}},
+    {"instance_id": "w_mt5_health", "widget_type": "mt5_health", "x": 6, "y": 20, "w": 6, "h": 5, "config": {}},
 ]
 
 

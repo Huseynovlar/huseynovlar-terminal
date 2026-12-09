@@ -270,6 +270,51 @@ export async function copyFullErrorReport(entry: ErrorLogEntry): Promise<boolean
   }
 }
 
+export function classifyRuntimeError(reason: unknown, fallback: ErrorLogCategory = "UI Crash"): ErrorLogCategory | null {
+  const msg = reason instanceof Error ? reason.message : String(reason ?? "");
+  const name = reason instanceof Error ? reason.name : "";
+  const lower = msg.toLowerCase();
+
+  // Benign navigation / unmount cancellations should never pollute UI Crash logs
+  if (
+    name === "AbortError" ||
+    lower.includes("the user aborted a request") ||
+    lower.includes("signal is aborted") ||
+    lower.includes("resizeobserver loop")
+  ) {
+    return null;
+  }
+
+  if (
+    lower.includes("websocket") ||
+    lower.includes("/ws/") ||
+    lower.includes("ws reconnect") ||
+    lower.includes("socket closed")
+  ) {
+    return "WebSocket";
+  }
+
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("networkerror") ||
+    lower.includes("load failed") ||
+    lower.includes("http 4") ||
+    lower.includes("http 5") ||
+    lower.includes("api error") ||
+    lower.includes("/api/v1/") ||
+    lower.includes("unknown treemap universe") ||
+    lower.includes("timeout")
+  ) {
+    return "API";
+  }
+
+  if (lower.includes("tauri") || lower.includes("ipc")) {
+    return "Tauri Rust";
+  }
+
+  return fallback;
+}
+
 export function installGlobalErrorHandlers(): void {
   if (handlersInstalled || typeof window === "undefined") return;
   handlersInstalled = true;
@@ -277,14 +322,10 @@ export function installGlobalErrorHandlers(): void {
   window.addEventListener("error", (event) => {
     const err = event.error instanceof Error ? event.error : null;
     const msg = err?.message || event.message || "Uncaught window error";
-    if (
-      msg.includes("ResizeObserver loop completed with undelivered notifications") ||
-      msg.includes("ResizeObserver loop limit exceeded")
-    ) {
-      return;
-    }
+    const category = classifyRuntimeError(err ?? msg, "UI Crash");
+    if (!category) return;
     logTerminalError({
-      category: "UI Crash",
+      category,
       message: msg,
       stack: err?.stack || `${event.filename ?? ""}:${event.lineno ?? 0}:${event.colno ?? 0}`,
       context: "window.onerror",
@@ -295,8 +336,10 @@ export function installGlobalErrorHandlers(): void {
     const reason = event.reason;
     const msg = reason instanceof Error ? reason.message : String(reason ?? "Unhandled promise rejection");
     const stack = reason instanceof Error ? reason.stack : undefined;
+    const category = classifyRuntimeError(reason, "UI Crash");
+    if (!category) return;
     logTerminalError({
-      category: "UI Crash",
+      category,
       message: msg,
       stack,
       context: "window.unhandledrejection",

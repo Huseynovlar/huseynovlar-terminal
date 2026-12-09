@@ -228,9 +228,9 @@ export interface AssetTerminalViewProps {
  * - "Справочник рынков" (`mode="market"`): 24h market statistics, clean market chart & "★ Добавить в Мои активы" action.
  */
 const DEFAULT_ASSET_WORKSPACE_PANELS: WorkspacePanelConfig[] = [
-  { id: "watchlist", label: "Watchlist", visible: false, size: 230, defaultSize: 230, minSize: 200, maxSize: 360 },
-  { id: "microstructure", label: "DOM / Tick Tape", visible: true, size: 300, defaultSize: 300, minSize: 280, maxSize: 480 },
-  { id: "dock", label: "Позиции и данные", visible: true, size: 220, defaultSize: 220, minSize: 160, maxSize: 420 },
+  { id: "watchlist", label: "Watchlist", visible: false, size: 224, defaultSize: 224, minSize: 196, maxSize: 340 },
+  { id: "microstructure", label: "DOM / Tick Tape", visible: true, size: 296, defaultSize: 296, minSize: 268, maxSize: 460 },
+  { id: "dock", label: "Позиции и данные", visible: true, size: 188, defaultSize: 188, minSize: 140, maxSize: 420 },
 ];
 
 export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
@@ -250,12 +250,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [watchlistFilter, setWatchlistFilter] = useState("");
 
   // Resizable cockpit layout persisted in localStorage + Workspace store
-  const [leftWidth, setLeftWidth] = useState<number>(() => watchlistPanel?.size ?? 230);
+  const [leftWidth, setLeftWidth] = useState<number>(() => watchlistPanel?.size ?? 224);
   const [rightWidth, setRightWidth] = useState<number>(() =>
-    microPanel?.size ?? readNumStorage(LS_RIGHT_W, 300, 280, 460),
+    microPanel?.size ?? readNumStorage(LS_RIGHT_W, 296, 268, 460),
   );
   const [dockHeight, setDockHeight] = useState<number>(() =>
-    dockPanel?.size ?? readNumStorage(LS_DOCK_H, 220, 140, 420),
+    dockPanel?.size ?? readNumStorage(LS_DOCK_H, 188, 140, 420),
   );
   const [dockCollapsed, setDockCollapsed] = useState(false);
 
