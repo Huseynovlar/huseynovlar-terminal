@@ -81,13 +81,13 @@ export function DockerNodeFilterBar({
         role="tab"
         aria-selected={selectedNodeId === "all"}
         onClick={() => onChange("all")}
-        className={`inline-flex h-6 items-center gap-1.5 rounded-[3px] px-2 font-mono text-[11px] font-medium tabular-nums transition-colors ${
+        className={`inline-flex h-6 items-center gap-1.5 rounded-[3px] px-2 font-sans text-[10px] tabular-nums transition-colors ${
           selectedNodeId === "all"
-            ? "bg-[var(--color-primary)] text-white"
-            : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
+            ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+            : "font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         }`}
       >
-        <span className="font-sans">Все</span>
+        <span>Все</span>
         <span className="opacity-80">({totalCount})</span>
       </button>
 
@@ -103,10 +103,10 @@ export function DockerNodeFilterBar({
             aria-selected={active}
             onClick={() => onChange(node.id)}
             title={node.error ? `${node.name}: ${node.error}` : `${node.name} (${node.status})`}
-            className={`inline-flex h-6 items-center gap-1.5 rounded-[3px] px-2 font-mono text-[11px] font-medium tabular-nums transition-colors ${
+            className={`inline-flex h-6 items-center gap-1.5 rounded-[3px] px-2 font-sans text-[10px] tabular-nums transition-colors ${
               active
-                ? "bg-[var(--color-primary)] text-white"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+                : "font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             }`}
           >
             <span

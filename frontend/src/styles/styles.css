@@ -358,9 +358,8 @@ button,
   color: var(--text-on-primary);
 }
 
-/* Legacy compatibility for unmigrated pages (to be removed in Stage 3 after full page migration) */
+/* Legacy compatibility for unmigrated pages */
 button[role="tab"] {
   border-radius: var(--radius-control);
-  font-weight: var(--weight-medium);
 }
 

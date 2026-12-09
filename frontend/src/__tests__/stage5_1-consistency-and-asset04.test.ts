@@ -27,18 +27,22 @@ describe("Stage 5.1 — Design System v1.4 Unified Standard", () => {
     assert.match(css, /--control-xs:\s*24px;/);
   });
 
-  it("PageTabs and SegmentedTabs use white surface (--bg-surface), 40px bar, 32px tabs, solid blue active tab with white text", () => {
+  it("PageTabs, SegmentedTabs, and SegmentedControl use white surface/toolbar track, solid blue active tab, and centralized Inter 11px/10px typography (500/600)", () => {
     const pageTabs = readSrc("design-system/primitives/PageTabs.tsx");
     assert.match(pageTabs, /bg-\[var\(--bg-surface\)\]/);
     assert.match(pageTabs, /h-\[var\(--page-tabs-height\)\]/);
     assert.match(pageTabs, /h-\[var\(--control-sm\)\]/);
-    assert.match(pageTabs, /bg-\[var\(--color-primary\)\].*text-\[var\(--text-on-primary\)\]/);
+    assert.match(pageTabs, /bg-\[var\(--color-primary\)\].*font-semibold.*text-\[var\(--text-on-primary\)\]/);
+    assert.match(pageTabs, /text-\[10px\]/);
+    assert.match(pageTabs, /text-\[11px\]/);
     assert.match(pageTabs, /variant\?:\s*"page" \| "panel"/);
 
     const segTabs = readSrc("components/core/SegmentedTabs.tsx");
     assert.match(segTabs, /bg-\[var\(--bg-surface\)\]/);
     assert.match(segTabs, /h-\[var\(--page-tabs-height\)\]/);
-    assert.match(segTabs, /bg-\[var\(--color-primary\)\].*text-\[var\(--text-on-primary\)\]/);
+    assert.match(segTabs, /bg-\[var\(--color-primary\)\].*font-semibold.*text-\[var\(--text-on-primary\)\]/);
+    assert.match(segTabs, /text-\[10px\]/);
+    assert.match(segTabs, /text-\[11px\]/);
     assert.match(segTabs, /flex-nowrap.*overflow-x-auto/);
   });
 

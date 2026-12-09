@@ -99,8 +99,8 @@ export function SegmentedTabs<T extends string = string>({
             className={cn(
               "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border select-none transition-[background-color,border-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]",
               isCompact
-                ? "h-[var(--control-xs)] px-2.5 text-[var(--font-control-xs)]"
-                : "h-[var(--control-sm)] px-3 text-[var(--font-control-sm)]",
+                ? "h-[var(--control-xs)] px-2.5 text-[10px]"
+                : "h-[var(--control-sm)] px-3 text-[11px]",
               fullWidth && "flex-1",
               active
                 ? "border-[var(--color-primary)] bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"

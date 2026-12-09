@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
+import { PageTabs } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { canonicalMarketSymbol, marketWsHub } from "@/framework/open-market-ws";
 import {
@@ -793,29 +794,20 @@ export function MicrostructurePanel({
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg-surface)] font-sans">
       {/* TOP HALF (58%): SYMMETRIC DOM / TAPE / LIQUIDATIONS */}
       <div className="flex min-h-0 flex-[58] flex-col border-b border-[var(--border-subtle)]">
-        <div className="flex h-8 shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2">
-          <div className="flex h-full min-w-0 items-center gap-3 overflow-x-auto">
-            {(
-              [
-                { id: "dom", label: "Стакан (DOM)" },
-                { id: "tape", label: "Лента" },
-                { id: "liq", label: "Ликвидации" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setTopTab(tab.id)}
-                className={`flex h-full shrink-0 items-center whitespace-nowrap border-b-2 text-[11px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
-                  topTab === tab.id
-                    ? "border-[var(--color-primary)] text-[var(--text-primary)]"
-                    : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex h-8 shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5">
+          <PageTabs<"dom" | "tape" | "liq">
+            variant="panel"
+            fullWidth={false}
+            aria-label="Вкладки микроструктуры"
+            value={topTab}
+            onChange={setTopTab}
+            className="border-0 bg-transparent px-0"
+            items={[
+              { id: "dom", label: "Стакан (DOM)" },
+              { id: "tape", label: "Лента" },
+              { id: "liq", label: "Ликвидации" },
+            ]}
+          />
         </div>
 
         {topTab === "dom" ? (

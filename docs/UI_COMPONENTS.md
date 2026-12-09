@@ -30,8 +30,8 @@
 | `IconButton` | `label` (required a11y + tooltip), `icon`, `size` (`lg\|md\|sm\|xs`), `variant`, `active`, `loading` | MD v1.4 §1.1 |
 | `TerminalInput`, `TerminalNumberInput`, `TerminalSearchInput` | `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24), `invalid`, `suffix` (`NumberInput`), `value` + `onChange(string)` (`SearchInput`) | MD v1.4 §1.1 |
 | `TerminalCheckbox`, `TerminalSwitch`, `FormField` | 14×14 checkbox (`indeterminate`), 30×16 switch (`checked`, `onChange`), `FormField` (`label`, `htmlFor`, `error`, `hint`) | MD §5 |
-| `PageTabs` | `items`, `value`, `onChange`, `variant` (`"page"` 40px white bar / 32px tabs, `"panel"` 32px white bar / 24px tabs), `fullWidth` — solid blue active tab with white text | MD v1.4 §1.1 |
-| `SegmentedControl` | `items`, `value`, `onChange`, `size` (`sm` 32px / `xs` 24px), `equalWidth` — `--bg-toolbar` track, solid blue active | MD v1.4 §1.1 |
+| `PageTabs` | `items`, `value`, `onChange`, `variant` (`"page"` 40px white bar / 32px tabs / Inter `11px`, `"panel"` 32px white bar / 24px tabs / Inter `10px`), `fullWidth` — solid blue active tab with white text (`600`, inactive `500`) | MD v1.4 §1.1 |
+| `SegmentedControl` | `items`, `value`, `onChange`, `size` (`sm` 32px / `11px`, `xs` 24px / `10px`), `equalWidth` — `--bg-toolbar` track, solid blue active (`600`, inactive `500`) | MD v1.4 §1.1 |
 | `Panel`, `PanelHeader`, `PanelFooter`, `ScrollArea` | `Panel` (`docked`, `padded`, `scrollable`); `PanelHeader` (`title`, `icon`, `meta`, `actions`, `focused`, `onToggleFocus`, `onClose`); `ScrollArea` (`axis`) | MD §3, §10, §12 |
 | `StatusIndicator`, `DataSourceStatus` | 6px dot (zero pulse), 11 MD §16 states (`LIVE`, `DELAYED`, `SNAPSHOT`, `LATEST_RELEASE`, `HISTORICAL`, `DERIVED`, `ESTIMATED`, `STALE`, `UNAVAILABLE`, `MARKET_CLOSED`, `NO_DATA`) | MD §15, §16 |
 | `isLiveDataFresh`, `resolveLiveFreshnessState` | Pure freshness helpers (`DEFAULT_LIVE_FRESHNESS_MS = 30_000`): requires BOTH `connected === true` AND recent `lastUpdatedAt` for `LIVE` | MD §16 |

@@ -104,8 +104,8 @@ export function PageTabs<T extends string = string>({
             className={cn(
               "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border select-none transition-[background-color,border-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]",
               isPanel
-                ? "h-[var(--control-xs)] px-2.5 text-[var(--font-control-xs)]"
-                : "h-[var(--control-sm)] px-3 text-[var(--font-control-sm)]",
+                ? "h-[var(--control-xs)] px-2.5 text-[10px]"
+                : "h-[var(--control-sm)] px-3 text-[11px]",
               active
                 ? "border-[var(--color-primary)] bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
                 : "border-transparent bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
@@ -137,7 +137,7 @@ export interface SegmentedControlProps<T extends string = string> {
   items: ReadonlyArray<TabOption<T>>;
   value: T;
   onChange: (value: T) => void;
-  /** sm = 32px (standard toolbar parameters/Real-Demo-All/periods/modes), xs = 24px (chart micro tools/timeframes) */
+  /** sm = 32px (standard toolbar parameters/Real-Demo-All/periods/modes, 11px), xs = 24px (chart micro tools/timeframes, 10px) */
   size?: "sm" | "xs";
   /** Equal width items (e.g. 36px timeframe buttons) */
   equalWidth?: boolean;
@@ -148,7 +148,8 @@ export interface SegmentedControlProps<T extends string = string> {
 /**
  * SegmentedControl — v1.4 Normative Mode / Parameter Switcher (§1.1):
  * - Track uses `--bg-toolbar` (`#F1F4F8` light / `#202936` dark) with 1px `--border-default`.
- * - Active item uses primary blue `--color-primary` with white text `--text-on-primary`; inactive items are neutral.
+ * - Active item uses primary blue `--color-primary` with white text `--text-on-primary` (600); inactive items are neutral (500).
+ * - Typography: Inter 11px (`sm`) / 10px (`xs`).
  * - Outer height: 32px (`sm`, standard toolbar) or 24px (`xs`, chart/table micro controls).
  */
 export function SegmentedControl<T extends string = string>({
@@ -184,13 +185,11 @@ export function SegmentedControl<T extends string = string>({
             onClick={() => !item.disabled && item.id !== value && onChange(item.id)}
             className={cn(
               "inline-flex h-full shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-[3px] select-none transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]",
-              size === "xs"
-                ? "px-1.5 text-[var(--font-control-xs)] font-medium"
-                : "px-2.5 text-[var(--font-control-sm)] font-medium",
+              size === "xs" ? "px-1.5 text-[10px]" : "px-2.5 text-[11px]",
               equalWidth && "min-w-[var(--timeframe-width)]",
               active
                 ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
-                : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+                : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
               item.disabled && "cursor-not-allowed opacity-45",
             )}
           >
