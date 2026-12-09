@@ -363,3 +363,12 @@ button[role="tab"] {
   border-radius: var(--radius-control);
 }
 
+
+/* Legacy Base UI size variants are normalized at their usage surface. */
+[data-slot="button"]:is([class~="h-[30px]"], [class~="size-[30px]"]) { height: var(--control-sm); }
+[data-slot="button"][class~="size-[30px]"] { width: var(--control-sm); }
+:is(tr, [data-slot="table-row"]) [data-slot="button"] { height: var(--control-xs); }
+:is(tr, [data-slot="table-row"]) [data-slot="button"][class~="size-[30px]"] { width: var(--control-xs); }
+[data-slot="dialog-footer"] [data-slot="button"] { height: var(--control-md); }
+[data-slot="select-trigger"][data-size="sm"] { height: var(--control-sm); }
+.ht-auth-card-enter :is([data-slot="input"], button[type="submit"]) { height: var(--control-lg); }

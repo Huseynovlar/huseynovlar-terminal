@@ -534,7 +534,7 @@ Use semantic tokens in CSS and theme adapters; if project uses Tailwind/CSS modu
   --profile-width:320px; --menu-row-height:30px;
   --modal-sm:360px; --modal-md:480px; --modal-lg:640px; --modal-xl:800px;
   --modal-header-height:44px; --modal-footer-height:56px; --modal-padding:16px;
-  --chart-toolbar-height:28px; --timeframe-width:36px;
+  --chart-toolbar-height:32px; --timeframe-width:36px;
   --status-dot-size:6px;
 }
 [data-theme='light'] {
@@ -881,3 +881,6 @@ Balance, Equity, P&L, Bid/Ask, spread, DOM, Tick Tape, сделки, SL/TP и к
 
 ### Rev 1.4 addendum — Asset Terminal bars (Stage 5.2)
 Asset Terminal uses one 40px `--bg-surface` workspace bar (32px text buttons / 32×32 icon buttons / 16px icons, Inter 11px, 500 inactive / 600 active, radius 4px, active account `--color-primary` + white text, active panel toggle `--bg-selected` + `--color-primary` icon) above a 32px Chart Toolbar (24px controls). No borders/shadows/nested containers/mono labels on buttons. Global unification of other toolbars is out of scope.
+
+### Control placement (Stage 5.3)
+Use the same 32px segmented filter in every table toolbar, including secondary tables. Primary tabs use Inter 11px, panel tabs 10px, normal/selected weights 500/600. Toolbar buttons use Inter 11–12px and 4px corners. Reserve 24px controls for chart tools, pagination and row actions. Use 36px for form actions and 40px for authentication or large forms.

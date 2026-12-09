@@ -1069,7 +1069,7 @@ function AccountsAndBrokersPage() {
                             accountTitle,
                           )
                         }
-                        className="inline-flex size-7 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
+                        className="inline-flex size-[var(--control-xs)] items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                       >
                         <MoreHorizontal className="size-3.5" />
                       </button>

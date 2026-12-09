@@ -37,6 +37,7 @@ import type { WorkspaceFocusTarget } from "@/framework/templates/TerminalWorkspa
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import {
   createTickThrottle,
+  recordCanonicalBar,
   INTELLIGENCE_MTF_REFRESH_MS,
 } from "@/framework/asset-intelligence-live";
 import { AssetWorkspaceBar } from "@/components/terminal/AssetWorkspaceBar";
@@ -74,7 +75,7 @@ import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalDropdown, TerminalWorkspaceShell } from "@/framework/templates";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useAiPageContext } from "@/framework/use-ai-page-context";
-import { useLiveEvents } from "@/framework/use-live-socket";
+import { useLiveEvents, useLiveSocket } from "@/framework/use-live-socket";
 import {
   type MarketLiquidationEvent,
   useMarketStream,
@@ -159,6 +160,7 @@ type AssetSideInspector =
   | null;
 
 interface AssetHubDetail {
+  positionTimes?: Record<string, number>;
   id: string;
   code: string;
   name: string;
@@ -368,7 +370,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sideInspector]);
   const [epIpcOpen, setEpIpcOpen] = useState(false);
+  const { connected: accountStreamConnected } = useLiveSocket();
   const [mtfConfluence, setMtfConfluence] = useState<{
+    receivedAt: number;
     overall: string;
     timeframes: Array<{ timeframe: string; bias: string; rsi: number; adx: number; ema_trend: string; supertrend: string }>;
   } | null>(null);
@@ -399,6 +403,13 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [switcherOptions, setSwitcherOptions] = useState<Array<{ code: string; name: string; group: string }>>([]);
   const [chartTimeframe, setChartTimeframe] = useState<string>("M5");
   const [latestBars, setLatestBars] = useState<ChartBundleResponse["bars"] | null>(null);
+  const barTimeRef = useRef<number | null>(null);
+  const canonicalBars = useRef<ChartBundleResponse["bars"]>([]);
+  const barPublisher = useMemo(() => createTickThrottle<void>(() => {
+    setLatestBars([...canonicalBars.current]);
+  }), []);
+  useEffect(() => () => barPublisher.cancel(), [barPublisher]);
+
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [addingPortfolio, setAddingPortfolio] = useState(false);
@@ -563,8 +574,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   }, [selectedProvider, marketStats?.provider]);
 
   // Asset Intelligence live tick: single shared marketWsHub subscription (useMarketStream), throttled to 1 Hz for React.
-  const [liveTick, setLiveTick] = useState<{ price: number; tsMs: number; arrivedAt: number } | null>(null);
-  const tickThrottle = useMemo(() => createTickThrottle<{ price: number; tsMs: number; arrivedAt: number }>(setLiveTick), []);
+  const [liveTick, setLiveTick] = useState<{ price: number; tsMs: number } | null>(null);
+  const tickThrottle = useMemo(() => createTickThrottle<{ price: number; tsMs: number }>(setLiveTick), []);
   useEffect(() => {
     return () => tickThrottle.cancel();
   }, [tickThrottle]);
@@ -579,7 +590,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       }
       const nextP = tk.price > 0 ? tk.price : tk.bid;
       if (nextP > 0) {
-        tickThrottle.push({ price: nextP, tsMs: tk.source_time_utc_ms ?? tk.ts_ms ?? Date.now(), arrivedAt: Date.now() });
+        tickThrottle.push({ price: nextP, tsMs: tk.source_time_utc_ms ?? tk.ts_ms ?? 0 });
         const prev = prevPriceRef.current;
         prevPriceRef.current = nextP;
         livePriceRef.current = nextP;
@@ -769,7 +780,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         setDerivativesData(boot.derivatives);
       }
       if (boot.mtf_confluence && Array.isArray(boot.mtf_confluence.timeframes)) {
-        setMtfConfluence(boot.mtf_confluence);
+        setMtfConfluence({ ...boot.mtf_confluence, receivedAt: Date.now() });
       }
     } catch {
       if (isStale()) return;
@@ -863,7 +874,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         }>;
       }>(`/charts/mtf-confluence/${encodeURIComponent(canonSym)}`, { signal: controller.signal })
         .then((res) => {
-          if (!isStale() && res && Array.isArray(res.timeframes)) setMtfConfluence(res);
+          if (!isStale() && res && Array.isArray(res.timeframes)) setMtfConfluence({ ...res, receivedAt: Date.now() });
         })
         .catch(() => {});
     } finally {
@@ -884,6 +895,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     setMarketStats(null);
     setDerivativesData(null);
     setMtfConfluence(null);
+    barPublisher.cancel();
+    barTimeRef.current = null;
+    canonicalBars.current = [];
     setLatestBars(null);
     tickThrottle.cancel();
     setLiveTick(null);
@@ -912,7 +926,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         timeframes: Array<{ timeframe: string; bias: string; rsi: number; adx: number; ema_trend: string; supertrend: string }>;
       }>(`/charts/mtf-confluence/${encodeURIComponent(canonSym)}`, { signal: controller.signal })
         .then((res) => {
-          if (!controller.signal.aborted && res && Array.isArray(res.timeframes)) setMtfConfluence(res);
+          if (!controller.signal.aborted && res && Array.isArray(res.timeframes)) setMtfConfluence({ ...res, receivedAt: Date.now() });
         })
         .catch(() => {});
     }, INTELLIGENCE_MTF_REFRESH_MS);
@@ -1075,7 +1089,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
     if (evt.type === "positions_update" || (evt.type === "snapshot" && Array.isArray(d.positions))) {
       const accountId = String(d.account_id ?? "");
-      if (!accountId) return;
+      if (!accountId || !Array.isArray(d.positions)) return;
       setHub((prev) => {
         if (!prev) return prev;
         const fromAccount = (d.positions as OpenPositionRow[]).filter(
@@ -1085,7 +1099,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           ...(prev.open_positions ?? []).filter((p) => p.account_id !== accountId),
           ...fromAccount,
         ];
-        return { ...prev, open_positions,
+        return { ...prev, positionTimes: { ...prev.positionTimes, [accountId]: evt.server_time_msc ?? Date.parse(evt.ts ?? "") }, open_positions,
           stats: { ...prev.stats, open_positions_count: open_positions.length } };
       });
       if (evt.type === "positions_update") return;
@@ -1154,9 +1168,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 ? (d.live_state_json as Record<string, unknown>)
                 : {},
             seq: Number(d.seq ?? 0),
-            updated_at_utc: String(d.updated_at_utc ?? d.last_heartbeat_at ?? new Date().toISOString()),
+            updated_at_utc: String(d.updated_at_utc ?? d.last_heartbeat_at ?? ""),
             last_execution_ms: Number(d.last_execution_ms ?? 0),
-            last_heartbeat_at: String(d.last_heartbeat_at ?? new Date().toISOString()),
+            last_heartbeat_at: String(d.last_heartbeat_at ?? ""),
             is_active: true,
           };
           const nextRobots = [...prev.robots, added];
@@ -1264,9 +1278,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     if (bundle.timeframe) {
       setChartTimeframe(bundle.timeframe.toUpperCase());
     }
-    if (Array.isArray(bundle.bars) && bundle.bars.length > 0) {
-      setLatestBars(bundle.bars);
-    }
+    barPublisher.cancel();
+    barTimeRef.current = null;
+    canonicalBars.current = [...bundle.bars];
+    setLatestBars(bundle.bars);
     if (bundle.market_stats) {
       setMarketStats(bundle.market_stats);
       if (bundle.market_stats.price > 0 && prevPriceRef.current === null) {
@@ -1763,13 +1778,16 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           mode={effectiveMode}
           loading={loadingMeta && bootstrapLoading}
           livePrice={liveTick?.price ?? marketStats?.price ?? null}
-          lastTickAt={liveTick?.arrivedAt ?? null}
-          lastTickTimeMs={liveTick?.tsMs ?? null}
+          lastTickAt={liveTick?.tsMs ?? null}
           feedHealth={feedHealth}
           timeframe={chartTimeframe}
-          accountId={selectedAccountId}
+          primaryRobot={activeRobot}
+          accountConnected={accountStreamConnected}
+          positionsKnown={Boolean(hub && canonicalMarketSymbol(hub.code) === canonSym && Array.isArray(hub.open_positions))}
+          positionsTime={selectedAccountId === "ALL" ? null : hub?.positionTimes?.[selectedAccountId] ?? null}
           marketStats={marketStats}
           bars={effectiveBars}
+          barTime={barTimeRef.current}
           mtfConfluence={mtfConfluence}
           mt5Zones={mt5Zones}
           robots={filteredRobotsList}
@@ -2030,14 +2048,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       workspace.selectPreset(preset.id);
                       setMenuOpen(false);
                     }}
-                    aria-current={workspace.state.activePresetId === preset.id}
+                    aria-current={!workspace.presetModified && workspace.state.activePresetId === preset.id}
                     className={`flex min-w-0 flex-1 items-center gap-2 rounded-[2px] px-2 py-1.5 text-left hover:bg-[var(--bg-toolbar)] ${
                       workspace.state.activePresetId === preset.id
                         ? "font-semibold text-[var(--color-primary)]"
                         : "text-[var(--text-primary)]"
                     }`}
                   >
-                    <span className="truncate">{preset.name}</span>
+                    <span className="truncate">{preset.name}{workspace.presetModified && workspace.state.activePresetId === preset.id ? " · изменено" : ""}</span>
                   </button>
                   {!preset.builtIn ? (
                     <IconButton
@@ -2190,6 +2208,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               initialBundle={bootstrapBars}
               initialProviders={bootstrapProviders}
               bootstrapLoading={bootstrapLoading}
+              onCanonicalBar={(bar) => {
+                barTimeRef.current = bar.last_tick_time_ms ?? null;
+                recordCanonicalBar(canonicalBars.current, bar);
+                barPublisher.push();
+              }}
               onBundleLoaded={handleBundleLoaded}
               onProviderChange={handleProviderChange}
             />

@@ -493,6 +493,7 @@ interface KLineChartProProps {
   initialBundle?: ChartBundleResponse | null;
   initialProviders?: ChartProviderOption[] | null;
   bootstrapLoading?: boolean;
+  onCanonicalBar?: (bar: TrackedBar) => void;
   onBundleLoaded?: (bundle: ChartBundleResponse) => void;
   onProviderChange?: (provider: string, isUserSwitch: boolean) => void;
 }
@@ -522,6 +523,7 @@ export function KLineChartPro({
   initialBundle = null,
   initialProviders = null,
   bootstrapLoading = false,
+  onCanonicalBar,
   onBundleLoaded,
   onProviderChange,
 }: KLineChartProProps) {
@@ -745,6 +747,8 @@ export function KLineChartPro({
     ]);
   }, [mode, symbol]));
 
+  const canonicalBarListener = useRef(onCanonicalBar);
+  canonicalBarListener.current = onCanonicalBar;
   const onBundleLoadedRef = useRef(onBundleLoaded);
   onBundleLoadedRef.current = onBundleLoaded;
 
@@ -1845,6 +1849,7 @@ export function KLineChartPro({
   const commitTrackedBarToChart = useCallback(
     (nextTracked: TrackedBar, isNewBar: boolean) => {
       trackedBarRef.current = nextTracked;
+      canonicalBarListener.current?.(nextTracked);
       const klineBar: KLineData = {
         timestamp: nextTracked.timestamp,
         open: nextTracked.open,
@@ -2219,7 +2224,7 @@ export function KLineChartPro({
       {/* CHART TOOLBAR (32px bar, 24px controls, Inter 11px, v1.4) */}
       <div
         data-ds-chart-toolbar="true"
-        className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2"
+        className="flex h-[var(--chart-toolbar-height)] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2"
       >
         <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
           {TIMEFRAMES.map((tf) => (
@@ -2814,7 +2819,7 @@ function ToolButton({
       type="button"
       title={title}
       onClick={onClick}
-      className={`flex size-7 items-center justify-center rounded-[3px] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
+      className={`flex size-[var(--control-xs)] items-center justify-center rounded-[3px] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
         active
           ? "border border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--color-primary)]"
           : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"

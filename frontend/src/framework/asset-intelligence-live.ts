@@ -1,3 +1,5 @@
+import { isLiveDataFresh } from "../design-system/primitives/freshness.ts";
+
 /**
  * Asset Intelligence live-update helpers (Stage 5.2 §12).
  * Pure / JSX-free so Node tests and the browser share identical logic.
@@ -9,7 +11,7 @@ export const INTELLIGENCE_MTF_REFRESH_MS = 60_000;
 export const INTELLIGENCE_STALE_AFTER_MS = 30_000;
 
 export interface IntelBar {
-  time: number; // epoch ms
+  time: number;
   open: number;
   high: number;
   low: number;
@@ -19,53 +21,16 @@ export interface IntelBar {
   real_volume?: number | null;
 }
 
-const TF_MS: Record<string, number> = {
-  M1: 60_000,
-  M5: 300_000,
-  M15: 900_000,
-  M30: 1_800_000,
-  H1: 3_600_000,
-  H4: 14_400_000,
-  D1: 86_400_000,
-  W1: 604_800_000,
-};
-
-export function timeframeToMs(tf: string | null | undefined): number | null {
-  if (!tf) return null;
-  return TF_MS[tf.toUpperCase()] ?? null;
-}
-
-/**
- * Folds one live tick into the forming candle (same OHLC semantics as the chart) without REST.
- * Returns the same array reference when nothing changes. Never fabricates a bar from invalid input.
- */
-export function mergeTickIntoBars<T extends IntelBar>(
-  bars: readonly T[] | null,
-  price: number | null | undefined,
-  tickTimeMs: number | null | undefined,
-  tfMs: number | null,
-): readonly T[] | null {
-  if (!bars || bars.length === 0) return bars;
-  if (price == null || !Number.isFinite(price) || price <= 0) return bars;
-  if (tickTimeMs == null || !Number.isFinite(tickTimeMs) || tfMs == null) return bars;
-  const last = bars[bars.length - 1]!;
-  if (tickTimeMs < last.time) return bars; // late tick for a closed bar
-  if (tickTimeMs < last.time + tfMs) {
-    if (last.close === price && price <= last.high && price >= last.low) return bars;
-    const next = {
-      ...last,
-      close: price,
-      high: Math.max(last.high, price),
-      low: Math.min(last.low, price),
-    };
-    return [...bars.slice(0, -1), next];
-  }
-  const openTime = last.time + Math.floor((tickTimeMs - last.time) / tfMs) * tfMs;
-  const fresh = { ...last, time: openTime, open: price, high: price, low: price, close: price } as T;
-  if ("volume" in fresh) fresh.volume = 0;
-  if ("tick_volume" in fresh) fresh.tick_volume = 0;
-  if ("real_volume" in fresh) fresh.real_volume = null;
-  return [...bars, fresh];
+/** Chart engine emits milliseconds; historical bundle bars use Unix seconds.
+ * The caller owns this buffer and publishes immutable copies at display cadence. */
+export function recordCanonicalBar(history: IntelBar[], bar: Omit<IntelBar, "time"> & { timestamp: number }): void {
+  const tail = history.at(-1);
+  const time = bar.timestamp / 1000;
+  if (!tail || time < tail.time) return;
+  const next = { time, open: bar.open, high: bar.high, low: bar.low, close: bar.close,
+    tick_volume: bar.tick_volume, real_volume: bar.real_volume };
+  if (time === tail.time) history[history.length - 1] = next;
+  else history.push(next);
 }
 
 export type IntelligenceFreshness = "LIVE" | "STALE" | "SNAPSHOT" | "NO_DATA";
@@ -80,7 +45,7 @@ export function resolveIntelligenceFreshness(input: {
   const now = input.nowMs ?? Date.now();
   if (!input.hasValue) return "NO_DATA";
   if (input.lastTickAt == null) return input.feedHealth === "live" ? "SNAPSHOT" : "STALE";
-  const fresh = input.feedHealth === "live" && now - input.lastTickAt <= INTELLIGENCE_STALE_AFTER_MS;
+  const fresh = isLiveDataFresh({ connected: input.feedHealth === "live", lastUpdatedAt: input.lastTickAt, nowMs: now, maxAgeMs: INTELLIGENCE_STALE_AFTER_MS });
   return fresh ? "LIVE" : "STALE";
 }
 
@@ -119,5 +84,75 @@ export function createTickThrottle<T>(emit: (v: T) => void, intervalMs = INTELLI
       timer = null;
       hasPending = false;
     },
+  };
+}
+
+/** Chart bundle times are Unix seconds. VWAP resets at UTC midnight. */
+export function computeBarDerivedMetrics(bars: readonly IntelBar[] | null) {
+  if (!bars || bars.length === 0) {
+    return {
+      open: null as number | null,
+      high: null as number | null,
+      low: null as number | null,
+      prevClose: null as number | null,
+      atr14: null as number | null,
+      vwap: null as number | null,
+    };
+  }
+  const latest = bars[bars.length - 1]!;
+
+  const latestDay = Math.floor(latest.time / 86_400);
+  const dayBars = bars.filter((b) => Math.floor(b.time / 86_400) === latestDay);
+
+  const open = dayBars[0]?.open ?? null;
+  let high = -Infinity;
+  let low = Infinity;
+  let pvSum = 0;
+  let volSum = 0;
+  let hasCompleteVolume = true;
+  for (const b of dayBars) {
+    if (Number.isFinite(b.high) && b.high > high) high = b.high;
+    if (Number.isFinite(b.low) && b.low < low) low = b.low;
+    const vol = b.tick_volume ?? NaN;
+    if (!Number.isFinite(vol) || vol < 0) hasCompleteVolume = false;
+    if (Number.isFinite(vol) && vol > 0) {
+      const typical = (b.high + b.low + b.close) / 3;
+      pvSum += typical * vol;
+      volSum += vol;
+    }
+  }
+
+  let prevClose: number | null = null;
+  if (dayBars.length > 0 && dayBars.length < bars.length) {
+    const prevIdx = bars.length - dayBars.length - 1;
+    if (prevIdx >= 0 && Number.isFinite(bars[prevIdx]!.close)) {
+      prevClose = bars[prevIdx]!.close;
+    }
+  }
+
+  let atr14: number | null = null;
+  if (bars.length >= 15) {
+    let trSum = 0;
+    const start = bars.length - 14;
+    for (let i = start; i < bars.length; i++) {
+      const cur = bars[i]!;
+      const prev = bars[i - 1]!;
+      const tr = Math.max(
+        cur.high - cur.low,
+        Math.abs(cur.high - prev.close),
+        Math.abs(cur.low - prev.close),
+      );
+      trSum += tr;
+    }
+    atr14 = trSum / 14;
+  }
+
+  return {
+    open: open && Number.isFinite(open) ? open : null,
+    high: Number.isFinite(high) ? high : null,
+    low: Number.isFinite(low) ? low : null,
+    prevClose,
+    atr14: atr14 !== null && Number.isFinite(atr14) && atr14 >= 0 ? atr14 : null,
+    vwap: hasCompleteVolume && volSum > 0 && Number.isFinite(pvSum / volSum) ? pvSum / volSum : null,
   };
 }

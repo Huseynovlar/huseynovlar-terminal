@@ -3,36 +3,23 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
+  computeBarDerivedMetrics,
   createTickThrottle,
   intelligenceContextKey,
-  mergeTickIntoBars,
+  recordCanonicalBar,
   resolveIntelligenceFreshness,
-  timeframeToMs,
 } from "../framework/asset-intelligence-live.ts";
 
-const bar = (time: number, o: number, h: number, l: number, c: number) => ({ time, open: o, high: h, low: l, close: c, volume: 5 });
-
-test("tick inside forming candle updates close/high/low only", () => {
-  const bars = [bar(0, 1, 2, 1, 1.5), bar(300_000, 1.5, 2, 1.4, 1.6)];
-  const out = mergeTickIntoBars(bars, 2.5, 310_000, timeframeToMs("M5"))!;
-  assert.equal(out.length, 2);
-  assert.equal(out[1]!.close, 2.5);
-  assert.equal(out[1]!.high, 2.5);
-  assert.equal(out[1]!.open, 1.5);
-  assert.equal(bars[1]!.close, 1.6, "input not mutated");
-});
-
-test("tick after bar end opens a new candle; stale tick and invalid input are ignored", () => {
-  const bars = [bar(0, 1, 2, 1, 1.5)];
-  const next = mergeTickIntoBars(bars, 3, 700_000, 300_000)!;
-  assert.equal(next.length, 2);
-  assert.equal(next[1]!.time, 600_000);
-  assert.equal(next[1]!.volume, 0);
-  assert.equal(mergeTickIntoBars(bars, 0, 10, 300_000), bars);
-  assert.equal(mergeTickIntoBars(bars, NaN, 10, 300_000), bars);
-  assert.equal(mergeTickIntoBars(bars, 3, -5, 300_000), bars);
-  assert.equal(mergeTickIntoBars(bars, 3, 10, null), bars);
-  assert.equal(mergeTickIntoBars(null, 3, 10, 300_000), null);
+test("canonical revisions replace the current candle; rollover retains the final extremes and volumes", () => {
+  const first = { time: 300, open: 100, high: 104, low: 99, close: 102, tick_volume: 8, real_volume: 4 };
+  const history = [first];
+  const update = { ...first, timestamp: 300_000, high: 108, tick_volume: 12 };
+  recordCanonicalBar(history, update);
+  recordCanonicalBar(history, update);
+  recordCanonicalBar(history, { ...update, timestamp: 900_000, open: 103 });
+  recordCanonicalBar(history, { ...update, timestamp: 300_000, high: 999 });
+  assert.deepEqual(history.map(b => [b.time, b.high, b.tick_volume, b.real_volume]), [[300,108,12,4],[900,108,12,4]]);
+  assert.equal(first.high, 104);
 });
 
 test("freshness: LIVE only with connected feed + recent tick; disconnect keeps values as STALE", () => {
@@ -83,4 +70,16 @@ test("context switch resets bars/live tick; throttled tick path; panel memoized"
 test("MTF refresh is periodic and visibility-gated, not per tick", () => {
   assert.ok(view.includes("INTELLIGENCE_MTF_REFRESH_MS"));
   assert.ok(view.includes('document.visibilityState !== "visible"'));
+});
+
+test("UTC VWAP resets on Unix-second bundle boundary and uses only tick volume", () => {
+  const midnight = Date.UTC(2026, 11, 9) / 1000;
+  const bars = [10, 20, 30].map((price, i) => ({
+    time: midnight + (i - 1) * 60, high: price, low: price, open: price, close: price,
+    real_volume: 900, tick_volume: i === 2 ? 3 : 1,
+  }));
+  assert.equal(computeBarDerivedMetrics(bars).vwap, 27.5);
+  assert.equal(computeBarDerivedMetrics(bars).prevClose, 10);
+  assert.equal(computeBarDerivedMetrics(bars.slice(1)).prevClose, null);
+  assert.equal(computeBarDerivedMetrics(bars.map(b => ({ ...b, tick_volume: 0 }))).vwap, null);
 });

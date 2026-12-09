@@ -1,3 +1,4 @@
+import { SegmentedControl } from "@/design-system";
 import { useCallback, useEffect, useState } from "react";
 
 import { Archive, ArchiveRestore, Link2, MoreHorizontal, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
@@ -270,27 +271,16 @@ export function ExternalBrokerAccountsSection() {
           <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
             {activeItems.length} · Итого: {fmtUsd(totalExtUsd)}
           </span>
-          <div className="inline-flex h-6 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10.5px]">
-            <button
-              type="button"
-              onClick={() => setShowArchived(false)}
-              className={`h-5 rounded-[2px] px-2 font-medium transition-colors ${
-                !showArchived ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Активные ({activeItems.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowArchived(true)}
-              className={`inline-flex h-5 items-center gap-1 rounded-[2px] px-2 font-medium transition-colors ${
-                showArchived ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Archive className="size-2.5" />
-              <span>Архив ({archivedItems.length})</span>
-            </button>
-          </div>
+          <SegmentedControl<"active" | "archive">
+            size="sm"
+            aria-label="Статус внешних счетов"
+            value={showArchived ? "archive" : "active"}
+            onChange={(value) => setShowArchived(value === "archive")}
+            items={[
+              { id: "active", label: `Активные (${activeItems.length})` },
+              { id: "archive", label: `Архив (${archivedItems.length})`, icon: <Archive className="size-3" /> },
+            ]}
+          />
         </div>
         <button
           type="button"

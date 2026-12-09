@@ -81,3 +81,5 @@ Before committing any new page or feature:
 5. Charts, maps, and virtualized tables MUST coalesce resize/scroll updates via `observeResizeRaf` / `requestAnimationFrame` with clean unmount cancellation (zero idle rAF spin-loops, zero artificial 60 FPS cap).
 6. Verified in Light & Dark themes, RU & EN locales, Standard & Compact table density, Standard/Fast/Reduced/Off motion modes, and keyboard navigation (`Tab`, `Esc`, focus ring).
 7. Updated [`docs/PAGE_REGISTRY.md`](./PAGE_REGISTRY.md), [`docs/UI_COMPONENTS.md`](./UI_COMPONENTS.md), [`docs/MOTION_SYSTEM.md`](./MOTION_SYSTEM.md), and [`docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./TERMINAL_MASTER_DEVELOPMENT_GUIDE.md) if routes, components, or contracts changed.
+
+Choose control size by action and container. Use the same `SegmentedControl size="sm"` in all regular filter bars. The order of tables on a page does not affect sizing. See TERMINAL_DESIGN_SYSTEM.md, “Control placement”.

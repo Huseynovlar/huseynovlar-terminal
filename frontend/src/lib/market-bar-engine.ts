@@ -54,6 +54,7 @@ export interface AuthoritativeBarUpdate {
 }
 
 export interface TrackedBar {
+  last_tick_time_ms?: number;
   timestamp: number;
   open: number;
   high: number;
@@ -187,6 +188,7 @@ export function applyTickToBar(
     return {
       isNewBar: true,
       bar: {
+        last_tick_time_ms: rawTs,
         timestamp: bucketMs,
         open: basisPrice,
         high: basisPrice,
@@ -230,9 +232,10 @@ export function applyTickToBar(
       isNewBar: false,
       bar: {
         ...prev,
+        last_tick_time_ms: Math.max(prev.last_tick_time_ms ?? rawTs, rawTs),
         high: Math.max(prev.high, basisPrice),
         low: Math.min(prev.low, basisPrice),
-        close: basisPrice,
+        close: rawTs < (prev.last_tick_time_ms ?? rawTs) ? prev.close : basisPrice,
         tick_volume: nextTickVol,
         real_volume: nextRealVol,
         volume: nextTickVol,
@@ -250,6 +253,7 @@ export function applyTickToBar(
   return {
     isNewBar: true,
     bar: {
+      last_tick_time_ms: rawTs,
       timestamp: bucketMs,
       open: basisPrice,
       high: basisPrice,

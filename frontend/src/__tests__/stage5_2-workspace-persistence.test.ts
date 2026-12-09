@@ -5,6 +5,7 @@ import {
   createDefaultWorkspaceState,
   deleteWorkspacePreset,
   loadWorkspaceState,
+  isWorkspacePresetModified,
   resizeWorkspacePanel,
   saveNamedPreset,
   saveWorkspaceState,
@@ -88,4 +89,16 @@ test("deleting the active custom preset falls back to Default", () => {
   s = deleteWorkspacePreset(s, "px");
   assert.equal(s.activePresetId, "default");
   assert.equal(s.presets.length, 1);
+});
+
+
+test("modified preset survives restart, focus alone does not mark it modified", () => {
+  const saved = saveNamedPreset(snap(), "Analysis", "p1");
+  assert.equal(isWorkspacePresetModified(setFocusedPanel(saved, "chart")), false);
+  const edited = resizeWorkspacePanel(saved, "intelligence", 330);
+  const storage = mem();
+  saveWorkspaceState(scope, edited, storage);
+  assert.equal(isWorkspacePresetModified(loadWorkspaceState(scope, PANELS, "split", storage)), true);
+  assert.equal(isWorkspacePresetModified(selectWorkspacePreset(edited, "p1")), false);
+  assert.equal(saveNamedPreset(edited, "Overwrite", "default"), edited);
 });

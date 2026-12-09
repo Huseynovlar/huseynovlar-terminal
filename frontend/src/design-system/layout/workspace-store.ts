@@ -231,6 +231,15 @@ export function saveWorkspaceState(
 /**
  * Pure state transitions for unit testing & React hook reuse.
  */
+export function isWorkspacePresetModified(state: PersistedWorkspaceState): boolean {
+  const preset = state.presets.find((item) => item.id === state.activePresetId);
+  return !preset || preset.mode !== state.mode || preset.panels.length !== state.panels.length ||
+    state.panels.some((panel, index) => {
+      const saved = preset.panels[index];
+      return !saved || panel.id !== saved.id || panel.size !== saved.size || panel.visible !== saved.visible;
+    });
+}
+
 export function setWorkspaceMode(state: WorkspaceSnapshot, mode: ViewMode): WorkspaceSnapshot {
   return { ...state, mode };
 }
@@ -269,7 +278,7 @@ export function setFocusedPanel(state: WorkspaceSnapshot, panelId: string | null
 
 export function saveNamedPreset(state: WorkspaceSnapshot, name: string, presetId?: string): WorkspaceSnapshot {
   const trimmed = name.trim().slice(0, 48);
-  if (!trimmed) return state;
+  if (!trimmed || state.presets.some((p) => p.builtIn && p.id === presetId)) return state;
   const id = presetId ?? `preset-${Date.now().toString(36)}`;
   const nextPreset: WorkspacePreset = {
     version: WORKSPACE_SCHEMA_VERSION,
@@ -434,6 +443,7 @@ export function useWorkspaceLayout(
 
   return {
     state,
+    presetModified: isWorkspacePresetModified(state),
     setMode,
     togglePanel,
     commitPanelSize,

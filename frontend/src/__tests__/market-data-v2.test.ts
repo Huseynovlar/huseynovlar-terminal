@@ -856,3 +856,12 @@ test("test_replay_resume_payload_unwrap_pagination_expired_and_live_seam: seamle
   }
 });
 
+
+test("late same-bucket tick keeps the newer close while contributing its low once", () => {
+  const tick = { symbol: "EURUSD", bid: 100, ask: 101, source: "mt5", ts_ms: 305000, seq: 1 };
+  const first = applyTickToBar(null, tick, 60, "BID").bar!;
+  const late = { ...tick, bid: 98, seq: 2, source_time_utc_ms: 303000 };
+  const corrected = applyTickToBar(first, late, 60, "BID").bar!;
+  assert.deepEqual([corrected.low, corrected.close, corrected.tick_volume], [98, 100, 2]);
+  assert.equal(applyTickToBar(corrected, late, 60, "BID").bar, corrected);
+});

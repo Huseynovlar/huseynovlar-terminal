@@ -2,7 +2,8 @@ import * as React from "react";
 
 import { ChevronDown, ChevronRight } from "lucide-react";
 
-import { mergeTickIntoBars, resolveIntelligenceFreshness, timeframeToMs } from "@/framework/asset-intelligence-live";
+import { computeBarDerivedMetrics, resolveIntelligenceFreshness } from "@/framework/asset-intelligence-live";
+import { telemetryAge } from "./robot-telemetry";
 import { TerminalSkeleton } from "@/components/core";
 import { MISSING_VALUE, PanelHeader } from "@/design-system";
 import type { ChartBundleResponse, ChartMarketStats, Mt5ZoneLevels } from "@/components/terminal/KLineChartPro";
@@ -31,6 +32,7 @@ export interface AssetIntelligenceCalendarEvent {
 }
 
 export interface AssetIntelligenceMtf {
+  receivedAt: number;
   overall: string;
   timeframes: Array<{
     timeframe: string;
@@ -56,14 +58,16 @@ export interface AssetIntelligencePanelProps {
   mode: "portfolio" | "market";
   loading: boolean;
   livePrice: number | null;
-  /** Arrival time (epoch ms) of the last throttled live tick; null before the first tick. */
+  /** Source time (epoch ms) of the last throttled live tick; null before the first tick. */
   lastTickAt?: number | null;
-  /** Exchange/source timestamp of that tick (epoch ms), used to fold into the forming candle. */
-  lastTickTimeMs?: number | null;
+  primaryRobot: PortfolioRobotRow | null;
+  accountConnected: boolean;
+  positionsKnown: boolean;
+  positionsTime: number | null;
   feedHealth?: "connecting" | "live" | "reconnecting" | "stale";
   timeframe?: string | null;
-  accountId?: string;
   marketStats: ChartMarketStats | null;
+  barTime: number | null;
   bars: ChartBundleResponse["bars"] | null;
   mtfConfluence: AssetIntelligenceMtf | null;
   mt5Zones: Mt5ZoneLevels | null;
@@ -133,75 +137,6 @@ function inferTradingSession(assetClass: string | null | undefined, symbol: stri
     return "RTH 13:30–20:00 UTC";
   }
   return MISSING_VALUE;
-}
-
-function computeBarDerivedMetrics(bars: ChartBundleResponse["bars"] | null) {
-  if (!bars || bars.length === 0) {
-    return {
-      open: null as number | null,
-      high: null as number | null,
-      low: null as number | null,
-      prevClose: null as number | null,
-      atr14: null as number | null,
-      vwap: null as number | null,
-    };
-  }
-  const latest = bars[bars.length - 1]!;
-  const latestDay = new Date(latest.time).toISOString().slice(0, 10);
-  const dayBars = bars.filter((b) => new Date(b.time).toISOString().slice(0, 10) === latestDay);
-  const scope = dayBars.length > 0 ? dayBars : bars.slice(-24);
-
-  const open = scope[0]?.open ?? null;
-  let high = -Infinity;
-  let low = Infinity;
-  let pvSum = 0;
-  let volSum = 0;
-  for (const b of scope) {
-    if (Number.isFinite(b.high) && b.high > high) high = b.high;
-    if (Number.isFinite(b.low) && b.low < low) low = b.low;
-    const vol = Number(b.real_volume ?? b.volume ?? b.tick_volume ?? 0);
-    if (Number.isFinite(vol) && vol > 0) {
-      const typical = (b.high + b.low + b.close) / 3;
-      pvSum += typical * vol;
-      volSum += vol;
-    }
-  }
-
-  let prevClose: number | null = null;
-  if (dayBars.length > 0 && dayBars.length < bars.length) {
-    const prevIdx = bars.length - dayBars.length - 1;
-    if (prevIdx >= 0 && Number.isFinite(bars[prevIdx]!.close)) {
-      prevClose = bars[prevIdx]!.close;
-    }
-  } else if (bars.length >= 2 && Number.isFinite(bars[bars.length - 2]!.close)) {
-    prevClose = bars[bars.length - 2]!.close;
-  }
-
-  let atr14: number | null = null;
-  if (bars.length >= 15) {
-    let trSum = 0;
-    const start = bars.length - 14;
-    for (let i = start; i < bars.length; i++) {
-      const cur = bars[i]!;
-      const prev = bars[i - 1]!;
-      const tr = Math.max(
-        cur.high - cur.low,
-        Math.abs(cur.high - prev.close),
-        Math.abs(cur.low - prev.close),
-      );
-      trSum += tr;
-    }
-    atr14 = trSum / 14;
-  }
-
-  return {
-    open: open && Number.isFinite(open) ? open : null,
-    high: Number.isFinite(high) ? high : null,
-    low: Number.isFinite(low) ? low : null,
-    prevClose,
-    atr14: atr14 !== null && Number.isFinite(atr14) && atr14 > 0 ? atr14 : null,
-    vwap: volSum > 0 && Number.isFinite(pvSum / volSum) ? pvSum / volSum : null,
-  };
 }
 
 function formatAgeShort(isoOrMs: string | number | null | undefined): string {
@@ -355,11 +290,10 @@ function AssetIntelligencePanelImpl({
   loading,
   livePrice,
   lastTickAt = null,
-  lastTickTimeMs = null,
   feedHealth = "connecting",
-  timeframe = null,
   marketStats,
-  bars: rawBars,
+  bars, barTime,
+  primaryRobot, accountConnected, positionsKnown, positionsTime, timeframe,
   mtfConfluence,
   mt5Zones,
   robots,
@@ -385,24 +319,19 @@ function AssetIntelligencePanelImpl({
     });
   }, []);
 
-  // Fold the live tick into the forming candle so ATR / VWAP / range update without REST polling.
-  const bars = React.useMemo(
-    () => mergeTickIntoBars(rawBars, livePrice, lastTickTimeMs, timeframeToMs(timeframe)) as ChartBundleResponse["bars"] | null,
-    [rawBars, livePrice, lastTickTimeMs, timeframe],
-  );
-  // Age the LIVE badge on a quiet stream (no ticks => no props change): 5s clock, only while a tick exists.
+  // Independent sources must age even when the market is quiet.
   const [nowMs, setNowMs] = React.useState(() => Date.now());
   React.useEffect(() => {
-    if (lastTickAt === null) return;
     const id = window.setInterval(() => setNowMs(Date.now()), 5_000);
     return () => window.clearInterval(id);
-  }, [lastTickAt]);
+  }, []);
   const freshness = resolveIntelligenceFreshness({
-    nowMs: Math.max(nowMs, lastTickAt ?? 0),
+    nowMs: Math.max(nowMs, Date.now()),
     feedHealth,
     lastTickAt,
-    hasValue: livePrice !== null || Boolean(rawBars && rawBars.length > 0),
+    hasValue: livePrice !== null,
   });
+  const barState = resolveIntelligenceFreshness({ feedHealth, hasValue: Boolean(bars?.length), lastTickAt: barTime, nowMs: Math.max(nowMs, Date.now()) });
   const derived = React.useMemo(() => computeBarDerivedMetrics(bars), [bars]);
 
   const refPrice = livePrice ?? marketStats?.price ?? (bars && bars.length > 0 ? bars[bars.length - 1]!.close : null);
@@ -421,25 +350,30 @@ function AssetIntelligencePanelImpl({
   const pivotLevel =
     dayHigh !== null && dayLow !== null && refPrice !== null ? (dayHigh + dayLow + refPrice) / 3 : null;
 
+  // The current API returns this exact tuple when fewer than 15 bars exist.
+  // It has no availability flag, so an indistinguishable neutral reading is also withheld.
+  const measuredTfs = React.useMemo(() => mtfConfluence?.timeframes.filter(tf =>
+    !(tf.rsi === 50 && tf.adx === 0 && tf.ema_trend === "NEUTRAL" && tf.supertrend === "NEUTRAL" && tf.bias === "NEUTRAL")
+  ) ?? [], [mtfConfluence]);
   const primaryTf = React.useMemo(() => {
-    if (!mtfConfluence?.timeframes.length) return null;
+    if (!measuredTfs.length) return null;
     return (
-      mtfConfluence.timeframes.find((tf) => tf.timeframe === "H1") ??
-      mtfConfluence.timeframes.find((tf) => tf.timeframe === "M15") ??
-      mtfConfluence.timeframes[0] ??
+      measuredTfs.find((tf) => tf.timeframe === "H1") ??
+      measuredTfs.find((tf) => tf.timeframe === "M15") ??
+      measuredTfs[0] ??
       null
     );
-  }, [mtfConfluence]);
+  }, [measuredTfs]);
 
   const orderedMtf = React.useMemo(() => {
     const order = ["M5", "M15", "H1", "H4", "D1"];
-    if (!mtfConfluence?.timeframes.length) return [];
-    return [...mtfConfluence.timeframes].sort((a, b) => {
+    if (!measuredTfs.length) return [];
+    return [...measuredTfs].sort((a, b) => {
       const ia = order.indexOf(a.timeframe.toUpperCase());
       const ib = order.indexOf(b.timeframe.toUpperCase());
       return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
     });
-  }, [mtfConfluence]);
+  }, [measuredTfs]);
 
   const exposure = React.useMemo(() => {
     let totalLots = 0;
@@ -452,7 +386,7 @@ function AssetIntelligencePanelImpl({
       totalLots += vol;
       if ((p.side || "").toUpperCase() === "BUY" || (p.side || "").toUpperCase() === "LONG") longLots += vol;
       else shortLots += vol;
-      floatingPnl += Number(p.profit_usd) || 0;
+      floatingPnl += Number.isFinite(p.profit_usd) ? p.profit_usd : NaN;
       if (p.sl && p.sl > 0) slProtected += 1;
     }
     return { count: positions.length, totalLots, longLots, shortLots, floatingPnl, slProtected };
@@ -469,7 +403,13 @@ function AssetIntelligencePanelImpl({
   const hasAnyData = Boolean(marketStats || (bars && bars.length > 0) || mtfConfluence || robots.length > 0 || positions.length > 0);
   const showPortfolioBlocks = mode === "portfolio" || robots.length > 0 || positions.length > 0;
   const sessionLabel = inferTradingSession(spec.assetClass, symbol);
-  const primaryRobot = robots[0] ?? null;
+  const eaAge = telemetryAge(primaryRobot?.live_state_json, Math.max(nowMs, Date.now()));
+  const eaState = !primaryRobot ? "NO DATA" : !Number.isFinite(eaAge) ? "SNAPSHOT" :
+    eaAge > 120 || !accountConnected ? "STALE" : "LIVE";
+  const positionState = resolveIntelligenceFreshness({
+    feedHealth: accountConnected ? "live" : "reconnecting", hasValue: positionsKnown,
+    lastTickAt: positionsTime, nowMs: Math.max(nowMs, Date.now()),
+  });
 
   return (
     <div
@@ -478,7 +418,7 @@ function AssetIntelligencePanelImpl({
     >
       <PanelHeader
         title="Asset Intelligence"
-        meta={`${spec.assetClass || symbol} · ${freshness}`}
+        meta={spec.assetClass || symbol}
         focused={focused}
         onToggleFocus={onToggleFocus}
         onClose={onClose}
@@ -493,7 +433,7 @@ function AssetIntelligencePanelImpl({
             <CollapsibleSection
               id="snapshot"
               title="Market Snapshot"
-              meta={changePct !== null ? fmtSignedPct(changePct) : undefined}
+              meta={`Котировка · ${freshness} · ${formatAgeShort(lastTickAt)}`}
               collapsed={Boolean(collapsed.snapshot)}
               onToggle={toggleSection}
             >
@@ -521,7 +461,7 @@ function AssetIntelligencePanelImpl({
               <CollapsibleSection
                 id="volatility"
                 title="Волатильность"
-                meta={atrPct !== null ? `${atrPct.toFixed(2)}%` : undefined}
+                meta={`${timeframe ?? MISSING_VALUE} · ${barState} · ${formatAgeShort(barTime)}`}
                 collapsed={Boolean(collapsed.volatility)}
                 onToggle={toggleSection}
               >
@@ -534,7 +474,7 @@ function AssetIntelligencePanelImpl({
                   }
                 />
                 <InfoRow
-                  label="Диапазон 24ч"
+                  label="Диапазон"
                   value={dayRangePct !== null ? `${dayRangePct.toFixed(2)}%` : MISSING_VALUE}
                 />
                 {marketStats && marketStats.spread_bps > 0 ? (
@@ -548,7 +488,7 @@ function AssetIntelligencePanelImpl({
               <CollapsibleSection
                 id="technical"
                 title="Технический анализ"
-                meta={mtfConfluence?.overall || undefined}
+                meta={mtfConfluence && measuredTfs.length ? `MTF · ${nowMs - mtfConfluence.receivedAt > 120_000 ? "STALE" : "SNAPSHOT"} · ${formatAgeShort(mtfConfluence.receivedAt)}` : "MTF · NO DATA"}
                 collapsed={Boolean(collapsed.technical)}
                 onToggle={toggleSection}
               >
@@ -560,7 +500,7 @@ function AssetIntelligencePanelImpl({
                       tone={primaryTf.rsi >= 70 ? "loss" : primaryTf.rsi <= 30 ? "profit" : "default"}
                     />
                     <InfoRow
-                      label={`ADX (${primaryTf.timeframe})`}
+                      label={`DX (${primaryTf.timeframe})`}
                       value={Number.isFinite(primaryTf.adx) ? primaryTf.adx.toFixed(1) : MISSING_VALUE}
                     />
                     <InfoRow
@@ -576,7 +516,7 @@ function AssetIntelligencePanelImpl({
                     />
                   </>
                 ) : null}
-                {derived.vwap !== null ? <InfoRow label="VWAP (сессия)" value={fmtPrice(derived.vwap)} /> : null}
+                {derived.vwap !== null ? <InfoRow label="VWAP (UTC · tick volume)" value={fmtPrice(derived.vwap)} /> : null}
 
                 {orderedMtf.length > 0 ? (
                   <div className="mt-1.5 grid grid-cols-5 gap-1">
@@ -587,7 +527,7 @@ function AssetIntelligencePanelImpl({
                       return (
                         <div
                           key={tf.timeframe}
-                          title={`${tf.timeframe}: ${tf.bias} · RSI ${tf.rsi.toFixed(1)} · ADX ${tf.adx.toFixed(1)}`}
+                          title={`${tf.timeframe}: ${tf.bias} · RSI ${tf.rsi?.toFixed(1) ?? MISSING_VALUE} · DX ${tf.adx?.toFixed(1) ?? MISSING_VALUE}`}
                           className="flex flex-col items-center rounded-[var(--radius-control)] bg-[var(--bg-toolbar)] py-1 text-[10px] leading-tight"
                         >
                           <span className="font-medium text-[var(--text-secondary)]">{tf.timeframe}</span>
@@ -615,7 +555,7 @@ function AssetIntelligencePanelImpl({
               <CollapsibleSection
                 id="levels"
                 title="Ключевые уровни"
-                meta={hasEaLevels ? "EA + S/R" : "S/R"}
+                meta={hasEaLevels ? `EA · ${eaState}` : "S/R"}
                 collapsed={Boolean(collapsed.levels)}
                 onToggle={toggleSection}
               >
@@ -636,7 +576,7 @@ function AssetIntelligencePanelImpl({
               <CollapsibleSection
                 id="robot"
                 title="Торговый робот"
-                meta={robots.length > 0 ? `${robots.length}` : "0"}
+                meta={eaState}
                 collapsed={Boolean(collapsed.robot)}
                 onToggle={toggleSection}
               >
@@ -677,18 +617,18 @@ function AssetIntelligencePanelImpl({
               <CollapsibleSection
                 id="exposure"
                 title="Экспозиция"
-                meta={`${exposure.count} поз.`}
+                meta={`${positionState} · ${formatAgeShort(positionsTime)}`}
                 collapsed={Boolean(collapsed.exposure)}
                 onToggle={toggleSection}
               >
-                <InfoRow label="Позиции" value={`${exposure.count}`} />
+                <InfoRow label="Позиции" value={positionsKnown ? String(exposure.count) : MISSING_VALUE} />
                 <InfoRow
                   label="Объём"
-                  value={exposure.totalLots > 0 ? `${exposure.totalLots.toFixed(2)} лот` : "0.00 лот"}
+                  value={!positionsKnown ? MISSING_VALUE : exposure.totalLots > 0 ? `${exposure.totalLots.toFixed(2)} лот` : "0.00 лот"}
                 />
                 <InfoRow
                   label="Floating P&L"
-                  value={fmtSignedUsd(exposure.floatingPnl, privacyMode)}
+                  value={positionsKnown ? fmtSignedUsd(exposure.floatingPnl, privacyMode) : MISSING_VALUE}
                   tone={exposure.floatingPnl > 0 ? "profit" : exposure.floatingPnl < 0 ? "loss" : "default"}
                 />
                 {exposure.count > 0 ? (
@@ -707,7 +647,7 @@ function AssetIntelligencePanelImpl({
             <CollapsibleSection
               id="events"
               title="Ближайшие события"
-              meta={upcomingEvents.length > 0 ? `${upcomingEvents.length}` : undefined}
+              meta={calendarEvents.length ? "SNAPSHOT" : "NO DATA"}
               collapsed={Boolean(collapsed.events)}
               onToggle={toggleSection}
             >
@@ -754,6 +694,7 @@ function AssetIntelligencePanelImpl({
             <CollapsibleSection
               id="spec"
               title="Спецификация"
+              meta="SNAPSHOT"
               collapsed={Boolean(collapsed.spec)}
               onToggle={toggleSection}
             >

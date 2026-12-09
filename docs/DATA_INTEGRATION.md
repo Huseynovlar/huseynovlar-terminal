@@ -69,15 +69,17 @@ All REST endpoints are mounted under `/api/v1/` (default JSON encoder: `Terminal
 4. **No Duplicate Subscriptions:**
    - Always subscribe via `useLiveEvents` / `liveEventBus.subscribeTypes` / `subscribeSelector` and return the cleanup function from `useEffect` (verified by `opt4-event-bus.test.ts`).
 
-## Asset Intelligence update architecture (Stage 5.2)
+## Asset Intelligence update architecture (Stage 5.3)
 | Block | Source | Cadence |
 |---|---|---|
 | Market Snapshot | shared market stream tick (1 Hz throttle) + `bundle.market_stats` | live / chart bundle |
-| Волатильность (ATR, range, spread) | bars folded with live tick (`mergeTickIntoBars`), `market_stats.spread_bps` | live (derived) |
-| Технический анализ (VWAP, M5–D1 MTF) | VWAP derived from bars; MTF `/charts/mtf-confluence` | VWAP live; MTF 60 s visible-only + resync |
+| Волатильность (ATR, range, spread) | canonical chart history plus reconciled KLineChartPro bars, `market_stats.spread_bps` | live (derived) |
+| Технический анализ (VWAP, M5–D1 MTF) | UTC-day VWAP uses explicit tick volume only; MTF `/charts/mtf-confluence` | VWAP published up to 1 Hz; MTF 60 s visible-only + resync |
 | Ключевые уровни / EA | `zones` live-socket event → `hub.robots[].live_state_json.zones`, `mt5Zones` | event-driven |
 | Торговый робот (mode, conditions, heartbeat) | robot live-socket events / `hub` | event-driven |
 | Экспозиция | `hub.open_positions` filtered by selected account | event-driven (+ `entity.changed` silent reload) |
 | Ближайшие события, Спецификация | bootstrap REST (`calendar`, ticker meta) | static / on load |
 
 Rules: no dedicated WSS; one `useMarketStream` per Asset Terminal (asserted by test); no REST per tick; symbol/account switch resets context; reconnect → `ht:ws-resync`; disconnect → last values `STALE`, never zero-filled; don't mark LIVE where the source is periodic. Helpers: `src/framework/asset-intelligence-live.ts`. Tests: `stage5_2-asset-intelligence-live.test.ts`.
+
+Bundle bar time is Unix **seconds**; tracked chart bars are UTC milliseconds. Convert once at the chart callback. Display throttling follows aggregation, so closing one bucket and opening another between renders retains both. ATR is the arithmetic mean of the last 14 true ranges. UTC-day VWAP uses HLC3 and tick volume, and is unavailable for missing volume provenance. Session VWAP and UTC-day VWAP are distinct. MTF receipt time describes a REST snapshot. The API computes RSI using simple 14-change averages, and its `adx` field is directional index (DX), without Wilder ADX smoothing. A neutral tuple returned for insufficient history is ambiguous and withheld. Full numerical parity with indicators using other methods is unverified.

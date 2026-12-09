@@ -83,3 +83,5 @@
 - **Shadcn `components/ui/` Compatibility Bridge Only (forbidden in feature code):** `--bg-canvas`, `--bg-panel`, `--bg-elevated`, `--border-strong`, `--text-muted`, `--bull`, `--bear`, `--accent-amber`, `--accent-blue`, `--ease-pro` remain mapped in `tokens.css` solely for untouched shadcn wrappers in `frontend/src/components/ui/`.
 
 - **AssetWorkspaceBar (Stage 5.2):** `AssetWorkspaceBar` (`accounts`, `robots`, `selectedAccountId`, `onSelectAll`, `onSelectAccount`, `onOpenHud`, `panels`, `onTogglePanel`, `focusedPanelId`, `onFocus`, `onExitFocus`) — 40px unified Asset Terminal row. `WorkspaceToolbar` is no longer rendered on Asset Terminal (kept for other pages). `AssetIntelligencePanel` additionally takes `lastTickAt`, `lastTickTimeMs`, `feedHealth`, `timeframe`, is `React.memo`, and shows LIVE/STALE/SNAPSHOT in the header meta.
+
+Accounts and external accounts share the 32px segmented archive filter. A 32px chart toolbar contains 24px tools. Named workspace edits are compared to the saved mode, visibility and sizes; focusing a pane does not change that comparison.

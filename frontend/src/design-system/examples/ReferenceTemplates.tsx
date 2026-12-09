@@ -201,7 +201,6 @@ export function MultiPaneReferenceTemplate() {
     <MultiPaneLayout
       docked
       toolbar={
-        {/* Generic template. Asset Terminal (Stage 5.2) does NOT use WorkspaceToolbar: see AssetWorkspaceBar + `⋮` layout menu. */}
         <WorkspaceToolbar
           mode={workspace.state.mode}
           onModeChange={workspace.setMode}
